@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -27,7 +28,7 @@ async function openChartAndSmith(page: Page) {
   await page.getByTestId('app-open-input').setInputFiles(resolve(S2P));
   await page.getByTestId('touchstone-cell-S21').click();
   await expect(page.getByTestId('chart-plot-pane-1').locator('.recharts-line').first()).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const pane = page.getByTestId('chart-pane-pane-2');
   await pane.locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
   await page.getByTestId('touchstone-cell-S11').click();

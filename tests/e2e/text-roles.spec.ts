@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -27,11 +28,11 @@ async function populate(page: Page) {
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   await page.getByTestId('touchstone-cell-S21').click();
   await expect(page.getByTestId('chart-plot-pane-1').locator('.recharts-line').first()).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await page.getByTestId('chart-pane-pane-2').locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   await expect(page.getByTestId('chart-pane-pane-2').getByTestId('smith-plot')).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await page.getByTestId('chart-pane-pane-3').locator('.ptp-tile').filter({ hasText: 'Table' }).click();
   const rows = page.locator('[data-testid^="trace-row-"]');
   for (let i = 0; i < await rows.count(); i++) {

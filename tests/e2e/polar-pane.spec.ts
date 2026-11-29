@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -20,7 +21,7 @@ test('Polar plots S21, supports a marker and radius options, refuses time captur
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   await expect(page.getByTestId('touchstone-cell-S21')).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   const pane = page.getByTestId('chart-pane-pane-2');
   await pane.locator('.ptp-tile').filter({ hasText: 'Polar' }).click();
   await expect(pane.getByText('Empty Polar pane')).toBeVisible();
@@ -137,7 +138,7 @@ test('an angle CSV closes a full-turn pattern and omits the frequency slider', a
   await plot.click({ button: 'middle' });
   await expect(viewport).toHaveAttribute('transform', fitted);
 
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   const trace = page.locator('[data-testid^="trace-row-"]').first();
   await trace.getByTitle('Show in panes').click();
   await page.getByRole('menu', { name: 'Show in' }).getByRole('menuitemcheckbox', { name: /Pane 2/ }).click();
@@ -194,7 +195,7 @@ test('Polar keeps a linked frequency band through radial zoom and Backspace', as
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   await expect(page.getByTestId('touchstone-cell-S21')).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   const pane = page.getByTestId('chart-pane-pane-2');
   await pane.locator('.ptp-tile').filter({ hasText: 'Polar' }).click();
   await page.getByTestId('touchstone-cell-S21').click();

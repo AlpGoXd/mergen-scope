@@ -28,7 +28,7 @@ for (const theme of ['light', 'dark'] as const) {
     const search = page.getByRole('button', { name: 'Peak', exact: true });
     await settle(page);
     const before = await search.boundingBox();
-    const paneGroup = page.getByRole('button', { name: '+ Pane', exact: true });
+    const paneGroup = page.getByTestId('layout-mode-button');
     expect((await paneGroup.boundingBox())?.y).toBe(before?.y);
     await controls.click();
     await expect(controls).toHaveAttribute('aria-pressed', 'true');
@@ -40,7 +40,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(controls).toHaveAttribute('aria-pressed', 'false');
     await settle(page);
     expect(await search.boundingBox()).toEqual(before);
-    const pane = page.getByRole('button', { name: '+ Pane', exact: true });
+    const pane = page.getByTestId('layout-mode-button');
     const paneBefore = await pane.boundingBox();
     await page.getByRole('button', { name: 'V-Line', exact: true }).click();
     await settle(page);

@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { resolve } from 'path';
@@ -18,7 +19,7 @@ function nextContextMenuPrevented(page: Page): Promise<boolean> {
 
 test('the browser menu never appears on a chart, its header or an empty pane', async ({ page }) => {
   await loaded(page);
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   const targets = [
     page.getByTestId('chart-plot-pane-1'),
     page.getByTestId('chart-pane-header-pane-1'),

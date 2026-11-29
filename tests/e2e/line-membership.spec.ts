@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'path';
 
@@ -13,7 +14,7 @@ test('a line goes only into the clicked pane, even with X-linked panes; more pan
   await expect(page.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0);
 
   // Show the trace in Pane 2 as well, so Pane 1 and Pane 2 share an X group (and X zoom is shared by default).
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   const traceRow = page.locator('[data-testid^="trace-row-"]').first();
   await traceRow.getByTitle('Show in panes').click();
   await page.getByRole('menu', { name: 'Show in' }).getByRole('menuitemcheckbox', { name: /Pane 2/ }).click();
@@ -43,11 +44,11 @@ test('a line goes only into the clicked pane, even with X-linked panes; more pan
   await expect(hRow).not.toContainText('P2');
 
   // A new pane never receives existing lines.
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
-  await expect(page.getByTestId('chart-pane-header-pane-2').locator('.ph-title')).toHaveText('Pane 3');
-  await expect(page.getByTestId('chart-pane-header-pane-3').locator('.ph-title')).toHaveText('Pane 2');
-  await expect(vRow).toContainText('Shown in P1, P3');
-  await expect(vRow).not.toContainText('P2');
+  await addPane(page);
+  await expect(page.getByTestId('chart-pane-header-pane-2').locator('.ph-title')).toHaveText('Pane 2');
+  await expect(page.getByTestId('chart-pane-header-pane-3').locator('.ph-title')).toHaveText('Pane 3');
+  await expect(vRow).toContainText('Shown in P1, P2');
+  await expect(vRow).not.toContainText('P3');
   await expect(page.getByTestId('chart-pane-pane-3').locator('.ln-g')).toHaveCount(0);
   await expect(page.getByTestId('chart-plot-pane-2').locator('.ln-g')).toHaveCount(1);
   await expect(page.locator('[data-testid^="ref-line-row-"]')).toHaveCount(2);

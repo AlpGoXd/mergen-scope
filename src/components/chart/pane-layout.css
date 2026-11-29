@@ -27,8 +27,8 @@
   background: var(--raised); box-shadow: var(--menu-shadow);
 }
 
-.layout-divider--vertical { margin-inline: -4px; }
-.layout-divider--horizontal { margin-block: -4px; }
+.is-editing .layout-divider--vertical { margin-inline: -4px; }
+.is-editing .layout-divider--horizontal { margin-block: -4px; }
 .grid-size-button { font-family: var(--font-mono); }
 .grid-size-menu {
   --grid-size-cell-width: 28px;

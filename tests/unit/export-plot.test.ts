@@ -76,3 +76,14 @@ it('positions LaTeX axes by weighted grid rectangles, leaving skipped pane posit
   expect(output.source).toContain('at={(42.1mm,-31.35mm)},width=57.9mm,height=28.65mm,');
   expect(output.source).not.toContain('width=1mm');
 });
+
+
+it('uses groupplot for an unmerged grid and preserves empty cells', () => {
+  const grid = { cols: 2, rows: 2, colWeights: [0.4, 0.6], rowWeights: [0.5, 0.5], merges: [] };
+  const axis = { source: '', files: [], axis: { colors: [], options: ['width=1mm, height=1mm,'], body: ['% trace'] } };
+  const output = latexPaneLayout([axis, null, axis, axis], DEFAULT_LATEX_OPTIONS, '', grid);
+  expect(output.source).toContain('\\usepgfplotslibrary{groupplots}');
+  expect(output.source).toContain('group size=2 by 2');
+  expect(output.source).toContain('\\nextgroupplot[group/empty plot]');
+  expect(output.source).not.toContain('\\begin{axis}');
+});
