@@ -197,11 +197,12 @@ test('dividers are invisible at rest, dim the other panes while dragged and move
   const horizontal = page.getByRole('separator', { name: 'Resize panes' }).and(page.locator('[aria-orientation="horizontal"]'));
   const look = () => horizontal.evaluate(el => ({ background: getComputedStyle(el).backgroundColor, line: getComputedStyle(el, '::after').opacity, cursor: getComputedStyle(el).cursor, thickness: el.getBoundingClientRect().height }));
   await page.mouse.move(5, 5);
-  expect(await look()).toMatchObject({ background: 'rgba(0, 0, 0, 0)', line: '0', cursor: 'ns-resize', thickness: 8 });
+  // The grip fades out over 120 ms after leaving layout mode.
+  await expect.poll(look).toMatchObject({ background: 'rgba(0, 0, 0, 0)', line: '0', cursor: 'ns-resize', thickness: 8 });
   const box = await horizontal.boundingBox();
   if (!box) throw new Error('no divider');
   await page.mouse.move(box.x + box.width / 2, box.y + 4);
-  expect((await look()).line).toBe('1');
+  await expect.poll(async () => (await look()).line).toBe('1');
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + 60, { steps: 4 });
   await expect(horizontal.locator('.layout-divider__tag')).toHaveText(/^\d+% · \d+%$/);

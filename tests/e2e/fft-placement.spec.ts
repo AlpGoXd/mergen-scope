@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { acceptImport } from './import-helpers';
 import { addAnalysis } from './analysis-helpers';
+import { setGrid } from './pane-grid-helpers';
 
 const S2P = resolve('test files/cascaded chain.s2p');
 const SCOPE = resolve('test files/scope_1khz_sine_100ksps.csv');
@@ -39,7 +40,7 @@ test('nothing overlaps the spectrum: Create trace makes a new, unlinked chart pa
   const row = await createFft(page, 'scope_1khz');
   await expect(page.getByTestId('chart-pane-pane-3')).toBeVisible();
   await expect(row.getByTitle('Show in panes')).toContainText('P3');
-  await expect(page.getByTestId('chart-pane-header-pane-3').getByRole('button', { name: /^X link/ })).toHaveAttribute('aria-label', /not linked/);
+  await expect(page.getByTestId('x-link-chip-pane-3')).toHaveAttribute('aria-label', /^Not linked/);
   await expect(page.getByTestId('chart-pane-header-pane-3').getByRole('button', { name: /^Chart type: Chart/ })).toBeVisible();
   await expectSpectrumInView(page, 'pane-3');
 });
@@ -54,15 +55,21 @@ test('a frequency pane whose visible range overlaps the spectrum takes it', asyn
   await expect(plot(page, 'pane-1')).not.toContainText('No visible traces');
 });
 
-test('at the pane limit (demo) it joins the nearest frequency pane and fits its X to the spectrum', async ({ page }) => {
+test('at the grid limit (demo) it goes into an empty pane and fits its X to the spectrum', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/app.html');
   await page.getByRole('button', { name: 'Load demo' }).click();
   await expect(rows(page).first()).toBeVisible();
   await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(4);
+  // The limit is a 4 x 4 grid now: fill it so the spectrum cannot get a pane of its own.
+  await setGrid(page, 4, 4);
+  await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(16);
   const row = await createFft(page, 'signal_1khz');
-  await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(4);
-  // S21 Gain (pane 1, zoomed to GHz) is nearer to 0–50 kHz than Two-Tone (1.42 GHz).
-  await expect(row.getByTitle('Show in panes')).toContainText('P1');
-  await expectSpectrumInView(page, 'pane-1');
+  await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(16);
+  // At the limit the grid still has empty panes (P3 is the first, row-major), and an empty pane is the
+  // unlinked chart pane the spectrum would otherwise get.
+  await expect(row.getByTitle('Show in panes')).toContainText('P3');
+  const header = page.locator('[data-testid^="chart-pane-header-"]').filter({ has: page.locator('.ph-title', { hasText: /^Pane 3$/ }) });
+  const paneId = (await header.getAttribute('data-testid'))?.replace('chart-pane-header-', '') ?? '';
+  await expectSpectrumInView(page, paneId);
 });
