@@ -71,6 +71,23 @@ export function newLinkGroupId(panes: readonly LinkPane[]): string {
   return `x${n}`;
 }
 
+export function linkGroupNumber(group: string): number | undefined {
+  const n = /^x[1-9]\d*$/.test(group) ? Number(group.slice(1)) : NaN;
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+export function linkGroupLetter(group: string): string {
+  let n = linkGroupNumber(group);
+  if (n === undefined) return group;
+  let label = '';
+  while (n > 0) {
+    n -= 1;
+    label = String.fromCharCode(65 + n % 26) + label;
+    n = Math.floor(n / 26);
+  }
+  return label;
+}
+
 function withGroup<T extends LinkPane>(panes: readonly T[], ids: ReadonlySet<string>, group: string | null): T[] {
   return panes.map(pane => ids.has(pane.id) && (pane.xLinkGroup ?? null) !== group ? { ...pane, xLinkGroup: group } : pane);
 }
@@ -125,26 +142,79 @@ export function linkXPanes<T extends LinkPane>(panes: readonly T[], units: PaneX
 
 /** The pane leaves its group; a group left with one pane dissolves. */
 export function unlinkXPane<T extends LinkPane>(panes: readonly T[], paneId: string): readonly T[] {
-  if (!linkGroupOf(panes, paneId)) return panes;
-  return normalizeXLinks(withGroup(panes, new Set([paneId]), null));
+  return unlinkXPaneList(panes, [paneId]);
 }
 
-export interface LinkMenuRow {
-  readonly paneId: string;
-  readonly label: string;
-  readonly checked: boolean;
-  /** Set when the pane cannot be linked: "Pane 3 shows time (s)". */
-  readonly reason?: string;
+export function unlinkXPaneList<T extends LinkPane>(panes: readonly T[], paneIds: readonly string[]): readonly T[] {
+  const ids = new Set(paneIds);
+  if (!panes.some(pane => pane.xLinkGroup && ids.has(pane.id))) return panes;
+  return normalizeXLinks(withGroup(panes, ids, null));
 }
 
-/** The "Link X with" checklist: every other pane, ticked when it is in this pane's group. */
-export function linkMenuRows(panes: readonly LinkPane[], units: PaneXUnits, paneId: string): LinkMenuRow[] {
-  const group = linkGroupOf(panes, paneId);
-  return panes.filter(pane => pane.id !== paneId).map(pane => {
-    const checked = group !== null && pane.xLinkGroup === group;
-    const check = canLinkX(panes, units, paneId, pane.id);
-    return { paneId: pane.id, label: paneName(panes, pane.id), checked, ...(!check.ok && !checked ? { reason: check.reason } : {}) };
-  });
+type LinkGroupResult<T> =
+  | { readonly ok: true; readonly group: string; readonly panes: readonly T[]; readonly paneXZooms: Record<string, ZoomWindow> }
+  | Extract<LinkCheck, { ok: false }>;
+
+/** Add the picked panes to an existing group, or create one in pick order. A missing zoom means full range. */
+export function setXLinkGroup<T extends LinkPane>(
+  panes: readonly T[], units: PaneXUnits, zooms: Record<string, ZoomWindow>, paneIds: readonly string[], existingGroup?: string,
+): LinkGroupResult<T> {
+  const ids = new Set(paneIds);
+  const first = paneIds[0];
+  if (first === undefined || ids.size < (existingGroup === undefined ? 2 : 1)) return { ok: false, reason: 'Pick another pane' };
+  const present = new Set(panes.map(pane => pane.id));
+  if ([...ids].some(id => !present.has(id))) return { ok: false, reason: 'A selected pane is missing' };
+  const unit = units[first];
+  if (!unit) return { ok: false, reason: `${paneName(panes, first)} has no X unit yet` };
+  for (const id of ids) {
+    if (id === first) continue;
+    const check = canLinkX(panes, units, first, id);
+    if (!check.ok) return check;
+  }
+  const members = existingGroup === undefined ? [] : panes.filter(pane => pane.xLinkGroup === existingGroup);
+  const source = existingGroup === undefined ? first : members.find(pane => units[pane.id] === unit)?.id;
+  if (source === undefined || members.some(pane => units[pane.id] != null && units[pane.id] !== unit)) {
+    return { ok: false, reason: 'The selected panes do not match the group’s X unit' };
+  }
+  const group = existingGroup ?? newLinkGroupId(panes);
+  const next = panes.some(pane => ids.has(pane.id) && pane.xLinkGroup !== group)
+    ? normalizeXLinks(withGroup(panes, ids, group)) : panes;
+  const zoom = zooms[source];
+  let paneXZooms = zooms;
+  const sharing = new Set([...ids, ...members.map(pane => pane.id)]);
+  for (const id of sharing) {
+    const current = zooms[id];
+    if (current?.left === zoom?.left && current?.right === zoom?.right) continue;
+    if (paneXZooms === zooms) paneXZooms = { ...zooms };
+    if (zoom) paneXZooms[id] = zoom;
+    else delete paneXZooms[id];
+  }
+  return { ok: true, group, panes: next, paneXZooms };
+}
+
+type LinkSelectionPlan =
+  | { kind: 'pick'; caption: string }
+  | { kind: 'unlink' | 'add' | 'link'; group: string; label: string; caption?: string };
+
+export function planXLinkSelection(panes: readonly LinkPane[], ids: readonly string[], unit: string): LinkSelectionPlan {
+  const selected = new Set(ids);
+  const linked = panes.filter(pane => selected.has(pane.id) && pane.xLinkGroup);
+  const groups = new Set(linked.map(pane => pane.xLinkGroup));
+  const group = linked[0]?.xLinkGroup;
+  if (group && groups.size === 1) {
+    const letter = linkGroupLetter(group);
+    if (linked.length !== ids.length) return { kind: 'add', group, label: `Add ${ids.length - linked.length} panes to ${letter} · ${unit}` };
+    const allMembers = panes.every(pane => pane.xLinkGroup !== group || selected.has(pane.id));
+    const label = allMembers ? `Unlink group ${letter}`
+      : ids.length === 1 ? `Unlink this pane from ${letter}` : `Unlink ${ids.length} panes from ${letter}`;
+    return { kind: 'unlink', group, label };
+  }
+  if (ids.length === 1) return { kind: 'pick', caption: `Tap another ${unit} pane to link` };
+  const next = newLinkGroupId(panes);
+  return {
+    kind: 'link', group: next, label: `Link ${ids.length} panes as ${linkGroupLetter(next)} · ${unit}`,
+    ...(linked.length ? { caption: linked.length === 1 ? '1 pane leaves its group' : `${linked.length} panes leave their groups` } : {}),
+  };
 }
 
 /**

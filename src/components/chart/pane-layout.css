@@ -4,6 +4,7 @@
 .pane-layout-grid:not(.is-resizing) { transition: grid-template-columns 150ms ease-out, grid-template-rows 150ms ease-out; }
 /* Panes are separated by an 8 px grab area that is invisible at rest; each pane carries its own hairline. */
 .pane-layout-cell { position: relative; display: flex; min-width: 160px; min-height: 120px; overflow: hidden; border: 1px solid var(--border); }
+.pane-layout-cell[hidden] { display: none; }
 /* The pane fills its cell and never grows past it: otherwise a full header (title, chips, Samples, settings) widens the
  * pane, the cell clips its right edge, and the header never steps down to its compact levels. */
 .pane-layout-cell:has(> .pane-layout-content > [data-pane-target]) { border-top: 2px solid var(--accent); }
@@ -66,6 +67,8 @@
 :root[data-size="compact"] .is-editing { --layout-edge-size: 22px; }
 :root[data-size="large"] .is-editing { --layout-edge-size: 32px; }
 .is-editing .pane-layout-content > * { opacity: .45; }
+.is-linking .pane-layout-cell.is-link-mismatch { opacity: .35; }
+.link-pane-control[aria-disabled="true"] { cursor: not-allowed; }
 .layout-pane-control {
   appearance: none; position: absolute; inset: 0; display: flex; align-items: flex-start;
   padding: 0; border: 0; text-align: start; color: var(--text); background: transparent; cursor: pointer;
@@ -92,8 +95,9 @@
 .layout-pane-hint { flex: 1 1 0; text-align: end; }
 .layout-pane-link {
   display: inline-flex; align-items: center; flex: none; gap: 2px; padding: 0 var(--space-1);
-  color: var(--pane-ink); background: var(--pane-fill); border: 1px solid var(--pane-line); border-radius: var(--radius-control);
+  border-style: solid; border-width: 1px; border-radius: var(--radius-control);
 }
+.layout-pane-link:not(.x-link-tinted) { color: var(--text); background: var(--raised); border-color: var(--border); }
 
 .layout-selection-area { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .layout-selection-header-offset { display: block; height: var(--pane-header-height); }

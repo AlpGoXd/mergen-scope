@@ -6,7 +6,7 @@ import type { ZoomWindow } from '../types/marker';
 import { buildPanes } from '../domain/pane-math';
 import { canPlaceMembership, normalizeMemberships, planPaneTypeChange } from '../domain/pane-placement';
 import type { PlacementTrace } from '../domain/pane-placement';
-import { linkedPeers, linkXPanes, unlinkXPane } from '../domain/x-link';
+import { linkedPeers, linkXPanes, setXLinkGroup, unlinkXPaneList } from '../domain/x-link';
 import type { PaneXUnits } from '../domain/x-link';
 import { maxPanes } from '../domain/pane-grid';
 import type { MaxGrid } from '../domain/pane-grid';
@@ -34,6 +34,8 @@ export type PaneAction =
   | { type: 'SET_PANE_TITLE'; payload: { paneId: string; title: string } }
   | { type: 'LINK_X_PANES'; payload: { paneId: string; otherId: string; units: PaneXUnits } }
   | { type: 'UNLINK_X_PANE'; payload: { paneId: string } }
+  | { type: 'SET_X_LINK_GROUP'; payload: { paneIds: readonly string[]; units: PaneXUnits; group?: string } }
+  | { type: 'UNLINK_X_PANES'; payload: { paneIds: readonly string[] } }
   | { type: 'SET_PANE_ZOOM'; payload: { paneId: string; zoom: ZoomWindow | null | ((prev: ZoomWindow | null) => ZoomWindow | null) } }
   | { type: 'SET_PANE_Y_ZOOM'; payload: { paneId: string; zoom: YDomain | null } }
   | { type: 'CLEAR_ALL_ZOOMS' }
@@ -152,8 +154,16 @@ export function paneReducer(state: PaneState, action: PaneAction): PaneState {
       if (zoom) paneXZooms[otherId] = zoom; else delete paneXZooms[otherId];
       return { ...state, panes: [...linked.panes], paneXZooms };
     }
-    case 'UNLINK_X_PANE': {
-      const panes = unlinkXPane(state.panes, action.payload.paneId);
+    case 'SET_X_LINK_GROUP': {
+      const { paneIds, units, group } = action.payload;
+      const linked = setXLinkGroup(state.panes, units, state.paneXZooms, paneIds, group);
+      if (!linked.ok || (linked.panes === state.panes && linked.paneXZooms === state.paneXZooms)) return state;
+      return { ...state, panes: linked.panes === state.panes ? state.panes : [...linked.panes], paneXZooms: linked.paneXZooms };
+    }
+    case 'UNLINK_X_PANE':
+    case 'UNLINK_X_PANES': {
+      const ids = action.type === 'UNLINK_X_PANE' ? [action.payload.paneId] : action.payload.paneIds;
+      const panes = unlinkXPaneList(state.panes, ids);
       return panes === state.panes ? state : { ...state, panes: [...panes] };
     }
     case 'SET_PANE_ZOOM': {

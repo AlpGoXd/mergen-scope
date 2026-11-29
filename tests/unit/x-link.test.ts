@@ -1,6 +1,6 @@
 import { initialWorkspaceState, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import { describe, expect, it } from 'vitest';
-import { autoLinkByUnit, canLinkX, fittedXBounds, linkMenuRows, linkXPanes, linkedPeers, normalizeXLinks, paneXUnits, unlinkXPane } from '../../src/domain/x-link';
+import { autoLinkByUnit, canLinkX, fittedXBounds, linkGroupLetter, linkXPanes, linkedPeers, normalizeXLinks, paneXUnits, planXLinkSelection, setXLinkGroup, unlinkXPane } from '../../src/domain/x-link';
 import type { LinkPane } from '../../src/domain/x-link';
 import { defaultPaneState, paneReducer } from '../../src/stores/pane-store';
 import type { PaneState } from '../../src/stores/pane-store';
@@ -70,16 +70,6 @@ describe('X link groups', () => {
     expect(canLinkX(angular, angleUnits, 'p1', 'p3')).toEqual({ ok: false, reason: 'Pane 3 shows angle (rad)' });
   });
 
-  it('lists the other panes for the "Link X with" menu, greyed with the reason', () => {
-    const linked = [pane('p1', 'x1'), pane('p2', 'x1'), pane('p3'), pane('p4'), pane('p5')];
-    expect(linkMenuRows(linked, units, 'p1')).toEqual([
-      { paneId: 'p2', label: 'Pane 2', checked: true },
-      { paneId: 'p3', label: 'Pane 3', checked: false, reason: 'Pane 3 shows time (s)' },
-      { paneId: 'p4', label: 'Pane 4', checked: false },
-      { paneId: 'p5', label: 'Pane 5', checked: false, reason: 'Pane 5 has no data yet' },
-    ]);
-  });
-
   it('drops a member whose X unit changed and dissolves groups of one', () => {
     const linked = [pane('p1', 'x1'), pane('p2', 'x1'), pane('p3', 'x1')];
     expect(normalizeXLinks(linked, { p1: 'Hz', p2: 'Hz', p3: 'Hz' })).toBe(linked);
@@ -122,6 +112,64 @@ describe('X link groups', () => {
     expect(groupsOf(migrated.panes)).toEqual(['x1', 'x1', null, 'x1', null]);
     expect(Object.keys(migrated.paneXZooms)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
     expect(autoLinkByUnit(five, units, null).paneXZooms).toEqual({});
+  });
+});
+
+describe('setting a list of X-linked panes', () => {
+  const panes = [pane('p1', 'x1'), pane('p2', 'x1'), pane('p3', 'x1'), pane('p4', 'x3'), pane('p5', 'x3'), pane('p6'), pane('p7')];
+  const hz = { p1: 'Hz', p2: 'Hz', p3: 'Hz', p4: 'Hz', p5: 'Hz', p6: 'Hz', p7: 'Hz' };
+  const a = { left: 5, right: 11 };
+  const c = { left: 10, right: 20 };
+  const zooms = { p1: a, p2: a, p3: a, p4: c, p5: c, p6: { left: 1, right: 2 } };
+
+  it('makes a new group using the first pick’s window and dissolves abandoned singletons', () => {
+    const result = setXLinkGroup(panes, hz, zooms, ['p4', 'p2', 'p6']);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.group).toBe('x2');
+    expect(groupsOf(result.panes)).toEqual(['x1', 'x2', 'x1', 'x2', null, 'x2', null]);
+    expect(result.paneXZooms).toEqual({ p1: a, p2: c, p3: a, p4: c, p5: c, p6: c });
+    expect(groupsOf(panes)).toEqual(['x1', 'x1', 'x1', 'x3', 'x3', null, null]);
+    expect(zooms.p2).toBe(a);
+  });
+
+  it('uses the existing group’s window even when the first pick is unlinked', () => {
+    const result = setXLinkGroup(panes, hz, zooms, ['p6', 'p3', 'p7'], 'x1');
+    if (!result.ok) throw new Error(result.reason);
+    expect(groupsOf(result.panes)).toEqual(['x1', 'x1', 'x1', 'x3', 'x3', 'x1', 'x1']);
+    expect(result.paneXZooms).toEqual({ ...zooms, p6: a, p7: a });
+  });
+
+  it('clears prior zooms when the source pane has no zoom and preserves non-members’ windows', () => {
+    const result = setXLinkGroup(panes, hz, zooms, ['p7', 'p1', 'p6']);
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.paneXZooms).toEqual({ p2: a, p3: a, p4: c, p5: c });
+  });
+
+  it('refuses unknown panes, unknown or mismatched units, duplicate-only picks and mismatched destination groups', () => {
+    expect(setXLinkGroup(panes, hz, zooms, ['p6', 'missing']).ok).toBe(false);
+    expect(setXLinkGroup(panes, { ...hz, p7: null }, zooms, ['p6', 'p7']).ok).toBe(false);
+    expect(setXLinkGroup(panes, { ...hz, p7: 's' }, zooms, ['p6', 'p7']).ok).toBe(false);
+    expect(setXLinkGroup(panes, hz, zooms, ['p6', 'p6']).ok).toBe(false);
+    expect(setXLinkGroup(panes, { ...hz, p6: 's' }, zooms, ['p6'], 'x1').ok).toBe(false);
+    expect(setXLinkGroup(panes, hz, zooms, ['p6'], 'x99').ok).toBe(false);
+  });
+
+  it('describes each action before editing the group', () => {
+    expect(planXLinkSelection(panes, ['p6'], 'Hz')).toEqual({ kind: 'pick', caption: 'Tap another Hz pane to link' });
+    expect(planXLinkSelection(panes, ['p1'], 'Hz')).toMatchObject({ kind: 'unlink', label: 'Unlink this pane from A' });
+    expect(planXLinkSelection(panes, ['p1', 'p2'], 'Hz')).toMatchObject({ kind: 'unlink', label: 'Unlink 2 panes from A' });
+    expect(planXLinkSelection(panes, ['p4', 'p5'], 'Hz')).toMatchObject({ kind: 'unlink', label: 'Unlink group C' });
+    expect(planXLinkSelection(panes, ['p1', 'p6', 'p7'], 'Hz')).toMatchObject({ kind: 'add', label: 'Add 2 panes to A · Hz' });
+    expect(planXLinkSelection(panes, ['p6', 'p7'], 'Hz')).toEqual({ kind: 'link', group: 'x2', label: 'Link 2 panes as B · Hz' });
+    expect(planXLinkSelection(panes, ['p1', 'p4', 'p7'], 'Hz')).toMatchObject({
+      kind: 'link', label: 'Link 3 panes as B · Hz', caption: '2 panes leave their groups',
+    });
+  });
+
+  it('labels persisted group IDs beyond Z and preserves legacy IDs', () => {
+    expect(['x1', 'x26', 'x27', 'x28', 'x52', 'x53', 'saved-group'].map(linkGroupLetter))
+      .toEqual(['A', 'Z', 'AA', 'AB', 'AZ', 'BA', 'saved-group']);
   });
 });
 

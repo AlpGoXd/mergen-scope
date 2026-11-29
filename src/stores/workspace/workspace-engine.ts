@@ -20,22 +20,30 @@ export interface WorkspaceEngine {
   readonly present: WorkspaceState;
   readonly history: TransactionHistory<WorkspaceMemento>;
   readonly gesture: WorkspaceMemento | null;
-  readonly layoutSession: { readonly snapshot: LayoutSession; readonly before: WorkspaceMemento } | null;
+  readonly paneSession: PaneSession | null;
   readonly historyNotice: 'oversized' | 'pruned' | null;
   readonly toastMessage?: string;
-  readonly layoutUndo?: { readonly before: LayoutSession; readonly after: LayoutSession; readonly entry: TransactionHistory<WorkspaceMemento>['past'][number] };
+  readonly paneSessionUndo?: { readonly before: LayoutSession; readonly after: LayoutSession; readonly entry: TransactionHistory<WorkspaceMemento>['past'][number] };
+}
+
+interface PaneSession {
+  readonly kind: 'layout' | 'link-x';
+  readonly snapshot: LayoutSession;
+  readonly before: WorkspaceMemento;
+  readonly selection?: { readonly ids: readonly string[]; readonly anchor: string };
 }
 
 export type WorkspaceEngineAction =
   | { type: 'change'; command: WorkspaceAction; record?: boolean; toastMessage?: string; toastKind?: ToastKind }
   | { type: 'commit-gesture'; toastMessage?: string }
-  | { type: 'begin-layout' | 'finish-layout' | 'cancel-layout' }
+  | { type: 'begin-layout' | 'finish-layout' | 'cancel-layout' | 'finish-link-x' | 'cancel-link-x' | 'finish-pane-session' }
+  | { type: 'begin-link-x'; selection?: PaneSession['selection'] }
   | { type: 'undo-toast'; entry: TransactionHistory<WorkspaceMemento>['past'][number] }
-  | { type: 'undo-layout-toast'; session: NonNullable<WorkspaceEngine['layoutUndo']> }
+  | { type: 'undo-pane-session-toast'; session: NonNullable<WorkspaceEngine['paneSessionUndo']> }
   | { type: 'undo' | 'redo' | 'begin-gesture' | 'cancel-gesture' | 'clear-notice' };
 
 export function initialWorkspaceEngine(): WorkspaceEngine {
-  return { present: initialWorkspaceState(), history: createTransactionHistory<WorkspaceMemento>(), gesture: null, layoutSession: null, historyNotice: null };
+  return { present: initialWorkspaceState(), history: createTransactionHistory<WorkspaceMemento>(), gesture: null, paneSession: null, historyNotice: null };
 }
 
 function recordable(command: WorkspaceAction): boolean {
@@ -73,32 +81,46 @@ function workspaceLoadLimit(state: WorkspaceState, command: WorkspaceAction): Ma
 }
 
 export function workspaceEngineReducer(engine: WorkspaceEngine, action: WorkspaceEngineAction): WorkspaceEngine {
-  if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined, layoutUndo: undefined };
-  if (action.type === 'begin-layout') {
-    if (engine.layoutSession) return engine;
-    const ready = engine.gesture ? workspaceEngineReducer(engine, { type: 'commit-gesture' }) : engine;
+  if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined, paneSessionUndo: undefined };
+  if (action.type === 'begin-layout' || action.type === 'begin-link-x') {
+    const kind = action.type === 'begin-layout' ? 'layout' : 'link-x';
+    if (engine.paneSession?.kind === kind) return engine;
+    const finished = finishPaneSession(engine);
+    const ready = finished.gesture ? workspaceEngineReducer(finished, { type: 'commit-gesture' }) : finished;
     const present = workspaceReducer(ready.present, { slice: 'transaction', actions: [
       { slice: 'markers', action: { type: 'ARM', payload: null } },
       { slice: 'lines', action: { type: 'SET_MODE', payload: null } },
     ] });
-    return { ...ready, present, layoutSession: { snapshot: captureLayoutSession(present), before: captureWorkspace(present) } };
+    const selection = action.type === 'begin-link-x' ? action.selection : undefined;
+    return { ...ready, present, paneSession: { kind, selection, snapshot: captureLayoutSession(present), before: captureWorkspace(present) } };
   }
-  if (action.type === 'finish-layout') return finishLayout(engine);
-  if (action.type === 'cancel-layout') {
-    if (!engine.layoutSession) return engine;
-    const { snapshot } = engine.layoutSession;
-    const present = snapshot.layout === engine.present.layout ? engine.present : workspaceReducer(engine.present, {
-      slice: 'layout', action: { type: 'RESTORE_LAYOUT_SESSION', snapshot },
-    });
-    return { ...engine, present, layoutSession: null };
+  if (action.type === 'finish-pane-session') return finishPaneSession(engine);
+  if (action.type === 'finish-layout' || action.type === 'finish-link-x') {
+    return engine.paneSession?.kind === (action.type === 'finish-layout' ? 'layout' : 'link-x') ? finishPaneSession(engine) : engine;
+  }
+  if (action.type === 'cancel-layout' || action.type === 'cancel-link-x') {
+    const session = engine.paneSession;
+    if (session?.kind !== (action.type === 'cancel-layout' ? 'layout' : 'link-x')) return engine;
+    const present = paneSessionChanged(session, engine.present) ? workspaceReducer(engine.present, {
+      slice: 'layout', action: { type: 'RESTORE_LAYOUT_SESSION', snapshot: session.snapshot },
+    }) : engine.present;
+    return { ...engine, present, paneSession: null };
   }
   if (action.type === 'undo-toast') {
-    if (engine.history.past.at(-1) !== action.entry || engine.gesture || engine.layoutSession) return engine;
+    if (engine.history.past.at(-1) !== action.entry || engine.gesture || engine.paneSession) return engine;
     return workspaceEngineReducer(engine, { type: 'undo' });
   }
-  if (action.type === 'undo-layout-toast') {
+  if (action.type === 'undo-pane-session-toast') {
     const { before, after, entry } = action.session;
-    if (engine.gesture || engine.layoutSession || !engine.history.past.includes(entry)) return engine;
+    if (engine.gesture || !engine.history.past.includes(entry)) return engine;
+    const active = engine.paneSession;
+    if (active) {
+      if (paneSessionChanged(active, engine.present)) return engine;
+      const idle = { ...engine, paneSession: null };
+      const restored = workspaceEngineReducer(idle, action);
+      if (restored === idle) return engine;
+      return { ...restored, paneSession: { ...active, snapshot: captureLayoutSession(restored.present), before: captureWorkspace(restored.present) } };
+    }
     if (engine.history.past.at(-1) === entry) {
       const undone = workspaceEngineReducer(engine, { type: 'undo' });
       const { present } = undone;
@@ -108,15 +130,15 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
         lines: { ...present.lines, refMode: engine.present.lines.refMode, paneViews: before.paneViews },
       } };
     }
-    // A search may edit markers immediately after finishing Layout. Keep those edits when restoring the grid.
+    // A search may edit markers immediately after finishing a pane session. Keep those edits when restoring it.
     const current = captureLayoutSession(engine.present);
     if (current.layout !== after.layout || current.panes !== after.panes || current.refLines !== after.refLines) return engine;
     return workspaceEngineReducer(engine, { type: 'change', command: {
       slice: 'layout', action: { type: 'RESTORE_LAYOUT_SESSION', snapshot: { ...before, selectedRefLineId: current.selectedRefLineId } },
     } });
   }
-  if (engine.layoutSession && (action.type === 'begin-gesture' || action.type === 'undo' || action.type === 'redo')) {
-    return workspaceEngineReducer(finishLayout(engine), action);
+  if (engine.paneSession && (action.type === 'begin-gesture' || action.type === 'undo' || action.type === 'redo')) {
+    return workspaceEngineReducer(finishPaneSession(engine), action);
   }
   if (action.type === 'begin-gesture') return engine.gesture ? engine : { ...engine, gesture: captureWorkspace(engine.present) };
   if (action.type === 'cancel-gesture') return engine.gesture
@@ -130,7 +152,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
       ...engine,
       gesture: null,
       toastMessage: result.outcome === 'noop' ? undefined : action.toastMessage,
-      layoutUndo: undefined,
+      paneSessionUndo: undefined,
       history: result.history,
       historyNotice: result.outcome === 'oversized' ? 'oversized' : result.prunedPast ? 'pruned' : null,
     };
@@ -147,14 +169,14 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
       gesture: null,
       historyNotice: moved.outcome === 'moved-pruned' ? 'pruned' : null,
       toastMessage: undefined,
-      layoutUndo: undefined,
+      paneSessionUndo: undefined,
     };
   }
   if (action.type !== 'change') return engine;
   const { command } = action;
   const armsTool = (command.slice === 'markers' && command.action.type === 'ARM' && command.action.payload !== null)
     || (command.slice === 'lines' && command.action.type === 'SET_MODE' && command.action.payload !== null);
-  if (engine.layoutSession && armsTool) engine = finishLayout(engine);
+  if (engine.paneSession && armsTool) engine = finishPaneSession(engine);
   const reduced = workspaceReducer(engine.present, action.command);
   const slots = Object.fromEntries(allocateColourBlindCreated(
     traceView(reduced.files, reduced.traces).allKnownTraces,
@@ -162,10 +184,13 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   ));
   const next = sameValue(slots, reduced.ui.traceHueSlots) ? reduced : { ...reduced, ui: { ...reduced.ui, traceHueSlots: slots } };
   if (next === engine.present) return engine;
-  if (engine.layoutSession && command.slice === 'layout') return { ...engine, present: next };
+  const editInSession = engine.paneSession?.kind === 'layout' && command.slice === 'layout'
+    || engine.paneSession?.kind === 'link-x' && command.slice === 'panes'
+      && (command.action.type === 'SET_X_LINK_GROUP' || command.action.type === 'UNLINK_X_PANES');
+  if (editInSession) return { ...engine, present: next };
   if (engine.gesture || !(action.record ?? recordable(command))) return { ...engine, present: next };
   // Keep imports and other workspace edits outside the session so Esc cannot roll them back.
-  if (engine.layoutSession) engine = finishLayout(engine);
+  if (engine.paneSession) engine = finishPaneSession(engine);
   const result = recordTransaction(engine.history, captureWorkspace(engine.present), captureWorkspace(next), sameValue);
   // A toast is raised only for the kinds in the toast policy; any other change stays silent.
   let toastMessage = action.toastKind ? action.toastMessage : undefined;
@@ -198,22 +223,28 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     history: result.history,
     gesture: null,
     historyNotice: result.outcome === 'oversized' ? 'oversized' : result.prunedPast ? 'pruned' : null,
-    layoutSession: null,
-    toastMessage: nextToast ?? (engine.layoutUndo ? engine.toastMessage : undefined),
-    layoutUndo: nextToast ? undefined : engine.layoutUndo,
+    paneSession: null,
+    toastMessage: nextToast ?? (engine.paneSessionUndo ? engine.toastMessage : undefined),
+    paneSessionUndo: nextToast ? undefined : engine.paneSessionUndo,
   };
 }
 
-function finishLayout(engine: WorkspaceEngine): WorkspaceEngine {
-  if (!engine.layoutSession) return engine;
-  const { before, snapshot } = engine.layoutSession;
-  if (snapshot.layout === engine.present.layout) return { ...engine, layoutSession: null };
+function paneSessionChanged({ kind, snapshot }: PaneSession, present: WorkspaceState): boolean {
+  if (kind === 'layout') return snapshot.layout !== present.layout;
+  return !sameValue(snapshot.panes.panes, present.panes.panes) || !sameValue(snapshot.panes.paneXZooms, present.panes.paneXZooms);
+}
+
+function finishPaneSession(engine: WorkspaceEngine): WorkspaceEngine {
+  const session = engine.paneSession;
+  if (!session) return engine;
+  const { before, snapshot, kind } = session;
+  if (!paneSessionChanged(session, engine.present)) return { ...engine, paneSession: null };
   const result = recordTransaction(engine.history, before, captureWorkspace(engine.present), sameValue);
   const entry = result.outcome === 'recorded' ? result.history.past.at(-1) : undefined;
   return {
-    ...engine, layoutSession: null, history: result.history,
+    ...engine, paneSession: null, history: result.history,
     historyNotice: result.outcome === 'oversized' ? 'oversized' : result.prunedPast ? 'pruned' : null,
-    toastMessage: result.outcome === 'noop' ? undefined : 'Layout applied',
-    layoutUndo: entry ? { before: snapshot, after: captureLayoutSession(engine.present), entry } : undefined,
+    toastMessage: result.outcome === 'noop' ? undefined : kind === 'layout' ? 'Layout applied' : 'Link groups saved',
+    paneSessionUndo: entry ? { before: snapshot, after: captureLayoutSession(engine.present), entry } : undefined,
   };
 }

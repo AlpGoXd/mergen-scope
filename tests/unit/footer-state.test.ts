@@ -29,6 +29,15 @@ describe('footerSentence', () => {
     expect(footerSentence({ ...none, refMode: 'v' })).toEqual({ text: 'Placing V1 · click the plot · Esc cancels', tone: 'lines' });
     expect(footerSentence({ ...none, refMode: 'v', refLines: [line('V1'), line('V4')], armed: { kind: 'normal' } }).text).toBe('Placing V5 · click the plot · Esc cancels');
   });
+
+  it('describes Link X with and without a selection', () => {
+    expect(footerSentence({ ...none, linkSelection: { count: 0, unit: null } })).toEqual({ tone: 'pane',
+      text: 'Link X · tap the panes to link, as far apart as you like · nothing links until you press the button · press Link X again to finish',
+    });
+    expect(footerSentence({ ...none, linkSelection: { count: 2, unit: 'Hz' } })).toEqual({ tone: 'pane',
+      text: 'Link X · 2 selected (Hz) · the bar on the panes says what Link does · press Link X again to finish · Esc cancels',
+    });
+  });
 });
 
 describe('names and numbers', () => {

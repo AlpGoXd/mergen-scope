@@ -24,6 +24,7 @@ export interface SentenceInput {
   readonly refLines: readonly RefLine[];
   /** Undefined in chart view, including when another tool is armed. */
   readonly layoutSelectionCount?: number;
+  readonly linkSelection?: { readonly count: number; readonly unit: string | null };
 }
 
 /** The name the marker list shows: its role label, else M or DM and its position. */
@@ -33,13 +34,19 @@ export function markerDisplayName(markers: readonly Pick<Marker, 'type' | 'label
 }
 
 /** "Placing DM2 (Δ from M1) · click a trace · Esc cancels", or the idle sentence. Lines win over markers, as in the toolbar. */
-export function footerSentence({ armed, refMode, markers, refLines, layoutSelectionCount }: SentenceInput): FooterSentence {
+export function footerSentence({ armed, refMode, markers, refLines, layoutSelectionCount, linkSelection }: SentenceInput): FooterSentence {
   const cancel = `${shortcutText('escape')} cancels`;
   if (layoutSelectionCount !== undefined) return {
     tone: 'pane',
     text: layoutSelectionCount === 0
       ? `Layout · tap panes to select them · tap a gap to insert · drag a gap to resize · press Layout again to finish · ${cancel}`
       : `${layoutSelectionCount} ${layoutSelectionCount === 1 ? 'pane' : 'panes'} selected · merge, split or swap on the selection · tap a pane again to drop it · ${cancel}`,
+  };
+  if (linkSelection) return {
+    tone: 'pane',
+    text: linkSelection.count > 0
+      ? `Link X · ${linkSelection.count} selected (${linkSelection.unit ?? 'X unit unknown'}) · the bar on the panes says what Link does · press Link X again to finish · ${cancel}`
+      : 'Link X · tap the panes to link, as far apart as you like · nothing links until you press the button · press Link X again to finish',
   };
   if (refMode) return { text: `Placing ${nextLineLabel(refMode, refLines)} · click the plot · ${cancel}`, tone: 'lines' };
   if (!armed) return { text: IDLE_SENTENCE, tone: null };

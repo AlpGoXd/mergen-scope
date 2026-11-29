@@ -42,7 +42,8 @@ const WorkspaceContext = createContext<{
   dispatch: React.Dispatch<WorkspaceAction>;
   history: TransactionHistory<WorkspaceMemento>;
   historyNotice: WorkspaceEngine['historyNotice'];
-  layoutSession: WorkspaceEngine['layoutSession'];
+  layoutSession: WorkspaceEngine['paneSession'];
+  linkSession: WorkspaceEngine['paneSession'];
   historyDispatch: React.Dispatch<WorkspaceEngineAction>;
 } | null>(null);
 
@@ -67,14 +68,14 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
       return;
     }
     const entry = engine.history.past.at(-1);
-    const session = engine.layoutUndo;
+    const session = engine.paneSessionUndo;
     show({
       message: engine.toastMessage,
-      ...(session ? { undo: () => historyDispatch({ type: 'undo-layout-toast', session }) }
+      ...(session ? { undo: () => historyDispatch({ type: 'undo-pane-session-toast', session }) }
         : engine.historyNotice !== 'oversized' && entry ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
     });
     historyDispatch({ type: 'clear-notice' });
-  }, [engine.historyNotice, engine.toastMessage, engine.history, engine.layoutUndo, show]);
+  }, [engine.historyNotice, engine.toastMessage, engine.history, engine.paneSessionUndo, show]);
   const state = engine.present;
   const dispatch = useCallback<React.Dispatch<WorkspaceAction>>(command => historyDispatch({ type: 'change', command }), []);
   const paneLimit = usePaneLimitPreference();
@@ -92,7 +93,8 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
     dispatch,
     history: engine.history,
     historyNotice: engine.historyNotice,
-    layoutSession: engine.layoutSession,
+    layoutSession: engine.paneSession?.kind === 'layout' ? engine.paneSession : null,
+    linkSession: engine.paneSession?.kind === 'link-x' ? engine.paneSession : null,
     historyDispatch,
   }}>
     <UiStoreAdapter state={state.ui} dispatch={uiDispatch}>
@@ -109,7 +111,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
                           <PaneLimitContext.Provider value={paneLimit}>
                             <PaneDispatchContext.Provider value={paneDispatch}>
                               <PaneStateContext.Provider value={state.panes}>
-                                <LayoutModeProvider session={engine.layoutSession?.snapshot ?? null}>{children}</LayoutModeProvider>
+                                <LayoutModeProvider session={engine.paneSession}>{children}</LayoutModeProvider>
                               </PaneStateContext.Provider>
                             </PaneDispatchContext.Provider>
                           </PaneLimitContext.Provider>

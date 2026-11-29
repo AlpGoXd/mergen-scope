@@ -51,8 +51,10 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
   const { armed, markers } = useMarkerState();
   const { refMode, refLines } = useRefLineState();
   const { allTraces } = useTraceState();
-  const layoutArmed = !!useOptionalAggregateWorkspace()?.layoutSession;
-  const { selection } = useLayoutModeView();
+  const workspace = useOptionalAggregateWorkspace();
+  const layoutArmed = !!workspace?.layoutSession;
+  const linkArmed = !!workspace?.linkSession;
+  const { selection, linkIds, linkUnit } = useLayoutModeView();
   // 'help-keys' is Help scrolled to Keyboard (App settings › Keyboard shortcuts).
   const [sheet, setSheet] = useState<'help' | 'help-keys' | 'settings' | 'about' | null>(null);
   const [localOnly, setLocalOnly] = useState<HTMLElement | null>(null);
@@ -87,8 +89,9 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
   const activeTraceName = (activePaneId ? paneActiveTraceMap[activePaneId] : null) ?? selectedTraceName ?? Object.entries(tracePaneMap).find(([, ids]) => ids.includes(activePaneId ?? ''))?.[0] ?? null;
   const activeTrace = activeTraceName ? allTraces.find(t => t.name === activeTraceName) : undefined;
   const traceLabel = activeTraceName ? (activeTrace?.dn ?? activeTraceName) : 'none';
-  const sentence = hasFile || layoutArmed ? footerSentence({ armed, refMode, markers, refLines,
+  const sentence = hasFile || layoutArmed || linkArmed ? footerSentence({ armed, refMode, markers, refLines,
     ...(layoutArmed ? { layoutSelectionCount: selection.length } : {}),
+    ...(linkArmed ? { linkSelection: { count: linkIds.length, unit: linkUnit } } : {}),
   }) : { text: 'No file open', tone: null };
   const mode = targetPane?.renderMode;
   const paneKind = mode === 'polar' || mode === 'table' ? mode : mode === 'smith' || mode === 'smith-inverted' ? 'smith' : 'chart';

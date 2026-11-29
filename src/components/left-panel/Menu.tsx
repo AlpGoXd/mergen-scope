@@ -6,6 +6,7 @@ import { CheckIcon } from '../shared/Icons';
 export interface MenuItem {
   /** Stable identity when labels can repeat or change. */
   id?: string;
+  testId?: string;
   label: string;
   /** Small muted text after the label (e.g. "(2 traces)") or under it when `noteBelow`. */
   note?: string;
@@ -47,6 +48,7 @@ export function Menu({ title, entries, checklist, footer, style, label }: MenuPr
           <button
             key={e.id ?? e.label}
             type="button"
+            data-testid={e.testId}
             style={e.command && checklist ? { display: 'flex' } : undefined}
             role={checklist && !e.command ? 'menuitemcheckbox' : 'menuitem'}
             aria-checked={checklist && !e.command ? Boolean(e.checked) : undefined}
