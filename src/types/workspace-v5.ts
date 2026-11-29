@@ -1,4 +1,5 @@
 import type { PaneSettings, PaneRenderMode } from './pane';
+import type { PaneGrid } from './pane-grid';
 import type { Marker } from './marker';
 import type { RefLine } from './ref-line';
 import type { WorkspaceSnapshot, WorkspaceFileRecord } from './workspace';
@@ -58,7 +59,12 @@ export interface WorkspaceSnapshotV5 extends Omit<WorkspaceSnapshot, 'version' |
     readonly rippleResults: Readonly<Record<string, RippleResult | null>>;
     readonly rangeStatsResults: Readonly<Record<string, RangeStats | null>>;
   };
-  readonly layout: { readonly preset: 'rows' | 'columns' | 'grid' | 'one-side'; readonly paneOrder: readonly string[]; readonly sizes: Readonly<Record<string, number>> };
+  readonly layout: {
+    readonly preset: 'rows' | 'columns' | 'grid' | 'one-side';
+    readonly paneOrder: readonly string[];
+    readonly sizes: Readonly<Record<string, number>>;
+    readonly grid?: PaneGrid;
+  };
   readonly ui: WorkspaceSessionUiV5;
   readonly markers: readonly Marker[];
   readonly refLines: readonly RefLine[];

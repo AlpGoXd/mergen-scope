@@ -11,13 +11,13 @@ import { defaultPaneState, paneReducer } from '../../src/stores/pane-store';
 import { initialWorkspaceState, snapshotFromWorkspace, traceView, useAggregateWorkspace, workspaceFromSnapshot, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import { migrateWorkspaceV5 } from '../../src/domain/workspace-migrate-v5';
 
-it('round trips saved layout sizes and defaults old layouts', () => {
+it('round trips the active grid projection and defaults old layouts', () => {
   const state = initialWorkspaceState();
   const sizes = { 'rows:0': 0.6, 'columns:0': 0.4 };
   const snapshot = snapshotFromWorkspace({ ...state, layout: { ...state.layout, sizes } });
-  expect(snapshot?.layout.sizes).toEqual(sizes);
-  expect(migrateWorkspaceV5(snapshot)?.layout.sizes).toEqual(sizes);
-  expect(snapshotFromWorkspace(state)?.layout).toMatchObject({ preset: 'rows', sizes: {} });
+  expect(snapshot?.layout).toMatchObject({ preset: 'rows', sizes: { 'rows:0': 1, 'columns:0': 0.4 }, grid: { cols: 1, rows: 1 } });
+  expect(migrateWorkspaceV5(snapshot)?.layout).toEqual(snapshot?.layout);
+  expect(snapshotFromWorkspace(state)?.layout).toEqual({ preset: 'rows', sizes: { 'rows:0': 1 }, paneOrder: ['pane-1'], grid: snapshot?.layout.grid });
 });
 
 it('new panes copy outside choice but reset the Smith range', () => {

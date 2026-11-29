@@ -1,6 +1,9 @@
 ﻿import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from './dataset-builders';
 import { adaptDisplayTraceToLegacyTrace, adaptDisplayTracesToLegacyTraces } from './display-trace-adapter';
 import { autoLinkByUnit, paneXUnits } from './x-link';
+import { fromLegacyPreset, MAX_GRID_PANES, normaliseGrid, paneCount } from './pane-grid';
+import { fallbackPreset } from './pane-layout';
+import type { PaneGrid } from '../types/pane-grid';
 import type { RawFileRecord } from '../types/file';
 import { migrateWorkspaceSnapshot } from './workspace-migrate-v4';
 import { DEFAULT_CHART_AXES, DEFAULT_POLAR_SETTINGS, defaultPaneSettings } from '../types/pane';
@@ -611,7 +614,7 @@ function validCurrent(body: Record<string, unknown>): boolean {
       || !object(body.yZoomState)
       || !object(body.analysisResults)
   ) return false;
-  if (body.panes.length < 1 || body.panes.length > 8) return false;
+  if (body.panes.length < 1 || body.panes.length > MAX_GRID_PANES) return false;
   if (
     (body.analyses !== undefined && !validAnalyses(body.analyses, body.derivedTraces))
       || (body.droppedViews !== undefined
@@ -885,6 +888,15 @@ export function linkLegacyPanes(snapshot: WorkspaceSnapshotV5): WorkspaceSnapsho
   return { ...snapshot, panes: linked.panes, xZoomState: { zoomAll: false, sharedZoom: null, paneXZooms: linked.paneXZooms } };
 }
 
+/** Keep saved geometry only when every merge is valid and there is one pane per saved ID. */
+export function workspaceLayoutGrid(layout: WorkspaceSnapshotV5['layout'], count: number): PaneGrid {
+  const fallback = fromLegacyPreset(layout.preset, count, layout.sizes);
+  const normalised = normaliseGrid(layout.grid, fallback);
+  return normalised.validDimensions && !normalised.repairedMerges && paneCount(normalised.grid) === count
+    ? normalised.grid
+    : fallback;
+}
+
 /** Validate the package before using the permissive legacy normalizer. */
 export function migrateWorkspaceV5(raw: unknown): WorkspaceSnapshotV5 | null {
   const snapshot = migrateWorkspaceV5Body(raw);
@@ -892,7 +904,9 @@ export function migrateWorkspaceV5(raw: unknown): WorkspaceSnapshotV5 | null {
   const files = snapshot.files.map(file => file.wizardConfig?.delimiter === 'tinySA'
     ? { ...file, wizardConfig: { ...file.wizardConfig, delimiter: ',', valueDelimiter: ' ' as const, breakSweepGaps: file.wizardConfig.xCol === 0 } }
     : file);
-  return linkLegacyPanes({ ...snapshot, files });
+  const { preset, paneOrder, sizes } = snapshot.layout;
+  const grid = workspaceLayoutGrid(snapshot.layout, snapshot.panes.length);
+  return linkLegacyPanes({ ...snapshot, files, layout: { preset, paneOrder, sizes, grid } });
 }
 
 function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
@@ -910,7 +924,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
   if (!Array.isArray(body.files) && !Array.isArray(body.datasets)) return null;
   if (body.files !== undefined && (!Array.isArray(body.files) || body.files.some(file => !object(file) || !Array.isArray(file.traces)))) return null;
   if (body.datasets !== undefined && !Array.isArray(body.datasets)) return null;
-  if (body.panes !== undefined && (!Array.isArray(body.panes) || body.panes.length < 1 || body.panes.length > 8 || body.panes.some(p => !object(p) || typeof p.id !== 'string' || !p.id))) return null;
+  if (body.panes !== undefined && (!Array.isArray(body.panes) || body.panes.length < 1 || body.panes.length > MAX_GRID_PANES || body.panes.some(p => !object(p) || typeof p.id !== 'string' || !p.id))) return null;
   if (body.traceAssignments !== undefined && !object(body.traceAssignments)) return null;
   const traceListOrder = body.traceListOrder;
   if (traceListOrder !== undefined && (!strings(traceListOrder) || new Set(traceListOrder).size !== traceListOrder.length)) return null;
@@ -920,10 +934,12 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
     const oldPaneIds = new Set(Array.isArray(body.panes) ? body.panes.flatMap(pane => object(pane) && typeof pane.id === 'string' ? [pane.id] : []) : []);
     const sizeEntries = object(rawLayout.sizes) ? Object.entries(rawLayout.sizes) : [];
     const legacySizes = sizeEntries.length > 0 && sizeEntries.every(([key, value]) => oldPaneIds.has(key) && finite(value) && value > 0);
+    const preset = rawLayout.preset === 'columns' || rawLayout.preset === 'grid' || rawLayout.preset === 'one-side'
+      ? rawLayout.preset : 'rows';
     const layout = !object(rawLayout.sizes) || sizeEntries.length === 0 || legacySizes
       ? {
         ...rawLayout,
-        preset: 'rows',
+        preset: legacySizes ? 'rows' : fallbackPreset(preset, oldPaneIds.size, MAX_GRID_PANES),
         paneOrder: Array.isArray(rawLayout.paneOrder)
           ? rawLayout.paneOrder
           : Array.isArray(body.panes) ? body.panes.flatMap(pane => object(pane) && typeof pane.id === 'string' ? [pane.id] : []) : [],

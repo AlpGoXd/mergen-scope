@@ -23,7 +23,7 @@ export interface WorkspaceState {
   lines: RefLineState;
   analysis: AnalysisState;
   ui: UiState;
-  layout: WorkspaceSnapshotV5['layout'];
+  layout: WorkspaceSnapshotV5['layout'] & { readonly gridLegacyFingerprint?: string };
   revision: number;
 }
 

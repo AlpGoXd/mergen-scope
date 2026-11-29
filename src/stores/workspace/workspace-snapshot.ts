@@ -2,7 +2,8 @@ import type { FileState } from '../file-store';
 import type { TraceState } from '../trace-store';
 import { analysisReducer } from '../analysis-store';
 import { allocateColourBlindCreated } from '../../domain/trace-colors';
-import { migrateWorkspaceV5 } from '../../domain/workspace-migrate-v5';
+import { migrateWorkspaceV5, workspaceLayoutGrid } from '../../domain/workspace-migrate-v5';
+import { fromLegacyPreset, toLegacyPreset } from '../../domain/pane-grid';
 import { canPlaceMembership } from '../../domain/pane-placement';
 import type { PlacementTrace } from '../../domain/pane-placement';
 import type { WorkspaceSnapshotV5 } from '../../types/workspace-v5';
@@ -11,11 +12,17 @@ import { fallbackPreset } from '../../domain/pane-layout';
 import type { WorkspaceState } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
 
+function legacyFingerprint({ preset, sizes, paneOrder }: WorkspaceSnapshotV5['layout'], count: number): string {
+  const orderedSizes = Object.keys(sizes).sort().map(key => [key, sizes[key]]);
+  return JSON.stringify([preset, orderedSizes, count, paneOrder]);
+}
+
 /** Build a portable v5 snapshot from the actual live slices, never a history memento. */
 export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV5 | null {
   const { files, traces, panes, markers, lines, analysis, ui } = state;
   const paneIds = panes.panes.map(p => p.id);
-  const layout = { ...state.layout, paneOrder: paneIds, sizes: state.layout.sizes };
+  const { preset, sizes, grid: loadedGrid, gridLegacyFingerprint } = state.layout;
+  const layout = { preset, paneOrder: paneIds, sizes };
   const body = {
     version: 4,
     files: files.files.map(file => ({
@@ -57,10 +64,15 @@ export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV
   };
   const snapshot = migrateWorkspaceV5(body);
   if (!snapshot) return null;
+  const grid = loadedGrid && gridLegacyFingerprint === legacyFingerprint(layout, paneIds.length)
+    ? loadedGrid
+    : fromLegacyPreset(preset, paneIds.length, sizes);
   // Legacy migration fills missing selections; live state can explicitly select none.
   const paneActiveTraceMap = { ...snapshot.paneActiveTraceMap };
   for (const paneId of paneIds) if (panes.paneActiveTraceMap[paneId] === null) paneActiveTraceMap[paneId] = null;
-  return { ...snapshot, paneActiveTraceMap };
+  // Keep the sizes saved for other presets (the preset menu still remembers them until the grid replaces it).
+  const legacy = toLegacyPreset(grid);
+  return { ...snapshot, paneActiveTraceMap, layout: { preset: legacy.preset, sizes: { ...sizes, ...legacy.sizes }, paneOrder: paneIds, grid } };
 }
 
 /** Build a complete candidate first. Invalid memberships refuse restore without mutation. */
@@ -112,6 +124,12 @@ export function workspaceFromSnapshot(
         || Object.values(safeAssignments).some(ids => ids.includes(pane.id))
         || (pane.typed === undefined && pane.renderMode !== 'cartesian'),
     }));
+  const layout = {
+    preset: fallbackPreset(snapshot.layout.preset, orderedPanes.length, limit),
+    paneOrder: orderedPanes.map(pane => pane.id),
+    sizes: snapshot.layout.sizes,
+    grid: workspaceLayoutGrid(snapshot.layout, snapshot.panes.length),
+  };
   return {
     ...current,
     files: fileState,
@@ -148,6 +166,6 @@ export function workspaceFromSnapshot(
       paneAssignmentWarning: null,
       activeWizard: null,
     },
-    layout: { ...snapshot.layout, preset: fallbackPreset(snapshot.layout.preset, orderedPanes.length, limit) },
+    layout: { ...layout, gridLegacyFingerprint: legacyFingerprint(layout, orderedPanes.length) },
   };
 }
