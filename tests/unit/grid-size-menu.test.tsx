@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { GridSizeMenu } from '../../src/components/chart/GridSizeMenu';
 import { StoreRoot } from '../../src/stores/StoreRoot';
 import { useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
@@ -72,4 +72,41 @@ it('confirms a shrink even if every trace can move and keeps data on cancel', as
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Resize grid', exact: true })); });
   expect(workspace().state.panes.tracePaneMap[trace.name]).toEqual(['pane-1']);
   expect(workspace().history.past).toHaveLength(count + 1);
+});
+
+it('hatches cells by tier from the measured chart area and keeps every cell selectable', () => {
+  let report: (width: number, height: number) => void = () => undefined;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) {
+      report = (width, height) => callback([{ contentRect: { width, height } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    observe() { return undefined; }
+    disconnect() { return undefined; }
+  });
+  const scroll = document.createElement('div');
+  scroll.className = 'pane-layout-scroll';
+  document.body.append(scroll);
+  try {
+    renderPicker();
+    fireEvent.click(screen.getByRole('button', { name: 'Grid: 1 × 1' }));
+    act(() => report(1000, 800));
+    const dialog = screen.getByRole('dialog', { name: 'Grid size' });
+    const cell = (cols: number, rows: number) => within(dialog).getByTestId(`grid-size-cell-${cols}-${rows}`);
+    expect(cell(2, 2)).not.toHaveClass('is-small');
+    expect(cell(2, 2)).not.toHaveClass('is-too-small');
+    expect(cell(4, 4)).toHaveClass('is-small');
+    expect(cell(4, 4)).not.toHaveClass('is-too-small');
+    act(() => report(500, 800));
+    expect(cell(4, 4)).toHaveClass('is-too-small');
+    expect(cell(1, 4)).not.toHaveClass('is-too-small');
+    fireEvent.pointerEnter(cell(4, 4));
+    expect(within(dialog).getByTestId('grid-size-caption')).toHaveTextContent('Screen too small: the chart area will scroll');
+    expect(cell(4, 4)).not.toHaveAttribute('aria-disabled');
+    act(() => report(1000, 800));
+    fireEvent.pointerEnter(cell(4, 4));
+    expect(within(dialog).getByTestId('grid-size-caption')).toHaveTextContent('Panes will be small (about 244 × 194 px)');
+  } finally {
+    scroll.remove();
+    vi.unstubAllGlobals();
+  }
 });

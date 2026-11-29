@@ -134,3 +134,38 @@ test('arming either tool leaves the Pane zone and Analysis chip in place', async
     await page.getByTestId(id).click();
   }
 });
+
+test('layout motion runs normally and stops entirely under reduced motion', async ({ page }) => {
+  const durations = () => page.evaluate(() => {
+    const read = (selector: string, pseudo?: string) => Array.from(document.querySelectorAll(selector))
+      .map(element => getComputedStyle(element, pseudo ?? null).transitionDuration + '|' + getComputedStyle(element, pseudo ?? null).animationName);
+    return {
+      cells: read('.pane-layout-cell'),
+      controls: read('.layout-pane-control'),
+      bar: read('.layout-selection-bar'),
+      grips: read('.layout-divider', '::after'),
+      animations: document.querySelectorAll('.pane-layout-grid').length
+        ? Array.from(document.querySelectorAll('.pane-layout-grid')).flatMap(grid => grid.getAnimations({ subtree: true })).length : 0,
+    };
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await setGrid(page, 2, 2);
+  await page.getByTestId('layout-mode-button').click();
+  await overlay(page, 1).click();
+  const normal = await durations();
+  expect(normal.controls.every(item => item.startsWith('0.12s'))).toBe(true);
+  expect(normal.grips.every(item => item.startsWith('0.12s'))).toBe(true);
+  await page.getByTestId('layout-mode-button').click();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByTestId('layout-mode-button').click();
+  await overlay(page, 1).click();
+  await overlay(page, 2).click();
+  await page.getByTestId('layout-merge').click();
+  const reduced = await durations();
+  expect(reduced.cells.length).toBeGreaterThan(0);
+  for (const group of [reduced.cells, reduced.controls, reduced.bar, reduced.grips]) {
+    for (const item of group) expect(item).toMatch(/^0s\|none$/);
+  }
+  expect(reduced.animations).toBe(0);
+});

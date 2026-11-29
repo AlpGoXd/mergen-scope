@@ -9,6 +9,7 @@ import type { GridRect, PaneGrid } from '../../types/pane-grid';
 import { describeXUnit, linkedPeers } from '../../domain/x-link';
 import { paneName } from '../../domain/line-view';
 import { useGridEdit } from '../../hooks/use-grid-edit';
+import { usePaneFlip } from '../../hooks/use-pane-flip';
 import { VisibleRefLinesProvider } from '../../stores/ref-line-store';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useLayoutModeView } from '../../stores/layout-mode-store';
@@ -74,6 +75,8 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const regionRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const gridKey = useMemo(() => JSON.stringify(saved), [saved]);
+  const refreshFlip = usePaneFlip(gridRef, `${gridKey}|${paneIds.join(',')}`, `${focusId ?? ''}|${live ? 'live' : ''}`);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -81,6 +84,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
     const region = regionRef.current;
     if (!element || !region || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(entries => {
+      refreshFlip();
       for (const { target, contentRect: { width, height } } of entries) {
         if (target === element) setBox({ width, height });
         else setViewport({ width: Math.max(0, width - 4), height: Math.max(0, height - 4) });
@@ -89,7 +93,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
     observer.observe(element);
     observer.observe(region);
     return () => observer.disconnect();
-  }, []);
+  }, [refreshFlip]);
   useEffect(() => {
     focusLinkOverlay(gridRef.current, linkSession?.selection?.anchor ?? null);
   }, [linkSession]);
@@ -170,7 +174,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
         else hint = picked ? '✓ Selected · tap to drop' : 'Tap to select';
       }
       const overlay = linkArmed ? 'link-x-pane' : 'layout-pane';
-      return <div key={id} hidden={!!focusId && focusId !== id}
+      return <div key={id} hidden={!!focusId && focusId !== id} data-pane-id={id}
         className={`pane-layout-cell${dragged && !touches ? ' is-dimmed' : ''}${mismatch ? ' is-link-mismatch' : ''}`}
         style={paneStyle(focusId === id ? focusedRect : rect)}>
         <PaneContent id={id} hideXTicks={focusId !== id && hidden[index] === true} editing={layoutArmed || linkArmed} />

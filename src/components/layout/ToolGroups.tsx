@@ -162,7 +162,7 @@ export function ToolGroups() {
         <Btn small className="zone-tool" variant="armed" tone="pane" active={layoutArmed} aria-pressed={layoutArmed}
           title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}
           data-testid="layout-mode-button" onClick={toggleLayout}>
-          <EditLayoutIcon size={14} />Edit layout
+          <EditLayoutIcon grid={aggregate.state.layout.grid} />Edit layout
         </Btn>
         <GridSizeMenu />
         <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}
