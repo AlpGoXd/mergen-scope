@@ -21,7 +21,8 @@ function renderPicker() {
 
 it('moves focus by row and column, applies once, and undoes from the toast', () => {
   const workspace = renderPicker();
-  const button = screen.getByRole('button', { name: 'Grid size, 1 × 1' });
+  const button = screen.getByRole('button', { name: 'Grid: 1 × 1' });
+  expect(button).toHaveAttribute('title', 'Grid size');
   fireEvent.click(button);
   const dialog = screen.getByRole('dialog', { name: 'Grid size' });
   const first = within(dialog).getByRole('button', { name: '1 column by 1 row' });
@@ -57,7 +58,7 @@ it('confirms a shrink even if every trace can move and keeps data on cancel', as
   } } }));
   act(() => workspace().dispatch({ slice: 'panes', action: { type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: 'pane-2', allTraces: [trace] } } }));
   const choose = () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Grid size, 1 × 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Grid: 1 × 2' }));
     fireEvent.click(screen.getByRole('button', { name: '1 column by 1 row' }));
   };
 

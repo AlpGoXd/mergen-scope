@@ -105,6 +105,6 @@ it('clears a pane whose neighbours cannot cover it and reports what happened', (
   });
   expect(engine.present.layout).toEqual(present.layout);
   expect(engine.present.panes.tracePaneMap.example).toEqual([previous]);
-  expect(engine.toastMessage).toBe('Pane 3 was cleared, not closed: no neighbour fits its space. Use Layout to merge or delete it.');
+  expect(engine.toastMessage).toBe('Pane 3 was cleared, not closed: no neighbour fits its space. Use Edit layout to merge or delete it.');
   expect(engine.history.past).toHaveLength(1);
 });

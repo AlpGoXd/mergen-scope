@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { equalWeights, gridAboveLimit, gridGrowthBlocked, gridLimitMessage, gridTrackMinimums, minimumTrackExtent, paneCount, resizeGrid } from '../../domain/pane-grid';
+import { gridAboveLimit, gridGrowthBlocked, gridLimitMessage, gridTrackMinimums, minimumTrackExtent, paneCount, resizeGrid } from '../../domain/pane-grid';
 import { paneName } from '../../domain/line-view';
 import { useGridEdit } from '../../hooks/use-grid-edit';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
@@ -83,12 +83,12 @@ export function GridSizeMenu() {
     const pane = state.panes.panes[index];
     return pane ? [paneName(state.panes.panes, pane.id)] : [];
   }) ?? [];
-  return <><Btn small className="zone-tool grid-size-button" aria-label={`Grid size, ${sizeLabel(grid)}`} aria-haspopup="dialog" aria-expanded={!!anchor}
+  return <><Btn small className="zone-tool grid-size-button" title="Grid size" aria-haspopup="dialog" aria-expanded={!!anchor}
     data-testid="grid-size-button"
     onClick={event => {
       if (anchor) close();
       else { setFocus(initial); setAnchor(event.currentTarget); }
-    }}>{sizeLabel(grid)} <CaretDownIcon /></Btn>
+    }}>Grid: <span>{sizeLabel(grid)}</span><CaretDownIcon /></Btn>
     {anchor && <PopoverAt label="Grid size" at={anchor} onClose={close}>
       <div className="grid-size-menu" role="dialog" aria-label="Grid size" data-testid="grid-size-menu">
         <div className="grid-size-matrix" role="group" aria-label="Columns by rows"
@@ -110,11 +110,6 @@ export function GridSizeMenu() {
           {selected?.scrolls ? ' · Screen too small: the chart area will scroll' : ''}
         </div>
         {gridAboveLimit(grid, maxGrid) && <div className="t-caption">Raise the limit in Settings › Experimental to grow this grid.</div>}
-        <Btn small data-testid="grid-size-equal" onClick={() => {
-          const { colWeights, rowWeights } = equalWeights(grid);
-          close();
-          void edit({ type: 'SET_GRID_WEIGHTS', colWeights, rowWeights }, sizeLabel(grid));
-        }}>Equal sizes</Btn>
       </div>
     </PopoverAt>}</>;
 }

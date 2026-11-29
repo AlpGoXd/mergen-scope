@@ -7,9 +7,10 @@ import { xLinkGroupColours } from '../../src/domain/x-link-colours';
 
 // Normalize line endings: a Windows checkout (core.autocrlf) has CRLF, and the parsing below splits on '\n'.
 const css = readFileSync(new URL('../../src/appearance-colours.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const baseCss = readFileSync(new URL('../../src/index.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const spec = readFileSync(new URL('../../docs/design/colour-values.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-function tokens(rule: string): Record<string, string> {
-  const bodies = Array.from(css.matchAll(/^([^\n]+) \{([^}]+)\}/gm))
+function tokens(rule: string, stylesheet = css): Record<string, string> {
+  const bodies = Array.from(stylesheet.matchAll(/^([^\n]+) \{([^}]+)\}/gm))
     .filter(match => match[1] === rule);
   if (!bodies.length) throw new Error(`Missing CSS rule ${rule}`);
   return Object.fromEntries(bodies.flatMap(rule => Array.from((rule[2] ?? '').matchAll(/(--[\w-]+):\s*([^;]+);/g), match => [match[1], match[2]])));
@@ -81,6 +82,20 @@ describe.each(['light', 'dark'] as const)('%s appearance', theme => {
         expect(computedToken('--on-ink', palette)).toBe(computedToken('--bg', palette));
       }
     });
+  });
+});
+
+describe.each(['light', 'dark'] as const)('%s Edit layout hints', theme => {
+  it.each(['normal', 'high'] as const)('keep at least 4.5:1 contrast on the pane strip in %s contrast', contrast => {
+    const themeClass = theme === 'dark' ? '.theme-dark' : '';
+    const palette = {
+      ...tokens(':root, .export-tokens', baseCss),
+      ...(themeClass ? tokens(themeClass, baseCss) : {}),
+      ...(contrast === 'high' ? tokens(`:root${themeClass}[data-contrast="high"] .app-root`) : {}),
+    };
+    const ink = luminance(tuple(computedToken('--pane-ink', palette)));
+    const fill = luminance(tuple(computedToken('--pane-fill', palette)));
+    expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

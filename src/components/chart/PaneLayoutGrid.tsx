@@ -113,6 +113,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const insert = (axis: GridAxis, after: number) => void edit({ type: 'INSERT_TRACK', axis, after, maxGrid });
   const columnReason = gridGrowthBlocked(saved, saved.cols + 1, saved.rows, maxGrid) ? gridLimitMessage(maxGrid) : undefined;
   const rowReason = gridGrowthBlocked(saved, saved.cols, saved.rows + 1, maxGrid) ? gridLimitMessage(maxGrid) : undefined;
+  const bothReason = columnReason ?? rowReason;
   const commit = (next: PaneGrid) => {
     setLive(null);
     void edit({ type: 'SET_GRID_WEIGHTS', colWeights: next.colWeights, rowWeights: next.rowWeights });
@@ -221,6 +222,9 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
       <button type="button" className="layout-edge-slot layout-edge-row" data-testid="layout-add-row"
         aria-label="Add row at bottom" aria-disabled={!!rowReason} title={rowReason ?? 'Add row at bottom'}
         onClick={rowReason ? undefined : () => insert('row', saved.rows - 1)}>+</button>
+      <button type="button" className="layout-edge-slot layout-edge-column layout-edge-row" data-testid="layout-add-both"
+        aria-label="Add a column and a row" aria-disabled={!!bothReason} title={bothReason ?? 'Add a column and a row'}
+        onClick={bothReason ? undefined : () => void edit({ type: 'SET_GRID_SIZE', cols: saved.cols + 1, rows: saved.rows + 1, maxGrid })}>+</button>
       {bounds && !candidate && <LayoutSelectionBar scroll={scrollRef} style={paneStyle(bounds.rect)} grid={saved} rect={bounds.rect}
         ids={selected} indices={indices} joining={bounds.joining.length} hasMerge={bounds.merged} maxGrid={maxGrid}
         growColumnReason={columnReason} growRowReason={rowReason} onEdit={action => void edit(action)} onClear={() => setSelection([])} />}

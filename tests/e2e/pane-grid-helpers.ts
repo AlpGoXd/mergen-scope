@@ -17,7 +17,7 @@ async function chooseGridSize(page: Page, cols: number, rows: number): Promise<v
 /** Append one empty pane using the same track and span as the app's automatic placement. */
 export async function addPane(page: Page): Promise<void> {
   const size = page.getByTestId('grid-size-button');
-  const [cols, rows] = (await size.innerText()).trim().split(' × ').map(Number);
+  const [, cols, rows] = ((await size.innerText()).match(/Grid:\s*(\d+)\s*×\s*(\d+)/) ?? []).map(Number);
   if (!cols || !rows) throw new Error('Could not read the current grid size');
   const headers = page.locator('[data-testid^="chart-pane-header-"]');
   const count = await headers.count();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
-import { boundaryPercentages, evenPair, moveBoundary } from '../../domain/pane-grid';
+import { boundaryPercentages, equalWeights, evenPair, moveBoundary } from '../../domain/pane-grid';
 import type { GapSegment } from '../../domain/pane-grid';
 import type { PaneGrid } from '../../types/pane-grid';
 import { PopoverAt } from '../shared/Controls';
@@ -123,6 +123,10 @@ export function LayoutDivider({ segment, saved, grid, original, pixels, minima, 
         Insert {axis} here
       </button>
       <button type="button" role="menuitem" data-testid="layout-gap-even" onClick={reset}>Even out</button>
+      <button type="button" role="menuitem" data-testid="layout-gap-equal-all" onClick={() => {
+        returnFocus();
+        onCommit(equalWeights(saved));
+      }}>Equal sizes</button>
     </div>
   </PopoverAt>}</>;
 }
