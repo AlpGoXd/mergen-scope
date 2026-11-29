@@ -211,7 +211,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   if (command.slice === 'remove-pane') {
     const index = engine.present.panes.panes.findIndex(pane => pane.id === command.targetPaneId);
     if (closePane(engine.present.layout.grid, index).outcome === 'cleared') {
-      toastMessage = `Pane ${index + 1} was cleared, not closed: no neighbour fits its space. Use Layout to merge or delete it.`;
+      toastMessage = `Pane ${index + 1} was cleared, not closed: no neighbour fits its space. Use Edit layout to merge or delete it.`;
     }
   }
   const maxGrid = workspaceLoadLimit(engine.present, command);

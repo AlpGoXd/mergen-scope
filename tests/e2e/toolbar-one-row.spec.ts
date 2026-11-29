@@ -196,13 +196,13 @@ test('every control in an open zone shares one shape; only the split button (its
     };
   });
   const idle = await read();
-  expect(idle.tools.length).toBe(13);
+  expect(idle.tools.length).toBe(14); // Markers 2 + Search 5 + Lines 2 + Pane 5 (Edit layout, Grid, Focus, Fit all, Link X)
   for (const tool of idle.tools) {
     expect(tool, tool.name).toMatchObject({ height: idle.small, radius: idle.radius, width: '1px', size: '13px', line: '18px', sizing: 'border-box' });
     expect(tool.style, tool.name).toBe('solid');
     expect(tool.padding, tool.name).toBe(tool.split ? '0px' : '0px 7px');
   }
-  // Plain buttons, the select's field, the Layout button, Dir and the split button all have the same flat white fill.
+  // Plain buttons, the select's field, the Edit layout button, Dir and the split button all have the same flat white fill.
   const fills = new Set(idle.tools.map(tool => tool.bg));
   expect(fills.size).toBe(1);
 
@@ -229,7 +229,9 @@ test('every control in an open zone shares one shape; only the split button (its
     const mid = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); const box = range.getBoundingClientRect(); return [box.top + box.height / 2, box.bottom]; };
     const chip = zone.querySelector('.tool-zone__chip')!, first = zone.querySelector('.tool-zone__tools .zone-tool')!;
     const label = first.querySelector('.tool-zone__field-label') ?? first.querySelector('.split-btn__main') ?? first;
-    return { chip: mid(chip.querySelector('.tool-zone__label > span')!.firstChild!), tool: mid(label.firstChild!), size: getComputedStyle(chip).fontSize === getComputedStyle(label).fontSize };
+    // Measure the first text, not a leading icon (Edit layout starts with one).
+    const firstText = (el: Element): Node => { const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: node => node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP }); return walker.nextNode() ?? el; };
+    return { chip: mid(chip.querySelector('.tool-zone__label > span')!.firstChild!), tool: mid(firstText(label)), size: getComputedStyle(chip).fontSize === getComputedStyle(label).fontSize };
   }));
   for (const zone of alignment) expect(zone).toEqual({ chip: zone.tool, tool: zone.chip, size: true });
 });

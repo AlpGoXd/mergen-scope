@@ -62,6 +62,49 @@ test('inserts from a gap and dashed edge, and grid size in chart view can be und
   await expect(page.getByTestId('grid-size-button')).toContainText('3 × 2');
 });
 
+test('Equal sizes from a gap resets every column and row', async ({ page }) => {
+  await setGrid(page, 3, 3);
+  await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
+  const firstColumn = page.getByTestId('layout-gap-column-0-0');
+  const secondColumn = page.getByTestId('layout-gap-column-1-0');
+  const firstRow = page.getByTestId('layout-gap-row-0-0');
+  const secondRow = page.getByTestId('layout-gap-row-1-0');
+  await firstColumn.press('Shift+ArrowRight');
+  await firstRow.press('Shift+ArrowDown');
+  for (const gap of [firstColumn, secondColumn, firstRow, secondRow]) {
+    await expect(gap).not.toHaveAttribute('aria-valuetext', '50% · 50%');
+  }
+
+  await firstColumn.press('Space');
+  const menu = page.getByTestId('layout-gap-menu');
+  await expect(menu.getByRole('menuitem', { name: 'Even out' })).toBeVisible();
+  await menu.getByTestId('layout-gap-equal-all').click();
+  await expect(menu).toBeHidden();
+  await expect(firstColumn).toBeFocused();
+  for (const gap of [firstColumn, secondColumn, firstRow, secondRow]) {
+    await expect(gap).toHaveAttribute('aria-valuetext', '50% · 50%');
+  }
+});
+
+test('the corner slot grows 3 × 3 to 4 × 4 and one Undo restores 3 × 3', async ({ page }) => {
+  await setGrid(page, 3, 3);
+  const editLayout = page.getByRole('button', { name: 'Edit layout', exact: true });
+  const size = page.getByTestId('grid-size-button');
+  await editLayout.click();
+  const corner = page.getByTestId('layout-add-both');
+  await expect(corner).toHaveAttribute('title', 'Add a column and a row');
+  await corner.click();
+  await expect(size).toHaveText('Grid: 4 × 4');
+  await expect(page.locator('.pane-layout-cell')).toHaveCount(16);
+  await expect(corner).toBeDisabled();
+  await expect(corner).toHaveAttribute('title', 'The grid is at its 4 × 4 maximum');
+
+  await editLayout.click();
+  await page.getByTestId('toast-undo').click();
+  await expect(size).toHaveText('Grid: 3 × 3');
+  await expect(page.locator('.pane-layout-cell')).toHaveCount(9);
+});
+
 test('deleting a row asks before leaving an incompatible trace unplaced', async ({ page }) => {
   await page.getByTestId('app-open-input').setInputFiles({ name: 'frequency.csv', mimeType: 'text/csv', buffer: Buffer.from('Frequency (Hz),A (dBm)\n100,1\n200,2\n300,3\n') });
   await acceptImport(page);

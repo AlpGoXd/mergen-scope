@@ -45,7 +45,7 @@ it('selects diagonal panes, ignores other units, and applies only on confirmatio
   render(<StoreRoot><Workspace /></StoreRoot>);
   const pane = within(screen.getByTestId('pane-tool-group'));
   expect(pane.getAllByRole('button').slice(-5).map(button => button.textContent)).toEqual([
-    'Layout', '2 × 2 ', 'Focus', 'Fit all', 'Link X',
+    'Edit layout', 'Grid: 2 × 2', 'Focus', 'Fit all', 'Link X',
   ]);
   click('link-x-mode-button');
   expect(screen.getByTestId('link-x-pane-hint-pane-3').textContent).toBe('No data');
@@ -105,7 +105,7 @@ it('can unlink the entire group from Edit group even if a member has lost its da
   expect(screen.getByTestId('x-link-chip-pane-1').textContent).toBe('Hz');
 });
 
-it('focus follows the target and Layout brings back the full grid', () => {
+it('focus follows the target and Edit layout brings back the full grid', () => {
   let dispatch: ReturnType<typeof useAggregateWorkspace>['dispatch'] | undefined;
   render(<StoreRoot><Workspace expose={workspace => { dispatch = workspace.dispatch; }} /></StoreRoot>);
   const cell = (id: string) => screen.getByTestId(`chart-pane-${id}`).closest<HTMLDivElement>('.pane-layout-cell');

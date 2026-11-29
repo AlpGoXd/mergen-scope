@@ -39,8 +39,8 @@ export function footerSentence({ armed, refMode, markers, refLines, layoutSelect
   if (layoutSelectionCount !== undefined) return {
     tone: 'pane',
     text: layoutSelectionCount === 0
-      ? `Layout · tap panes to select them · tap a gap to insert · drag a gap to resize · press Layout again to finish · ${cancel}`
-      : `${layoutSelectionCount} ${layoutSelectionCount === 1 ? 'pane' : 'panes'} selected · merge, split or swap on the selection · tap a pane again to drop it · ${cancel}`,
+      ? `Edit layout · tap panes to select them · tap a gap for options · drag a gap to resize · press Edit layout again to finish · ${cancel}`
+      : `${layoutSelectionCount} ${layoutSelectionCount === 1 ? 'pane' : 'panes'} selected · merge, split or swap on the selection · tap a pane again to drop it · press Edit layout again to finish · ${cancel}`,
   };
   if (linkSelection) return {
     tone: 'pane',

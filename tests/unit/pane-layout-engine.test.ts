@@ -73,7 +73,7 @@ it('groups a layout session into one step, or restores its start without adding 
   expect(restored.present.layout).toEqual(snapshot.layout);
 });
 
-it('disarms placement when starting Layout and keeps the next armed tool through layout Undo', () => {
+it('disarms placement when starting Edit layout and keeps the next armed tool through layout Undo', () => {
   const initial = initialWorkspaceEngine();
   const marker = workspaceEngineReducer(initial, { type: 'change', command: { slice: 'markers', action: { type: 'ARM', payload: { kind: 'normal' } } } });
   const started = workspaceEngineReducer(marker, { type: 'begin-layout' });
@@ -186,7 +186,7 @@ it('groups Link X edits into one step and Esc restores membership and X windows 
   expect(workspaceEngineReducer(undone, { type: 'redo' }).present.panes).toEqual(second.present.panes);
 });
 
-it('switches between Layout and Link X and lets the previous session Undo while the new one is clean', () => {
+it('switches between Edit layout and Link X and lets the previous session Undo while the new one is clean', () => {
   const start = linkWorkspace();
   const linked = linkTwo(workspaceEngineReducer(start, { type: 'begin-link-x' }), ['pane-1', 'pane-4']);
   const layout = workspaceEngineReducer(linked, { type: 'begin-layout' });

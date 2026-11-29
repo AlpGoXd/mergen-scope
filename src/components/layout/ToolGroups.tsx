@@ -7,9 +7,9 @@ import { useTraceState } from '../../stores/trace-store';
 import { useRefLineState, useRefLineDispatch } from '../../stores/ref-line-store';
 import { findAbsoluteMax, findAbsoluteMin, findNextLocalExtremum } from '../../domain/markers';
 import { defaultTraceForPane } from '../../domain/default-trace';
-import { paneRects } from '../../domain/pane-grid';
 import { useInteractionMode } from '../../hooks/use-interaction-mode';
 import { Btn } from '../shared/Btn';
+import { EditLayoutIcon } from '../shared/Icons';
 import { MarkerSplitButton } from './MarkerSplitButton';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useLayoutModeView } from '../../stores/layout-mode-store';
@@ -160,15 +160,9 @@ export function ToolGroups() {
     <ToolZone tone="pane" label="Pane" open={showPaneTools} onToggle={() => toggle('showPaneTools', showPaneTools)}>
       {aggregate && <>
         <Btn small className="zone-tool" variant="armed" tone="pane" active={layoutArmed} aria-pressed={layoutArmed}
+          title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}
           data-testid="layout-mode-button" onClick={toggleLayout}>
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" className="layout-grid-glyph">
-            {paneRects(aggregate.state.layout.grid).map(({ c0, c1, r0, r1 }) => {
-              const width = 12 / aggregate.state.layout.grid.cols;
-              const height = 12 / aggregate.state.layout.grid.rows;
-              return <rect key={`${c0}-${r0}`} x={1 + c0 * width} y={1 + r0 * height}
-                width={(c1 - c0 + 1) * width} height={(r1 - r0 + 1) * height} />;
-            })}
-          </svg>Layout
+          <EditLayoutIcon size={14} />Edit layout
         </Btn>
         <GridSizeMenu />
         <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}

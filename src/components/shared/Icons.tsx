@@ -52,3 +52,7 @@ export function ChevronUpIcon(props: IconProps): ReactElement {
 export function CheckIcon(props: IconProps): ReactElement {
   return <SvgIcon {...props} d="M5 12.5l4.5 4.5 9.5-9.5" />;
 }
+
+export function EditLayoutIcon(props: IconProps): ReactElement {
+  return <SvgIcon {...props} d="M10 4H3v17h17v-7M11.5 4v3M11.5 15v6M3 12.5h4m8 0h5M9 14l1-4 8-8 4 4-8 8-5 1zm7-10 4 4" />;
+}
