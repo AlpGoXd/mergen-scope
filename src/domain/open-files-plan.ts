@@ -1,3 +1,4 @@
+import { appendPaneSlot, gridLimitMessage } from './pane-grid';
 import type { OpenData, OpenMember, OpenPane, OpenPlanContext, OpenPlanResult, OpenStep, OpenTrace } from '../types/open-files-plan';
 
 function selectTraces(selection: Extract<OpenData['result'], { ok: true }>['selection']): { traces: readonly OpenTrace[]; matrixOpen: boolean } | null {
@@ -35,6 +36,7 @@ export function planOpenFiles(inputs: readonly import('../types/open-files-plan'
     state = workspace.result.state;
     steps.push({ kind: 'workspace', inputId: workspace.inputId });
   }
+  let grid = state.grid;
   let files = [...state.files];
   const names = new Set(files.map(file => file.name));
   const panes: OpenPane[] = [...state.panes];
@@ -104,13 +106,22 @@ export function planOpenFiles(inputs: readonly import('../types/open-files-plan'
           const destination = (target && context.canPlace(trace, target, members).allowed ? target : undefined)
             ?? panes.find(pane => context.canPlace(trace, pane, members).allowed);
           if (destination) paneIds = [destination.id];
-          else if (panes.length < context.paneLimit) {
-            const created = context.newPane(trace, panes, [...issued]);
-            if (created && (!created.id.trim() || issued.has(created.id))) return refused('The planned pane identifier is empty or was already issued.', input.inputId);
-            if (created && context.canPlace(trace, created, members).allowed) {
-              issued.add(created.id); panes.push(created); steps.push({ kind: 'new-pane', pane: created }); paneIds = [created.id];
-            } else unplacedReason = 'No compatible pane could be created.';
-          } else unplacedReason = 'No compatible pane is available within the pane limit.';
+          else {
+            const slot = appendPaneSlot(grid, context.maxGrid);
+            const index = slot.added[0];
+            if (index === undefined) unplacedReason = gridLimitMessage(context.maxGrid) + '.';
+            else {
+              const created = context.newPane(trace, panes, [...issued]);
+              if (created && (!created.id.trim() || issued.has(created.id))) return refused('The planned pane identifier is empty or was already issued.', input.inputId);
+              if (created && context.canPlace(trace, created, members).allowed) {
+                grid = slot.grid;
+                issued.add(created.id);
+                panes.splice(index, 0, created);
+                steps.push({ kind: 'new-pane', pane: created, index, grid });
+                paneIds = [created.id];
+              } else unplacedReason = 'No compatible pane could be created.';
+            }
+          }
         }
       }
       const member = { trace, paneIds }; members.push(member); fileMembers.push(member);

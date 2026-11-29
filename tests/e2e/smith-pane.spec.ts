@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -12,7 +13,7 @@ async function openNetwork(page: Page) {
 }
 
 async function chooseSecondSmith(page: Page) {
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const pane = page.getByTestId('chart-pane-pane-2');
   const tile = pane.locator('.ptp-tile').filter({ hasText: 'Smith' });
   await expect(tile).not.toHaveAttribute('aria-disabled', 'true');

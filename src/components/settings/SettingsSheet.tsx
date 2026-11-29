@@ -94,6 +94,8 @@ function PaletteCards({ value, onChange }: {
 }
 
 /** App-wide display and export preferences, stored in this browser. */
+const largerGrids = [['4', 'Off (4 × 4)'], ['6', '6 × 6'], ['8', '8 × 8']] as const;
+
 export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferencesChange }: {
   onClose: () => void;
   onShowShortcuts?: () => void;
@@ -103,7 +105,7 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
   const sheet = useSheetFocus<HTMLElement>();
   const [prefs, setPrefs] = useState(readAppPreferences);
   const { preference, setPreference } = useThemePreference();
-  const { limit, setExperimental } = usePaneLimit();
+  const { maxGrid, setMaxGrid } = usePaneLimit();
   const uiDispatch = useUiDispatch();
 
   const update = (next: AppPreferences) => {
@@ -123,7 +125,7 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
   const reset = () => {
     update(defaultAppPreferences);
     setPreference('system');
-    setExperimental(false);
+    setMaxGrid(4);
   };
 
   return (
@@ -157,11 +159,9 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
         </section>
         <section className="ss-section">
           <h3 className="t-section">Experimental</h3>
-          <SettingsRow label="Allow more than 4 panes">
-            <button className="ss-switch" type="button" role="switch" aria-label="Allow more than 4 panes"
-              aria-checked={limit === 8} aria-describedby="ss-pane-limit" onClick={() => setExperimental(limit === 4)} />
-            <p className="ss-caption t-caption" id="ss-pane-limit">Up to 8 panes. Not recommended: panes get small and layouts beyond 4 are Rows and Columns.</p>
-          </SettingsRow>
+          <SegmentRow label="Larger grids" value={String(maxGrid)} options={largerGrids}
+            onChange={value => setMaxGrid(value === '8' ? 8 : value === '6' ? 6 : 4)}
+            caption="Not tested for speed above 4 × 4." />
         </section>
         <div className="ss-divider" aria-hidden="true" />
         <button type="button" className="ss-link t-label" onClick={onShowShortcuts}>Keyboard shortcuts <ChevronRightIcon /></button>

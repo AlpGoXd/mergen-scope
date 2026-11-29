@@ -2,21 +2,19 @@ import React from 'react';
 import { useUiState, useUiDispatch } from '../../stores/ui-store';
 import type { UiState } from '../../stores/ui-store';
 import { useMarkerState, useMarkerDispatch } from '../../stores/marker-store';
-import { usePaneState, usePaneDispatch, usePaneLimit } from '../../stores/pane-store';
+import { usePaneState, usePaneDispatch } from '../../stores/pane-store';
 import { useTraceState } from '../../stores/trace-store';
 import { useRefLineState, useRefLineDispatch } from '../../stores/ref-line-store';
 import { findAbsoluteMax, findAbsoluteMin, findNextLocalExtremum } from '../../domain/markers';
 import { defaultTraceForPane } from '../../domain/default-trace';
-import { paneName } from '../../domain/line-view';
 import { useInteractionMode } from '../../hooks/use-interaction-mode';
 import { Btn } from '../shared/Btn';
+import { EditLayoutIcon } from '../shared/Icons';
 import { MarkerSplitButton } from './MarkerSplitButton';
-import { planLastPaneLines, planLastPaneRemoval, useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
-import { LayoutMenu } from '../chart/LayoutMenu';
-import { useAsk } from '../../stores/dialog-store';
-import { useOptionalToast } from '../../stores/toast-store';
-import { closePaneText } from '../../domain/confirm-text';
-import { exportTraceName } from '../../domain/export-plot';
+import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
+import { useLayoutModeView } from '../../stores/layout-mode-store';
+import { GridSizeMenu } from '../chart/GridSizeMenu';
+import { ChainIcon } from '../chart/XLinkChip';
 import './tool-zones.css';
 
 type ZoneTone = 'marker' | 'search' | 'lines' | 'pane';
@@ -37,7 +35,7 @@ function ToolZone({ tone, label, open, onToggle, children }: { tone: ZoneTone; l
   if (!open) slideRef.current = false;
   wasOpen.current = open;
   const slide = slideRef.current;
-  return <div className={`tool-zone tool-zone--${tone}${open ? ' is-open' : ''}`}>
+  return <div className={`tool-zone tool-zone--${tone}${open ? ' is-open' : ''}`} data-testid={tone === 'pane' ? 'pane-tool-group' : undefined}>
     <Btn variant="chip" tone={tone} active={open} aria-expanded={open} className="tool-zone__chip" onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
     {open && <div className={`tool-zone__tools${slide ? ' is-sliding' : ''}`}>{children}</div>}
   </div>;
@@ -62,18 +60,16 @@ export function ToolGroups() {
 
   const { allTraces, vis } = useTraceState();
   const aggregate = useOptionalAggregateWorkspace();
-  const ask = useAsk();
-  const toast = useOptionalToast();
   const { markers, selectedMkrIdx } = useMarkerState();
-  const { panes, activePaneId, tracePaneMap } = usePaneState();
+  const { activePaneId, tracePaneMap } = usePaneState();
   const { refMode } = useRefLineState();
   const refDispatch = useRefLineDispatch();
-  const { limit } = usePaneLimit();
 
   const uiDispatch = useUiDispatch();
   const markerDispatch = useMarkerDispatch();
   const paneDispatch = usePaneDispatch();
-  const { toggleRefPlacement } = useInteractionMode();
+  const { toggleRefPlacement, toggleLayout, toggleLinkX, finishPaneSession, layoutArmed, linkArmed } = useInteractionMode();
+  const { focused, setFocused } = useLayoutModeView();
   const toggle = (key: keyof UiState, value: boolean) => uiDispatch({ type: 'SET', payload: { key, value: !value } });
 
   const paneTraceNames = React.useMemo(() => Object.entries(tracePaneMap)
@@ -87,11 +83,13 @@ export function ToolGroups() {
 
   // --- Peak/Min search handlers ---
   const moveOrPlace = (freq: number, amp: number) => {
+    if (!activeTr) return;
+    finishPaneSession();
     refDispatch({ type: 'SET_SELECTED', payload: null });
     if (selectedMkrIdx >= 0) {
       markerDispatch({ type: 'UPDATE_MARKER', payload: { idx: selectedMkrIdx, updates: { requestedFreq: freq, freq, amp, interpolated: false } } });
     } else {
-      markerDispatch({ type: 'PLACE_MARKER', payload: { trace: activeTr!, targetFreq: freq } });
+      markerDispatch({ type: 'PLACE_MARKER', payload: { trace: activeTr, targetFreq: freq } });
     }
   };
 
@@ -126,31 +124,10 @@ export function ToolGroups() {
   };
 
   const canSearch = !!activeTr?.data.length;
-  const removeLastPane = async () => {
-    if (panes.length <= 1) return;
-    const removed = panes[panes.length - 1];
-    if (!removed) return;
-    if (!aggregate) return;
-    const result = planLastPaneRemoval(aggregate.state, removed.id);
-    if (!result.ok) { toast?.show({ message: result.reason, kind: 'error' }); return; }
-    const { moved, unplaced } = result.plan;
-    const linePlan = planLastPaneLines(aggregate.state, removed.id, result.plan.memberships);
-    if (unplaced.length || linePlan.length) {
-      const label = (name: string) => { const trace = allTraces.find(item => item.name === name); return trace ? exportTraceName(trace) : name; };
-      const lines = [...moved.map(move => `${label(move.traceName)} → ${paneName(panes, move.to)}`), ...unplaced.map(name => `${label(name)} → not in a pane`), ...linePlan.map(move => `${move.line.label || `Line ${move.line.id}`} → ${move.to ? paneName(panes, move.to) : 'not in a pane'}`)];
-      const hiddenMarkers = aggregate.state.markers.markers.filter(marker => unplaced.includes(marker.trace)).length;
-      if (await ask(closePaneText(paneName(panes, removed.id), lines, unplaced.length, hiddenMarkers, true)) !== 'confirm') return;
-    }
-    {
-      const destinations = [...new Set(moved.map(move => paneName(panes, move.to)))];
-      const message = moved.length ? `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}` : 'Pane removed';
-      aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-last-pane', targetPaneId: removed.id, expectedRevision: aggregate.state.revision, confirmed: unplaced.length > 0 || linePlan.length > 0, limit }, ...(moved.length ? { toastMessage: message, toastKind: 'moved' as const } : {}) });
-    }
-  };
   return <div className="tool-groups" onKeyDown={event => {
     // The global shortcut intentionally ignores native controls; let Escape
     // cancel placement when focus remains on a toolbar button.
-    if (event.key === 'Escape' && event.target instanceof HTMLButtonElement) {
+    if (!layoutArmed && !linkArmed && event.key === 'Escape' && event.target instanceof HTMLButtonElement) {
       markerDispatch({ type: 'ARM', payload: null });
       refDispatch({ type: 'SET_MODE', payload: null });
       markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
@@ -181,13 +158,25 @@ export function ToolGroups() {
       <Btn small className="zone-tool" variant="armed" tone="lines" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
     </ToolZone>
     <ToolZone tone="pane" label="Pane" open={showPaneTools} onToggle={() => toggle('showPaneTools', showPaneTools)}>
-      {aggregate && <LayoutMenu paneCount={panes.length} limit={limit} className="zone-tool" />}
-      <Btn small className="zone-tool" disabled={panes.length >= limit || !aggregate} title={panes.length >= limit ? `Maximum ${limit} panes` : 'Add a pane'} onClick={() => { const targetPaneId = activePaneId ?? panes[0]?.id; if (targetPaneId) aggregate?.dispatch({ slice: 'layout', action: { type: 'ADD_PANE_AFTER', targetPaneId, limit } }); }}>+ Pane</Btn>
-      <Btn small className="zone-tool" disabled={panes.length <= 1 || !aggregate} title={panes.length <= 1 ? "At least one pane must remain" : !aggregate ? "Pane removal requires workspace history" : "Remove the last pane"} onClick={removeLastPane}>− Pane</Btn>
-      <Btn small className="zone-tool" title="Fit all panes" onClick={() => {
+      {aggregate && <>
+        <Btn small className="zone-tool" variant="armed" tone="pane" active={layoutArmed} aria-pressed={layoutArmed}
+          title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}
+          data-testid="layout-mode-button" onClick={toggleLayout}>
+          <EditLayoutIcon grid={aggregate.state.layout.grid} />Edit layout
+        </Btn>
+        <GridSizeMenu />
+        <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}
+          disabled={layoutArmed} data-testid="pane-focus-button" title="Focus the target pane" onClick={() => {
+            if (linkArmed) finishPaneSession();
+            setFocused(current => !current);
+          }}>Focus</Btn>
+      </>}
+      <Btn small className="zone-tool" title="Fit all panes" data-testid="pane-fit-all" disabled={layoutArmed} onClick={() => {
         paneDispatch({ type: 'CLEAR_ALL_ZOOMS' });
         window.dispatchEvent(new CustomEvent('mergen-fit-pane', { detail: { paneId: null } }));
       }}>Fit all</Btn>
+      {aggregate && <Btn small className="zone-tool" variant="armed" tone="pane" active={linkArmed} aria-pressed={linkArmed}
+        data-testid="link-x-mode-button" onClick={toggleLinkX}><ChainIcon />Link X</Btn>}
     </ToolZone>
   </div>;
 }

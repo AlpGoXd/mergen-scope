@@ -1,12 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import type { CSSProperties } from 'react';
 import { usePaneDispatch, usePaneState } from '../../stores/pane-store';
-import { useTraceState } from '../../stores/trace-store';
-import { linkGroupOf, linkMenuRows, linkedPeers, paneXUnits } from '../../domain/x-link';
+import { useLayoutModeView } from '../../stores/layout-mode-store';
+import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
+import { useUiState } from '../../stores/ui-store';
+import { linkGroupLetter, linkGroupOf, linkedPeers } from '../../domain/x-link';
+import { xLinkGroupColours } from '../../domain/x-link-colours';
 import { paneName } from '../../domain/line-view';
 import { Btn } from '../shared/Btn';
 import { PopoverAt } from '../shared/Controls';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import type { MenuEntry } from '../left-panel/Menu';
+import './pane-chrome.css';
 
 export function ChainIcon() {
   return (
@@ -17,38 +22,66 @@ export function ChainIcon() {
   );
 }
 
-/**
- * The pane header's X link chip: chain icon + the pane's X unit ("Hz"). Neutral when the pane is unlinked,
- * tinted in the Pane hue when it is in a link group. Clicking opens "Link X with", a checklist of the other panes
- * in the shared popover layer; panes with another X unit are greyed with the reason.
- */
-export function XLinkChip({ paneId, iconOnly }: { paneId: string; iconOnly: boolean }) {
-  const { panes, tracePaneMap } = usePaneState();
-  const { allKnownTraces } = useTraceState();
+export function useXLinkGroupStyle(group: string | null): CSSProperties | undefined {
+  const { theme, huePalette } = useUiState();
+  const colours = group ? xLinkGroupColours(group, theme === 'light' ? 'light' : 'dark', huePalette) : undefined;
+  return colours ? { '--x-link-colour': colours.source, '--x-link-ink-weight': `${colours.inkWeight}%` } as CSSProperties : undefined;
+}
+
+function linkTitle(group: string | null, unit: string | null, peers: readonly string[]) {
+  const axis = unit ? `in ${unit}` : 'unit unknown';
+  return group
+    ? `Group ${linkGroupLetter(group)} · X linked ${axis}${peers.length ? ` · With ${peers.join(', ')}` : ''}`
+    : `Not linked · X ${axis}`;
+}
+
+export function XLinkBadge({ group, unit, peers }: { group: string | null; unit: string | null; peers: readonly string[] }) {
+  const style = useXLinkGroupStyle(group);
+  return <span className={`layout-pane-link t-caption${style ? ' x-link-tinted' : ''}`} style={style} title={linkTitle(group, unit, peers)}>
+    <ChainLabel group={group} unit={unit} />
+  </span>;
+}
+
+function ChainLabel({ group, unit }: { group: string | null; unit: string | null }) {
+  return <><ChainIcon /><span>{group ? `${linkGroupLetter(group)} ` : ''}{unit ?? '—'}</span></>;
+}
+
+export function XLinkChip({ paneId }: { paneId: string; iconOnly: boolean }) {
+  const { panes } = usePaneState();
+  const { units } = useLayoutModeView();
+  const workspace = useOptionalAggregateWorkspace();
   const dispatch = usePaneDispatch();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const units = useMemo(() => paneXUnits(panes, allKnownTraces, tracePaneMap), [panes, allKnownTraces, tracePaneMap]);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const unit = units[paneId] ?? null;
-  if (unit === null) return null;
-  const linked = linkGroupOf(panes, paneId) !== null;
-  const peers = linkedPeers(panes, paneId).map(id => paneName(panes, id));
-  const title = linked ? `X linked with ${peers.join(', ')}: zoom and pan move together` : 'X not linked: this pane zooms and pans on its own';
-  const entries: MenuEntry[] = linkMenuRows(panes, units, paneId).map(row => ({
-    id: row.paneId, label: row.label, checked: row.checked,
-    ...(row.reason ? { note: row.reason, noteBelow: true, disabledReason: row.reason } : {}),
-    onSelect: () => dispatch(row.checked
-      ? { type: 'UNLINK_X_PANE', payload: { paneId: row.paneId } }
-      : { type: 'LINK_X_PANES', payload: { paneId, otherId: row.paneId, units } }),
-  }));
-  if (linked) entries.push('separator', { id: 'unlink', label: 'Unlink', command: true, onSelect: () => { dispatch({ type: 'UNLINK_X_PANE', payload: { paneId } }); setAnchor(null); } });
+  const group = linkGroupOf(panes, paneId);
+  const style = useXLinkGroupStyle(group);
+  if (!unit && !group) return null;
+  const peerIds = linkedPeers(panes, paneId);
+  const peers = peerIds.map(id => paneName(panes, id));
+  const title = linkTitle(group, unit, peers);
+  const menuTitle = linkTitle(group, unit, []);
+  const menuAnchor = workspace?.layoutSession || workspace?.linkSession ? null : anchor;
+  const closeAndFocus = () => { setAnchor(null); anchor?.focus({ preventScroll: true }); };
+  const startLink = (ids: readonly string[]) => {
+    setAnchor(null);
+    workspace?.historyDispatch({ type: 'begin-link-x', selection: { ids, anchor: paneId } });
+  };
+  const entries: MenuEntry[] = group ? [
+    { heading: `With ${peers.join(', ')}` },
+    { label: 'Unlink this pane', testId: 'x-link-chip-unlink', onSelect: () => {
+      dispatch({ type: 'UNLINK_X_PANE', payload: { paneId } });
+      closeAndFocus();
+    } },
+    { label: `Edit group ${linkGroupLetter(group)}`, testId: 'x-link-chip-edit', onSelect: () => startLink([paneId, ...peerIds]) },
+  ] : [{ label: 'Link this pane…', testId: 'x-link-chip-start', onSelect: () => startLink([paneId]) }];
   return <>
-    <Btn variant="chip" active={linked} tone="pane" small className={`ph-link${iconOnly ? ' is-icon' : ''}`} data-testid={`x-link-chip-${paneId}`}
-      aria-label={`X link (${unit}): ${linked ? `linked with ${peers.join(', ')}` : 'not linked'}`} aria-haspopup="menu" aria-expanded={anchor !== null} title={title}
-      onClick={event => { event.stopPropagation(); const target = event.currentTarget; setAnchor(current => current ? null : target); }}>
-      <ChainIcon />{!iconOnly && <span>{unit}</span>}
+    <Btn small className={`ph-link${style ? ' x-link-tinted' : ''}`} style={style} data-testid={`x-link-chip-${paneId}`}
+      aria-label={title} aria-haspopup="menu" aria-expanded={menuAnchor !== null} title={title}
+      onClick={event => { event.stopPropagation(); setAnchor(anchor ? null : event.currentTarget); }}>
+      <ChainLabel group={group} unit={unit} />
     </Btn>
-    {anchor && <PopoverAt label="Link X with" at={anchor} onClose={() => setAnchor(null)}>
-      <KitMenu label="Link X with" title="Link X with" checklist style={{ width: 240 }} entries={entries} />
+    {menuAnchor && <PopoverAt label={menuTitle} at={menuAnchor} onClose={() => setAnchor(null)} onEscape={closeAndFocus}>
+      <KitMenu label={menuTitle} title={menuTitle} style={{ width: 240 }} entries={entries} />
     </PopoverAt>}
   </>;
 }

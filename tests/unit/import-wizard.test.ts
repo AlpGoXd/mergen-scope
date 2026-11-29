@@ -131,11 +131,11 @@ describe('Edit columns', () => {
   const text = 'Time (s),CH1 (V),CH2 (V)\n0,1,2\n1,3,4\n2,5,6\n';
   const open = () => {
     const parsed = parseForImport(text, 'scope.csv');
-    let engine = workspaceEngineReducer(initialWorkspaceEngine(), { type: 'change', command: { slice: 'open-data', inputs: [{ id: 'f', name: 'scope.csv', text, parsed }], limit: 4 } });
+    let engine = workspaceEngineReducer(initialWorkspaceEngine(), { type: 'change', command: { slice: 'open-data', inputs: [{ id: 'f', name: 'scope.csv', text, parsed }], maxGrid: 4 } });
     const queued = engine.present.files.wizardQueue[0];
     if (!queued?.suggestedConfig) throw Error('wizard entry');
     const picked: WizardConfig = { ...queued.suggestedConfig, yCols: [2], yUnit: 'mV', yMult: 1e-3 };
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', limit: 4, action: { type: 'RESOLVE_WIZARD', payload: { id: 'f', config: picked } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', maxGrid: 4, action: { type: 'RESOLVE_WIZARD', payload: { id: 'f', config: picked } } } });
     return { engine, picked };
   };
 
@@ -149,7 +149,7 @@ describe('Edit columns', () => {
     expect(entry?.suggestedConfig).toEqual(picked);
     expect(engine.history.past).toHaveLength(pastBefore);
 
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', limit: 4, action: { type: 'RESOLVE_WIZARD', payload: { id: 'f', config: { ...picked, yCols: [1, 2] } } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', maxGrid: 4, action: { type: 'RESOLVE_WIZARD', payload: { id: 'f', config: { ...picked, yCols: [1, 2] } } } } });
     expect(engine.present.files.wizardQueue).toHaveLength(0);
     expect(engine.present.files.files[0]?.columnIdentities?.map(column => column.header)).toEqual(['CH1 (V)', 'CH2 (V)']);
     expect(engine.history.past).toHaveLength(pastBefore + 1);

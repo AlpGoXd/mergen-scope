@@ -267,7 +267,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
 
     let engine = workspaceEngineReducer(initialWorkspaceEngine(), {
       type: 'change',
-      command: { slice: 'open-data', inputs: [read.input], limit: 4 },
+      command: { slice: 'open-data', inputs: [read.input], maxGrid: 4 },
     });
     expect(engine.present.files.files).toHaveLength(1);
     const fileId = String(engine.present.files.files[0]?.id);
@@ -287,7 +287,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
       type: 'change',
       command: {
         slice: 'files',
-        limit: 4,
+        maxGrid: 4,
         action: {
           type: 'RESOLVE_BINARY_WIZARD',
           payload: {
@@ -395,7 +395,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
     if (readAscii.kind !== 'data') throw new Error('expected data');
     let engine = workspaceEngineReducer(initialWorkspaceEngine(), {
       type: 'change',
-      command: { slice: 'open-data', inputs: [readAscii.input], limit: 4 },
+      command: { slice: 'open-data', inputs: [readAscii.input], maxGrid: 4 },
     });
     expect(engine.present.files.wizardQueue[0]?.rawBinary).toBe(asciiAb);
     engine = workspaceEngineReducer(engine, {
@@ -597,7 +597,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
     if (readKs.kind !== 'data') throw new Error('expected data');
     let engine = workspaceEngineReducer(initialWorkspaceEngine(), {
       type: 'change',
-      command: { slice: 'open-data', inputs: [readKs.input], limit: 4 },
+      command: { slice: 'open-data', inputs: [readKs.input], maxGrid: 4 },
     });
     const file = engine.present.files.files[0];
     if (!file) throw new Error('expected file');
@@ -621,7 +621,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
       type: 'change',
       command: {
         slice: 'files',
-        limit: 4,
+        maxGrid: 4,
         action: {
           type: 'RESOLVE_BINARY_WIZARD',
           payload: { id: fileId, binaryConfig: defaultBinaryConfig('keysight_dsox_sample.bin', ksAb.byteLength, 'wavebin') },
@@ -655,7 +655,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
       type: 'change',
       command: {
         slice: 'files',
-        limit: 4,
+        maxGrid: 4,
         action: {
           type: 'RESOLVE_BINARY_WIZARD',
           payload: { id: afterId, binaryConfig: defaultBinaryConfig('keysight_dsox_sample.bin', ksAb.byteLength, 'wavebin') },

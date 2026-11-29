@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -11,7 +12,7 @@ async function openSmith(page: Page): Promise<Locator> {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   await expect(page.getByTestId('touchstone-cell-S11')).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const pane = page.getByTestId('chart-pane-pane-2');
   const tile = pane.locator('.ptp-tile').filter({ hasText: 'Smith' });
   await expect(tile).not.toHaveAttribute('aria-disabled', 'true');
@@ -190,7 +191,7 @@ test('a linked chart zoom follows the chart and disables range controls; Unlink 
   await expect(pane.getByTestId('smith-range-full')).toBeDisabled();
   // Unlink returns to the saved manual range.
   await page.getByTestId('x-link-chip-pane-2').click();
-  await page.getByRole('menu', { name: 'Link X with' }).getByRole('menuitem', { name: 'Unlink' }).click();
+  await page.getByTestId('x-link-chip-unlink').click();
   await expect(pane.getByTestId('smith-range-linked')).toHaveCount(0);
   await expect(pane.getByTestId('smith-range-label')).toHaveText(manualLabel);
 });

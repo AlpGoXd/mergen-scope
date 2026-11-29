@@ -49,16 +49,12 @@
   color: var(--text) !important;
   border-color: var(--border-strong) !important;
 }
-/* The same rule would hide a linked X chip on the active header: keep its Pane tint, and ring other pressed buttons. */
-:root[data-contrast="high"] .ph .ui-btn--chip.is-active:not(:disabled) {
-  background: var(--chip-fill) !important;
-  border-color: var(--chip-line) !important;
-  color: var(--chip-ink) !important;
-}
 :root[data-contrast="high"] .ph.is-target .ui-btn.is-active:not(:disabled) { box-shadow: 0 0 0 2px var(--on-ink); }
 .ph > * { flex: none; }
 .ph > .ph-title { max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
-.ph[data-level="5"] > .ph-title { flex: 0 1 auto; min-width: 3ch; }
+.ph[data-level="5"] { gap: 2px; }
+.ph[data-level="5"] > .ph-title { flex: 0 1 auto; min-width: 0; }
+.ph[data-level="5"] > .ph-spacer { display: none; }
 .ph > .ph-spacer { flex: 1 1 0; min-width: 0; }
 .ph > .ph-scale { color: var(--text-muted); padding: 0 var(--space-1); }
 .ph > .ph-scale--btn {
@@ -69,9 +65,18 @@
 .ph > .ph-scale--btn[aria-expanded="true"] {
   text-decoration-color: currentColor;
 }
-.ph .ph-settings, .ph .ph-samples.is-icon, .ph .ph-link.is-icon { width: var(--control-sm-height); padding: 0; justify-content: center; }
-/* X link chip: neutral when unlinked, tinted in the Pane hue when linked (Btn chip + tone pane). */
-.ph .ph-link { padding: 0 var(--space-1); }
+.ph .ph-settings, .ph .ph-samples.is-icon { width: var(--control-sm-height); padding: 0; justify-content: center; }
+.ph .ph-link { gap: 2px; padding: 0 var(--space-1); }
+.ph-link svg, .layout-pane-link svg { flex: none; }
+.x-link-tinted:is(.ui-btn, .layout-pane-link), .ui-btn.x-link-tinted:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--x-link-colour) 16%, var(--raised));
+  border-color: color-mix(in oklch, var(--x-link-colour) 60%, var(--raised));
+  color: color-mix(in oklch, var(--x-link-colour) var(--x-link-ink-weight), var(--text));
+}
+:root[data-contrast="high"] :is(.ph-link, .layout-pane-link, .x-link-tinted) {
+  color: var(--text) !important;
+  border-width: 2px !important;
+}
 .ph .ph-close {
   display: inline-flex; align-items: center; justify-content: center; width: var(--control-sm-height); height: var(--control-sm-height);
 }

@@ -2,20 +2,20 @@ import type { FileState } from '../file-store';
 import type { TraceState } from '../trace-store';
 import { analysisReducer } from '../analysis-store';
 import { allocateColourBlindCreated } from '../../domain/trace-colors';
-import { migrateWorkspaceV5 } from '../../domain/workspace-migrate-v5';
+import { migrateWorkspaceV5, workspaceLayoutGrid } from '../../domain/workspace-migrate-v5';
+import { toLegacyPreset } from '../../domain/pane-grid';
 import { canPlaceMembership } from '../../domain/pane-placement';
 import type { PlacementTrace } from '../../domain/pane-placement';
 import type { WorkspaceSnapshotV5 } from '../../types/workspace-v5';
 import type { RawFileRecord } from '../../types/file';
-import { fallbackPreset } from '../../domain/pane-layout';
 import type { WorkspaceState } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
 
 /** Build a portable v5 snapshot from the actual live slices, never a history memento. */
 export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV5 | null {
   const { files, traces, panes, markers, lines, analysis, ui } = state;
-  const paneIds = panes.panes.map(p => p.id);
-  const layout = { ...state.layout, paneOrder: paneIds, sizes: state.layout.sizes };
+  const { grid, paneOrder: paneIds } = state.layout;
+  const layout = { ...toLegacyPreset(grid), paneOrder: paneIds, grid };
   const body = {
     version: 4,
     files: files.files.map(file => ({
@@ -60,15 +60,14 @@ export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV
   // Legacy migration fills missing selections; live state can explicitly select none.
   const paneActiveTraceMap = { ...snapshot.paneActiveTraceMap };
   for (const paneId of paneIds) if (panes.paneActiveTraceMap[paneId] === null) paneActiveTraceMap[paneId] = null;
-  return { ...snapshot, paneActiveTraceMap };
+  return { ...snapshot, paneActiveTraceMap, layout };
 }
 
 /** Build a complete candidate first. Invalid memberships refuse restore without mutation. */
 export function workspaceFromSnapshot(
   current: WorkspaceState,
   snapshot: WorkspaceSnapshotV5,
-  sanitizeLegacy = false,
-  limit: 4 | 8 = 8
+  sanitizeLegacy = false
 ): WorkspaceState | null {
   const files = snapshot.files.map(({ rawText: _rawText, ...file }) => file as RawFileRecord);
   const rawFileData = Object.fromEntries(snapshot.files.flatMap(file => typeof file.rawText === 'string'
@@ -112,6 +111,10 @@ export function workspaceFromSnapshot(
         || Object.values(safeAssignments).some(ids => ids.includes(pane.id))
         || (pane.typed === undefined && pane.renderMode !== 'cartesian'),
     }));
+  const layout = {
+    paneOrder: orderedPanes.map(pane => pane.id),
+    grid: workspaceLayoutGrid(snapshot.layout, snapshot.panes.length),
+  };
   return {
     ...current,
     files: fileState,
@@ -148,6 +151,6 @@ export function workspaceFromSnapshot(
       paneAssignmentWarning: null,
       activeWizard: null,
     },
-    layout: { ...snapshot.layout, preset: fallbackPreset(snapshot.layout.preset, orderedPanes.length, limit) },
+    layout,
   };
 }

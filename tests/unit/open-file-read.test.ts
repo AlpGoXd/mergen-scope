@@ -57,7 +57,7 @@ describe('workspaceCounts', () => {
   });
 
   it('counts additional panes as work even when all panes are empty', () => {
-    const state = workspaceReducer(initialWorkspaceState(), { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 2 } });
+    const state = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } });
 
     expect(workspaceCounts(state)).toEqual({ files: 0, createdTraces: 0, markers: 0, lines: 0, panes: 2 });
   });

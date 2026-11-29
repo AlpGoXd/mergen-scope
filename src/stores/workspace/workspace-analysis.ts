@@ -1,3 +1,5 @@
+import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
+import type { MaxGrid } from '../../domain/pane-grid';
 import { uiReducer } from '../ui-store';
 import { canPlaceMembership, traceXGroup } from '../../domain/pane-placement';
 import type { PlacementTrace } from '../../domain/pane-placement';
@@ -26,7 +28,7 @@ export function analysisView(state: WorkspaceState) {
 export function placeOnOwnAxis(
   state: WorkspaceState,
   trace: Trace,
-  limit: 4 | 8,
+  maxGrid: MaxGrid,
   workspaceReducer: (state: WorkspaceState, command: WorkspaceAction) => WorkspaceState,
 ): WorkspaceState {
   const view = traceView(state.files, state.traces);
@@ -61,19 +63,20 @@ export function placeOnOwnAxis(
       && canPlaceMembership(entry, pane.id, panes, entries).allowed,
     visible: visibleExtent(pane.id),
   }));
-  const choice = output ? chooseOutputPane(candidates, output, panes.length < limit) : { kind: 'none' as const };
+  const canAppend = appendPaneSlot(state.layout.grid, maxGrid).added.length > 0;
+  const choice = output ? chooseOutputPane(candidates, output, canAppend) : { kind: 'none' as const };
   let placed = state;
   if (choice.kind === 'join' || choice.kind === 'empty' || choice.kind === 'nearest') {
     placed = workspaceReducer(state, {
       slice: 'panes',
       action: { type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: choice.paneId, allTraces: [trace] } },
-      limit,
+      maxGrid,
     });
     if (choice.kind === 'nearest' && (placed.panes.tracePaneMap[trace.name] ?? []).includes(choice.paneId)) {
       placed = workspaceReducer(placed, {
         slice: 'panes',
         action: { type: 'SET_PANE_ZOOM', payload: { paneId: choice.paneId, zoom: { left: choice.fitX.min, right: choice.fitX.max } } },
-        limit,
+        maxGrid,
       });
     }
     // A Y zoom that misses the new trace would hide it: let that pane's Y fit again.
@@ -83,14 +86,14 @@ export function placeOnOwnAxis(
       placed = workspaceReducer(placed, {
         slice: 'panes',
         action: { type: 'SET_PANE_Y_ZOOM', payload: { paneId: choice.paneId, zoom: null } },
-        limit,
+        maxGrid,
       });
     }
   } else if (choice.kind === 'new') {
     placed = workspaceReducer(state, {
       slice: 'panes',
-      action: { type: 'CREATE_PANE_WITH_TRACE', payload: { trace, allTraces: [trace] }, limit },
-      limit,
+      action: { type: 'CREATE_PANE_WITH_TRACE', payload: { trace, allTraces: [trace] } },
+      maxGrid,
     });
     // A new pane copies the target pane's type; the output needs a chart.
     const created = placed.panes.panes.find(pane => !panes.some(existing => existing.id === pane.id));
@@ -103,7 +106,7 @@ export function placeOnOwnAxis(
     };
   }
   if ((placed.panes.tracePaneMap[trace.name] ?? []).length) return placed;
-  const message = `${trace.dn || trace.name} needs a ${group === 'Hz' ? 'frequency' : group ?? 'separate'} pane and there is no room for a new one. Drag it from the trace list into a pane.`;
+  const message = `${trace.dn || trace.name} needs a ${group === 'Hz' ? 'frequency' : group ?? 'separate'} pane. ${canAppend ? '' : gridLimitMessage(maxGrid) + '. '}Drag it from the trace list into a pane.`;
   return {
     ...state,
     ui: uiReducer(state.ui, {

@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Download, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -149,7 +150,7 @@ test('the exported SVG has trace symbols and a legend, and no crosshair, selecti
 
 test('a Smith pane exports through its own renderer', async ({ page }) => {
   await openS21(page);
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await pane(page, 2).locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   await expect(pane(page, 2).locator('[data-testid^="smith-trace-"]').first()).toBeVisible();

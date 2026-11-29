@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -59,7 +60,7 @@ test('the dialog downloads vector PDF at each exact IEEE paper width', async ({ 
 
 test('the top bar previews the layout and can pick a Table pane for a vector image', async ({ page }) => {
   await openChart(page);
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await pane(page, 2).getByRole('button', { name: /^Table/ }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   await expect(page.getByTestId('table-pane-pane-2')).toBeVisible();
@@ -87,7 +88,7 @@ test('the top bar previews the layout and can pick a Table pane for a vector ima
 
 test('the SVG preview preserves Smith grid and trace stroke widths through transforms', async ({ page }) => {
   await openChart(page);
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await pane(page, 2).getByRole('button', { name: /^Smith/ }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   const dialog = await paneExport(page, 2);
@@ -104,7 +105,7 @@ test('the SVG preview preserves Smith grid and trace stroke widths through trans
 
 test('TikZ shows exact code, notes omitted Smith panes and exports a group with ZIP data', async ({ page }) => {
   await openChart(page);
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await pane(page, 2).getByRole('button', { name: /^Smith/ }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   await page.getByRole('button', { name: 'Export', exact: true }).click();

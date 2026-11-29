@@ -1,9 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { FileStateContext, FileDispatchContext } from './file-store';
 import type { FileAction } from './file-store';
 import { TraceStateContext, TraceDispatchContext } from './trace-store';
 import type { TraceAction } from './trace-store';
-import { PaneStateContext, PaneDispatchContext, PaneLimitContext } from './pane-store';
+import { PaneStateContext, PaneDispatchContext, PaneLimitContext, usePaneLimitPreference } from './pane-store';
 import type { PaneAction } from './pane-store';
 import { MarkerStateContext, MarkerDispatchContext } from './marker-store';
 import type { MarkerAction } from './marker-store';
@@ -21,6 +21,7 @@ import { traceView } from '../domain/workspace/workspace-trace-view';
 import type { WorkspaceMemento } from './workspace/workspace-memento';
 import { initialWorkspaceEngine, workspaceEngineReducer } from './workspace/workspace-engine';
 import type { WorkspaceEngine, WorkspaceEngineAction } from './workspace/workspace-engine';
+import { LayoutModeProvider } from './layout-mode-store';
 
 // Re-exports keep existing workspace imports working.
 export { initialWorkspaceState } from './workspace/workspace-state';
@@ -30,7 +31,6 @@ export { captureWorkspace, sameWorkspaceMemento, restoreWorkspaceMemento } from 
 export type { WorkspaceMemento } from './workspace/workspace-memento';
 export { snapshotFromWorkspace, workspaceFromSnapshot } from './workspace/workspace-snapshot';
 export {
-  planLastPaneRemoval,
   planWorkspacePaneRemoval,
   planLastPaneLines,
 } from '../domain/workspace/workspace-pane-removal';
@@ -43,6 +43,8 @@ const WorkspaceContext = createContext<{
   dispatch: React.Dispatch<WorkspaceAction>;
   history: TransactionHistory<WorkspaceMemento>;
   historyNotice: WorkspaceEngine['historyNotice'];
+  layoutSession: WorkspaceEngine['paneSession'];
+  linkSession: WorkspaceEngine['paneSession'];
   historyDispatch: React.Dispatch<WorkspaceEngineAction>;
 } | null>(null);
 
@@ -92,42 +94,36 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
       historyDispatch({ type: 'clear-notice' });
       return;
     }
+    const entry = engine.history.past.at(-1);
+    const session = engine.paneSessionUndo;
     show({
       message: engine.toastMessage,
-      ...(engine.historyNotice !== 'oversized' ? { undo: () => historyDispatch({ type: 'undo' }) } : {}),
+      ...(session ? { undo: () => historyDispatch({ type: 'undo-pane-session-toast', session }) }
+        : engine.historyNotice !== 'oversized' && entry ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
     });
     historyDispatch({ type: 'clear-notice' });
-  }, [engine.historyNotice, engine.toastMessage, show]);
+  }, [engine.historyNotice, engine.toastMessage, engine.history, engine.paneSessionUndo, show]);
   const state = engine.present;
   const dispatch = useCallback<React.Dispatch<WorkspaceAction>>(command => historyDispatch({ type: 'change', command }), []);
-  const [limit, setLimit] = useState<4 | 8>(() => {
-    try {
-      return localStorage.getItem('mergen-experimental-eight-panes') === 'true' ? 8 : 4;
-    } catch {
-      return 4;
-    }
-  });
-  const setExperimental = useCallback((enabled: boolean) => {
-    setLimit(enabled ? 8 : 4);
-    try {
-      if (enabled) localStorage.setItem('mergen-experimental-eight-panes', 'true');
-      else localStorage.removeItem('mergen-experimental-eight-panes');
-    } catch { /* storage unavailable */ }
-  }, []);
-  const fileDispatch = useCallback<React.Dispatch<FileAction>>(action => dispatch({ slice: 'files', action, limit }), [limit]);
+  const paneLimit = usePaneLimitPreference();
+  const { maxGrid } = paneLimit;
+  const fileDispatch = useCallback<React.Dispatch<FileAction>>(action => dispatch({ slice: 'files', action, maxGrid }), [maxGrid]);
   const traceDispatch = useCallback<React.Dispatch<TraceAction>>(action => dispatch({ slice: 'traces', action }), []);
-  const paneDispatch = useCallback<React.Dispatch<PaneAction>>(action => dispatch({ slice: 'panes', action, limit }), [limit]);
+  const paneDispatch = useCallback<React.Dispatch<PaneAction>>(action => dispatch({ slice: 'panes', action, maxGrid }), [maxGrid]);
   const markerDispatch = useCallback<React.Dispatch<MarkerAction>>(action => dispatch({ slice: 'markers', action }), []);
   const lineDispatch = useCallback<React.Dispatch<RefLineAction>>(action => dispatch({ slice: 'lines', action }), []);
-  const analysisDispatch = useCallback<React.Dispatch<AnalysisAction>>(action => dispatch({ slice: 'analysis', action }), []);
+  const analysisDispatch = useCallback<React.Dispatch<AnalysisAction>>(action => dispatch({ slice: 'analysis', action, maxGrid }), [maxGrid]);
   const uiDispatch = useCallback<React.Dispatch<UiAction>>(action => dispatch({ slice: 'ui', action }), []);
   const view = useMemo(() => traceView(state.files, state.traces), [state.files, state.traces]);
-  const paneLimitValue = useMemo(() => ({ limit, setExperimental }), [limit, setExperimental]);
+  // A stable context value, so panes that read the limit do not re-render on every workspace change.
+  const paneLimitValue = useMemo(() => paneLimit, [paneLimit.maxGrid, paneLimit.setMaxGrid, paneLimit.limit]);
   return <WorkspaceContext.Provider value={{
     state,
     dispatch,
     history: engine.history,
     historyNotice: engine.historyNotice,
+    layoutSession: engine.paneSession?.kind === 'layout' ? engine.paneSession : null,
+    linkSession: engine.paneSession?.kind === 'link-x' ? engine.paneSession : null,
     historyDispatch,
   }}>
     <UiStoreAdapter state={state.ui} dispatch={uiDispatch}>
@@ -145,7 +141,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
                           <PaneLimitContext.Provider value={paneLimitValue}>
                             <PaneDispatchContext.Provider value={paneDispatch}>
                               <PaneStateContext.Provider value={state.panes}>
-                                {children}
+                                <LayoutModeProvider session={engine.paneSession}>{children}</LayoutModeProvider>
                               </PaneStateContext.Provider>
                             </PaneDispatchContext.Provider>
                           </PaneLimitContext.Provider>

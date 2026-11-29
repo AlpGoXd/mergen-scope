@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 ﻿import { test, expect } from '@playwright/test';
 import { resolve } from 'path';
 
@@ -12,7 +13,7 @@ test('sidebar sections remember collapse and trace membership can be changed', a
   await page.getByTestId('app-open-input').setInputFiles(resolve(process.cwd(), 'test files/cascaded chain.s2p'));
   await expect(page.getByRole('button', { name: /Traces 2/ })).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: /Traces 2/ }).click();
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   const row = page.locator('[data-testid^="trace-row-"]').first();
   await row.getByTitle('Show in panes').click();
   const pane2 = page.getByRole('menuitemcheckbox', { name: 'Pane 2' });
@@ -40,7 +41,7 @@ test('section menu removes all markers with undo', async ({ page }) => {
 test('matrix creates a new view in the target pane and marks other views', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve(process.cwd(), 'test files/cascaded chain.s2p'));
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await page.getByTestId('chart-pane-header-pane-2').getByText('Pane 2', { exact: true }).click();
   await page.getByTestId('touchstone-cell-S12').click();
   const row = page.locator('[data-testid^="trace-row-"]').filter({ hasText: 'S12' });

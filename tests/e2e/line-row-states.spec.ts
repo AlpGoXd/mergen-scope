@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { resolve } from 'path';
@@ -54,7 +55,7 @@ test('an H line has one badge with the tooltip "H lines belong to one pane" and 
 test('Show in greys panes that cannot take the line, with the reason', async ({ page }) => {
   const row = await oneLine(page, 'v');
   // Pane 2 is added but empty: it has no X axis.
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await row.getByRole('button', { name: 'V1: Show in…' }).click();
   const pane2 = page.getByRole('menuitemcheckbox', { name: /Pane 2/ });
   await expect(pane2).toHaveAttribute('aria-disabled', 'true');

@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { test, expect } from '@playwright/test';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -134,7 +135,7 @@ test('settings changes a saved empty Smith pane to Chart', async ({ page }) => {
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 640 }]) {
   test(`four panes fit at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport); await page.goto('/app.html');
-    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '+ Pane' }).click();
+    for (let i = 0; i < 3; i++) await addPane(page);
     for (let i = 1; i <= 4; i++) {
       const pane = page.getByTestId(`chart-pane-pane-${i}`);
       const box = await pane.boundingBox(); expect(box).not.toBeNull();
@@ -156,7 +157,7 @@ test('header type popover is above neighbouring panes and closes on Escape', asy
   await page.getByTestId('app-open-input').setInputFiles({ name: 'data.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V)\n0,1\n1,2\n') });
   await acceptImport(page);
   await expect(page.getByTestId('chart-plot-pane-1')).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const traceRow = page.locator('[data-testid^="trace-row-"]').first();
   await traceRow.getByTitle('Show in panes').click();
   await page.getByRole('menu', { name: 'Show in' }).getByRole('menuitemcheckbox', { name: /Pane 2/ }).click();
@@ -202,7 +203,7 @@ test('hovering Smith explains which traces fit', async ({ page }) => {
 
 test('opening a file in the second empty pane targets that pane', async ({ page }) => {
   await page.goto('/app.html');
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   await expect(page.getByTestId('chart-pane-header-pane-2').getByRole('button', { name: 'Close Pane 2' })).toBeVisible();
   const chooserPromise = page.waitForEvent('filechooser');
   await page.getByTestId('chart-pane-pane-2').getByRole('button', { name: 'Open file…' }).click();
@@ -214,7 +215,7 @@ test('opening a file in the second empty pane targets that pane', async ({ page 
 
 test('empty pane close control fits the compact header', async ({ page }) => {
   await page.goto('/app.html');
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const first = await page.getByTestId('chart-pane-header-pane-1').boundingBox();
   const second = await page.getByTestId('chart-pane-header-pane-2').boundingBox();
   const close = await page.getByRole('button', { name: 'Close Pane 2' }).boundingBox();
@@ -226,7 +227,7 @@ test('empty pane close control fits the compact header', async ({ page }) => {
 
 test('closing an empty pane removes that pane and can be undone', async ({ page }) => {
   await page.goto('/app.html');
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   await page.getByTestId('chart-pane-header-pane-1').getByRole('button', { name: 'Close Pane 1' }).click();
   await expect(page.getByTestId('chart-pane-pane-1')).toHaveCount(0);
   await expect(page.getByTestId('chart-pane-pane-2')).toBeVisible();
@@ -239,7 +240,7 @@ test('cancelling an empty-pane close preserves an unplaceable reference line', a
   await page.getByTestId('app-open-input').setInputFiles({ name: 'time.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V)\n0,1\n1,2\n') });
   await acceptImport(page);
   await expect(page.getByTestId('chart-plot-pane-1')).toBeVisible();
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const download = page.waitForEvent('download');
   await page.getByTitle('Save Workspace JSON').click();
   const path = await (await download).path();

@@ -143,18 +143,18 @@ function tabbables(root: ParentNode): HTMLElement[] {
     return true;
   });
 }
-function placePopup(anchor: HTMLElement, popup: HTMLElement, keepAnchorVisible = false) {
+function placePopup(anchor: HTMLElement, popup: HTMLElement, keepAnchorVisible = false, preferAbove = false) {
   const a = anchor.getBoundingClientRect();
   popup.style.maxWidth = `${Math.max(0, window.innerWidth - 8)}px`; popup.style.maxHeight = `${Math.max(0, window.innerHeight - 8)}px`; const p = popup.getBoundingClientRect();
   popup.style.left = `${Math.max(4, Math.min(a.left, window.innerWidth - p.width - 4))}px`;
-  if (!keepAnchorVisible) {
+  if (!keepAnchorVisible && !preferAbove) {
     const y = a.bottom + p.height + 4 <= window.innerHeight ? a.bottom + 4 : a.top - p.height - 4;
     popup.style.top = `${Math.max(4, Math.min(y, window.innerHeight - p.height - 4))}px`;
     return;
   }
   const below = Math.max(0, window.innerHeight - a.bottom - 8);
   const above = Math.max(0, a.top - 8);
-  const openBelow = p.height <= below || (p.height > above && below >= above);
+  const openBelow = preferAbove ? above === 0 && below > 0 : p.height <= below || (p.height > above && below >= above);
   const available = openBelow ? below : above;
   popup.style.maxHeight = `${available}px`;
   popup.style.top = `${openBelow ? a.bottom + 4 : a.top - Math.min(p.height, available) - 4}px`;
@@ -318,26 +318,27 @@ export function Popover({ label, children }: { label: string; children: React.Re
  * Controlled popup at an anchor element or a pointer position (context menus, badge menus).
  * Same surface, positioning and dismissal as Popover: outside press, Escape, resize and scroll close it.
  */
-export function PopoverAt({ label, at, onClose, onEscape, keepAnchorVisible, children }: {
+export function PopoverAt({ label, at, onClose, onEscape, keepAnchorVisible, preferAbove, children }: {
   label: string;
   at: HTMLElement | { x: number; y: number };
   onClose: () => void;
   onEscape?: () => void;
   keepAnchorVisible?: boolean;
+  preferAbove?: boolean;
   children: React.ReactNode
 }) {
   const popup = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = popup.current; if (!el) return;
     el.style.maxWidth = `${Math.max(0, window.innerWidth - 8)}px`; el.style.maxHeight = `${Math.max(0, window.innerHeight - 8)}px`;
-    if (at instanceof HTMLElement) { placePopup(at, el, keepAnchorVisible); }
+    if (at instanceof HTMLElement) { placePopup(at, el, keepAnchorVisible, preferAbove); }
     else {
       const p = el.getBoundingClientRect();
       el.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - p.width - 4))}px`;
       el.style.top = `${Math.max(4, Math.min(at.y, window.innerHeight - p.height - 4))}px`;
     }
     (el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])'))?.focus({ preventScroll: true });
-  }, [at]);
+  }, [at, keepAnchorVisible, preferAbove]);
   useEffect(() => {
     const press = (e: PointerEvent) => { if (!popup.current?.contains(e.target as Node) && !(at instanceof HTMLElement && at.contains(e.target as Node))) onClose(); };
     const key = (e: KeyboardEvent) => {
@@ -350,7 +351,7 @@ export function PopoverAt({ label, at, onClose, onEscape, keepAnchorVisible, chi
     // An anchored popup follows its anchor; a pointer-placed one closes when the page moves under it.
     const move = (e: Event) => {
       if (popup.current?.contains(e.target as Node)) return;
-      if (at instanceof HTMLElement && popup.current) placePopup(at, popup.current); else onClose();
+      if (at instanceof HTMLElement && popup.current) placePopup(at, popup.current, keepAnchorVisible, preferAbove); else onClose();
     };
     window.addEventListener('resize', move); window.addEventListener('scroll', move, true);
     return () => {
@@ -359,7 +360,7 @@ export function PopoverAt({ label, at, onClose, onEscape, keepAnchorVisible, chi
       window.removeEventListener('resize', move);
       window.removeEventListener('scroll', move, true);
     };
-  }, [onClose, onEscape, at, keepAnchorVisible]);
+  }, [onClose, onEscape, at, keepAnchorVisible, preferAbove]);
   return createPortal(<div ref={popup} className="ui-popover" role="presentation" aria-label={label} onClick={event => event.stopPropagation()}>{children}</div>, document.body);
 }
 export function MessageBar({ status, children }: { status: 'danger' | 'warning' | 'success' | 'info'; children: React.ReactNode }) {

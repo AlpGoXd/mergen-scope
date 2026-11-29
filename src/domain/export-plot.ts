@@ -1,5 +1,7 @@
 import type { Trace } from '../types/trace';
-import type { PresetId } from './pane-layout';
+import { paneRects } from './pane-grid';
+import type { PaneGrid } from '../types/pane-grid';
+import type { ExportBox } from './export-document';
 import { shortName } from './footer-state';
 import { angleAxisUnit, isDecibelGain, isLinearGain, isUnitlessAxisUnit, xAxisQuantityName } from './units';
 
@@ -131,8 +133,31 @@ export function placeExportLabels(labels: readonly LabelAnchor[], width: number,
   });
 }
 
-export function exportGroupLayout(layout: PresetId, count: number) {
-  if (layout === 'one-side' && count > 1) return { columns: 1, rows: count - 1, separateMain: true };
-  const columns = layout === 'columns' ? Math.max(1, count) : layout === 'grid' ? Math.min(2, Math.max(1, count)) : 1;
-  return { columns, rows: Math.max(1, Math.ceil(count / columns)), separateMain: false };
+export function exportGroupLayout(grid: PaneGrid, indices?: readonly number[], gap: readonly [number, number] = [0, 0]) {
+  const rects = paneRects(grid);
+  const selected = indices ? indices.flatMap(index => rects[index] ?? []) : rects;
+  if (!selected.length) return { columns: 0, rows: 0, boxes: [] as ExportBox[] };
+
+  const firstCol = Math.min(...selected.map(rect => rect.c0));
+  const firstRow = Math.min(...selected.map(rect => rect.r0));
+  const columns = Math.max(...selected.map(rect => rect.c1)) - firstCol + 1;
+  const rows = Math.max(...selected.map(rect => rect.r1)) - firstRow + 1;
+  const trackSum = (weights: readonly number[], start: number, end: number) =>
+    weights.slice(start, end).reduce((sum, weight) => sum + weight, 0);
+  const axis = (weights: readonly number[], first: number, count: number, gutter: number, start: number, end: number) => {
+    const space = 1 - gutter * (count - 1);
+    const scale = space / trackSum(weights, first, first + count);
+    return {
+      offset: trackSum(weights, first, start) * scale + (start - first) * gutter,
+      size: trackSum(weights, start, end + 1) * scale + (end - start) * gutter,
+    };
+  };
+  const boxes = selected.map(rect => {
+    const column = axis(grid.colWeights, firstCol, columns, gap[0], rect.c0, rect.c1);
+    const row = axis(grid.rowWeights, firstRow, rows, gap[1], rect.r0, rect.r1);
+    return { x: column.offset, y: row.offset, width: column.size, height: row.size };
+  });
+  return { columns, rows, boxes };
 }
+
+export const LATEX_GRID_GAP = [0.035, 0.045] as const;

@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -8,7 +9,7 @@ const DAT = resolve('test files/cascade_ip3_-12dBm.DAT');
 
 /** Add Pane 2, make it a Table and show every trace in it. */
 async function tableInPane2(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await page.getByTestId('chart-pane-pane-2').locator('.ptp-tile').filter({ hasText: 'Table' }).click();
   await expect(page.getByTestId('table-empty-pane-2')).toBeVisible();
   const rows = page.locator('[data-testid^="trace-row-"]');

@@ -119,8 +119,9 @@ export function planPaneTypeChange(panes: readonly PlacementPane[], traces: read
 }
 
 /** Plan all removals against the complete remaining pane set, with no mutation. */
-export function planPaneRemoval(panes: readonly PlacementPane[], traces: readonly PlacementTrace[], removedPaneIds: readonly string[]): PaneRemovalResult {
+export function planPaneRemoval(panes: readonly PlacementPane[], traces: readonly PlacementTrace[], removedPaneIds: readonly string[], preferredPaneId?: string, newPaneIds: readonly string[] = []): PaneRemovalResult {
   const known = new Set(panes.map(p => p.id));
+  const fresh = new Set(newPaneIds);
   const removed = new Set(removedPaneIds);
   if ([...removed].some(id => !known.has(id))) return { ok: false, reason: 'A requested pane no longer exists.' };
   const remaining = panes.filter(p => !removed.has(p.id));
@@ -133,7 +134,9 @@ export function planPaneRemoval(panes: readonly PlacementPane[], traces: readonl
     const from = entry.paneIds.filter(id => removed.has(id));
     if (!from.length || (memberships[entry.trace.name]?.length ?? 0) > 0) return [];
     const pivot = Math.min(...from.map(id => panes.findIndex(pane => pane.id === id)).filter(index => index >= 0));
-    const candidates = panes.map((pane, index) => ({ pane, index })).filter(item => !removed.has(item.pane.id)).sort((a, b) => Math.abs(a.index - pivot) - Math.abs(b.index - pivot) || a.index - b.index).map(item => item.pane);
+    const candidates = panes.map((pane, index) => ({ pane, index })).filter(item => !removed.has(item.pane.id)).sort((a, b) => Number(b.pane.id === preferredPaneId) - Number(a.pane.id === preferredPaneId)
+      || Number(fresh.has(a.pane.id)) - Number(fresh.has(b.pane.id))
+      || Math.abs(a.index - pivot) - Math.abs(b.index - pivot) || a.index - b.index).map(item => item.pane);
     return [{ entry, from, candidates }];
   });
   const working = traces.map(entry => ({ ...entry, paneIds: memberships[entry.trace.name] ?? [] }));

@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { acceptImport } from "./import-helpers";
@@ -38,7 +39,7 @@ test("rejecting a trace drop onto another domain shows a warning", async ({ page
   await acceptImport(page);
   const timeRow = page.locator('[data-testid^="trace-row-"]').filter({ hasText: "time.csv" }).first();
   await expect(timeRow).toContainText("P1");
-  for (let i = 1; i < 2; i += 1) { await page.locator("[data-testid^='chart-pane-header-'] .ph-title").last().click(); await page.getByRole("button", { name: "+ Pane", exact: true }).click(); } // 2 panes, appended (the 1–4 keys were retired)
+  for (let i = 1; i < 2; i += 1) { await page.locator("[data-testid^='chart-pane-header-'] .ph-title").last().click(); await addPane(page); } // 2 panes, appended (the 1–4 keys were retired)
   await dropCsv(page, "pane-2", "frequency.csv", frequencyCsv);
   await expect(page.getByTestId("chart-plot-pane-2")).toBeVisible();
 
@@ -59,7 +60,7 @@ test("rejecting a trace drop onto another domain shows a warning", async ({ page
 test("a file dropped onto an incompatible pane is refused", async ({ page }) => {
   await importFromEmptyPane(page, datFixture);
   await expect(firstTraceRow(page)).toContainText("P1");
-  for (let i = 1; i < 2; i += 1) { await page.locator("[data-testid^='chart-pane-header-'] .ph-title").last().click(); await page.getByRole("button", { name: "+ Pane", exact: true }).click(); } // 2 panes, appended (the 1–4 keys were retired)
+  for (let i = 1; i < 2; i += 1) { await page.locator("[data-testid^='chart-pane-header-'] .ph-title").last().click(); await addPane(page); } // 2 panes, appended (the 1–4 keys were retired)
   await dropCsv(page, "pane-2", "frequency.csv", frequencyCsv);
   await expect(page.getByTestId("chart-plot-pane-2")).toBeVisible();
 
@@ -73,7 +74,7 @@ test("multi-pane assignment survives workspace save and reload", async ({ page }
   await importFromEmptyPane(page, datFixture);
   await expect(page.locator(".lp-file--header .lp-name").filter({ hasText: "cascade_ip3_-12dBm.DAT" })).toBeVisible();
 
-  await page.getByRole("button", { name: "+ Pane" }).click();
+  await addPane(page);
   await expect(page.getByTestId("chart-pane-pane-2")).toBeVisible();
   await expect(page.getByTestId("empty-trace-pane-dropzone")).toContainText(/Pick a type/);
 
@@ -187,7 +188,7 @@ test("Touchstone import exposes matrix controls and the 2-port analysis tools wi
 test("four empty panes fit without covering each other's headers", async ({ page }) => {
   await importFromEmptyPane(page, datFixture);
   await expect(page.locator(".lp-file--header .lp-name").filter({ hasText: "cascade_ip3_-12dBm.DAT" })).toBeVisible();
-  for (let i = 1; i < 4; i += 1) { await page.locator("[data-testid^='chart-pane-header-'] .ph-title").last().click(); await page.getByRole("button", { name: "+ Pane", exact: true }).click(); } // 4 panes, appended (the 1–4 keys were retired)
+  for (let i = 1; i < 4; i += 1) { await page.locator("[data-testid^='chart-pane-header-'] .ph-title").last().click(); await addPane(page); } // 4 panes, appended (the 1–4 keys were retired)
   await expect(page.getByTestId("chart-pane-pane-4")).toBeVisible();
   await expect(page.getByTestId("empty-trace-pane-dropzone")).toHaveCount(3);
 
@@ -201,7 +202,7 @@ test("four empty panes fit without covering each other's headers", async ({ page
     await header.getByText(name, { exact: true }).click({ timeout: 5000 });
     await expect(header).toHaveCSS('border-left-width', '0px');
     await expect(header.getByText(name, { exact: true })).toHaveCSS('font-weight', '700');
-    const frame = page.getByTestId(`chart-pane-${paneId}`).locator('..');
+    const frame = page.locator('.pane-layout-cell').filter({ has: page.getByTestId(`chart-pane-${paneId}`) });
     await expect(frame).toHaveCSS('box-shadow', 'none');
     await expect(frame).toHaveCSS('border-top-width', '2px');
     await expect(header).toHaveCSS('background-color', 'oklch(0.92 0.035 255)');
@@ -259,7 +260,7 @@ test("a broken file shows an import error instead of crashing the app", async ({
 test("loading a workspace keeps traces in their saved pane even when another pane is the target", async ({ page }) => {
   await importFromEmptyPane(page, datFixture);
   await expect(page.locator(".lp-file--header .lp-name").filter({ hasText: "cascade_ip3_-12dBm.DAT" })).toBeVisible();
-  await page.getByRole("button", { name: "+ Pane" }).click();
+  await addPane(page);
 
   await firstTraceRow(page).getByTitle("Show in panes").click();
   await page.getByRole("menu", { name: "Show in" }).getByRole("menuitemcheckbox", { name: /Pane 2/ }).click();

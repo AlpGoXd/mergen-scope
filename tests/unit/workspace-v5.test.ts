@@ -8,6 +8,8 @@ import { isEnvelopeTrace } from '../../src/domain/trace-model';
 import { migrateWorkspaceV5 } from '../../src/domain/workspace-migrate-v5';
 import { parseForImport } from '../../src/domain/parsers/parse-file';
 import type { WizardConfig } from '../../src/types/file';
+import type { PaneGrid } from '../../src/types/pane-grid';
+import type { WorkspaceSnapshotV5 } from '../../src/types/workspace-v5';
 import { makeTestTrace } from './helpers';
 
 it('accepts optional trace math alignment choices and rejects unknown choices', () => {
@@ -27,6 +29,132 @@ it('accepts optional trace math alignment choices and rejects unknown choices', 
 });
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(`tests/fixtures/phase3-preservation/${name}.json`, 'utf8'));
+
+describe('pane grid persistence', () => {
+  function legacyWorkspace(count: number, preset: WorkspaceSnapshotV5['layout']['preset'], sizes: Readonly<Record<string, number>>): WorkspaceSnapshotV5 {
+    const base = snapshotFromWorkspace(initialWorkspaceState());
+    const first = base?.panes[0];
+    if (!base || !first) throw new Error('Missing initial workspace');
+    const panes = Array.from({ length: count }, (_, index) => ({ ...first, id: `pane-${index + 1}` }));
+    const paneOrder = panes.map(pane => pane.id).reverse();
+    return {
+      ...base,
+      panes,
+      activePaneId: `pane-${count}`,
+      paneActiveTraceMap: Object.fromEntries(paneOrder.map(id => [id, null])),
+      layout: { preset, sizes, paneOrder },
+    };
+  }
+
+  const leftStack = { c0: 0, c1: 0, r0: 0, r1: 1 };
+  const sideGrid = { cols: 2, rows: 2, merges: [leftStack], colWeights: [0.75, 0.25], rowWeights: [0.25, 0.75] };
+  const rowsGrid = { cols: 1, rows: 3, merges: [], colWeights: [1], rowWeights: [0.25, 0.5, 0.25] };
+
+  it.each([
+    { preset: 'rows', count: 3, sizes: { 'rows:0': 0.25, 'rows:1': 0.5, 'rows:2': 0.25 }, grid: rowsGrid },
+    { preset: 'columns', count: 2, sizes: { 'columns:0': 0.25, 'columns:1': 0.75 },
+      grid: { cols: 2, rows: 1, merges: [], colWeights: [0.25, 0.75], rowWeights: [1] } },
+    { preset: 'grid', count: 4, sizes: { 'grid:c0': 0.75, 'grid:c1': 0.25, 'grid:r0': 0.25, 'grid:r1': 0.75 },
+      grid: { ...sideGrid, merges: [] } },
+    { preset: 'one-side', count: 3, sizes: { 'side:main': 0.75, 'side:s0': 0.25, 'side:s1': 0.75 }, grid: sideGrid },
+    { preset: 'one-side', count: 4, sizes: { 'side:main': 0.75, 'side:s0': 0.25, 'side:s1': 0.5, 'side:s2': 0.25 },
+      grid: { ...sideGrid, rows: 3, merges: [{ ...leftStack, r1: 2 }], rowWeights: [0.25, 0.5, 0.25] } },
+  ] as const)('migrates $preset with $count panes and writes the corresponding legacy fields', ({ preset, count, sizes, grid }) => {
+    const legacy = legacyWorkspace(count, preset, sizes);
+    const migrated = migrateWorkspaceV5(legacy);
+    expect(migrated?.layout.grid).toEqual(grid);
+    if (!migrated) throw new Error('Migration failed');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    if (!restored) throw new Error('Restore failed');
+    expect(restored.panes.panes.map(pane => pane.id)).toEqual(legacy.layout.paneOrder);
+    expect(snapshotFromWorkspace(restored)?.layout).toEqual({ ...legacy.layout, grid });
+  });
+
+  it('keeps the valid legacy preset when its size map is empty', () => {
+    const legacy = legacyWorkspace(4, 'grid', {});
+    expect(migrateWorkspaceV5(legacy)?.layout).toMatchObject({
+      preset: 'grid', grid: { cols: 2, rows: 2, colWeights: [0.5, 0.5], rowWeights: [0.5, 0.5] },
+    });
+  });
+
+  it.each([
+    { name: 'bad dimensions', grid: { ...sideGrid, cols: 9 } },
+    { name: 'overlapping merges', grid: { ...sideGrid, merges: [leftStack, leftStack] } },
+    { name: 'one-cell merge', grid: { ...sideGrid, merges: [leftStack, { c0: 1, c1: 1, r0: 0, r1: 0 }] } },
+    { name: 'out-of-bounds merge', grid: { ...sideGrid, merges: [leftStack, { c0: 1, c1: 2, r0: 0, r1: 0 }] } },
+    { name: 'malformed merge list', grid: { ...sideGrid, cols: 1, rows: 3, merges: null } },
+    { name: 'wrong pane count', grid: { ...sideGrid, merges: [] } },
+  ])('uses legacy geometry for a saved grid with $name', ({ grid }) => {
+    const legacy = legacyWorkspace(3, 'rows', { 'rows:0': 1, 'rows:1': 2, 'rows:2': 1 });
+    expect(migrateWorkspaceV5({ ...legacy, layout: { ...legacy.layout, grid } })?.layout.grid).toEqual(rowsGrid);
+  });
+
+  it('uses the saved geometry when only weights need repair', () => {
+    const legacy = legacyWorkspace(3, 'rows', {});
+    const grid = { ...sideGrid, colWeights: [3, 1], rowWeights: [0, 1] };
+    expect(migrateWorkspaceV5({ ...legacy, layout: { ...legacy.layout, grid } })?.layout.grid).toEqual({
+      ...sideGrid, rowWeights: [0.5, 0.5],
+    });
+  });
+
+  it('round-trips an irregular grid through live state and writes equal legacy Rows sizes', () => {
+    const legacy = legacyWorkspace(3, 'rows', { 'rows:0': 0.25, 'rows:1': 0.5, 'rows:2': 0.25 });
+    const grid = { ...sideGrid, merges: [{ ...leftStack, c0: 1, c1: 1 }] };
+    const migrated = migrateWorkspaceV5({ ...legacy, layout: { ...legacy.layout, grid } });
+    if (!migrated) throw new Error('Migration failed');
+    const restored = workspaceReducer(initialWorkspaceState(), { slice: 'load', snapshot: migrated, legacy: false });
+    expect(restored.layout.grid).toEqual(grid);
+
+    const saved = snapshotFromWorkspace(restored);
+    expect(saved?.layout).toEqual({
+      grid, preset: 'rows', paneOrder: legacy.layout.paneOrder,
+      sizes: { 'rows:0': 1 / 3, 'rows:1': 1 / 3, 'rows:2': 1 / 3 },
+    });
+    expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)))?.layout).toEqual(saved?.layout);
+  });
+
+  it('saves grid edits, weights and reordered pane IDs', () => {
+    const legacy = legacyWorkspace(3, 'rows', {});
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), { ...legacy, layout: { ...legacy.layout, grid: sideGrid } });
+    if (!restored) throw new Error('Restore failed');
+    const resized = workspaceReducer(restored, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 3, rows: 1, maxGrid: 4 } });
+    expect(snapshotFromWorkspace(resized)?.layout.grid).toMatchObject({ cols: 3, rows: 1, merges: [] });
+
+    const withSizes = workspaceReducer(restored, { slice: 'layout', action: { type: 'SET_GRID_WEIGHTS', colWeights: [3, 1], rowWeights: [1, 1] } });
+    expect(snapshotFromWorkspace(withSizes)?.layout.grid).toEqual({ ...sideGrid, colWeights: [0.75, 0.25], rowWeights: [0.5, 0.5] });
+
+    const appended = workspaceReducer(restored, { slice: 'layout', action: { type: 'APPEND_PANE', maxGrid: 4 } });
+    expect(snapshotFromWorkspace(appended)?.layout.grid).toMatchObject({ cols: 2, rows: 3, merges: [...sideGrid.merges, { c0: 0, c1: 1, r0: 2, r1: 2 }] });
+    const swapped = workspaceReducer(restored, { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: 'pane-1', targetPaneId: 'pane-3' } });
+    expect(snapshotFromWorkspace(swapped)?.layout).toMatchObject({ grid: sideGrid, paneOrder: ['pane-1', 'pane-2', 'pane-3'] });
+  });
+
+  it('opens and re-saves a grid above the current maximum without dropping panes or reordering IDs', () => {
+    const legacy = legacyWorkspace(64, 'rows', {});
+    const grid: PaneGrid = { cols: 8, rows: 8, merges: [], colWeights: Array(8).fill(1 / 8), rowWeights: Array(8).fill(1 / 8) };
+    const migrated = migrateWorkspaceV5({ ...legacy, layout: { ...legacy.layout, grid } });
+    if (!migrated) throw new Error('Migration failed');
+    const loaded = workspaceReducer(initialWorkspaceState(), { slice: 'load', snapshot: migrated, legacy: false, maxGrid: 4 });
+    expect(loaded.panes.panes.map(pane => pane.id)).toEqual(legacy.layout.paneOrder);
+    expect(loaded.panes.activePaneId).toBe('pane-64');
+    expect(loaded.layout.grid).toEqual(grid);
+    const saved = snapshotFromWorkspace(loaded);
+    expect(saved?.layout.grid).toEqual(grid);
+    expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)))?.layout).toEqual(saved?.layout);
+  });
+
+  it('packs oversized legacy workspaces and still validates the order and pane count', () => {
+    const legacy = legacyWorkspace(11, 'rows', {});
+    const packed = migrateWorkspaceV5(legacy);
+    expect(packed?.layout).toMatchObject({ paneOrder: legacy.layout.paneOrder, grid: {
+      cols: 4, rows: 3, merges: [{ c0: 2, c1: 3, r0: 2, r1: 2 }],
+    } });
+    expect(migrateWorkspaceV5(legacyWorkspace(65, 'rows', {}))).toBeNull();
+    const badOrder = legacy.layout.paneOrder.map(id => id === 'pane-11' ? 'pane-1' : id);
+    expect(migrateWorkspaceV5({ ...legacy, layout: { ...legacy.layout, paneOrder: badOrder } })).toBeNull();
+  });
+});
+
 it('preserves Polar pane settings through the live save path and rejects invalid rings', () => {
   let state = initialWorkspaceState();
   state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'polar' } } });
@@ -95,11 +223,11 @@ it('validates per-preset layout size keys', () => {
 it('restores incompatible saved presets as Rows', () => {
   for (const [count, preset] of [[3, 'grid'], [1, 'one-side']] as const) {
     let state = initialWorkspaceState();
-    if (count > 1) state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: count } });
+    if (count > 1) state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: count, maxGrid: 4 } });
     const snapshot = snapshotFromWorkspace(state); if (!snapshot) throw new Error('snapshot');
     const saved = migrateWorkspaceV5({ ...snapshot, layout: { ...snapshot.layout, preset, sizes: { 'rows:0': 1 } } });
     if (!saved) throw new Error('migration');
-    expect(workspaceFromSnapshot(initialWorkspaceState(), saved)?.layout.preset).toBe('rows');
+    expect(workspaceFromSnapshot(initialWorkspaceState(), saved)?.layout.grid).toMatchObject({ cols: 1, rows: count });
   }
 });
 it('preserves and validates Smith ranges', () => {
@@ -672,11 +800,11 @@ it('round-trips WizardConfig.network in v5 workspaces and rejects invalid networ
   let resolved = workspaceReducer(state, {
     slice: 'open-data',
     inputs: [{ id: 'csv-net', name: 'amp.csv', text: csv, parsed: openParsed }],
-    limit: 4,
+    maxGrid: 4,
   });
   resolved = workspaceReducer(resolved, {
     slice: 'files',
-    limit: 4,
+    maxGrid: 4,
     action: { type: 'RESOLVE_WIZARD', payload: { id: 'csv-net', config: networkConfig } },
   });
 
@@ -724,4 +852,13 @@ it('round-trips WizardConfig.network in v5 workspaces and rejects invalid networ
       { row: 1, col: 0, first: 2, second: 3 },
     ],
   }))).toBeNull();
+});
+
+it('round-trips a user-entered title that matches the generated title pattern', () => {
+  let state = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Pane 10' } } });
+  state = workspaceReducer(state, { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: 'pane-1', targetPaneId: 'pane-2' } });
+  const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(state))));
+  expect(saved?.panes.map(pane => pane.title)).toEqual(['Pane 1', 'Pane 10']);
+  expect(saved?.panes[1]?.customTitle).toBe(true);
 });

@@ -13,7 +13,33 @@ import type { AnalysisAction, AnalysisState } from '../analysis-store';
 import { getInitialUiState, readThemePreference } from '../ui-store';
 import type { UiAction, UiState } from '../ui-store';
 import type { WorkspaceSnapshotV5 } from '../../types/workspace-v5';
-import type { PresetId } from '../../domain/pane-layout';
+import type { GridAxis, MaxGrid } from '../../domain/pane-grid';
+import type { GridRect, PaneGrid } from '../../types/pane-grid';
+
+export interface LayoutSession {
+  readonly layout: WorkspaceState['layout'];
+  readonly panes: PaneState;
+  readonly refLines: RefLineState['refLines'];
+  readonly selectedRefLineId: RefLineState['selectedRefLineId'];
+  readonly paneViews: RefLineState['paneViews'];
+}
+
+export function captureLayoutSession(state: WorkspaceState): LayoutSession {
+  const { refLines, selectedRefLineId, paneViews } = state.lines;
+  return { layout: state.layout, panes: state.panes, refLines, selectedRefLineId, paneViews };
+}
+
+type RemovalCheck = { expectedRevision?: number; confirmed?: boolean };
+export type LayoutAction =
+  | ({ type: 'SET_GRID_SIZE'; cols: number; rows: number; maxGrid: MaxGrid } & RemovalCheck)
+  | { type: 'INSERT_TRACK'; axis: GridAxis; after: number; maxGrid: MaxGrid }
+  | ({ type: 'DELETE_TRACKS'; axis: GridAxis; first: number; last: number } & RemovalCheck)
+  | ({ type: 'MERGE_RECT'; rect: GridRect } & RemovalCheck)
+  | { type: 'SPLIT_PANES'; paneIndices: readonly number[] }
+  | { type: 'SET_GRID_WEIGHTS'; colWeights: readonly number[]; rowWeights: readonly number[] }
+  | { type: 'RESTORE_LAYOUT_SESSION'; snapshot: LayoutSession }
+  | { type: 'SWAP_PANES'; sourcePaneId: string; targetPaneId: string }
+  | { type: 'APPEND_PANE'; maxGrid: MaxGrid };
 
 export interface WorkspaceState {
   files: FileState;
@@ -23,39 +49,30 @@ export interface WorkspaceState {
   lines: RefLineState;
   analysis: AnalysisState;
   ui: UiState;
-  layout: WorkspaceSnapshotV5['layout'];
+  layout: { readonly grid: PaneGrid; readonly paneOrder: readonly string[] };
   revision: number;
 }
 
 type SliceAction =
-  | { slice: 'files'; action: FileAction; limit?: 4 | 8 }
+  | { slice: 'layout'; action: LayoutAction }
+  | { slice: 'files'; action: FileAction; maxGrid?: MaxGrid }
   | { slice: 'traces'; action: TraceAction }
-  | { slice: 'panes'; action: PaneAction; limit: 4 | 8 }
+  | { slice: 'panes'; action: PaneAction; limit?: number; maxGrid?: MaxGrid }
   | { slice: 'markers'; action: MarkerAction }
   | { slice: 'lines'; action: RefLineAction }
-  | { slice: 'analysis'; action: AnalysisAction }
+  | { slice: 'analysis'; action: AnalysisAction; maxGrid?: MaxGrid }
   | { slice: 'ui'; action: UiAction };
 
 export type OpenDataCommand = PendingOpenInput;
 
 export type WorkspaceAction =
-  | {
-      slice: 'layout';
-      action:
-        | { type: 'SWAP_PANES'; sourcePaneId: string; targetPaneId: string }
-        | { type: 'SET_LAYOUT_PRESET'; preset: PresetId; limit: 4 | 8 }
-        | { type: 'SET_LAYOUT_SIZES'; sizes: Readonly<Record<string, number>> }
-        | { type: 'ADD_PANE_AFTER'; targetPaneId: string; limit: 4 | 8 };
-    }
-  | { slice: 'remove-last-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean; limit: 4 | 8 }
-  | { slice: 'remove-empty-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean; limit: 4 | 8 }
-  | { slice: 'remove-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean; limit: 4 | 8 }
+  | { slice: 'remove-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean; limit?: number }
   | {
       slice: 'open-data';
       inputs: readonly OpenDataCommand[];
       targetPaneId?: string;
       drop?: boolean;
-      limit: 4 | 8;
+      maxGrid: MaxGrid;
       resolveWizardId?: string;
       resolveBatchId?: string;
       workspace?: {
@@ -68,7 +85,7 @@ export type WorkspaceAction =
   | { slice: 'restore'; state: WorkspaceState }
   | { slice: 'transaction'; actions: readonly SliceAction[] }
   | { slice: 'deleteTrace'; traceId: string }
-  | { slice: 'load'; snapshot: WorkspaceSnapshotV5; legacy: boolean; limit?: 4 | 8 };
+  | { slice: 'load'; snapshot: WorkspaceSnapshotV5; legacy: boolean; maxGrid?: MaxGrid };
 
 export function initialWorkspaceState(): WorkspaceState {
   return {
@@ -79,7 +96,7 @@ export function initialWorkspaceState(): WorkspaceState {
     lines: defaultRefLineState,
     analysis: defaultAnalysisState,
     ui: getInitialUiState(readThemePreference()),
-    layout: { preset: 'rows', paneOrder: ['pane-1'], sizes: {} },
+    layout: { grid: { cols: 1, rows: 1, merges: [], colWeights: [1], rowWeights: [1] }, paneOrder: ['pane-1'] },
     revision: 0,
   };
 }

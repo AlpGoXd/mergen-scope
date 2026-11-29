@@ -10,8 +10,9 @@ import { useOptionalAggregateWorkspace } from '../../../stores/aggregate-workspa
 import { linkedPeers } from '../../../domain/x-link';
 import { paneTypeOfMode } from '../../../domain/pane-type-registry';
 import { paneName } from '../../../domain/line-view';
-import { exportGroupLayout, exportTraceName } from '../../../domain/export-plot';
+import { exportGroupLayout, exportTraceName, LATEX_GRID_GAP } from '../../../domain/export-plot';
 import { documentCsv, documentGeometry, latexPreviewGeometry } from '../../../domain/export-document';
+import { fromLegacyPreset, PANE_GAP } from '../../../domain/pane-grid';
 import { ptToCssPx } from '../../../domain/export-image';
 import type { ExportBox, ExportDocumentOptions, ExportFormat, ExportGeometry } from '../../../domain/export-document';
 import type { ExportImageOptions } from '../../../domain/export-image';
@@ -31,10 +32,10 @@ export type ExportPreview =
   | ({ kind: 'image' } & FigurePreview)
   | { kind: 'text'; text: string; files?: readonly { name: string; text: string }[]; makeCsv?: () => string; figure?: FigurePreview };
 
-function paneBox(id: string, index: number): ExportBox {
+function paneBox(id: string): ExportBox | undefined {
   const pane = document.querySelector(`[data-testid="chart-pane-${CSS.escape(id)}"]`);
   const box = (pane?.closest('.pane-layout-cell') ?? pane)?.getBoundingClientRect();
-  return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : { x: 0, y: index * 500, width: 800, height: 500 };
+  return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : undefined;
 }
 
 function boundingBox(boxes: readonly ExportBox[]): ExportBox {
@@ -52,7 +53,7 @@ export function useDocumentExport(renderPane: RenderExportPane) {
   const livePaneViews = usePaneViews();
   const paneViews = Object.keys(livePaneViews).length ? (Object.keys(reducerPaneViews).length ? { ...reducerPaneViews, ...livePaneViews } : livePaneViews) : reducerPaneViews;
   const { theme: appTheme } = useUiState();
-  const layoutPreset = useOptionalAggregateWorkspace()?.state.layout.preset ?? 'rows';
+  const grid = useOptionalAggregateWorkspace()?.state.layout.grid ?? fromLegacyPreset('rows', Math.max(1, panes.length), {});
   // Only one offscreen pane renders at a time. Stale previews exit before taking the renderer.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -61,13 +62,19 @@ export function useDocumentExport(renderPane: RenderExportPane) {
       checkAbort(signal);
       const selected = panes.filter(pane => ids.includes(pane.id));
       if (!selected.length) throw new Error('Select a pane to export.');
+      const indices = selected.map(pane => panes.indexOf(pane));
+      const mapped = exportGroupLayout(grid, indices);
+      const fallbacks = mapped.boxes.map(box => ({
+        x: box.x * 800 * mapped.columns, y: box.y * 500 * mapped.rows,
+        width: box.width * 800 * mapped.columns, height: box.height * 500 * mapped.rows,
+      }));
       const entries = selected.map((pane, index) => {
         const type = paneTypeOfMode(pane.renderMode);
         const traces = allTraces.filter(trace => (tracePaneMap[trace.name] ?? []).includes(pane.id) && (format === 'csv' && options.csvTraces === 'all' || vis[trace.name] !== false));
         const traceNames = new Set(traces.map(trace => trace.name));
         const selectedMarkers = markers.flatMap((marker, index) => traceNames.has(marker.trace)
           ? [{ trace: marker.trace, x: marker.freq, y: marker.amp, name: `${marker.type === 'delta' ? 'DM' : 'M'}${index + 1}` }] : []);
-        return { pane, type, traces, selectedMarkers, box: paneBox(pane.id, index) };
+        return { pane, type, traces, selectedMarkers, box: paneBox(pane.id) ?? fallbacks[index] ?? { x: 0, y: 0, width: 800, height: 500 } };
       });
       if (!entries.some(entry => entry.traces.length > 0)) throw new Error('The selected panes have no traces to export.');
 
@@ -94,10 +101,14 @@ export function useDocumentExport(renderPane: RenderExportPane) {
       const image: ExportImageOptions = { size: options.preset === 'ieee-1' || options.preset === 'ieee-2' ? options.preset : 'pane', dpi: options.dpi, theme: theme === 'print' ? 'print' : options.theme };
       const bounds = boundingBox(entries.map(entry => entry.box));
       const base = documentGeometry(options, bounds);
-      const mapping = exportGroupLayout(layoutPreset, entries.length);
-      // LaTeX sizes come from the chosen paper size; only the preview sheet grows to fit titles and legends.
-      const panelFor = (index: number) => mapping.separateMain && index === 0 ? 0.58 : Math.max(0.27, Math.min(0.57, base.cssHeight / base.cssWidth / mapping.rows));
-      const geometry = latex ? latexPreviewGeometry(base, entries.length > 1 ? mapping.rows : 1, entries.length > 1 ? panelFor(1) : base.cssHeight / base.cssWidth, ptToCssPx(options.paperText)) : base;
+      const mapping = exportGroupLayout(grid, indices, LATEX_GRID_GAP);
+      // Keep the pane proportions while reserving room for labels on each row of the preview.
+      const aspect = Math.max(Math.min(0.57, base.cssHeight / base.cssWidth / mapping.rows), 0.27) * mapping.rows;
+      const geometry = latex ? latexPreviewGeometry(base, mapping.rows, aspect / mapping.rows, ptToCssPx(options.paperText)) : base;
+      const imageMapping = exportGroupLayout(grid, indices, [
+        Math.min(PANE_GAP / bounds.width, 1 / (mapped.columns * 2)),
+        Math.min(PANE_GAP / bounds.height, 1 / (mapped.rows * 2)),
+      ]);
 
       const title = (options.figureTitle ?? !paper) ? options.title.trim() || (selected.length === 1 ? paneName(panes, selected[0]!.id) : 'Mergen Scope') : '';
       const date = options.include.date ? new Intl.DateTimeFormat('sv-SE').format(now) : '';
@@ -114,17 +125,18 @@ export function useDocumentExport(renderPane: RenderExportPane) {
       const settings = { ...appearance, include: { ...appearance.include, title: !!title }, title, latex: group ? { ...appearance.latex, wrap: 'picture' as const } : appearance.latex };
       for (const [index, entry] of entries.entries()) {
         checkAbort(signal);
+        const rect = (latex ? mapping : imageMapping).boxes[index];
+        if (!rect) continue;
         const box = {
-          x: Math.round((entry.box.x - bounds.x) * geometry.cssWidth / bounds.width),
-          y: layout.header + Math.round((entry.box.y - bounds.y) * layout.plotHeight / bounds.height),
-          width: Math.max(1, Math.round(entry.box.width * geometry.cssWidth / bounds.width)), height: Math.max(1, Math.round(entry.box.height * layout.plotHeight / bounds.height)),
+          x: Math.round(rect.x * geometry.cssWidth),
+          y: layout.header + Math.round(rect.y * layout.plotHeight),
+          width: Math.max(1, Math.round(rect.width * geometry.cssWidth)),
+          height: Math.max(1, Math.round(rect.height * layout.plotHeight)),
         };
-        const columnWidth = mapping.separateMain ? 0.44 : (0.95 - (mapping.columns - 1) * 0.1) / mapping.columns;
-        const panelHeight = panelFor(index);
         const drawing = entry.traces.length && (!latex || entry.type === 'chart') ? await renderPane(
           entry.pane.id, image, latex ? 'latex' : 'svg', settings,
           { ...geometry, cssWidth: box.width, cssHeight: box.height, pixelWidth: box.width, pixelHeight: box.height },
-          pdf, group ? { width: columnWidth, height: panelHeight } : latex ? { width: 1, height: base.cssHeight / base.cssWidth } : undefined,
+          pdf, group ? { width: rect.width, height: rect.height * aspect } : latex ? { width: 1, height: base.cssHeight / base.cssWidth } : undefined,
         ) : null;
         drawings.push({ box, svg: drawing?.fileSvg ?? null });
         if (drawing?.axes) axes[entry.pane.id] = drawing.axes;
@@ -144,7 +156,7 @@ export function useDocumentExport(renderPane: RenderExportPane) {
       if (latex) {
         const first = documents.find(document => document !== null);
         if (!first) throw new Error('Select a chart pane with traces to export as TikZ.');
-        const output = group ? latexPaneLayout(documents, appearance.latex, title, layoutPreset) : first;
+        const output = group ? latexPaneLayout(documents, appearance.latex, title, grid, indices, aspect) : first;
         return { kind: 'text', text: latexMarkerTable(output, appearance.latex, markerRows), files: output.files, figure };
       }
       return { kind: 'image', ...figure };

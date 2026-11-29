@@ -1,31 +1,174 @@
+.pane-layout-region { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .pane-layout-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 2px; }
-.pane-layout-grid { display: grid; width: 100%; height: 100%; }
+.pane-layout-grid { position: relative; display: grid; width: 100%; height: 100%; }
 /* Panes are separated by an 8 px grab area that is invisible at rest; each pane carries its own hairline. */
-.pane-layout-cell { display: flex; min-width: 160px; min-height: 120px; overflow: hidden; border: 1px solid var(--border); }
+.pane-layout-cell { position: relative; display: flex; min-width: 160px; min-height: 120px; overflow: hidden; border: 1px solid var(--border); }
+.pane-layout-cell[hidden] { display: none; }
 /* The pane fills its cell and never grows past it: otherwise a full header (title, chips, Samples, settings) widens the
  * pane, the cell clips its right edge, and the header never steps down to its compact levels. */
-.pane-layout-cell:has(> [data-pane-target]) { border-top: 2px solid var(--accent); }
+.pane-layout-cell:has(> .pane-layout-content > [data-pane-target]) { border-top: 2px solid var(--accent); }
 :root[data-contrast="high"] .pane-layout-cell { border-width: 1px !important; }
-:root[data-contrast="high"] .pane-layout-cell:has(> [data-pane-target]) { border: 1.5px solid var(--accent) !important; }
-.pane-layout-cell > * { min-width: 0; }
-.pane-layout-cell.is-dimmed { opacity: 0.82; }
+:root[data-contrast="high"] .pane-layout-cell:has(> .pane-layout-content > [data-pane-target]) { border: 1.5px solid var(--accent) !important; }
+.pane-layout-content { display: contents; }
+.pane-layout-content > * { min-width: 0; }
+/* Chart fade when layout mode starts and ends. Only the pane root fades, never anything inside it. */
+.pane-layout-content > * { transition: opacity 150ms ease-out; }
+/* A removed pane leaves a ghost box that fades out (see use-pane-flip). */
+.pane-layout-ghost { position: absolute; z-index: 1; box-sizing: border-box; border: 1px solid var(--border); background: var(--raised); pointer-events: none; }
+.pane-layout-grid:not(.is-editing) .pane-layout-cell.is-dimmed { opacity: 0.82; }
 .layout-divider { position: relative; z-index: 1; background: transparent; outline: none; touch-action: none; }
 .layout-divider--vertical { cursor: ew-resize; }
 .layout-divider--horizontal { cursor: ns-resize; }
-/* Hover, keyboard focus and dragging show a centred 2 px accent line. No transition: resizing is immediate. */
-.layout-divider::after { content: ''; position: absolute; border-radius: 1px; background: var(--accent); opacity: 0; }
-.layout-divider--vertical::after { top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; }
-.layout-divider--horizontal::after { left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; }
-.layout-divider:hover::after, .layout-divider:focus-visible::after, .layout-divider.is-dragging::after { opacity: 1; }
+/* Hover, keyboard focus and dragging show a centred accent line that thickens from 1 px to 2 px over 120 ms. */
+.layout-divider::after {
+  content: ''; position: absolute; border-radius: 1px; background: var(--accent); opacity: 0;
+  transition: opacity 120ms ease-out, transform 120ms ease-out, background-color 120ms ease-out;
+}
+.layout-divider--vertical::after { top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; transform: scaleX(.5); }
+.layout-divider--horizontal::after { left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; transform: scaleY(.5); }
+.layout-divider:hover::after, .layout-divider:focus-visible::after, .layout-divider.is-dragging::after { opacity: 1; transform: none; }
 .layout-divider__tag {
   position: absolute; top: 50%; left: 50%; z-index: 2; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
   padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-badge);
   background: var(--raised); box-shadow: var(--menu-shadow);
 }
-.layout-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; }
-.layout-menu__tile { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: 4px; padding: 6px; cursor: pointer; }
-.layout-menu__tile.is-selected { background: var(--on-fill); border-color: var(--on-line); color: var(--on-ink); }
-.layout-menu__tile.is-unavailable { border-style: dashed; color: var(--text-muted); cursor: not-allowed; }
-.layout-menu__tile svg rect { fill: var(--raised); stroke: currentColor; }
-.layout-menu__tile svg text { fill: currentColor; font-size: var(--font-caption); }
-.layout-menu__tile .t-caption { max-width: 12em; }
+
+.is-editing .layout-divider--vertical { margin-inline: -4px; }
+.is-editing .layout-divider--horizontal { margin-block: -4px; }
+/* Layout mode keeps the full 2 px grip visible at rest. */
+.is-editing .layout-divider::after { background: var(--pane-line); opacity: 1; transform: none; }
+.is-editing .layout-divider:is(:hover, :focus-visible, .is-dragging)::after { background: var(--pane-ink); }
+.grid-size-button > span { font-family: var(--font-mono); inline-size: 5ch; white-space: nowrap; }
+.grid-size-menu {
+  --grid-size-cell-width: 28px;
+  --grid-size-cell-height: 22px;
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-2);
+}
+:root[data-size="compact"] .grid-size-menu { --grid-size-cell-width: 24px; --grid-size-cell-height: 19px; }
+:root[data-size="large"] .grid-size-menu { --grid-size-cell-width: 34px; --grid-size-cell-height: 27px; }
+.grid-size-matrix { display: grid; gap: 2px; }
+.grid-size-cell {
+  height: var(--grid-size-cell-height);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background-color: var(--raised);
+  cursor: pointer;
+  transition: background-color 80ms ease-out, border-color 80ms ease-out;
+}
+.grid-size-cell.is-highlighted { background-color: var(--sel-bg); border-color: var(--sel-line); }
+/* Small panes: a light hatch. Too small (the chart area scrolls): a strong hatch. */
+.grid-size-cell.is-small {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--border-strong) 4px 5px);
+}
+.grid-size-cell.is-too-small {
+  background-image: repeating-linear-gradient(135deg, transparent 0 2px, var(--text-muted) 2px 4px);
+}
+.grid-size-cell[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--text); }
+.grid-size-cell[aria-disabled="true"] { cursor: not-allowed; opacity: 0.65; }
+.grid-size-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.marker-tool-face { display: grid; }
+.marker-tool-face > span { grid-area: 1 / 1; }
+.marker-tool-face > [aria-hidden] { visibility: hidden; }
+.footer-row .footer-sentence[data-tone="pane"] { color: var(--pane-ink); }
+.layout-size-warning { margin: 2px; flex: none; }
+
+.is-editing { --layout-edge-size: 26px; }
+:root[data-size="compact"] .is-editing { --layout-edge-size: 22px; }
+:root[data-size="large"] .is-editing { --layout-edge-size: 32px; }
+.is-editing .pane-layout-content > * { opacity: .3; }
+.is-linking .pane-layout-cell.is-link-mismatch { opacity: .35; }
+.link-pane-control[aria-disabled="true"] { cursor: not-allowed; }
+.layout-pane-control {
+  appearance: none; position: absolute; inset: 0; display: flex; align-items: flex-start;
+  padding: 0; border: 0; text-align: start; color: var(--text); background: transparent; cursor: pointer;
+  animation: layout-fade-in 150ms ease-out;
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out, outline-color 120ms ease-out;
+}
+.is-editing .layout-pane-control:where([aria-pressed="false"]) {
+  background: color-mix(in oklch, var(--pane-zone) 35%, transparent);
+  outline: 1px solid var(--pane-line); outline-offset: -1px;
+}
+.layout-pane-control[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--sel-line); background: color-mix(in oklch, var(--sel-bg) 30%, transparent);
+}
+.layout-pane-control.joins-merge::after {
+  content: ''; position: absolute; inset: 0; border: 2px dashed var(--sel-line); pointer-events: none;
+  animation: layout-fade-in 120ms ease-out;
+}
+.layout-pane-control:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.layout-pane-header {
+  display: flex; align-items: center; gap: var(--gap); width: 100%; min-width: 0; white-space: nowrap;
+  box-sizing: border-box; height: var(--pane-header-height); overflow: hidden;
+  padding: 0 var(--space-2); border-bottom: 1px solid var(--border); background: var(--raised);
+  transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.is-editing .layout-pane-header { color: var(--pane-ink); background: var(--pane-fill); border-color: var(--pane-line); }
+.is-editing .layout-pane-header > :not(.layout-pane-link) { color: inherit; }
+.pane-layout-cell:has([data-pane-target]) .layout-pane-header { height: calc(var(--pane-header-height) - 1px); }
+:root[data-contrast="high"] .pane-layout-cell:has([data-pane-target]) .layout-pane-header { height: calc(var(--pane-header-height) - .5px); }
+.layout-pane-control[aria-pressed="true"] .layout-pane-header {
+  color: var(--sel-ink); background: var(--sel-bg); border-color: var(--sel-line);
+}
+.layout-pane-name, .layout-pane-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.layout-pane-name { flex: 0 1 auto; max-width: min(45%, 16em); }
+.layout-pane-hint { flex: 1 1 0; text-align: end; }
+.layout-pane-link {
+  display: inline-flex; align-items: center; flex: none; gap: 2px; padding: 0 var(--space-1);
+  border-style: solid; border-width: 1px; border-radius: var(--radius-control);
+}
+.layout-pane-link:not(.x-link-tinted) { color: var(--text); background: var(--raised); border-color: var(--border); }
+
+.layout-selection-area { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.layout-selection-header-offset { display: block; height: var(--pane-header-height); }
+.layout-selection-bar {
+  position: absolute; display: flex; flex-wrap: wrap; align-items: center; width: max-content;
+  gap: 4px; padding: 4px; pointer-events: auto;
+  background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--radius-card);
+  box-shadow: var(--menu-shadow);
+  animation: layout-rise-in 120ms ease-out;
+}
+.layout-selection-bar > span { padding-inline: 4px; }
+.layout-selection-bar .ui-btn { gap: 4px; }
+.layout-gap-menu { animation: layout-rise-in 120ms ease-out; }
+.layout-gap-menu > .t-readout { padding: 4px 8px; }
+
+.layout-edge-slot {
+  display: flex; justify-content: center; align-items: center; position: absolute; z-index: 2;
+  border: 1px dashed var(--pane-line); border-radius: var(--radius-control);
+  color: var(--pane-ink); background: color-mix(in oklch, var(--pane-fill) 72%, transparent); cursor: pointer;
+  font-size: var(--font-title); line-height: var(--lh-title); padding: 0;
+}
+.layout-edge-slot:hover:not([aria-disabled="true"]), .layout-edge-slot:focus-visible { background: var(--pane-fill); }
+.layout-edge-slot[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+.layout-edge-column { inset: 0 0 var(--layout-edge-size) auto; width: var(--layout-edge-size); }
+.layout-edge-row { inset: auto var(--layout-edge-size) 0 0; height: var(--layout-edge-size); }
+.layout-edge-column.layout-edge-row { inset: auto 0 0 auto; }
+.is-editing .layout-divider { z-index: 3; }
+
+.layout-size-preview {
+  position: absolute; inset: 0; z-index: 5; display: grid; pointer-events: none;
+  background: color-mix(in oklch, var(--bg) 62%, transparent);
+}
+.has-layout-preview :is(.layout-pane-control, .layout-edge-slot, .layout-divider) { visibility: hidden; }
+.layout-size-preview-cell {
+  display: grid; place-items: center; overflow: hidden; border: 1px solid var(--pane-line);
+  background: color-mix(in oklch, var(--pane-fill) 55%, transparent); color: var(--pane-ink);
+}
+.layout-size-preview-cell.is-new { border: 2px dashed var(--pane-line); background: var(--pane-fill); }
+.layout-size-preview-cell > span {
+  max-width: 100%; padding-inline: var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  background: var(--raised); border-radius: var(--radius-badge);
+}
+
+@keyframes layout-fade-in { from { opacity: 0; } }
+@keyframes layout-rise-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* No motion at all: cell moves (use-pane-flip) check the same media query, and every transition and animation above stops. */
+@media (prefers-reduced-motion: reduce) {
+  .pane-layout-content > *, .layout-divider::after, .grid-size-cell, .layout-pane-control, .layout-pane-control.joins-merge::after,
+  .layout-pane-header, .layout-selection-bar, .layout-gap-menu { transition: none; animation: none; }
+}

@@ -1,3 +1,4 @@
+import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
 import '../left-panel/left-panel.css';
 import { LeftPanel, Section, DropZone, OpenButton, EMPTY_TEXT } from '../left-panel/LeftPanel';
 import { TraceColumnsHeader } from '../left-panel/Rows';
@@ -78,7 +79,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
 
   const fileDispatch = useFileDispatch();
   const paneDispatch = usePaneDispatch();
-  const { limit } = usePaneLimit();
+  const { maxGrid } = usePaneLimit();
   const aggregate = useOptionalAggregateWorkspace();
   const ask = useAsk();
   const markerDispatch = useMarkerDispatch();
@@ -339,7 +340,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                               type: 'change',
                               command: {
                                 slice: 'transaction',
-                                actions: [{ slice: 'files', action: fileAction }, { slice: 'panes', action: paneAction, limit }]
+                                actions: [{ slice: 'files', action: fileAction }, { slice: 'panes', action: paneAction, maxGrid }]
                               }
                             }
                           );
@@ -348,7 +349,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                         }
                         if ((tracePaneMap[trace.name] ?? []).includes(paneId)) { selectTrace(trace.name); return; }
                         const action = { type: 'ADD_MEMBERSHIP' as const, payload: { trace, targetPaneId: paneId, allTraces: allKnownTraces, displayTraces: allDisplayTraces } };
-                        if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'panes', action, limit } });
+                        if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'panes', action, maxGrid } });
                         else paneDispatch(action);
             };
 
@@ -500,7 +501,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                           if (trace) apply(
                             {
                               slice: 'panes',
-                              limit,
+                              maxGrid,
                               action: {
                                 type: 'ADD_MEMBERSHIP',
                                 payload: {
@@ -728,17 +729,17 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                       disabledReason: !(tracePaneMap[trace.name] ?? []).includes(pane.id) && result && !result.allowed ? result.reason : undefined
                     };
                   })}
-                  newPaneDisabledReason={panes.length >= limit ? `The current limit is ${limit} panes.` : undefined}
+                  newPaneDisabledReason={aggregate && !appendPaneSlot(aggregate.state.layout.grid, maxGrid).added.length ? gridLimitMessage(maxGrid) : undefined}
                   onNewPane={() => {
                     const action = { type: 'CREATE_PANE_WITH_TRACE' as const, payload: { trace, allTraces: allKnownTraces, displayTraces: allDisplayTraces } };
-                    if (aggregate) aggregate.historyDispatch({ type: 'change', toastMessage: 'Added pane with trace', toastKind: 'moved', command: { slice: 'panes', action, limit } });
+                    if (aggregate) aggregate.historyDispatch({ type: 'change', toastMessage: 'Added pane with trace', toastKind: 'moved', command: { slice: 'panes', action, maxGrid } });
                     else paneDispatch(action);
                   }}
                   onTogglePane={(paneId) => {
                     const action = (tracePaneMap[trace.name] ?? []).includes(paneId)
                       ? { type: 'REMOVE_MEMBERSHIP' as const, payload: { traceName: trace.name, paneId } }
                       : { type: 'ADD_MEMBERSHIP' as const, payload: { trace, targetPaneId: paneId, allTraces: allKnownTraces, displayTraces: allDisplayTraces } };
-                    if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'panes', action, limit } });
+                    if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'panes', action, maxGrid } });
                     else paneDispatch(action);
                   }}
                   traceColor={traceColor}

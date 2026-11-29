@@ -2,13 +2,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { appNeutralLabels, appNeutrals } from '../../src/components/settings/app-preferences';
 import { displayTraceColor } from '../../src/domain/trace-colors';
-import { CREATED_HUES, SOURCE_HUES } from '../../src/domain/trace-palette';
+import { CREATED_HUES, oklchToLinearSrgb, SOURCE_HUES } from '../../src/domain/trace-palette';
+import { xLinkGroupColours } from '../../src/domain/x-link-colours';
 
 // Normalize line endings: a Windows checkout (core.autocrlf) has CRLF, and the parsing below splits on '\n'.
 const css = readFileSync(new URL('../../src/appearance-colours.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const baseCss = readFileSync(new URL('../../src/index.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const spec = readFileSync(new URL('../../docs/design/colour-values.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-function tokens(rule: string): Record<string, string> {
-  const bodies = Array.from(css.matchAll(/^([^\n]+) \{([^}]+)\}/gm))
+function tokens(rule: string, stylesheet = css): Record<string, string> {
+  const bodies = Array.from(stylesheet.matchAll(/^([^\n]+) \{([^}]+)\}/gm))
     .filter(match => match[1] === rule);
   if (!bodies.length) throw new Error(`Missing CSS rule ${rule}`);
   return Object.fromEntries(bodies.flatMap(rule => Array.from((rule[2] ?? '').matchAll(/(--[\w-]+):\s*([^;]+);/g), match => [match[1], match[2]])));
@@ -28,20 +30,10 @@ function tuple(colour: string): [number, number, number] {
   return [Number(parts[1]), Number(parts[2]), Number(parts[3])];
 }
 
-function luminance([lightness, chroma, hue]: ReturnType<typeof tuple>): number {
-  const angle = hue * Math.PI / 180;
-  const a = chroma * Math.cos(angle);
-  const b = chroma * Math.sin(angle);
-
-  // Convert OKLab to linear sRGB, already linearized for WCAG luminance.
-  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+function luminance(colour: ReturnType<typeof tuple>): number {
+  const [red, green, blue] = oklchToLinearSrgb(...colour);
   const clamp = (channel: number) => Math.min(1, Math.max(0, channel));
-  const red = clamp(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
-  const green = clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
-  const blue = clamp(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  return 0.2126 * clamp(red) + 0.7152 * clamp(green) + 0.0722 * clamp(blue);
 }
 
 function contrastRatio(a: number, b: number): number {
@@ -93,6 +85,20 @@ describe.each(['light', 'dark'] as const)('%s appearance', theme => {
   });
 });
 
+describe.each(['light', 'dark'] as const)('%s Edit layout hints', theme => {
+  it.each(['normal', 'high'] as const)('keep at least 4.5:1 contrast on the pane strip in %s contrast', contrast => {
+    const themeClass = theme === 'dark' ? '.theme-dark' : '';
+    const palette = {
+      ...tokens(':root, .export-tokens', baseCss),
+      ...(themeClass ? tokens(themeClass, baseCss) : {}),
+      ...(contrast === 'high' ? tokens(`:root${themeClass}[data-contrast="high"] .app-root`) : {}),
+    };
+    const ink = luminance(tuple(computedToken('--pane-ink', palette)));
+    const fill = luminance(tuple(computedToken('--pane-fill', palette)));
+    expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 it.each(['light', 'dark'] as const)('every sharpened trace has at least 4.5:1 contrast on every %s plot', theme => {
   const dark = theme === 'dark' ? '.theme-dark' : '';
   for (const tint of appNeutrals) {
@@ -111,4 +117,41 @@ it.each(['light', 'dark'] as const)('every sharpened trace has at least 4.5:1 co
       }
     }
   }
+});
+
+function mixOklch(
+  [aL, aC, aH]: ReturnType<typeof tuple>, [bL, bC, bH]: ReturnType<typeof tuple>, weight: number,
+): ReturnType<typeof tuple> {
+  // CSS color-mix defaults to the shorter hue arc. A neutral takes the other colour's hue.
+  const start = aC === 0 ? bH : aH;
+  const end = bC === 0 ? start : bH;
+  const arc = (end - start + 540) % 360 - 180;
+  return [weight * aL + (1 - weight) * bL, weight * aC + (1 - weight) * bC, start + (1 - weight) * arc];
+}
+
+describe.each(['light', 'dark'] as const)('%s X-link chips', theme => {
+  it.each(['standard', 'colour-blind'] as const)('keep at least 4.5:1 ink contrast with the %s palette', palette => {
+    const dark = theme === 'dark' ? '.theme-dark' : '';
+    for (const tint of appNeutrals) {
+      const variant = tint === 'slate' ? '' : `[data-neutral="${tint}"]`;
+      const normal = { ...tokens(':root'), ...(dark ? tokens(':root.theme-dark') : {}), ...(variant ? tokens(`:root${variant}`) : {}) };
+      const high = tokens(`:root${dark}${variant}[data-contrast="high"]`);
+      const raised = tuple(computedToken('--raised', normal));
+      const text = tuple(computedToken('--text', normal));
+      const highRaised = tuple(computedToken('--raised', high));
+      const highText = luminance(tuple(computedToken('--text', high)));
+      for (const [index, hue] of SOURCE_HUES.entries()) {
+        const group = `x${SOURCE_HUES.length - index}`;
+        const colours = xLinkGroupColours(group, theme, palette);
+        if (!colours) throw new Error(`Missing colour for ${group}`);
+        expect(colours.source).toBe(displayTraceColor({ palette: 'source', index, hue, round: 0 }, theme, palette));
+        expect(xLinkGroupColours(`x${2 * SOURCE_HUES.length - index}`, theme, palette)).toEqual(colours);
+        const source = tuple(colours.source);
+        const fill = luminance(mixOklch(source, raised, 0.16));
+        const ink = luminance(mixOklch(source, text, colours.inkWeight / 100));
+        expect(contrastRatio(ink, fill), `${tint}, ${group}, normal`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(highText, luminance(mixOklch(source, highRaised, 0.16))), `${tint}, ${group}, high`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });

@@ -5,7 +5,7 @@ import './pane-chrome.css';
 
 /**
  * What the header has given up to fit, in this order:
- * 1 scale text, 2 trace count, 3 the "Chart type" prefix, 4 the type name (icon stays), 5 Samples and the X link chip as icons.
+ * 1 scale text, 2 trace count, 3 the "Chart type" prefix, 4 the type name (icon stays), 5 Samples as an icon.
  * The pane name is always first and the settings button never hides.
  */
 export type PaneHeaderLevel = 0 | 1 | 2 | 3 | 4 | 5;
@@ -54,7 +54,7 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
   /** Click handler for the scale readout (opens the X/Y axis range popover). */
   readonly onScaleClick?: ((anchor: HTMLElement) => void) | null;
   readonly scaleOpen?: boolean;
-  /** The X link chip (chain icon + unit), or null when the pane has no X unit; `iconOnly` drops the unit on the narrowest step. */
+  /** The X link chip keeps its group and unit at every width. */
   readonly link?: ((iconOnly: boolean) => ReactNode) | null;
   /** The Samples toggle; `iconOnly` is true on the narrowest step. */
   readonly samples: ((iconOnly: boolean) => ReactNode) | null;
@@ -107,7 +107,7 @@ export function PaneHeader({ name, target, chip, count, scale, onScaleClick = nu
       ) : (
         <span className="ph-scale t-readout">{scale}</span>
       ))}
-      {link?.(level >= 5)}
+      {link?.(false)}
       {samples?.(level >= 5)}
       {children}
     </div>

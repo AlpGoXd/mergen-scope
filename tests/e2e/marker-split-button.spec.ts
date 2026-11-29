@@ -5,7 +5,9 @@ import { shortcutText } from '../../src/domain/shortcuts';
 
 // "+ Marker ▾" split button and its menu; Clear workspace… in the Files ⋯ menu.
 const markerMenu = (page: Page) => page.getByRole('menu', { name: 'Marker type' });
+// The visible label only: the face also holds hidden copies of the longer labels that reserve its width.
 const face = (page: Page) => page.getByRole('button', { name: 'New Marker', exact: true });
+const faceLabel = (page: Page) => face(page).locator('.marker-tool-face > span').first();
 const more = (page: Page) => page.getByRole('button', { name: 'Choose marker type', exact: true });
 const colourOf = (page: Page, property: 'color' | 'backgroundColor', value: string) => page.evaluate(([prop, css]) => {
   const span = document.createElement('span');
@@ -33,7 +35,7 @@ test('"+ Marker ▾" is one flat split button: main part, divider, ▾ part', as
   await openApp(page);
   const split = page.locator('.split-btn');
   await expect(split).toHaveCount(1);
-  await expect(face(page)).toHaveText('+ Marker');
+  await expect(faceLabel(page)).toHaveText('+ Marker');
   await expect(face(page)).toHaveAttribute('title', `Place a marker (${shortcutText('new-marker')})`);
   await expect(more(page).locator('svg')).toBeVisible();
   await expect(more(page)).toHaveAttribute('aria-haspopup', 'menu');
@@ -100,7 +102,7 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
   // The armed face names the reference, the whole button is in the marker colour, and the footer says the same.
-  await expect(face(page)).toHaveText('+ Δ from M1');
+  await expect(faceLabel(page)).toHaveText('+ Δ from M1');
   await expect(face(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(face(page)).toHaveClass(/ui-btn--armed/);
   await expect(page.getByTestId('footer-sentence')).toHaveText('Placing DM3 (Δ from M1) · click a trace · Esc cancels');
@@ -108,15 +110,15 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   // Placing the delta returns the face to "+ Marker".
   await placeAt(page, 0.8);
   await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(3);
-  await expect(face(page)).toHaveText('+ Marker');
+  await expect(faceLabel(page)).toHaveText('+ Marker');
   // "Selected (Mx)" arms a delta from the selected normal marker (as Shift+N does).
   await page.getByTestId('marker-row-1').click();
   await more(page).click();
   await markerMenu(page).getByRole('menuitem', { name: /^Selected \(M1\)/ }).click();
-  await expect(face(page)).toHaveText('+ Δ from M1');
+  await expect(faceLabel(page)).toHaveText('+ Δ from M1');
   // Esc cancels and clears the selection, so Selected is disabled with its reason while the M rows stay.
   await page.keyboard.press('Escape');
-  await expect(face(page)).toHaveText('+ Marker');
+  await expect(faceLabel(page)).toHaveText('+ Marker');
   await more(page).click();
   const selected = markerMenu(page).getByRole('menuitem', { name: /^Selected/ });
   await expect(selected).toHaveAttribute('aria-disabled', 'true');
@@ -124,7 +126,7 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   await expect(markerMenu(page).getByRole('menuitem', { name: 'M1', exact: true })).toBeVisible();
   // "Marker" arms a normal marker.
   await markerMenu(page).getByRole('menuitem', { name: /^Marker/ }).click();
-  await expect(face(page)).toHaveText('+ Marker');
+  await expect(faceLabel(page)).toHaveText('+ Marker');
   await expect(face(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('footer-sentence')).toContainText('Placing M4');
 });

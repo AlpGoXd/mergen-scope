@@ -54,16 +54,8 @@ function seedEightPaneState(linked: boolean, initialZoom?: { left: number; right
       },
     },
   });
-  state = workspaceReducer(state, {
-    slice: 'panes',
-    limit: 8,
-    action: {
-      type: 'SET_PANE_COUNT',
-      payload: 8,
-      limit: 8,
-      traces: traces.map(trace => ({ trace, paneIds: state.panes.tracePaneMap[trace.name] ?? [] })),
-    },
-  });
+  // Eight panes come from the grid now (2 columns x 4 rows), not from a pane count.
+  state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 4, maxGrid: 4 } });
   for (let i = 0; i < 8; i++) {
     const trace = traces[i]!;
     state = workspaceReducer(state, {
@@ -447,11 +439,7 @@ describe('ChartPane render isolation', () => {
       limit: 4,
       action: { type: 'ADD_PARSED_FILE', payload: { id: 'f1', fileName: 'two.dat', text: '', parsed: { format: 'rs-dat', meta: {}, traces: [trace1, trace2] } } },
     });
-    state = workspaceReducer(state, {
-      slice: 'panes',
-      limit: 4,
-      action: { type: 'SET_PANE_COUNT', payload: 2, limit: 4, traces: [{ trace: trace1, paneIds: [] }, { trace: trace2, paneIds: [] }] },
-    });
+    state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 1, maxGrid: 4 } });
     state = workspaceReducer(state, {
       slice: 'panes',
       limit: 4,

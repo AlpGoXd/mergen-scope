@@ -76,14 +76,14 @@ export function removeTraceText(traceName: string, markers: number): ConfirmText
 }
 
 /** Closing a pane when traces or lines would be left without a pane. `markers` counts markers that would be hidden. */
-export function closePaneText(paneName: string, moves: readonly string[], unplaced: number, markers: number, last = false): ConfirmText {
+export function closePaneText(paneName: string, moves: readonly string[], unplaced: number, markers: number, grid?: { size: string; unplacedLines: number }): ConfirmText {
   const hidden = unplaced
     ? `${count(unplaced, 'trace')} will not be in a pane until you place ${unplaced === 1 ? 'it' : 'them'} again${markers ? `; ${unplaced === 1 ? 'its' : 'their'} ${count(markers, 'marker')} stay hidden until then` : ''}.`
-    : 'Some lines will not be in a pane until you place them again.';
+    : grid && grid.unplacedLines === 0 ? '' : 'Some lines will not be in a pane until you place them again.';
   return {
-    title: last ? `Remove the last pane (${paneName})?` : `Close ${paneName}?`,
-    message: `Nothing is deleted. ${hidden}`,
+    title: grid ? `Resize grid to ${grid.size}?` : `Close ${paneName}?`,
+    message: `Nothing is deleted. ${hidden}`.trim(),
     details: moves,
-    confirmLabel: last ? 'Remove pane' : 'Close pane',
+    confirmLabel: grid ? 'Resize grid' : 'Close pane',
   };
 }

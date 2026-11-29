@@ -313,7 +313,7 @@ interface ChartPaneInnerProps {
   isActive: boolean;
   hasAggregate: boolean;
   hasImageExport: boolean;
-  limit: 4 | 8;
+  limit: number;
   currentXZoom: ZoomWindow | null;
   currentYZoom: { min: number; max: number } | null;
   activeTraceName: string | null;

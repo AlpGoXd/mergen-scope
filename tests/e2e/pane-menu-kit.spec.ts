@@ -1,3 +1,4 @@
+import { addPane, setGrid } from './pane-grid-helpers';
 import { test, expect } from '@playwright/test';
 
 import { acceptImport } from './import-helpers';
@@ -11,7 +12,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app.html');
     await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
-    await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+    await addPane(page);
     const row = page.locator('[data-testid^="trace-row-"]').first();
     await row.getByTitle('Show in panes').click();
     const menu = page.getByRole('menu', { name: 'Show in' });
@@ -40,7 +41,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/app.html');
     await page.getByTestId('app-open-input').setInputFiles({ name: 'time.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V)\n0,1\n0.5,2\n1,3\n') });
     await acceptImport(page);
-    for (let i = 1; i < 2; i += 1) { await page.locator('[data-testid^="chart-pane-header-"] .ph-title').last().click(); await page.getByRole('button', { name: '+ Pane', exact: true }).click(); } // 2 panes, appended (the 1–4 keys were retired)
+    for (let i = 1; i < 2; i += 1) { await page.locator('[data-testid^="chart-pane-header-"] .ph-title').last().click(); await addPane(page); } // 2 panes, appended (the 1–4 keys were retired)
     await page.getByTestId('chart-pane-pane-2').evaluate(target => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(['Frequency (Hz),Magnitude (dBm)\n100,1\n200,2\n300,3\n'], 'frequency.csv', { type: 'text/csv' }));
@@ -82,12 +83,11 @@ test('New pane creates and assigns in one undoable action and respects the limit
   await page.keyboard.press('Control+y');
   await expect(page.getByTestId('chart-pane-pane-2')).toBeVisible();
   await expect(row.getByTitle('Show in panes')).toContainText('P2');
+  await setGrid(page, 4, 4);
   await row.getByTitle('Show in panes').click();
-  await menu.getByRole('menuitem', { name: 'New pane' }).click();
-  await menu.getByRole('menuitem', { name: 'New pane' }).click();
   const newPane = menu.getByRole('menuitem', { name: 'New pane' });
   await expect(newPane).toHaveAttribute('aria-disabled', 'true');
-  await expect(newPane).toHaveAttribute('title', 'The current limit is 4 panes.');
+  await expect(newPane).toHaveAttribute('title', 'The grid is at its 4 × 4 maximum');
   await newPane.dispatchEvent('click');
-  await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(4);
+  await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(16);
 });

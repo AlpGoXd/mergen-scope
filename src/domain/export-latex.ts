@@ -10,9 +10,10 @@ import { buildGrid, gridValues, pointOnArc, pointOnCircle, UNIT_CIRCLE } from '.
 import type { SmithCircle } from './smith/grid';
 import { DEFAULT_LATEX_OPTIONS } from './export-document';
 import type { LatexOptions } from './export-document';
-import { exportGroupLayout, exportTick } from './export-plot';
+import { exportGroupLayout, exportTick, LATEX_GRID_GAP } from './export-plot';
 import type { ExportAxis } from './export-plot';
-import type { PresetId } from './pane-layout';
+import type { PaneGrid } from '../types/pane-grid';
+import { paneRects } from './pane-grid';
 import { logTickLabel, logTicks } from './chart/axis-scale';
 
 export interface Rgb { readonly r: number; readonly g: number; readonly b: number }
@@ -242,34 +243,51 @@ function latexWidth(options: LatexOptions, multiplier = 1): string {
   return (multiplier === 1 ? '' : latexNumber(multiplier)) + (options.width === 'column' ? '\\columnwidth' : options.width === 'two-column' ? '\\textwidth' : '\\linewidth');
 }
 
-/** A spanning main pane uses a separate axis beside the right-column group. */
+/** Position each axis by its weighted grid rectangle. */
 export function latexPaneLayout(
   panes: readonly (LatexDocument | null)[],
   options: LatexOptions,
   caption: string,
-  preset: PresetId,
+  grid: PaneGrid,
+  indices?: readonly number[],
+  aspect = 0.62,
 ): LatexDocument {
-  const layout = exportGroupLayout(preset, panes.length);
-  const lines = ['% Mergen Scope', '% Preamble: \\usepackage{pgfplots} \\usepgfplotslibrary{groupplots} \\pgfplotsset{compat=1.18}'];
+  const layout = exportGroupLayout(grid, indices, LATEX_GRID_GAP);
+  const lines = ['% Mergen Scope', '% Preamble: \\usepackage{pgfplots} \\pgfplotsset{compat=1.18}'];
   const wrapped = options.wrap === 'figure';
   const figure = options.width === 'two-column' ? 'figure*' : 'figure';
   if (wrapped) lines.push(`\\begin{${figure}}[t]`, '\\centering');
   lines.push('\\begin{tikzpicture}', ...panes.flatMap(document => document?.axis?.colors ?? []));
-  const left = layout.separateMain ? panes[0]?.axis : undefined;
-  const skipWidth = latexWidth(options, 0.54);
-  if (left) {
-    lines.push('\\begin{axis}[anchor=north west,at={(0pt,0pt)},', ...left.options, ']', ...left.body, '\\end{axis}');
+  if (grid.merges.length === 0 && layout.columns && layout.rows) {
+    lines.splice(1, 0, '% Preamble: \\usepgfplotslibrary{groupplots}');
+    const rects = paneRects(grid);
+    const selected = (indices ?? rects.map((_, index) => index)).flatMap(index => rects[index] ?? []);
+    const firstCol = Math.min(...selected.map(rect => rect.c0));
+    const firstRow = Math.min(...selected.map(rect => rect.r0));
+    lines.push(`\\begin{groupplot}[group style={group size=${layout.columns} by ${layout.rows}, horizontal sep=${latexWidth(options, LATEX_GRID_GAP[0])}, vertical sep=${latexWidth(options, LATEX_GRID_GAP[1] * aspect)}}]`);
+    for (let row = 0; row < layout.rows; row++) {
+      for (let col = 0; col < layout.columns; col++) {
+        const index = selected.findIndex(rect => rect.c0 === firstCol + col && rect.r0 === firstRow + row);
+        const axis = panes[index]?.axis;
+        const box = layout.boxes[index];
+        if (!axis || !box) { lines.push('\\nextgroupplot[group/empty plot]'); continue; }
+        const axisOptions = axis.options.filter(option => !option.trimStart().startsWith('width='));
+        lines.push(`\\nextgroupplot[width=${latexWidth(options, box.width)},height=${latexWidth(options, box.height * aspect)},`, ...axisOptions, ']', ...axis.body);
+      }
+    }
+    lines.push('\\end{groupplot}');
+  } else for (const [index, document] of panes.entries()) {
+    const axis = document?.axis;
+    const box = layout.boxes[index];
+    if (!axis || !box) continue;
+    const x = latexWidth(options, box.x);
+    const y = latexWidth(options, box.y * aspect);
+    const width = latexWidth(options, box.width);
+    const height = latexWidth(options, box.height * aspect);
+    const axisOptions = axis.options.filter(option => !option.trimStart().startsWith('width='));
+    lines.push(`\\begin{axis}[anchor=north west,at={(${x},-${y})},width=${width},height=${height},`,
+      ...axisOptions, ']', ...axis.body, '\\end{axis}');
   }
-  if (layout.separateMain) lines.push(`\\begin{scope}[xshift=${skipWidth}]`);
-  lines.push(`\\begin{groupplot}[group style={group size=${layout.columns} by ${layout.rows}, horizontal sep=${latexWidth(options, 0.11)}, vertical sep=${latexWidth(options, 0.24)}}, anchor=north west]`);
-  const dimensions = panes.slice(Number(layout.separateMain)).find(document => document?.axis)?.axis?.options[0]?.trim() ?? '';
-  for (let i = 0; i < layout.columns * layout.rows; i++) {
-    const axis = panes[i + Number(layout.separateMain)]?.axis;
-    if (axis) lines.push('\\nextgroupplot[', ...axis.options, ']', ...axis.body);
-    else lines.push(`\\nextgroupplot[group/empty plot,${dimensions}xmin=0,xmax=1,ymin=0,ymax=1]`);
-  }
-  lines.push('\\end{groupplot}');
-  if (layout.separateMain) lines.push('\\end{scope}');
   if (!wrapped && caption) lines.push(`\\node[anchor=south] at (current bounding box.north) {${latexEscape(caption)}};`);
   lines.push('\\end{tikzpicture}');
   if (wrapped) {
