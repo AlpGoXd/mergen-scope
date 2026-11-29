@@ -7,6 +7,7 @@ import { useTraceState } from '../../stores/trace-store';
 import { useRefLineState, useRefLineDispatch } from '../../stores/ref-line-store';
 import { findAbsoluteMax, findAbsoluteMin, findNextLocalExtremum } from '../../domain/markers';
 import { defaultTraceForPane } from '../../domain/default-trace';
+import { paneRects } from '../../domain/pane-grid';
 import { useInteractionMode } from '../../hooks/use-interaction-mode';
 import { Btn } from '../shared/Btn';
 import { MarkerSplitButton } from './MarkerSplitButton';
@@ -32,7 +33,7 @@ function ToolZone({ tone, label, open, onToggle, children }: { tone: ZoneTone; l
   if (!open) slideRef.current = false;
   wasOpen.current = open;
   const slide = slideRef.current;
-  return <div className={`tool-zone tool-zone--${tone}${open ? ' is-open' : ''}`}>
+  return <div className={`tool-zone tool-zone--${tone}${open ? ' is-open' : ''}`} data-testid={tone === 'pane' ? 'pane-tool-group' : undefined}>
     <Btn variant="chip" tone={tone} active={open} aria-expanded={open} className="tool-zone__chip" onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
     {open && <div className={`tool-zone__tools${slide ? ' is-sliding' : ''}`}>{children}</div>}
   </div>;
@@ -65,7 +66,7 @@ export function ToolGroups() {
   const uiDispatch = useUiDispatch();
   const markerDispatch = useMarkerDispatch();
   const paneDispatch = usePaneDispatch();
-  const { toggleRefPlacement } = useInteractionMode();
+  const { toggleRefPlacement, toggleLayout, finishLayout, layoutArmed } = useInteractionMode();
   const toggle = (key: keyof UiState, value: boolean) => uiDispatch({ type: 'SET', payload: { key, value: !value } });
 
   const paneTraceNames = React.useMemo(() => Object.entries(tracePaneMap)
@@ -79,11 +80,13 @@ export function ToolGroups() {
 
   // --- Peak/Min search handlers ---
   const moveOrPlace = (freq: number, amp: number) => {
+    if (!activeTr) return;
+    finishLayout();
     refDispatch({ type: 'SET_SELECTED', payload: null });
     if (selectedMkrIdx >= 0) {
       markerDispatch({ type: 'UPDATE_MARKER', payload: { idx: selectedMkrIdx, updates: { requestedFreq: freq, freq, amp, interpolated: false } } });
     } else {
-      markerDispatch({ type: 'PLACE_MARKER', payload: { trace: activeTr!, targetFreq: freq } });
+      markerDispatch({ type: 'PLACE_MARKER', payload: { trace: activeTr, targetFreq: freq } });
     }
   };
 
@@ -121,7 +124,7 @@ export function ToolGroups() {
   return <div className="tool-groups" onKeyDown={event => {
     // The global shortcut intentionally ignores native controls; let Escape
     // cancel placement when focus remains on a toolbar button.
-    if (event.key === 'Escape' && event.target instanceof HTMLButtonElement) {
+    if (!layoutArmed && event.key === 'Escape' && event.target instanceof HTMLButtonElement) {
       markerDispatch({ type: 'ARM', payload: null });
       refDispatch({ type: 'SET_MODE', payload: null });
       markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
@@ -152,11 +155,26 @@ export function ToolGroups() {
       <Btn small className="zone-tool" variant="armed" tone="lines" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
     </ToolZone>
     <ToolZone tone="pane" label="Pane" open={showPaneTools} onToggle={() => toggle('showPaneTools', showPaneTools)}>
-      {aggregate && <GridSizeMenu />}
-      <Btn small className="zone-tool" title="Fit all panes" onClick={() => {
+      {aggregate && <>
+        <Btn small className="zone-tool" variant="armed" tone="pane" active={layoutArmed} aria-pressed={layoutArmed}
+          data-testid="layout-mode-button" onClick={toggleLayout}>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" className="layout-grid-glyph">
+            {paneRects(aggregate.state.layout.grid).map(({ c0, c1, r0, r1 }) => {
+              const width = 12 / aggregate.state.layout.grid.cols;
+              const height = 12 / aggregate.state.layout.grid.rows;
+              return <rect key={`${c0}-${r0}`} x={1 + c0 * width} y={1 + r0 * height}
+                width={(c1 - c0 + 1) * width} height={(r1 - r0 + 1) * height} />;
+            })}
+          </svg>Layout
+        </Btn>
+        <GridSizeMenu />
+      </>}
+      {/* Focus goes here. */}
+      <Btn small className="zone-tool" title="Fit all panes" data-testid="pane-fit-all" disabled={layoutArmed} onClick={() => {
         paneDispatch({ type: 'CLEAR_ALL_ZOOMS' });
         window.dispatchEvent(new CustomEvent('mergen-fit-pane', { detail: { paneId: null } }));
       }}>Fit all</Btn>
+      {/* Link X goes here. */}
     </ToolZone>
   </div>;
 }

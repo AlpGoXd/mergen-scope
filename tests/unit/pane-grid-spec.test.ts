@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { appendPaneSlot, closePane, deleteColumns, deleteRows, fromLegacyPreset, insertColumn, insertRow, mergeRect, paneCount, paneRects, resizeGrid, splitPanes, toLegacyPreset, xTickHidden } from '../../src/domain/pane-grid';
+import { appendPaneSlot, closePane, deleteColumns, deleteRows, fromLegacyPreset, insertColumn, insertRow, mergeRect, paneCount, paneRects, paneSelection, resizeGrid, splitPanes, toLegacyPreset, xTickHidden } from '../../src/domain/pane-grid';
 import type { PaneChange } from '../../src/domain/pane-grid';
 import type { GridRect, PaneGrid } from '../../src/types/pane-grid';
 
@@ -64,6 +64,12 @@ describe('pane grid spec: geometry and edits (sections 1 and 1.2)', () => {
     change(mergeRect(grid(3, 2), rect(0, 0, 1, 1)), [rect(0, 0, 1, 1), rect(2, 0), rect(2, 1)], [1, 3, 4], [], [[0, 0], [2, 1], [5, 2]]);
     change(mergeRect(grid(3, 2, [rect(1, 0, 2, 0)]), rect(0, 0, 1, 1)), [rect(0, 0, 2, 1)], [1, 2, 3, 4], [], [[0, 0]]);
     change(splitPanes(grid(2, 2, [rect(0, 0, 1, 1)]), [0]), [rect(0, 0), rect(1, 0), rect(0, 1), rect(1, 1)], [], [1, 2, 3], [[0, 0]]);
+  });
+  it('identifies every untapped pane that joins an expanded selection rectangle', () => {
+    const g = grid(3, 2, [rect(1, 0, 2, 0)]);
+    const rects = paneRects(g);
+    expect(paneSelection(g, rects, [0, 3])).toEqual({ rect: rect(0, 0, 2, 1), joining: [1, 2, 4], merged: false });
+    expect(paneSelection(g, rects, [1])).toEqual({ rect: rect(1, 0, 2, 0), joining: [], merged: true });
   });
 });
 

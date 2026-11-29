@@ -21,10 +21,12 @@ export interface LayoutSession {
   readonly panes: PaneState;
   readonly refLines: RefLineState['refLines'];
   readonly selectedRefLineId: RefLineState['selectedRefLineId'];
+  readonly paneViews: RefLineState['paneViews'];
 }
 
 export function captureLayoutSession(state: WorkspaceState): LayoutSession {
-  return { layout: state.layout, panes: state.panes, refLines: state.lines.refLines, selectedRefLineId: state.lines.selectedRefLineId };
+  const { refLines, selectedRefLineId, paneViews } = state.lines;
+  return { layout: state.layout, panes: state.panes, refLines, selectedRefLineId, paneViews };
 }
 
 type RemovalCheck = { expectedRevision?: number; confirmed?: boolean };

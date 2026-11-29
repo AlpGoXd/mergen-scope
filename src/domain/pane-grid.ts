@@ -208,6 +208,18 @@ export function expandOverMerges(grid: PaneGrid, rect: GridRect): GridRect {
   return expanded;
 }
 
+export function paneSelection(grid: PaneGrid, rects: readonly GridRect[], indices: readonly number[]) {
+  const selected = indices.flatMap(index => { const rect = rects[index]; return rect ? [rect] : []; });
+  const first = selected[0];
+  if (!first) return null;
+  const rect = expandOverMerges(grid, selected.reduce((bounds, pane) => ({
+    c0: Math.min(bounds.c0, pane.c0), r0: Math.min(bounds.r0, pane.r0),
+    c1: Math.max(bounds.c1, pane.c1), r1: Math.max(bounds.r1, pane.r1),
+  }), first));
+  const joining = rects.flatMap((pane, index) => contains(rect, pane) && !indices.includes(index) ? [index] : []);
+  return { rect, joining, merged: selected.some(pane => area(pane) > 1) };
+}
+
 export function mergeRect(grid: PaneGrid, rect: GridRect): PaneChange {
   if (!rectIn(rect, grid.cols, grid.rows)) return unchanged(grid);
   const expanded = expandOverMerges(grid, rect);
@@ -423,6 +435,23 @@ export function gridTrackMinimums(grid: PaneGrid, axis: GridAxis): number[] {
 
 export function minimumTrackExtent(minima: readonly number[]): number {
   return minima.reduce((sum, size) => sum + size, (minima.length - 1) * PANE_GAP);
+}
+
+/** Estimate actual pane spans with the grid's minimums removed. */
+export function smallestPaneSize(grid: PaneGrid, width: number, height: number) {
+  const available = (extent: number, count: number) => Math.max(0, extent - (count - 1) * PANE_GAP);
+  const extentOf = (weights: readonly number[], start: number, end: number, pixels: number) =>
+    weights.slice(start, end + 1).reduce((sum, weight) => sum + weight * pixels, (end - start) * PANE_GAP);
+  const colPixels = available(width, grid.cols);
+  const rowPixels = available(height, grid.rows);
+  let smallest: { width: number; height: number } | undefined;
+  let lowest = Infinity;
+  for (const { c0, c1, r0, r1 } of paneRects(grid)) {
+    const size = { width: extentOf(grid.colWeights, c0, c1, colPixels), height: extentOf(grid.rowWeights, r0, r1, rowPixels) };
+    const ratio = Math.min(size.width / MIN_PANE_WIDTH, size.height / MIN_PANE_HEIGHT);
+    if (ratio < lowest) { smallest = size; lowest = ratio; }
+  }
+  return smallest;
 }
 
 /** Match CSS minmax(minimum, weight fr) after tracks hit their minimums. */

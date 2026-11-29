@@ -46,25 +46,65 @@ it('swaps pane identities in one silent undo step without moving slot sizes or m
 it('groups a layout session into one step, or restores its start without adding to history', () => {
   const start = initialWorkspaceEngine();
   const snapshot = captureLayoutSession(start.present);
-  const begin = () => workspaceEngineReducer(start, { type: 'begin-gesture' });
+  const begin = () => workspaceEngineReducer(start, { type: 'begin-layout' });
   const edits = () => {
     let engine = begin();
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 2, maxGrid: 4 } } });
     return workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'MERGE_RECT', rect: { c0: 0, c1: 1, r0: 0, r1: 0 } } } });
   };
 
-  const saved = workspaceEngineReducer(edits(), { type: 'commit-gesture', toastMessage: 'Layout applied' });
+  const during = edits();
+  expect(during.history).toBe(start.history);
+  const saved = workspaceEngineReducer(during, { type: 'finish-layout' });
   expect(saved.history.past).toHaveLength(1);
   expect(saved.toastMessage).toBe('Layout applied');
-  const undone = workspaceEngineReducer(saved, { type: 'undo' });
+  if (!saved.layoutUndo) throw new Error('missing layout Undo');
+  const undone = workspaceEngineReducer(saved, { type: 'undo-layout-toast', session: saved.layoutUndo });
   expect(undone.present.layout).toEqual(start.present.layout);
   expect(undone.present.panes.panes).toEqual(start.present.panes.panes);
+  expect(workspaceEngineReducer(undone, { type: 'redo' }).present.layout).toEqual(saved.present.layout);
 
-  const reverted = workspaceEngineReducer(edits(), { type: 'cancel-gesture' });
+  const reverted = workspaceEngineReducer(during, { type: 'cancel-layout' });
   expect(reverted.history).toBe(start.history);
   expect(reverted.present.layout).toEqual(snapshot.layout);
   expect(reverted.present.panes.panes).toEqual(snapshot.panes.panes);
   const restored = workspaceEngineReducer(saved, { type: 'change', command: { slice: 'layout', action: { type: 'RESTORE_LAYOUT_SESSION', snapshot } } });
   expect(restored.history.past).toHaveLength(saved.history.past.length + 1);
   expect(restored.present.layout).toEqual(snapshot.layout);
+});
+
+it('disarms placement when starting Layout and keeps the next armed tool through layout Undo', () => {
+  const initial = initialWorkspaceEngine();
+  const marker = workspaceEngineReducer(initial, { type: 'change', command: { slice: 'markers', action: { type: 'ARM', payload: { kind: 'normal' } } } });
+  const started = workspaceEngineReducer(marker, { type: 'begin-layout' });
+  expect(started.present.markers.armed).toBeNull();
+  const edited = workspaceEngineReducer(started, { type: 'change', command: { slice: 'layout', action: { type: 'INSERT_TRACK', axis: 'row', after: 0, maxGrid: 4 } } });
+  const line = workspaceEngineReducer(edited, { type: 'change', command: { slice: 'lines', action: { type: 'SET_MODE', payload: 'v' } } });
+  expect(line.layoutSession).toBeNull();
+  expect(line.present.lines.refMode).toBe('v');
+  expect(line.present.layout.grid.rows).toBe(2);
+  expect(line.toastMessage).toBe('Layout applied');
+  if (!line.layoutUndo) throw new Error('missing layout Undo');
+  const undone = workspaceEngineReducer(line, { type: 'undo-layout-toast', session: line.layoutUndo });
+  expect(undone.present.layout).toEqual(initial.present.layout);
+  expect(undone.present.lines.refMode).toBe('v');
+});
+
+it('restores only the layout when a Search marker edit follows the session', () => {
+  const initial = initialWorkspaceEngine();
+  const trace = makeTestTrace({ id: 'source', name: 'source' });
+  const start = workspaceEngineReducer(initial, { type: 'change', command: { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: {
+    id: 'f', fileName: 'f.dat', text: 'source', parsed: { format: 'rs-dat', meta: {}, traces: [trace] },
+  } } } });
+  const started = workspaceEngineReducer(start, { type: 'begin-layout' });
+  const edited = workspaceEngineReducer(started, { type: 'change', command: { slice: 'layout', action: { type: 'INSERT_TRACK', axis: 'row', after: 0, maxGrid: 4 } } });
+  const finished = workspaceEngineReducer(edited, { type: 'finish-layout' });
+  const searched = workspaceEngineReducer(finished, { type: 'change', command: { slice: 'markers', action: { type: 'PLACE_MARKER', payload: { trace, targetFreq: 0 } } } });
+  expect(searched.present.markers.markers).toHaveLength(1);
+  expect(searched.toastMessage).toBe('Layout applied');
+  if (!searched.layoutUndo) throw new Error('missing layout Undo');
+  const undone = workspaceEngineReducer(searched, { type: 'undo-layout-toast', session: searched.layoutUndo });
+  expect(undone.present.layout).toEqual(start.present.layout);
+  expect(undone.present.markers.markers).toEqual(searched.present.markers.markers);
+  expect(undone.history.past).toHaveLength(searched.history.past.length + 1);
 });

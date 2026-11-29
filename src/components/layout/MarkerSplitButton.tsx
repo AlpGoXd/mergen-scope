@@ -62,7 +62,16 @@ export function MarkerSplitButton() {
   };
 
   return <span className={`zone-tool split-btn${armed ? ' is-armed' : ''}${anchor ? ' is-open' : ''}`} style={{ '--armed-hue': 'var(--marker-hue)' } as React.CSSProperties}>
-    <Btn small variant="armed" tone="marker" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="split-btn__main" onClick={selectNormal}>{face}</Btn>
+    <Btn small variant="armed" tone="marker" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="split-btn__main" onClick={selectNormal}>
+      <span className="marker-tool-face">
+        <span>{face}</span>
+        {hasNormal && <>
+          <span aria-hidden="true">+ Δ marker</span>
+          {markers.map((marker, index) => marker.type !== 'delta'
+            ? <span key={marker.id} aria-hidden="true">+ Δ from {markerDisplayName(markers, index)}</span> : null)}
+        </>}
+      </span>
+    </Btn>
     <span className="split-btn__divider" aria-hidden="true" />
     <button type="button" ref={more} className="split-btn__more" aria-label="Choose marker type" title="Choose marker type" aria-haspopup="menu" aria-expanded={anchor !== null} onClick={event => setAnchor(anchor ? null : event.currentTarget)}><CaretDownIcon /></button>
     {anchor && <PopoverAt label="Marker type" at={anchor} onClose={() => close(false)} onEscape={() => close(true)}>
