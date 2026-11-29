@@ -167,10 +167,26 @@ export interface AnalysisOutputState {
 }
 
 /** Pane x ranges from the charts' reported views, for `AnalysisInputs.paneRanges`. */
-export function paneRangesOf(views: Readonly<Record<string, { readonly x: readonly [number, number] | null }>>): Record<string, { left: number; right: number }> {
+export function paneRangesOf(
+  views: Readonly<Record<string, { readonly x: readonly [number, number] | null }>>,
+  prev?: Record<string, { left: number; right: number }>,
+): Record<string, { left: number; right: number }> {
   const ranges: Record<string, { left: number; right: number }> = {};
-  for (const [paneId, view] of Object.entries(views)) if (view.x) ranges[paneId] = { left: view.x[0], right: view.x[1] };
-  return ranges;
+  let same = prev !== undefined;
+  let count = 0;
+  for (const [paneId, view] of Object.entries(views)) {
+    if (!view.x) continue;
+    const [left, right] = view.x;
+    count++;
+    const prevRange = prev?.[paneId];
+    if (prevRange && prevRange.left === left && prevRange.right === right) {
+      ranges[paneId] = prevRange;
+    } else {
+      ranges[paneId] = { left, right };
+      same = false;
+    }
+  }
+  return same && prev && Object.keys(prev).length === count ? prev : ranges;
 }
 
 /** Some created output depends on what a pane shows, so a pan or zoom must recompute it. */

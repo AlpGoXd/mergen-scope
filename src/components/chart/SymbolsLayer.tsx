@@ -54,11 +54,36 @@ function TraceMarks({ trace, kind, color, markScale, showDots, forceHollow, x, y
   </g>;
 }
 
-/** `markScale` sizes symbols and dots for paper exports (1 on screen). */
-export function SymbolsLayer({ traces, showDots, symbolSetting, markScale = 1, colorTheme, paperTone, xAxisMap, yAxisMap, offset }: ChartScaleProps & { traces: readonly Trace[]; showDots: boolean; symbolSetting?: SymbolSetting; markScale?: number; colorTheme?: Theme; paperTone?: boolean }) {
-  const symbol = useTraceSymbols(symbolSetting);
-  const { huePalette } = useUiState();
-  const resolveTraceColor = useTraceColors(colorTheme, paperTone);
+export interface SymbolsLayerProps extends ChartScaleProps {
+  traces: readonly Trace[];
+  showDots: boolean;
+  symbolSetting?: SymbolSetting;
+  markScale?: number;
+  colorTheme?: Theme;
+  paperTone?: boolean;
+  resolveColorOverride?: (trace: Trace) => string;
+  traceSymbolOverride?: (id: string) => SymbolKind | null;
+  huePaletteOverride?: 'standard' | 'colour-blind';
+}
+
+function SymbolsLayerInner({
+  traces,
+  showDots,
+  markScale = 1,
+  xAxisMap,
+  yAxisMap,
+  offset,
+  symbol,
+  huePalette,
+  resolveTraceColor,
+}: ChartScaleProps & {
+  traces: readonly Trace[];
+  showDots: boolean;
+  markScale?: number;
+  symbol: (id: string) => SymbolKind | null;
+  huePalette: 'standard' | 'colour-blind';
+  resolveTraceColor: (trace: Trace) => string;
+}) {
   const x = xAxisMap ? Object.values(xAxisMap)[0]?.scale : undefined;
   const y = yAxisMap ? Object.values(yAxisMap)[0]?.scale : undefined;
   const domain = x?.domain?.();
@@ -71,4 +96,26 @@ export function SymbolsLayer({ traces, showDots, symbolSetting, markScale = 1, c
       markScale={markScale} showDots={showDots} forceHollow={forcesHollowTraceSymbol(trace.kind, huePalette)}
       x={x} y={y} range={range} plot={offset} />];
   })}</g>;
+}
+
+function ConnectedSymbolsLayer({ symbolSetting, colorTheme, paperTone, ...rest }: SymbolsLayerProps) {
+  const symbol = useTraceSymbols(symbolSetting);
+  const { huePalette } = useUiState();
+  const resolveTraceColor = useTraceColors(colorTheme, paperTone);
+  return <SymbolsLayerInner {...rest} symbol={symbol} huePalette={huePalette} resolveTraceColor={resolveTraceColor} />;
+}
+
+/** `markScale` sizes symbols and dots for paper exports (1 on screen). */
+export function SymbolsLayer(props: SymbolsLayerProps) {
+  if (props.resolveColorOverride && props.traceSymbolOverride && props.huePaletteOverride) {
+    return (
+      <SymbolsLayerInner
+        {...props}
+        symbol={props.traceSymbolOverride}
+        huePalette={props.huePaletteOverride}
+        resolveTraceColor={props.resolveColorOverride}
+      />
+    );
+  }
+  return <ConnectedSymbolsLayer {...props} />;
 }

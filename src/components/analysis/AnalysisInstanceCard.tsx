@@ -1,7 +1,7 @@
 // One analysis instance rendered with the Analysis kit (AC-3): generic over the registry tool.
 // The tool's params become the generated form, its outputs become key/value rows, a headline result,
 // crossings, or a created trace row. All formatting comes from domain/analysis/card-view.ts.
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useState } from 'react';
 import type { CSSProperties } from 'react';
 import './kit/analysis.css';
 import './peak-rows.css';
@@ -12,6 +12,7 @@ import { Menu as KitMenu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
 import { CheckIcon } from '../shared/Icons';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
+import { useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { autoPickIp3 } from '../../domain/analysis/ip3-auto';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
@@ -20,10 +21,9 @@ import { useUiDispatch } from '../../stores/ui-store';
 import { useMarkerDispatch } from '../../stores/marker-store';
 import { PaneLimitContext } from '../../stores/pane-store';
 import { getAnalysisTool } from '../../domain/analysis/tool-registry';
-import { autoOutputName, computeInstance } from '../../domain/analysis/instances';
+import { autoOutputName } from '../../domain/analysis/instances';
 import { describeStimulus } from '../../domain/analysis/trace-math-align';
 import { UNEVEN_SAMPLES } from '../../domain/analysis/fft';
-import type { InstanceResult } from '../../domain/analysis/instances';
 import { crossingsCsv, describeInstance, resultsText, traceMathAdvice } from '../../domain/analysis/card-view';
 import type { CardUnits } from '../../domain/analysis/card-view';
 import { formatCrossingValue, significantStep } from '../../domain/analysis/crossing-rows';
@@ -31,7 +31,7 @@ import { oklchHue } from '../../domain/color-hue';
 import { parseEngInput } from '../../domain/units';
 import { paneName } from '../../domain/line-view';
 import type { AnalysisInstance } from '../../types/analysis-instance';
-import type { AnalysisInputs, AnalysisTool, ParameterField, ParameterSchema, ParameterValue } from '../../types/registry-contract';
+import type { AnalysisTool, ParameterField, ParameterSchema, ParameterValue } from '../../types/registry-contract';
 import type { Trace } from '../../types/trace';
 import type { TraceMathOp } from '../../domain/trace-math-units';
 
@@ -104,60 +104,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   // A Math tool that also reads values (FFT) keeps computing after it has made its trace.
   const hasNumbers = tool?.outputs.some(item => item.type === 'numbers') ?? false;
   const needsCompute = tool?.kind === 'measure' || (tool?.kind === 'math' && (!instance.outputTraceId || hasNumbers));
-  const usesGlobalInputs = instance.toolId === 'line-crossings' || instance.toolId === 'ip3';
-  const usesTouchstone = instance.toolId === 'stability' || instance.toolId === 'reciprocity-isolation';
-  const usesActiveRange = instance.toolId === 'range-stats';
-  const usesSourcePaneRange = instance.toolId === 'waveform' || (instance.toolId === 'fft' && instance.params['range'] !== 'all');
-  const sourcePaneId = useMemo(() => {
-    if (!usesSourcePaneRange || !source) return undefined;
-    return ctx.inputs.tracePaneMap?.[source.name]?.find(paneId => {
-      const range = ctx.inputs.paneRanges?.[paneId];
-      return range !== undefined && Number.isFinite(range.left) && Number.isFinite(range.right) && range.left < range.right;
-    });
-  }, [usesSourcePaneRange, source, ctx.inputs.tracePaneMap, ctx.inputs.paneRanges]);
-  const sourcePaneRange = sourcePaneId ? ctx.inputs.paneRanges?.[sourcePaneId] : undefined;
-  const rangeLeft = sourcePaneRange?.left;
-  const rangeRight = sourcePaneRange?.right;
-  const scopedInputs = useMemo<AnalysisInputs>(() => {
-    if (usesGlobalInputs) return ctx.inputs;
-    if (usesTouchstone) return { traces: source ? [source] : [], touchstone: ctx.inputs.touchstone ?? null };
-    if (usesActiveRange) return { traces: source ? [source] : [], visibleRange: ctx.inputs.visibleRange ?? null };
-    const traces = [source, second].filter((trace): trace is Trace => trace !== undefined);
-    if (source && sourcePaneId && rangeLeft !== undefined && rangeRight !== undefined) {
-      return {
-        traces,
-        tracePaneMap: { [source.name]: [sourcePaneId] },
-        paneRanges: { [sourcePaneId]: { left: rangeLeft, right: rangeRight } },
-      };
-    }
-    return { traces };
-  }, [
-    usesGlobalInputs,
-    usesTouchstone,
-    usesActiveRange,
-    ctx.inputs,
-    source,
-    second,
-    sourcePaneId,
-    rangeLeft,
-    rangeRight,
-  ]);
-  const traceMathOutputId = instance.toolId === 'trace-math' ? instance.outputTraceId : null;
-  const computeTarget = useMemo<AnalysisInstance>(
-    () => ({
-      id: instance.id,
-      toolId: instance.toolId,
-      params: instance.params,
-      source: instance.source,
-      collapsed: false,
-      outputTraceId: traceMathOutputId,
-    }),
-    [instance.id, instance.toolId, instance.params, instance.source, traceMathOutputId]
-  );
-  const result = useMemo<InstanceResult>(
-    () => needsCompute ? computeInstance(computeTarget, scopedInputs) : { outputs: [] },
-    [needsCompute, computeTarget, scopedInputs]
-  );
+  const { result, stale } = useCachedAnalysisResult(instance, ctx.inputs, ctx.traceById, needsCompute);
   const units: CardUnits = { x: source?.units.x ?? ctx.targetTrace?.units.x ?? 'Hz', y: source?.units.y ?? ctx.targetTrace?.units.y };
   const paneTitle = (paneId: string): string => paneName(ctx.panes, paneId);
   const paneBadge = (paneId: string): string => `P${ctx.panes.findIndex(pane => pane.id === paneId) + 1}`;
@@ -424,6 +371,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         source={sourceText}
         {...(source ? { sourceHue: hueOf(source.name) } : {})}
         collapsed={instance.collapsed}
+        stale={stale}
         {...(hasOverlay
           ? {
             overlay: {

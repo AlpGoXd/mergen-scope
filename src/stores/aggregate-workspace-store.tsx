@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { FileStateContext, FileDispatchContext } from './file-store';
 import type { FileAction } from './file-store';
 import { TraceStateContext, TraceDispatchContext } from './trace-store';
@@ -7,8 +7,9 @@ import { PaneStateContext, PaneDispatchContext, PaneLimitContext, usePaneLimitPr
 import type { PaneAction } from './pane-store';
 import { MarkerStateContext, MarkerDispatchContext } from './marker-store';
 import type { MarkerAction } from './marker-store';
-import { RefLineStateContext, RefLineDispatchContext } from './ref-line-store';
+import { RefLineCoreAdapter, RefLineStateContext, RefLineDispatchContext } from './ref-line-store';
 import type { RefLineAction } from './ref-line-store';
+import { useOptionalPaneViewStore } from './pane-view-store';
 import { AnalysisStateContext, AnalysisDispatchContext } from './analysis-store';
 import type { AnalysisAction } from './analysis-store';
 import { UiStoreAdapter } from './ui-store';
@@ -58,7 +59,33 @@ export function useAggregateWorkspace() {
 }
 
 export function AggregateWorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [engine, historyDispatch] = useReducer(workspaceEngineReducer, undefined, initialWorkspaceEngine);
+  const [engine, rawHistoryDispatch] = useReducer(workspaceEngineReducer, undefined, initialWorkspaceEngine);
+  const paneViewStore = useOptionalPaneViewStore();
+  const latestStateRef = useRef(engine.present);
+  latestStateRef.current = engine.present;
+  const historyDispatch = useCallback<React.Dispatch<WorkspaceEngineAction>>((action) => {
+    if (
+      paneViewStore
+      && action.type === 'change'
+      && action.command.slice === 'analysis'
+      && action.command.action.type === 'CREATE_ANALYSIS_OUTPUT'
+    ) {
+      const targetId = action.command.action.payload.id;
+      const instance = latestStateRef.current.analysis.analyses.find(item => item.id === targetId);
+      if (instance && instance.params['range'] !== 'all') {
+        const views = paneViewStore.getAll();
+        for (const [paneId, view] of Object.entries(views)) {
+          const prev = latestStateRef.current.lines.paneViews[paneId];
+          const sameX = (prev?.x ?? null) === (view.x ?? null) || (!!prev?.x && !!view.x && prev.x[0] === view.x[0] && prev.x[1] === view.x[1]);
+          const sameY = (prev?.y ?? null) === (view.y ?? null) || (!!prev?.y && !!view.y && prev.y[0] === view.y[0] && prev.y[1] === view.y[1]);
+          if (!prev || !sameX || !sameY) {
+            rawHistoryDispatch({ type: 'change', command: { slice: 'lines', action: { type: 'SET_PANE_VIEW', payload: { paneId, view } } } });
+          }
+        }
+      }
+    }
+    rawHistoryDispatch(action);
+  }, [paneViewStore]);
   const show = useOptionalToast()?.show;
   useEffect(() => {
     if ((!engine.historyNotice && !engine.toastMessage) || !show) return;
@@ -88,6 +115,8 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
   const analysisDispatch = useCallback<React.Dispatch<AnalysisAction>>(action => dispatch({ slice: 'analysis', action, maxGrid }), [maxGrid]);
   const uiDispatch = useCallback<React.Dispatch<UiAction>>(action => dispatch({ slice: 'ui', action }), []);
   const view = useMemo(() => traceView(state.files, state.traces), [state.files, state.traces]);
+  // A stable context value, so panes that read the limit do not re-render on every workspace change.
+  const paneLimitValue = useMemo(() => paneLimit, [paneLimit.maxGrid, paneLimit.setMaxGrid, paneLimit.limit]);
   return <WorkspaceContext.Provider value={{
     state,
     dispatch,
@@ -104,11 +133,12 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
             <MarkerStateContext.Provider value={state.markers}>
               <RefLineDispatchContext.Provider value={lineDispatch}>
                 <RefLineStateContext.Provider value={state.lines}>
+                  <RefLineCoreAdapter state={state.lines}>
                   <FileDispatchContext.Provider value={fileDispatch}>
                     <FileStateContext.Provider value={state.files}>
                       <TraceDispatchContext.Provider value={traceDispatch}>
                         <TraceStateContext.Provider value={view}>
-                          <PaneLimitContext.Provider value={paneLimit}>
+                          <PaneLimitContext.Provider value={paneLimitValue}>
                             <PaneDispatchContext.Provider value={paneDispatch}>
                               <PaneStateContext.Provider value={state.panes}>
                                 <LayoutModeProvider session={engine.paneSession}>{children}</LayoutModeProvider>
@@ -119,6 +149,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
                       </TraceDispatchContext.Provider>
                     </FileStateContext.Provider>
                   </FileDispatchContext.Provider>
+                  </RefLineCoreAdapter>
                 </RefLineStateContext.Provider>
               </RefLineDispatchContext.Provider>
             </MarkerStateContext.Provider>

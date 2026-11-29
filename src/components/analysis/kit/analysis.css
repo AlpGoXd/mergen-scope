@@ -231,6 +231,7 @@
 .an-select .an-swatch { margin-right: 0; }
 /* settings above, results below a hairline */
 .an-results { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.an-card[data-stale='true'] .an-results { opacity: 0.6; }
 /* Math: create step, then the output row */
 .an-create { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
 .an-create__note { font-size: var(--font-caption); color: var(--text-muted); }
