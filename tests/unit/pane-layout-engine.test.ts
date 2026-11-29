@@ -109,6 +109,37 @@ it('restores only the layout when a Search marker edit follows the session', () 
   expect(undone.history.past).toHaveLength(searched.history.past.length + 1);
 });
 
+it.each([false, true])('preserves newer line selection and surviving views on session Undo (fallback: %s)', fallback => {
+  let engine = initialWorkspaceEngine();
+  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'lines', action: {
+    type: 'ADD_LINE', payload: { id: 1, type: 'v', paneIds: ['pane-1'], value: 0, label: 'V1' },
+  } } });
+  const startLayout = engine.present.layout;
+  engine = workspaceEngineReducer(engine, { type: 'begin-layout' });
+  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: {
+    type: 'INSERT_TRACK', axis: 'row', after: 0, maxGrid: 4,
+  } } });
+  engine = workspaceEngineReducer(engine, { type: 'finish-layout' });
+  const session = engine.paneSessionUndo;
+  if (!session) throw new Error('missing layout Undo');
+  if (fallback) {
+    const trace = makeTestTrace({ id: 'source', name: 'source' });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'markers', action: {
+      type: 'PLACE_MARKER', payload: { trace, targetFreq: 0 },
+    } } });
+    expect(engine.history.past.at(-1)).not.toBe(session.entry);
+  }
+  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'lines', action: { type: 'SET_SELECTED', payload: 1 } } });
+  const view = { x: [2, 4] as [number, number], y: [3, 5] as [number, number] };
+  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'lines', action: { type: 'SET_PANE_VIEW', payload: { paneId: 'pane-1', view } } } });
+  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'lines', action: { type: 'SET_PANE_VIEW', payload: { paneId: 'pane-2', view } } } });
+  const undone = workspaceEngineReducer(engine, { type: 'undo-pane-session-toast', session });
+  expect(undone.present.layout).toEqual(startLayout);
+  expect(undone.present.lines.selectedRefLineId).toBe(1);
+  expect(undone.present.lines.paneViews).toEqual({ 'pane-1': view });
+  if (fallback) expect(undone.present.markers.markers).toEqual(engine.present.markers.markers);
+});
+
 function linkWorkspace() {
   const start = initialWorkspaceEngine();
   const grid = workspaceEngineReducer(start, { type: 'change', command: {

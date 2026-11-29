@@ -127,14 +127,16 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
       return { ...undone, present: {
         ...present,
         markers: { ...present.markers, armed: engine.present.markers.armed },
-        lines: { ...present.lines, refMode: engine.present.lines.refMode, paneViews: before.paneViews },
+        lines: { ...present.lines, refMode: engine.present.lines.refMode, ...preserveSessionView(engine.present, present) },
       } };
     }
     // A search may edit markers immediately after finishing a pane session. Keep those edits when restoring it.
     const current = captureLayoutSession(engine.present);
     if (current.layout !== after.layout || current.panes !== after.panes || current.refLines !== after.refLines) return engine;
     return workspaceEngineReducer(engine, { type: 'change', command: {
-      slice: 'layout', action: { type: 'RESTORE_LAYOUT_SESSION', snapshot: { ...before, selectedRefLineId: current.selectedRefLineId } },
+      slice: 'layout', action: { type: 'RESTORE_LAYOUT_SESSION', snapshot: {
+        ...before, ...preserveSessionView(engine.present, { ...engine.present, panes: before.panes, lines: { ...engine.present.lines, refLines: before.refLines } }),
+      } },
     } });
   }
   if (engine.paneSession && (action.type === 'begin-gesture' || action.type === 'undo' || action.type === 'redo')) {
@@ -226,6 +228,15 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     paneSession: null,
     toastMessage: nextToast ?? (engine.paneSessionUndo ? engine.toastMessage : undefined),
     paneSessionUndo: nextToast ? undefined : engine.paneSessionUndo,
+  };
+}
+
+function preserveSessionView(current: WorkspaceState, restored: WorkspaceState) {
+  const selected = current.lines.selectedRefLineId;
+  const paneIds = new Set(restored.panes.panes.map(pane => pane.id));
+  return {
+    selectedRefLineId: restored.lines.refLines.some(line => line.id === selected) ? selected : null,
+    paneViews: Object.fromEntries(Object.entries(current.lines.paneViews).filter(([id]) => paneIds.has(id))),
   };
 }
 
