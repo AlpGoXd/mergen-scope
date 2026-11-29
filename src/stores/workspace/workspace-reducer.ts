@@ -98,10 +98,10 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
       return sameValue(grid, resized) ? state : { ...state, layout: { ...state.layout, grid: resized } };
     }
     case 'RESTORE_LAYOUT_SESSION': {
-      const { layout, panes, refLines, selectedRefLineId } = action.snapshot;
+      const { layout, panes, refLines, selectedRefLineId, paneViews } = action.snapshot;
       return {
         ...state, layout, panes: paneReducer(state.panes, { type: 'RESTORE', payload: panes }),
-        lines: { ...state.lines, refLines, selectedRefLineId },
+        lines: { ...state.lines, refLines, selectedRefLineId, paneViews },
       };
     }
     case 'SWAP_PANES': {
@@ -675,7 +675,9 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
     );
     if (linked !== next.panes.panes) next = { ...next, panes: { ...next.panes, panes: [...linked] } };
   }
-  if (next.panes.panes !== state.panes.panes) {
+  // A session snapshot already supplies the original pane order, titles and line placements.
+  const restoresLayout = command.slice === 'layout' && command.action.type === 'RESTORE_LAYOUT_SESSION';
+  if (!restoresLayout && next.panes.panes !== state.panes.panes) {
     const panes = renumberTitles(next.panes.panes.map((pane, index) => pane.title === '' ? { ...pane, title: defaultTitle(index) } : pane));
     next = {
       ...next,

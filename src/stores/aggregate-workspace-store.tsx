@@ -20,6 +20,7 @@ import { traceView } from '../domain/workspace/workspace-trace-view';
 import type { WorkspaceMemento } from './workspace/workspace-memento';
 import { initialWorkspaceEngine, workspaceEngineReducer } from './workspace/workspace-engine';
 import type { WorkspaceEngine, WorkspaceEngineAction } from './workspace/workspace-engine';
+import { LayoutModeProvider } from './layout-mode-store';
 
 // Re-exports keep existing workspace imports working.
 export { initialWorkspaceState } from './workspace/workspace-state';
@@ -41,6 +42,7 @@ const WorkspaceContext = createContext<{
   dispatch: React.Dispatch<WorkspaceAction>;
   history: TransactionHistory<WorkspaceMemento>;
   historyNotice: WorkspaceEngine['historyNotice'];
+  layoutSession: WorkspaceEngine['layoutSession'];
   historyDispatch: React.Dispatch<WorkspaceEngineAction>;
 } | null>(null);
 
@@ -64,12 +66,15 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
       historyDispatch({ type: 'clear-notice' });
       return;
     }
+    const entry = engine.history.past.at(-1);
+    const session = engine.layoutUndo;
     show({
       message: engine.toastMessage,
-      ...(engine.historyNotice !== 'oversized' ? { undo: () => historyDispatch({ type: 'undo' }) } : {}),
+      ...(session ? { undo: () => historyDispatch({ type: 'undo-layout-toast', session }) }
+        : engine.historyNotice !== 'oversized' && entry ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
     });
     historyDispatch({ type: 'clear-notice' });
-  }, [engine.historyNotice, engine.toastMessage, show]);
+  }, [engine.historyNotice, engine.toastMessage, engine.history, engine.layoutUndo, show]);
   const state = engine.present;
   const dispatch = useCallback<React.Dispatch<WorkspaceAction>>(command => historyDispatch({ type: 'change', command }), []);
   const paneLimit = usePaneLimitPreference();
@@ -87,6 +92,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
     dispatch,
     history: engine.history,
     historyNotice: engine.historyNotice,
+    layoutSession: engine.layoutSession,
     historyDispatch,
   }}>
     <UiStoreAdapter state={state.ui} dispatch={uiDispatch}>
@@ -103,7 +109,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
                           <PaneLimitContext.Provider value={paneLimit}>
                             <PaneDispatchContext.Provider value={paneDispatch}>
                               <PaneStateContext.Provider value={state.panes}>
-                                {children}
+                                <LayoutModeProvider session={engine.layoutSession?.snapshot ?? null}>{children}</LayoutModeProvider>
                               </PaneStateContext.Provider>
                             </PaneDispatchContext.Provider>
                           </PaneLimitContext.Provider>
