@@ -1,3 +1,4 @@
+import { addPane, setGrid } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import { acceptImport } from './import-helpers';
 import { copyFile } from 'node:fs/promises';
@@ -32,7 +33,7 @@ test('build the demo workspace', async ({ page }) => {
   await expect(page.locator('[data-testid^="ref-line-row-"]').first()).toBeVisible();
 
   // Pane 2: Smith with S11, range around the passband.
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const pane2 = page.getByTestId('chart-pane-pane-2');
   await expect(pane2).toBeVisible();
   await pane2.locator('.ptp-tile').first().waitFor();
@@ -61,7 +62,7 @@ test('build the demo workspace', async ({ page }) => {
 
   // Pane 4: the two-tone capture for IP3, in its own Chart pane.
   await page.getByTestId('chart-pane-header-pane-3').click({ position: { x: 20, y: 10 } });
-  await page.getByRole('button', { name: '+ Pane' }).click();
+  await addPane(page);
   const pane4 = page.getByTestId('chart-pane-pane-4');
   await expect(pane4).toBeVisible();
   await pane4.locator('.ptp-tile').first().click();
@@ -69,10 +70,8 @@ test('build the demo workspace', async ({ page }) => {
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
   await expect(pane4.locator('.recharts-line-curve').first()).toBeVisible();
 
-  // Layout: 2 x 2.
-  await page.getByRole('button', { name: /^Layout:/ }).click();
-  await page.locator('.ui-popover[aria-label="Layout"]').getByRole('button', { name: /2 × 2/ }).click();
-  await page.keyboard.press('Escape');
+  // Arrange four panes in two columns and two rows.
+  await setGrid(page, 2, 2);
 
   // Analysis: Bandwidth on S21 and one Smooth trace.
   await rows.filter({ hasText: 'S21' }).first().locator('.lp-name').click();

@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
 
@@ -37,7 +38,7 @@ for (const theme of ['dark', 'light'] as const) {
 test('high contrast makes matrix diagonals and incompatible Smith cells distinct', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await page.getByTestId('chart-pane-pane-2').locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();

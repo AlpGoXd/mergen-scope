@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -122,7 +123,7 @@ test('unchecking Marker tags hides marker tags on Smith and Polar panes while ke
   await expect(page.getByTestId('touchstone-cell-S11')).toBeVisible();
 
   // Smith pane in Pane 2
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await pane(page, 2).locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   const smithPath = pane(page, 2).locator('[data-testid^="smith-trace-"] path').first();
@@ -149,7 +150,7 @@ test('unchecking Marker tags hides marker tags on Smith and Polar panes while ke
   await page.keyboard.press('Escape');
 
   // Polar pane in Pane 3
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await pane(page, 3).locator('.ptp-tile').filter({ hasText: 'Polar' }).click();
   await page.getByTestId('touchstone-cell-S21').click();
   const polarPath = pane(page, 3).locator('[data-testid^="polar-trace-"] path').first();

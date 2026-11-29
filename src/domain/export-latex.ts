@@ -13,6 +13,7 @@ import type { LatexOptions } from './export-document';
 import { exportGroupLayout, exportTick, LATEX_GRID_GAP } from './export-plot';
 import type { ExportAxis } from './export-plot';
 import type { PaneGrid } from '../types/pane-grid';
+import { paneRects } from './pane-grid';
 import { logTickLabel, logTicks } from './chart/axis-scale';
 
 export interface Rgb { readonly r: number; readonly g: number; readonly b: number }
@@ -257,7 +258,25 @@ export function latexPaneLayout(
   const figure = options.width === 'two-column' ? 'figure*' : 'figure';
   if (wrapped) lines.push(`\\begin{${figure}}[t]`, '\\centering');
   lines.push('\\begin{tikzpicture}', ...panes.flatMap(document => document?.axis?.colors ?? []));
-  for (const [index, document] of panes.entries()) {
+  if (grid.merges.length === 0 && layout.columns && layout.rows) {
+    lines.splice(1, 0, '% Preamble: \\usepgfplotslibrary{groupplots}');
+    const rects = paneRects(grid);
+    const selected = (indices ?? rects.map((_, index) => index)).flatMap(index => rects[index] ?? []);
+    const firstCol = Math.min(...selected.map(rect => rect.c0));
+    const firstRow = Math.min(...selected.map(rect => rect.r0));
+    lines.push(`\\begin{groupplot}[group style={group size=${layout.columns} by ${layout.rows}, horizontal sep=${latexWidth(options, LATEX_GRID_GAP[0])}, vertical sep=${latexWidth(options, LATEX_GRID_GAP[1] * aspect)}}]`);
+    for (let row = 0; row < layout.rows; row++) {
+      for (let col = 0; col < layout.columns; col++) {
+        const index = selected.findIndex(rect => rect.c0 === firstCol + col && rect.r0 === firstRow + row);
+        const axis = panes[index]?.axis;
+        const box = layout.boxes[index];
+        if (!axis || !box) { lines.push('\\nextgroupplot[group/empty plot]'); continue; }
+        const axisOptions = axis.options.filter(option => !option.trimStart().startsWith('width='));
+        lines.push(`\\nextgroupplot[width=${latexWidth(options, box.width)},height=${latexWidth(options, box.height * aspect)},`, ...axisOptions, ']', ...axis.body);
+      }
+    }
+    lines.push('\\end{groupplot}');
+  } else for (const [index, document] of panes.entries()) {
     const axis = document?.axis;
     const box = layout.boxes[index];
     if (!axis || !box) continue;

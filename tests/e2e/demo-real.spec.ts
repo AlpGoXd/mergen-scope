@@ -34,7 +34,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('chart-pane-header-pane-2')).toHaveClass(/is-target/);
     await expect(page.getByTestId('chart-pane-pane-2').getByTestId('smith-pane')).toBeVisible();
     await expect(page.getByTestId('chart-pane-pane-2').getByTestId('smith-range-label')).toContainText('1.140 GHz');
-    await expect(page.getByRole('button', { name: /^Layout:/ })).toContainText(/2\s.\s2/);
+    await expect(page.getByTestId('grid-size-button')).toContainText(/2\s.\s2/);
     await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(6);
     await expect(page.locator('[data-testid^="ref-line-row-"]')).toHaveCount(1);
     await expect(page.getByTestId('ref-line-row-H1')).toBeVisible();

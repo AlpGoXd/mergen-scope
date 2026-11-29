@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 import { test, expect } from '@playwright/test';
 
 import { acceptImport } from './import-helpers';
@@ -10,7 +11,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/app.html');
     await page.getByTestId('app-open-input').setInputFiles({name:'voltage.csv', mimeType:'text/csv', buffer:Buffer.from('Time (s),CH1 (V)\n0,1\n0.5,2\n1,3\n')});
     await acceptImport(page);
-    for (let i = 1; i < 2; i += 1) { await page.locator('[data-testid^="chart-pane-header-"] .ph-title').last().click(); await page.getByRole('button', { name: '+ Pane', exact: true }).click(); } // 2 panes, appended (the 1–4 keys were retired)
+    for (let i = 1; i < 2; i += 1) { await page.locator('[data-testid^="chart-pane-header-"] .ph-title').last().click(); await addPane(page); } // 2 panes, appended (the 1–4 keys were retired)
     const row = page.locator('[data-testid^="trace-row-"]').first();
     await row.getByTitle('Show in panes').click();
     await page.getByRole('menu', { name: 'Show in' }).getByRole('menuitemcheckbox', { name: 'Pane 2' }).click();

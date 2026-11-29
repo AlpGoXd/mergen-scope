@@ -203,7 +203,8 @@ export function planXLinkSelection(panes: readonly LinkPane[], ids: readonly str
   const group = linked[0]?.xLinkGroup;
   if (group && groups.size === 1) {
     const letter = linkGroupLetter(group);
-    if (linked.length !== ids.length) return { kind: 'add', group, label: `Add ${ids.length - linked.length} panes to ${letter} · ${unit}` };
+    const added = ids.length - linked.length;
+    if (added > 0) return { kind: 'add', group, label: `Add ${added} ${added === 1 ? 'pane' : 'panes'} to ${letter} · ${unit}` };
     const allMembers = panes.every(pane => pane.xLinkGroup !== group || selected.has(pane.id));
     const label = allMembers ? `Unlink group ${letter}`
       : ids.length === 1 ? `Unlink this pane from ${letter}` : `Unlink ${ids.length} panes from ${letter}`;

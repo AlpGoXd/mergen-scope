@@ -1,3 +1,4 @@
+import { addPane } from './pane-grid-helpers';
 ﻿import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 
@@ -128,15 +129,17 @@ test('neutral colour and palette persist, and Reset restores all defaults', asyn
   await segment('Theme', 'Dark').click();
   await segment('Trace symbols', 'Always').click();
   await segment('Contrast', 'High').click();
-  const limitSwitch = sheet.getByRole('switch', { name: 'Allow more than 4 panes' });
-  await limitSwitch.click();
-  await expect(limitSwitch).toHaveAttribute('aria-checked', 'true');
+  for (const option of ['6 × 6', '8 × 8']) {
+    const choice = segment('Larger grids', option);
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+  }
   await sheet.getByRole('button', { name: 'Reset all to defaults' }).click();
   for (const [group, option] of [['Neutral tint', 'Storm'], ['Size', 'Comfortable'], ['Theme', 'System'], ['Trace symbols', 'Repeat'], ['Contrast', 'Normal']] as const) {
     await expect(segment(group, option)).toHaveAttribute('aria-pressed', 'true');
   }
   await expect(standard).toHaveAttribute('aria-checked', 'true');
-  await expect(limitSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(segment('Larger grids', 'Off (4 × 4)')).toHaveAttribute('aria-pressed', 'true');
   expect((await tokens()).slice(0, 2)).toEqual(['255', '1']);
 });
 
@@ -262,7 +265,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('chart-pane-header-pane-1').locator('.ph-scale')).toHaveCSS('color', bg);
 
     // Disabled "Plot as" buttons on a Smith pane stay readable (panel fill, not solid accent fill).
-    await page.getByRole('button', { name: '+ Pane' }).click();
+    await addPane(page);
     const smithTile = page.getByTestId('chart-pane-pane-2').locator('.ptp-tile').filter({ hasText: 'Smith' });
     await smithTile.click();
     await expect(page.getByTestId('chart-pane-pane-2').getByText('Empty Smith chart')).toBeVisible();

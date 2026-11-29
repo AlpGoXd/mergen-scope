@@ -160,6 +160,7 @@ describe('setting a list of X-linked panes', () => {
     expect(planXLinkSelection(panes, ['p1'], 'Hz')).toMatchObject({ kind: 'unlink', label: 'Unlink this pane from A' });
     expect(planXLinkSelection(panes, ['p1', 'p2'], 'Hz')).toMatchObject({ kind: 'unlink', label: 'Unlink 2 panes from A' });
     expect(planXLinkSelection(panes, ['p4', 'p5'], 'Hz')).toMatchObject({ kind: 'unlink', label: 'Unlink group C' });
+    expect(planXLinkSelection(panes, ['p1', 'p6'], 'Hz')).toMatchObject({ kind: 'add', label: 'Add 1 pane to A · Hz' });
     expect(planXLinkSelection(panes, ['p1', 'p6', 'p7'], 'Hz')).toMatchObject({ kind: 'add', label: 'Add 2 panes to A · Hz' });
     expect(planXLinkSelection(panes, ['p6', 'p7'], 'Hz')).toEqual({ kind: 'link', group: 'x2', label: 'Link 2 panes as B · Hz' });
     expect(planXLinkSelection(panes, ['p1', 'p4', 'p7'], 'Hz')).toMatchObject({

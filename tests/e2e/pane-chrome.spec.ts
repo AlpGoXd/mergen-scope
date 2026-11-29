@@ -1,3 +1,4 @@
+import { addPane, setGrid } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -10,7 +11,7 @@ async function chartAndSmith(page: Page) {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   await page.getByTestId('touchstone-cell-S21').click();
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await pane(page, 2).locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
   await page.getByTestId('touchstone-cell-S11').click();
   await expect(pane(page, 2).locator('[data-testid^="smith-trace-"]').first()).toBeVisible();
@@ -187,9 +188,12 @@ test('a marker value is plain text until clicked, then a field; a bad value keep
 
 test('dividers are invisible at rest, dim the other panes while dragged and move 2% per arrow key', async ({ page }) => {
   await page.goto('/app.html');
-  for (let n = 2; n <= 3; n++) await page.getByRole('button', { name: '+ Pane', exact: true }).click();
-  await page.getByRole('button', { name: /^Layout:/ }).click();
-  await page.locator('.ui-popover[aria-label="Layout"] [data-layout-tile]').filter({ has: page.getByText('1 + side', { exact: true }) }).click();
+  await setGrid(page, 2, 2);
+  await page.getByTestId('layout-mode-button').click();
+  await page.getByTestId('layout-pane-pane-1').click();
+  await page.getByTestId('layout-pane-pane-3').click();
+  await page.getByTestId('layout-merge').click();
+  await page.getByTestId('layout-mode-button').click();
   const horizontal = page.getByRole('separator', { name: 'Resize panes' }).and(page.locator('[aria-orientation="horizontal"]'));
   const look = () => horizontal.evaluate(el => ({ background: getComputedStyle(el).backgroundColor, line: getComputedStyle(el, '::after').opacity, cursor: getComputedStyle(el).cursor, thickness: el.getBoundingClientRect().height }));
   await page.mouse.move(5, 5);
@@ -219,7 +223,7 @@ test('dividers are invisible at rest, dim the other panes while dragged and move
 
 test('Close pane in Pane settings closes any pane and moves its traces', async ({ page }) => {
   await chartAndSmith(page);
-  await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+  await addPane(page);
   await expect(pane(page, 3)).toBeVisible();
   // Pane 1 holds two traces and is neither empty nor last.
   await header(page, 1).getByTitle('Pane settings').click();
@@ -276,7 +280,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(value => localStorage.setItem('mergen-theme-preference', value), theme);
     await chartAndSmith(page);
-    await page.getByRole('button', { name: '+ Pane', exact: true }).click();
+    await addPane(page);
     const colours = (n: number) => header(page, n).evaluate(el => {
       const css = (selector: string, prop: 'color' | 'backgroundColor' | 'boxShadow') => {
         const node = selector ? el.querySelector(selector) : el;
