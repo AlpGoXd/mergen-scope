@@ -1,3 +1,6 @@
+import type { PaneGrid } from './pane-grid';
+import type { MaxGrid } from '../domain/pane-grid';
+
 /** Pure opening decisions. IDs supplied here are opaque and must be unique. */
 export interface OpenTrace {
   readonly id: string;
@@ -16,6 +19,7 @@ export interface OpenState {
   readonly hasWork: boolean;
   readonly files: readonly OpenFile[];
   readonly panes: readonly OpenPane[];
+  readonly grid: PaneGrid;
   /** Includes hidden and pending traces, including traces not owned by files. */
   readonly members: readonly OpenMember[];
   readonly targetPaneId: string | null;
@@ -40,7 +44,7 @@ export type OpenChoice = 'cancel' | 'copy' | 'replace';
 export interface OpenPlanContext {
   readonly revision: string | number;
   readonly state: OpenState;
-  readonly paneLimit: 4 | 8;
+  readonly maxGrid: MaxGrid;
   /** Includes all IDs issued in this session, even for panes since removed. */
   readonly issuedPaneIds: readonly string[];
   readonly explicitPaneId?: string;
@@ -55,7 +59,7 @@ export interface OpenPlanContext {
 export type OpenStep =
   | { readonly kind: 'workspace'; readonly inputId: string }
   | { readonly kind: 'error'; readonly inputId: string; readonly fileId: string; readonly name: string; readonly reason: string; readonly replaceFileId?: string }
-  | { readonly kind: 'new-pane'; readonly pane: OpenPane }
+  | { readonly kind: 'new-pane'; readonly pane: OpenPane; readonly index: number; readonly grid: PaneGrid }
   | { readonly kind: 'file'; readonly inputId: string; readonly fileId: string; readonly name: string; readonly replaceFileId?: string; readonly matrixOpen: boolean; readonly traces: readonly { readonly trace: OpenTrace; readonly paneIds: readonly string[]; readonly preserveFrom?: OpenTrace; readonly unplacedReason?: string }[] };
 export type OpenPlanResult =
   | { readonly ok: true; readonly revision: string | number; readonly steps: readonly OpenStep[] }

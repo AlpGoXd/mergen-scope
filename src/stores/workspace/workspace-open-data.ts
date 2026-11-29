@@ -6,6 +6,7 @@ import type { PlacementTrace } from '../../domain/pane-placement';
 import type { OpenData, OpenMember } from '../../types/open-files-plan';
 import { planOpenFiles } from '../../domain/open-files-plan';
 import { prepareOpenInput } from '../../domain/prepare-open-input';
+import { createPane } from '../../domain/pane-math';
 import { placeMarker } from '../../domain/markers';
 import type { WorkspaceState, WorkspaceAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
@@ -64,7 +65,7 @@ export function openData(
       }),
       revision: state.revision + 1,
     };
-    if (!workspaceFromSnapshot(state, command.workspace.snapshot, command.workspace.legacy, command.limit)) return {
+    if (!workspaceFromSnapshot(state, command.workspace.snapshot, command.workspace.legacy)) return {
       ...state,
       ui: uiReducer(state.ui, {
         type: 'SET',
@@ -79,10 +80,10 @@ export function openData(
       slice: 'load',
       snapshot: command.workspace.snapshot,
       legacy: command.workspace.legacy,
-      limit: command.limit,
+      maxGrid: command.maxGrid,
     });
     const opened = openData(loaded, { ...command, workspace: undefined, targetPaneId: undefined }, workspaceReducer);
-    if (opened.ui.paneAssignmentWarning !== loaded.ui.paneAssignmentWarning && opened.ui.paneAssignmentWarning) return {
+    if (opened.files.files === loaded.files.files && opened.ui.paneAssignmentWarning !== loaded.ui.paneAssignmentWarning && opened.ui.paneAssignmentWarning) return {
       ...state,
       ui: { ...state.ui, paneAssignmentWarning: opened.ui.paneAssignmentWarning },
       revision: state.revision + 1,
@@ -163,7 +164,7 @@ export function openData(
   const choices = Object.fromEntries(command.inputs.map(input => [input.id, input.choice]));
   const plan = planOpenFiles(descriptors, {
     revision: state.revision,
-    paneLimit: command.limit,
+    maxGrid: command.maxGrid,
     issuedPaneIds: state.panes.issuedPaneIds,
     explicitPaneId: command.targetPaneId,
     duplicateChoices: choices,
@@ -171,6 +172,7 @@ export function openData(
       hasWork: state.files.files.length > 0,
       files: fileMembers,
       panes: state.panes.panes,
+      grid: state.layout.grid,
       members,
       targetPaneId: state.panes.activePaneId,
     },
@@ -214,16 +216,7 @@ export function openData(
     newPane: (_trace, _panes, issued) => {
       const source = state.panes.panes.find(pane => pane.id === state.panes.activePaneId) ?? state.panes.panes[0];
       if (!source) return null;
-      let n = 1;
-      while (issued.includes(`pane-${n}`)) n++;
-      const pane = {
-        ...source,
-        id: `pane-${n}`,
-        title: '',
-        renderMode: 'cartesian' as const,
-        typed: false,
-        settings: { ...source.settings, table: undefined, smith: { ...source.settings.smith, range: null } },
-      };
+      const pane = createPane(source, new Set(issued));
       paneById.set(pane.id, pane);
       return pane;
     },
@@ -259,12 +252,15 @@ export function openData(
   const memberships = { ...state.panes.tracePaneMap };
   const panes = state.panes.panes.map(pane => paneById.get(pane.id) ?? pane);
   const issued = [...state.panes.issuedPaneIds];
+  let grid = state.layout.grid;
   const errors: { fileName: string; message: string }[] = [];
+  let unplacedReason: string | undefined;
   for (const step of plan.steps) {
     if (step.kind === 'new-pane') {
       const pane = paneById.get(step.pane.id);
       if (pane) {
-        panes.push(pane);
+        grid = step.grid;
+        panes.splice(step.index, 0, pane);
         issued.push(pane.id);
       }
       continue;
@@ -299,6 +295,7 @@ export function openData(
       const trace = tracesById.get(entry.trace.id);
       if (trace) {
         memberships[trace.name] = [...entry.paneIds];
+        unplacedReason ??= entry.unplacedReason;
         if (entry.preserveFrom) replacedTraceNames.add(trace.name);
       }
     }
@@ -311,10 +308,11 @@ export function openData(
     slice: 'transaction',
     actions: [
       { slice: 'files', action: { type: 'RESTORE_FILES', payload: fileState } },
-      { slice: 'panes', limit: command.limit, action: { type: 'RESTORE', payload: paneState } },
-      { slice: 'panes', limit: command.limit, action: { type: 'RECONCILE', payload: traceView(fileState, state.traces).allKnownTraces } },
+      { slice: 'panes', action: { type: 'RESTORE', payload: paneState } },
+      { slice: 'panes', maxGrid: command.maxGrid, action: { type: 'RECONCILE', payload: traceView(fileState, state.traces).allKnownTraces } },
     ],
   });
+  if (grid !== state.layout.grid) next = { ...next, layout: { ...next.layout, grid } };
   if (replacedTraceNames.size) {
     const updated = new Map(traceView(next.files, next.traces).allKnownTraces.filter(trace => replacedTraceNames.has(trace.name))
       .map(trace => [trace.name, trace]));
@@ -332,5 +330,9 @@ export function openData(
     };
   }
   for (const error of errors) next = workspaceReducer(next, { slice: 'files', action: { type: 'REPORT_IMPORT_ERROR', payload: error } });
+  if (unplacedReason) next = {
+    ...next,
+    ui: { ...next.ui, paneAssignmentWarning: { message: unplacedReason, paneId: null, traceName: null } },
+  };
   return next;
 }

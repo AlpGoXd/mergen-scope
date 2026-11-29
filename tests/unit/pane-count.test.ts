@@ -1,50 +1,110 @@
-import { describe, expect, it } from "vitest";
-import { normalizeTracePaneMap, buildPanes } from "../../src/domain/pane-math";
-import { defaultPaneState, paneReducer } from "../../src/stores/pane-store";
-import type { Trace } from "../../src/types/trace";
-import { makeTestTrace } from "./helpers";
+import { expect, it } from 'vitest';
+import { closePane, resizeGrid } from '../../src/domain/pane-grid';
+import { migrateWorkspaceV5 } from '../../src/domain/workspace-migrate-v5';
+import { initialWorkspaceEngine, initialWorkspaceState, snapshotFromWorkspace, workspaceEngineReducer, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
+import type { WorkspaceState } from '../../src/stores/aggregate-workspace-store';
+import { makeTestTrace } from './helpers';
 
-function trace(name: string, domain: "time" | "frequency"): Trace {
-  return makeTestTrace({ name, domain });
+const resize = (state: WorkspaceState, cols: number, rows: number, maxGrid: 4 | 6 = 4, confirmed = false) =>
+  workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols, rows, maxGrid, confirmed } });
+
+function withTraces(state: WorkspaceState, placements: Readonly<Record<string, string>>) {
+  const traces = Object.keys(placements).map(name => makeTestTrace({ name, id: name, units: { x: 'Hz', y: 'dB' } }));
+  let next = workspaceReducer(state, { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: {
+    id: 'file', fileName: 'test.dat', text: 'source', parsed: { format: 'rs-dat', meta: {}, traces },
+  } } });
+  for (const trace of traces) {
+    const pane = placements[trace.name];
+    if (!pane) throw new Error('Missing target');
+    next = workspaceReducer(next, { slice: 'panes', action: { type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: pane, allTraces: traces } } });
+  }
+  return next;
 }
 
-describe("pane count changes", () => {
-  it("moves traces of removed panes to a pane of the same domain", () => {
-    const traces = [trace("spec", "frequency"), trace("wave", "time"), trace("wave2", "time")];
-    const map = normalizeTracePaneMap(traces, { spec: "pane-1", wave: "pane-2", wave2: "pane-3" }, buildPanes(2));
+function addLine(state: WorkspaceState, id: number, paneId: string) {
+  return workspaceReducer(state, { slice: 'lines', action: { type: 'ADD_LINE', payload: { id, type: 'h', value: 2, paneIds: [paneId], label: `H${id}` } } });
+}
 
-    expect(map).toEqual({ spec: "pane-1", wave: "pane-2", wave2: "pane-2" });
+it('merges into the top-left pane even when another compatible pane is closer', () => {
+  const start = withTraces(resize(initialWorkspaceState(), 3, 2), { keep: 'pane-1', absorbed: 'pane-5', near: 'pane-6' });
+  const next = workspaceReducer(start, { slice: 'layout', action: { type: 'MERGE_RECT', rect: { c0: 0, r0: 0, c1: 1, r1: 1 } } });
+  expect(next.layout.paneOrder).toEqual(['pane-1', 'pane-3', 'pane-6']);
+  expect(next.panes.tracePaneMap).toEqual({ keep: ['pane-1'], absorbed: ['pane-1'], near: ['pane-6'] });
+});
+
+it('deletes a band with traces and renumbers the surviving pane IDs', () => {
+  const start = withTraces(resize(initialWorkspaceState(), 2, 2), {
+    near: 'pane-1', far: 'pane-3', first: 'pane-2', second: 'pane-4',
   });
+  const next = workspaceReducer(start, { slice: 'layout', action: { type: 'DELETE_TRACKS', axis: 'column', first: 1, last: 1 } });
+  expect(next.layout.paneOrder).toEqual(['pane-1', 'pane-3']);
+  expect(next.panes.panes.map(pane => pane.title)).toEqual(['Pane 1', 'Pane 2']);
+  expect(next.panes.tracePaneMap).toEqual({ near: ['pane-1'], far: ['pane-3'], first: ['pane-1'], second: ['pane-3'] });
+});
 
-  it("falls back to the first pane only when no pane matches the domain", () => {
-    const traces = [trace("spec", "frequency"), trace("wave", "time")];
-    const map = normalizeTracePaneMap(traces, { spec: "pane-1", wave: "pane-3" }, buildPanes(1));
+it('restores ten panes, closes one, shrinks by one, and saves and reloads the eight survivors intact', () => {
+  const full = resize(initialWorkspaceState(), 2, 5, 6);
+  const bottomMerged = workspaceReducer(full, { slice: 'layout', action: { type: 'MERGE_RECT', rect: { c0: 0, r0: 4, c1: 1, r1: 4 } } });
+  const tenPanes = workspaceReducer(bottomMerged, { slice: 'layout', action: { type: 'APPEND_PANE', maxGrid: 6 } });
+  const big = withTraces(tenPanes, { closing: 'pane-4', shrinking: 'pane-11' });
+  const before = addLine(addLine(big, 1, 'pane-4'), 2, 'pane-11');
+  const original = snapshotFromWorkspace(before);
+  if (!original) throw new Error('Could not save fixture');
+  const loaded = workspaceReducer(initialWorkspaceState(), { slice: 'load', snapshot: original, legacy: false, maxGrid: 4 });
+  expect(loaded.panes.panes).toHaveLength(10);
 
-    expect(map).toEqual({ spec: "pane-1", wave: "pane-1" });
+  const closing = closePane(loaded.layout.grid, 3);
+  expect(closing.removed).toEqual([3]);
+  expect([...closing.oldToNew]).toEqual([[0, 0], [1, 1], [2, 2], [4, 3], [5, 4], [6, 5], [7, 6], [8, 7], [9, 8]]);
+  const closed = workspaceReducer(loaded, { slice: 'remove-pane', targetPaneId: 'pane-4', expectedRevision: loaded.revision, confirmed: true });
+  expect(closed.layout.paneOrder).toHaveLength(9);
+  expect(closed.panes.tracePaneMap.closing).toEqual(['pane-3']);
+  expect(closed.lines.refLines[0]?.paneIds).toEqual(['pane-3']);
+
+  const shrunkGeometry = resizeGrid(closed.layout.grid, 2, 5);
+  expect(shrunkGeometry.removed).toEqual([8]);
+  expect([...shrunkGeometry.oldToNew]).toEqual(Array.from({ length: 8 }, (_, i) => [i, i]));
+  const shrunk = resize(closed, 2, 5, 4, true);
+  expect(shrunk.layout.paneOrder).toEqual(['pane-1', 'pane-2', 'pane-3', 'pane-5', 'pane-6', 'pane-7', 'pane-8', 'pane-9']);
+  expect(shrunk.panes.tracePaneMap.shrinking).toEqual(['pane-9']);
+  expect(shrunk.lines.refLines.map(line => line.paneIds)).toEqual([['pane-3'], ['pane-9']]);
+
+  const saved = snapshotFromWorkspace(shrunk);
+  if (!saved) throw new Error('Could not save shrunken workspace');
+  const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)));
+  if (!migrated) throw new Error('Could not reload shrunken workspace');
+  const reloaded = workspaceReducer(initialWorkspaceState(), { slice: 'load', snapshot: migrated, legacy: false, maxGrid: 4 });
+  expect(reloaded.layout).toEqual(shrunk.layout);
+  expect(reloaded.panes.tracePaneMap).toEqual(shrunk.panes.tracePaneMap);
+  expect(reloaded.lines.refLines).toEqual(shrunk.lines.refLines);
+});
+
+it('drops removed zooms and never reuses a removed id', () => {
+  let state = resize(initialWorkspaceState(), 1, 3);
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-3', zoom: { left: 1, right: 2 } } } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_Y_ZOOM', payload: { paneId: 'pane-3', zoom: { min: 0, max: 1 } } } });
+  const regrown = resize(resize(state, 1, 2), 1, 3);
+  expect(regrown.layout.paneOrder).toEqual(['pane-1', 'pane-2', 'pane-4']);
+  expect(regrown.panes.paneXZooms['pane-3']).toBeUndefined();
+  expect(regrown.panes.paneYZooms['pane-3']).toBeUndefined();
+});
+
+it('clears a pane whose neighbours cannot cover it and reports what happened', () => {
+  const merges = [
+    { c0: 0, r0: 0, c1: 0, r1: 1 }, { c0: 1, r0: 0, c1: 2, r1: 0 },
+    { c0: 2, r0: 1, c1: 2, r1: 2 }, { c0: 0, r0: 2, c1: 1, r1: 2 },
+  ];
+  const arranged = merges.reduce((state, rect) => workspaceReducer(state, { slice: 'layout', action: { type: 'MERGE_RECT', rect } }),
+    resize(initialWorkspaceState(), 3, 3));
+  const target = arranged.layout.paneOrder[2];
+  const previous = arranged.layout.paneOrder[1];
+  if (!target || !previous) throw new Error('Missing panes');
+  const present = withTraces(arranged, { example: target });
+  const engine = workspaceEngineReducer({ ...initialWorkspaceEngine(), present }, {
+    type: 'change', command: { slice: 'remove-pane', targetPaneId: target, expectedRevision: present.revision, confirmed: false },
   });
-
-  it("drops zooms of removed panes so a re-added pane starts fresh", () => {
-    let state = paneReducer(defaultPaneState, { type: "SET_PANE_COUNT", payload: 3 });
-    state = paneReducer(state, { type: "SET_PANE_ZOOM", payload: { paneId: "pane-3", zoom: { left: 1, right: 2 } } });
-    state = paneReducer(state, { type: "SET_PANE_Y_ZOOM", payload: { paneId: "pane-3", zoom: { min: 0, max: 1 } } });
-
-    const shrunk = paneReducer(state, { type: "SET_PANE_COUNT", payload: 2 });
-    const regrown = paneReducer(shrunk, { type: "SET_PANE_COUNT", payload: 3 });
-
-    expect(regrown.paneXZooms["pane-3"]).toBeUndefined();
-    expect(regrown.paneYZooms["pane-3"]).toBeUndefined();
-  });
-
-  it("rebuilds the active trace map on reconcile after shrinking", () => {
-    const traces = [trace("a", "frequency"), trace("b", "frequency")];
-    let state = paneReducer(defaultPaneState, { type: "SET_PANE_COUNT", payload: 2 });
-    state = paneReducer(state, { type: "RECONCILE", payload: traces });
-    state = paneReducer(state, { type: "ASSIGN_TRACE_TO_PANE", payload: { trace: traces[1]!, targetPaneId: "pane-2", allTraces: traces } });
-
-    const entries = traces.map(trace => ({trace, paneIds:state.tracePaneMap[trace.name] ?? []}));
-    const shrunk = paneReducer(paneReducer(state, { type: "SET_PANE_COUNT", payload: 1, traces: entries }), { type: "RECONCILE", payload: traces });
-
-    expect(shrunk.tracePaneMap).toEqual({ a: [], b: ["pane-1"] });
-    expect(Object.keys(shrunk.paneActiveTraceMap)).toEqual(["pane-1"]);
-  });
+  expect(engine.present.layout).toEqual(present.layout);
+  expect(engine.present.panes.tracePaneMap.example).toEqual([previous]);
+  expect(engine.toastMessage).toBe('Pane 3 was cleared, not closed: no neighbour fits its space. Use Layout to merge or delete it.');
+  expect(engine.history.past).toHaveLength(1);
 });

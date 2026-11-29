@@ -1,52 +1,90 @@
-import { planPaneRemoval, traceXGroup } from '../pane-placement';
+import { closePane } from '../pane-grid';
+import type { PaneChange } from '../pane-grid';
+import { createPane } from '../pane-math';
+import { planPaneRemoval } from '../pane-placement';
 import { decodeXAxisUnit, encodeXAxisUnit } from '../../types/ref-line';
+import type { Pane } from '../../types/pane';
 import type { WorkspaceState } from '../../stores/workspace/workspace-state';
+import { linePaneAxisUnit } from '../line-view';
 import { traceView } from './workspace-trace-view';
 
-/** The same projection is used for preview and execution. */
-export function planLastPaneRemoval(state: WorkspaceState, targetPaneId: string) {
-  const pane = state.panes.panes.at(-1);
-  if (state.panes.panes.length <= 1 || pane?.id !== targetPaneId) return {
-    ok: false as const,
-    reason: 'The last pane changed; try again.',
-  };
-  return planWorkspacePaneRemoval(state, targetPaneId);
-}
+const idsAt = (panes: readonly Pane[], indices: readonly number[]) => indices.flatMap(index => {
+  const pane = panes[index];
+  return pane ? [pane.id] : [];
+});
 
-export function planWorkspacePaneRemoval(state: WorkspaceState, targetPaneId: string) {
+/** The same projection is used for preview and execution. */
+export function planGridPaneChange(state: WorkspaceState, change: PaneChange, preferredPaneId?: string, clearedIndex?: number) {
+  const old = state.panes.panes;
+  const source = old.find(pane => pane.id === state.panes.activePaneId) ?? old[0];
+  const issued = new Set([...state.panes.issuedPaneIds, ...old.map(pane => pane.id)]);
+  const removed = idsAt(old, clearedIndex === undefined ? change.removed : [clearedIndex]);
+  const slots: Pane[] = [];
+  const fresh: Pane[] = [];
+  for (const [oldIndex, newIndex] of change.oldToNew) {
+    const pane = old[oldIndex];
+    if (pane) slots[newIndex] = pane;
+  }
+  for (const index of change.added) {
+    if (!source) return { ok: false as const, reason: 'There is no pane to copy settings from.' };
+    const pane = createPane(source, issued);
+    issued.add(pane.id);
+    slots[index] = pane;
+    fresh.push(pane);
+  }
+  if (!removed.length) return { ok: true as const, panes: slots, issued, plan: null, lines: [] };
   const view = traceView(state.files, state.traces);
   const entries = view.allKnownTraces.map(trace => ({
     trace,
     paneIds: state.panes.tracePaneMap[trace.name] ?? [],
     displayTrace: view.allDisplayTraces.find(display => display.id === trace.id || display.id === trace.parameters?.['displayTraceId']),
   }));
-  return planPaneRemoval(state.panes.panes, entries, [targetPaneId]);
+  const result = planPaneRemoval([...old, ...fresh], entries, removed, preferredPaneId, fresh.map(pane => pane.id));
+  if (!result.ok) return result;
+  return {
+    ...result, panes: slots, issued,
+    lines: planRemovedPaneLines(state, removed, result.plan.memberships, fresh),
+  };
+}
+
+/** Compatibility entry point for the pane header's close confirmation. */
+export function planWorkspacePaneRemoval(state: WorkspaceState, targetPaneId: string) {
+  const index = state.panes.panes.findIndex(pane => pane.id === targetPaneId);
+  const change = closePane(state.layout.grid, index);
+  if (change.outcome === 'refused') return { ok: false as const, reason: 'At least one pane must remain.' };
+  const result = planGridPaneChange(state, change, undefined, change.outcome === 'cleared' ? index : undefined);
+  if (!result.ok) return result;
+  if (!result.plan) return { ok: false as const, reason: 'The pane is no longer available.' };
+  return { ...result, plan: result.plan };
+}
+
+export function planLastPaneLines(state: WorkspaceState, targetPaneId: string, memberships: Record<string, readonly string[]>) {
+  return planRemovedPaneLines(state, [targetPaneId], memberships);
 }
 
 /** Preview line destinations using pre-removal source units and planned trace memberships. */
-export function planLastPaneLines(state: WorkspaceState, targetPaneId: string, memberships: Record<string, readonly string[]>) {
+function planRemovedPaneLines(
+  state: WorkspaceState, removed: readonly string[], memberships: Record<string, readonly string[]>, fresh: readonly Pane[] = [],
+) {
   const traces = traceView(state.files, state.traces).allKnownTraces;
-  const unitFor = (paneId: string, type: 'h' | 'v', map: Record<string, readonly string[]>) => {
-    const members = traces.filter(trace => map[trace.name]?.includes(paneId));
-    const units = members.map(trace => type === 'v'
-      ? (trace.units.x && traceXGroup(trace) ? encodeXAxisUnit(traceXGroup(trace)!, trace.units.x) : null)
-      : trace.units.y);
-    return units.length && units[0] && units.every(unit => unit === units[0]) ? units[0] : null;
-  };
-  const pivot = state.panes.panes.findIndex(pane => pane.id === targetPaneId);
-  const remaining = state.panes.panes
-    .map((pane, index) => ({ pane, index }))
-    .filter(item => item.pane.id !== targetPaneId)
-    .sort((a, b) => Math.abs(a.index - pivot) - Math.abs(b.index - pivot) || a.index - b.index)
-    .map(item => item.pane);
-  return state.lines.refLines.filter(line => line.paneIds.includes(targetPaneId)).map(line => {
-    const originalUnit = unitFor(targetPaneId, line.type, state.panes.tracePaneMap) ?? line.axisUnit ?? null;
+  const original = traces.map(trace => ({ trace, paneIds: state.panes.tracePaneMap[trace.name] ?? [] }));
+  const projected = traces.map(trace => ({ trace, paneIds: memberships[trace.name] ?? [] }));
+  const unitFor = (paneId: string, type: 'h' | 'v', entries: typeof projected) => linePaneAxisUnit({ type }, paneId, entries);
+  return state.lines.refLines.filter(line => line.paneIds.some(id => removed.includes(id))).map(line => {
+    const pivot = state.panes.panes.findIndex(pane => removed.includes(pane.id) && line.paneIds.includes(pane.id));
+    const targetPaneId = state.panes.panes[pivot]?.id ?? '';
+    const remaining = state.panes.panes
+      .map((pane, index) => ({ pane, index }))
+      .filter(item => !removed.includes(item.pane.id))
+      .sort((a, b) => Math.abs(a.index - pivot) - Math.abs(b.index - pivot) || a.index - b.index)
+      .map(item => item.pane);
+    const originalUnit = unitFor(targetPaneId, line.type, original) ?? line.axisUnit ?? null;
     const axisUnit = originalUnit && line.type === 'v' ? encodeXAxisUnit(...decodeXAxisUnit(originalUnit)) : originalUnit;
-    const sourceX = unitFor(targetPaneId, 'v', state.panes.tracePaneMap);
-    const destination = axisUnit
-      ? remaining.find(pane => unitFor(pane.id, line.type, memberships) === axisUnit
-        && (line.type === 'v' || (sourceX !== null && unitFor(pane.id, 'v', memberships) === sourceX)))
-      : undefined;
-    return { line, to: destination?.id ?? null, axisUnit };
+    const sourceX = unitFor(targetPaneId, 'v', original);
+    const destination = line.paneIds.find(id => !removed.includes(id)) ?? (axisUnit
+      ? [...remaining, ...fresh].find(pane => unitFor(pane.id, line.type, projected) === axisUnit
+        && (line.type === 'v' || (sourceX !== null && unitFor(pane.id, 'v', projected) === sourceX)))?.id
+      : undefined);
+    return { line, to: destination ?? null, axisUnit };
   });
 }

@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { initialWorkspaceEngine, workspaceEngineReducer } from '../../src/stores/aggregate-workspace-store';
 import { makeTestTrace } from './helpers';
-import { makeComplexDisplayTrace } from '../../src/types/display';
-import { defaultPaneState, paneReducer } from '../../src/stores/pane-store';
 
 describe('pane type persistence', () => {
-  it('keeps a compatible requested Smith mode when creating a pane with a trace', () => {
-    const trace = makeTestTrace();
-    const display = makeComplexDisplayTrace(trace.id, 'dataset', 'network', { sourceType: 'network-parameter', parameterFamily: 'S', basis: 'native', row: 0, col: 0, component: 'complex' }, [], { xUnit: 'Hz', semantics: 'network-parameter' });
-    const state = { ...defaultPaneState, panes: defaultPaneState.panes.map(p => ({ ...p, renderMode: 'smith' as const, typed: true })) };
-    const next = paneReducer(state, { type: 'CREATE_PANE_WITH_TRACE', limit: 4, payload: { trace, allTraces: [trace], displayTraces: [display] } });
-    expect(next.panes[1]).toMatchObject({ renderMode: 'smith', typed: true });
-  });
   it('starts panes untyped and restores a chosen type through undo and redo', () => {
     let engine = initialWorkspaceEngine();
     expect(engine.present.panes.panes[0]?.typed).toBe(false);
@@ -21,7 +12,7 @@ describe('pane type persistence', () => {
     expect(engine.present.panes.panes[0]?.typed).toBe(false);
     engine = workspaceEngineReducer(engine, { type: 'redo' });
     expect(engine.present.panes.panes[0]?.typed).toBe(true);
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 3 } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 3, maxGrid: 4 } } });
     expect(engine.present.panes.panes.map(p => p.typed)).toEqual([true, false, false]);
   });
 

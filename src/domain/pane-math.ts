@@ -55,6 +55,7 @@ export function clonePane(pane: Pane | null | undefined, _index: number): Pane |
   return {
     id: pane.id,
     title: pane.title || '',
+    ...(pane.customTitle ? { customTitle: true } : {}),
     renderMode: normalizePaneRenderMode(pane.renderMode),
     typed: pane.typed ?? false,
     settings: {
@@ -88,6 +89,7 @@ export function buildPanes(
     panes.push({
       id,
       title: prev?.title ?? '',
+      ...(prev?.customTitle ? { customTitle: true } : {}),
       renderMode: normalizePaneRenderMode(prev?.renderMode),
       typed: prev?.typed ?? false,
       settings: {
@@ -128,6 +130,7 @@ export function normalizePanes(
     return {
       id: pane.id,
       title: prev?.title ?? pane.title,
+      ...(prev?.customTitle ? { customTitle: true } : {}),
       renderMode: normalizePaneRenderMode(prev?.renderMode ?? pane.renderMode),
       typed: prev?.typed ?? pane.typed,
       settings: {
@@ -270,4 +273,14 @@ export function canAssignTraceToPane(
   }
 
   return { allowed: true };
+}
+
+/** A new pane inherits display preferences, without copying data-specific ranges or links. */
+export function createPane(source: Pane, issued: ReadonlySet<string>): Pane {
+  let index = 1;
+  while (issued.has(`pane-${index}`)) index++;
+  return {
+    ...source, id: `pane-${index}`, title: '', customTitle: undefined, renderMode: 'cartesian', typed: false, xLinkGroup: null,
+    settings: { ...source.settings, table: undefined, smith: { ...source.settings.smith, range: null } },
+  };
 }

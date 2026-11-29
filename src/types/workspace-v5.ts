@@ -25,7 +25,7 @@ export interface WorkspacePaneSettingsV5 extends PaneSettings {
   };
 }
 export interface WorkspacePaneV5 {
-  readonly id: string; readonly title: string;
+  readonly id: string; readonly title: string; readonly customTitle?: boolean;
   readonly renderMode: PaneRenderMode | 'table';
   readonly typed?: boolean;
   readonly settings: WorkspacePaneSettingsV5;

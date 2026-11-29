@@ -107,6 +107,7 @@ export interface Pane {
 
   /** User-facing pane title. */
   readonly title: string;
+  readonly customTitle?: boolean;
 
   /** Rendering mode for this pane. */
   readonly renderMode: PaneRenderMode;

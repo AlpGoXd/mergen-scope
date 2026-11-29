@@ -2,8 +2,8 @@ import React, { createContext, useCallback, useContext, useRef, useState } from 
 import { Btn } from '../components/shared/Btn';
 import { Icon } from '../components/shared/Controls';
 
-/** The only changes that may raise a toast: delete, closing a file, Apply to all, moved traces, opened files. */
-export type ToastKind = 'delete' | 'close' | 'apply-all' | 'moved' | 'opened';
+/** The only changes that may raise a toast: delete, closing a file, Apply to all, moved traces, opened files, and layout changes. */
+export type ToastKind = 'delete' | 'close' | 'apply-all' | 'moved' | 'opened' | 'layout';
 export interface ToastInput { message: string; kind?: 'info' | 'error'; undo?: () => void; /** A follow-up such as "Options…"; it receives its button. */ action?: { label: string; run: (anchor: HTMLElement) => void } }
 interface Toast extends ToastInput { id: number }
 interface ToastContextValue { show: (toast: ToastInput) => void }

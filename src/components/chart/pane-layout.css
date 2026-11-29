@@ -22,10 +22,32 @@
   padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-badge);
   background: var(--raised); box-shadow: var(--menu-shadow);
 }
-.layout-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; }
-.layout-menu__tile { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: 4px; padding: 6px; cursor: pointer; }
-.layout-menu__tile.is-selected { background: var(--on-fill); border-color: var(--on-line); color: var(--on-ink); }
-.layout-menu__tile.is-unavailable { border-style: dashed; color: var(--text-muted); cursor: not-allowed; }
-.layout-menu__tile svg rect { fill: var(--raised); stroke: currentColor; }
-.layout-menu__tile svg text { fill: currentColor; font-size: var(--font-caption); }
-.layout-menu__tile .t-caption { max-width: 12em; }
+
+.layout-divider--vertical { margin-inline: -4px; }
+.layout-divider--horizontal { margin-block: -4px; }
+.grid-size-button { font-family: var(--font-mono); }
+.grid-size-menu {
+  --grid-size-cell-width: 28px;
+  --grid-size-cell-height: 22px;
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-2);
+}
+:root[data-size="compact"] .grid-size-menu { --grid-size-cell-width: 24px; --grid-size-cell-height: 19px; }
+:root[data-size="large"] .grid-size-menu { --grid-size-cell-width: 34px; --grid-size-cell-height: 27px; }
+.grid-size-matrix { display: grid; gap: 2px; }
+.grid-size-cell {
+  height: var(--grid-size-cell-height);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background-color: var(--raised);
+  cursor: pointer;
+}
+.grid-size-cell.is-highlighted { background-color: var(--sel-bg); border-color: var(--sel-line); }
+.grid-size-cell.will-scroll {
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--border-strong) 3px 4px);
+}
+.grid-size-cell[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--text); }
+.grid-size-cell[aria-disabled="true"] { cursor: not-allowed; opacity: 0.65; }
+.grid-size-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

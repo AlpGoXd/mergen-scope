@@ -6,130 +6,127 @@ import { refLineReducer } from '../ref-line-store';
 import { analysisReducer } from '../analysis-store';
 import { uiReducer } from '../ui-store';
 import { normalizeXLinks, paneXUnits } from '../../domain/x-link';
-import { canPlaceMembership, planPaneRemoval, planPaneTypeChange, traceXGroup } from '../../domain/pane-placement';
+import { canPlaceMembership, canRenderInPane, planPaneTypeChange, traceXGroup } from '../../domain/pane-placement';
 import { refusalGuidance, traceAlreadyInPane } from '../../domain/pane-drop-hints';
 import { parseTabularFile } from '../../domain/parsers/tabular';
 import { parseBinaryWithConfig } from '../../domain/parsers/raw-binary';
 import { autoOutputName, makeAnalysisOutput, recomputeOutputs, visibleOutputSourceChanged } from '../../domain/analysis/instances';
 import { getAnalysisTool } from '../../domain/analysis/tool-registry';
+import { defaultTitle, renumberTitles } from '../../domain/pane-layout';
 import {
-  defaultTitle,
-  equalSizes,
-  fallbackPreset,
-  flattenLayoutSizes,
-  presetFits,
-  renumberTitles,
-} from '../../domain/pane-layout';
-import type { WorkspaceState, WorkspaceAction } from './workspace-state';
+  appendPaneSlot, closePane, deleteColumns, deleteRows, expandOverMerges, gridGrowthBlocked, gridLimitForCount,
+  gridLimitMessage, insertColumn, insertRow, mergeRect, normaliseGrid, paneRects, resizeGrid, splitPanes,
+} from '../../domain/pane-grid';
+import type { PaneChange } from '../../domain/pane-grid';
+import type { WorkspaceState, WorkspaceAction, LayoutAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
 import { workspaceFromSnapshot } from './workspace-snapshot';
-import { planLastPaneRemoval, planLastPaneLines } from '../../domain/workspace/workspace-pane-removal';
+import { planGridPaneChange } from '../../domain/workspace/workspace-pane-removal';
+import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
 import { analysisView, placeOnOwnAxis } from './workspace-analysis';
 
-/** One reducer owns every workspace slice. Reconciliation runs inside the same transition. */
-export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
-  if (command.slice === 'layout') {
-    const action = command.action;
-    if (action.type === 'SWAP_PANES') {
+function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = false, preferred?: string, clearedIndex?: number): WorkspaceState {
+  if (clearedIndex === undefined && !change.added.length && !change.removed.length && sameValue(state.layout.grid, change.grid)) return state;
+  const result = planGridPaneChange(state, change, preferred, clearedIndex);
+  if (!result.ok) return state;
+  const { panes, issued, plan, lines } = result;
+  if (!confirmed && (plan?.unplaced.length || lines.length)) return state;
+
+  const valid = new Set(panes.map(pane => pane.id));
+  const departed = new Set(plan?.removedPaneIds ?? []);
+  const keep = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([id]) => valid.has(id) && !departed.has(id)));
+  const memberships = plan
+    ? Object.fromEntries(Object.entries({ ...state.panes.tracePaneMap, ...plan.memberships }).map(([name, ids]) => [name, ids.filter(id => valid.has(id) && !departed.has(id))]))
+    : state.panes.tracePaneMap;
+  const namesByPane = new Map(panes.map(pane => [pane.id, Object.keys(memberships).filter(name => memberships[name]?.includes(pane.id))]));
+  const previousOccupied = new Set(Object.values(state.panes.tracePaneMap).flat());
+  const activeTraces = Object.fromEntries(panes.map(pane => {
+    const names = namesByPane.get(pane.id) ?? [];
+    const prior = state.panes.paneActiveTraceMap[pane.id];
+    if (prior === null && previousOccupied.has(pane.id)) return [pane.id, null];
+    return [pane.id, prior && names.includes(prior) ? prior : names[0] ?? null];
+  }));
+  const lineMoves = new Map(lines.map(item => [item.line.id, item]));
+  const refLines = lines.length ? state.lines.refLines.map(line => {
+    const move = lineMoves.get(line.id);
+    if (!move) return line;
+    const remaining = line.paneIds.filter(id => !departed.has(id));
+    return { ...line, paneIds: remaining.length || !move.to ? remaining : [move.to], axisUnit: move.axisUnit ?? line.axisUnit };
+  }) : state.lines.refLines;
+  const active = state.panes.activePaneId;
+  return {
+    ...state,
+    layout: { ...state.layout, grid: change.grid },
+    panes: {
+      ...state.panes, panes: panes.map(pane => !pane.typed && namesByPane.get(pane.id)?.length ? { ...pane, typed: true } : pane),
+      tracePaneMap: memberships, issuedPaneIds: [...issued],
+      activePaneId: active !== null && valid.has(active) ? active : panes[0]?.id ?? null,
+      paneActiveTraceMap: activeTraces, paneXZooms: keep(state.panes.paneXZooms), paneYZooms: keep(state.panes.paneYZooms),
+    },
+    lines: lines.length ? { ...state.lines, refLines } : state.lines,
+  };
+}
+
+function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState {
+  const { grid } = state.layout;
+  if ('expectedRevision' in action && action.expectedRevision !== undefined && action.expectedRevision !== state.revision) return state;
+  switch (action.type) {
+    case 'SET_GRID_SIZE':
+      if (gridGrowthBlocked(grid, action.cols, action.rows, action.maxGrid)) return state;
+      return applyGridChange(state, resizeGrid(grid, action.cols, action.rows), action.confirmed);
+    case 'INSERT_TRACK':
+      if (gridGrowthBlocked(grid, grid.cols + Number(action.axis === 'column'), grid.rows + Number(action.axis === 'row'), action.maxGrid)) return state;
+      return applyGridChange(state, action.axis === 'column' ? insertColumn(grid, action.after) : insertRow(grid, action.after));
+    case 'DELETE_TRACKS':
+      return applyGridChange(state, action.axis === 'column' ? deleteColumns(grid, action.first, action.last) : deleteRows(grid, action.first, action.last), action.confirmed);
+    case 'MERGE_RECT': {
+      const change = mergeRect(grid, action.rect);
+      const { c0, r0 } = expandOverMerges(grid, action.rect);
+      const survivor = paneRects(grid).findIndex(rect => rect.c0 === c0 && rect.r0 === r0);
+      return applyGridChange(state, change, action.confirmed, state.panes.panes[survivor]?.id);
+    }
+    case 'SPLIT_PANES':
+      return applyGridChange(state, splitPanes(grid, action.paneIndices));
+    case 'APPEND_PANE':
+      return applyGridChange(state, appendPaneSlot(grid, action.maxGrid));
+    case 'SET_GRID_WEIGHTS': {
+      const weights = [action.colWeights, action.rowWeights];
+      if (action.colWeights.length !== grid.cols || action.rowWeights.length !== grid.rows
+        || weights.some(axis => axis.some(weight => !Number.isFinite(weight) || weight <= 0))) return state;
+      const { grid: resized } = normaliseGrid({ ...grid, colWeights: action.colWeights, rowWeights: action.rowWeights }, grid);
+      return sameValue(grid, resized) ? state : { ...state, layout: { ...state.layout, grid: resized } };
+    }
+    case 'RESTORE_LAYOUT_SESSION': {
+      const { layout, panes, refLines, selectedRefLineId } = action.snapshot;
+      return {
+        ...state, layout, panes: paneReducer(state.panes, { type: 'RESTORE', payload: panes }),
+        lines: { ...state.lines, refLines, selectedRefLineId },
+      };
+    }
+    case 'SWAP_PANES': {
       const panes = [...state.panes.panes];
-      const a = panes.findIndex(p => p.id === action.sourcePaneId);
-      const b = panes.findIndex(p => p.id === action.targetPaneId);
-      const first = panes[a];
-      const second = panes[b];
+      const a = panes.findIndex(pane => pane.id === action.sourcePaneId);
+      const b = panes.findIndex(pane => pane.id === action.targetPaneId);
+      const first = panes[a], second = panes[b];
       if (a === b || !first || !second) return state;
       panes[a] = second;
       panes[b] = first;
-      const ordered = renumberTitles(panes);
-      return {
-        ...state,
-        panes: { ...state.panes, panes: ordered },
-        layout: { ...state.layout, paneOrder: ordered.map(p => p.id) },
-        revision: state.revision + 1,
-      };
+      return { ...state, panes: { ...state.panes, panes } };
     }
-    if (action.type === 'SET_LAYOUT_PRESET') {
-      const fit = presetFits(action.preset, state.panes.panes.length, action.limit);
-      if (!fit.ok) return {
-        ...state,
-        ui: uiReducer(state.ui, {
-          type: 'SET',
-          payload: { key: 'paneAssignmentWarning', value: { message: fit.reason, paneId: null, traceName: null } },
-        }),
-        revision: state.revision + 1,
-      };
-      if (action.preset === state.layout.preset) return state;
-      const prefix = action.preset === 'one-side' ? 'side:' : `${action.preset}:`;
-      const sizes = Object.keys(state.layout.sizes).some(key => key.startsWith(prefix))
-        ? state.layout.sizes
-        : { ...state.layout.sizes, ...flattenLayoutSizes(equalSizes(action.preset, state.panes.panes.length)) };
-      return { ...state, layout: { ...state.layout, preset: action.preset, sizes }, revision: state.revision + 1 };
-    }
-    if (action.type === 'SET_LAYOUT_SIZES') {
-      if (Object.entries(action.sizes).some(([key, value]) => !/^(?:rows:\d+|columns:\d+|grid:[cr][01]|side:main|side:s\d+)$/.test(key)
-        || !Number.isFinite(value)
-        || value <= 0
-        || value > 1e6)) return state;
-      const prefixes = new Set(Object.keys(action.sizes).map(key => key.split(':')[0]));
-      const previous = Object.fromEntries(Object.entries(state.layout.sizes).filter(([key]) => !prefixes.has(key.split(':')[0])));
-      return { ...state, layout: { ...state.layout, sizes: { ...previous, ...action.sizes } }, revision: state.revision + 1 };
-    }
-    const index = state.panes.panes.findIndex(p => p.id === action.targetPaneId);
-    if (index < 0) return state;
-    const added = paneReducer(state.panes, { type: 'SET_PANE_COUNT', payload: state.panes.panes.length + 1, limit: action.limit });
-    const created = added.panes.find(p => !state.panes.panes.some(old => old.id === p.id));
-    if (!created) return state;
-    const panes = [...state.panes.panes];
-    panes.splice(index + 1, 0, { ...created, title: defaultTitle(index + 1) });
-    const ordered = renumberTitles(panes);
-    return {
-      ...state,
-      panes: { ...added, panes: ordered },
-      layout: {
-        ...state.layout,
-        preset: fallbackPreset(state.layout.preset, ordered.length, action.limit),
-        paneOrder: ordered.map(p => p.id),
-      },
-      revision: state.revision + 1,
-    };
   }
-  // 'remove-pane' closes any pane (Pane settings > Close pane); its traces and lines move by the closing-pane rule.
-  if (command.slice === 'remove-last-pane' || command.slice === 'remove-empty-pane' || command.slice === 'remove-pane') {
+}
+
+/** One reducer owns every workspace slice. Reconciliation runs inside the same transition. */
+export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
+  if (command.slice === 'layout') return finishChange(state, editLayout(state, command.action), command);
+  if (command.slice === 'remove-pane') {
     if (state.revision !== command.expectedRevision) return state;
-    const view = traceView(state.files, state.traces);
-    const entries = view.allKnownTraces.map(trace => ({
-      trace,
-      paneIds: state.panes.tracePaneMap[trace.name] ?? [],
-      displayTrace: view.allDisplayTraces.find(display => display.id === trace.id || display.id === trace.parameters?.['displayTraceId']),
-    }));
-    if (command.slice === 'remove-empty-pane'
-      && (state.panes.panes.length <= 1 || entries.some(entry => entry.paneIds.includes(command.targetPaneId)))) return state;
-    const result = command.slice === 'remove-last-pane'
-      ? planLastPaneRemoval(state, command.targetPaneId)
-      : planPaneRemoval(state.panes.panes, entries, [command.targetPaneId]);
-    if (!result.ok || (result.plan.unplaced.length > 0 && !command.confirmed)) return state;
-    const linePlan = planLastPaneLines(state, command.targetPaneId, result.plan.memberships);
-    if (linePlan.length && !command.confirmed) return state;
-    const byId = new Map(linePlan.map(item => [item.line.id, item]));
-    const refLines = state.lines.refLines.map(line => {
-      const move = byId.get(line.id);
-      if (!move) return line;
-      const remaining = line.paneIds.filter(id => id !== command.targetPaneId);
-      const paneIds = remaining.length || !move.to ? remaining : [move.to];
-      return { ...line, paneIds, axisUnit: move.axisUnit ?? line.axisUnit };
-    });
-    const prepared = { ...state, lines: { ...state.lines, refLines } };
-    return workspaceReducer(prepared, {
-      slice: 'panes',
-      limit: command.limit,
-      action: {
-        type: 'SET_PANE_COUNT',
-        payload: state.panes.panes.length - 1,
-        limit: command.limit,
-        confirmed: command.confirmed,
-        targetPaneId: command.targetPaneId,
-      },
-    });
+    const index = state.panes.panes.findIndex(pane => pane.id === command.targetPaneId);
+    const change = closePane(state.layout.grid, index);
+    if (change.outcome === 'refused') return state;
+    const next = applyGridChange(state, change, command.confirmed, undefined, change.outcome === 'cleared' ? index : undefined);
+    return finishChange(state, next, command);
   }
   if (command.slice === 'open-data') return openData(state, command, workspaceReducer);
   if (command.slice === 'files' && command.action.type === 'RESOLVE_WIZARD') {
@@ -165,7 +162,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
           slice: 'open-data',
           inputs: batch.inputs,
           targetPaneId: batch.targetPaneId,
-          limit: command.limit ?? 4,
+          maxGrid: command.maxGrid ?? 4,
           resolveBatchId: batch.id,
           workspace: batch.workspace,
           drop: batch.drop,
@@ -182,7 +179,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
           wizardConfig: config,
         }],
         targetPaneId: entry.targetPaneId,
-        limit: command.limit ?? 4,
+        maxGrid: command.maxGrid ?? 4,
         resolveWizardId: entry.id,
       }, workspaceReducer);
     } catch (error) {
@@ -242,7 +239,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         slice: 'open-data',
         inputs: batch.inputs,
         targetPaneId: batch.targetPaneId,
-        limit: command.limit ?? 4,
+        maxGrid: command.maxGrid ?? 4,
         resolveBatchId: batch.id,
         workspace: batch.workspace,
         drop: batch.drop,
@@ -260,7 +257,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         choice: prior ? 'replace' : entry.duplicateChoice,
       }],
       targetPaneId: entry.targetPaneId,
-      limit: command.limit ?? 4,
+      maxGrid: command.maxGrid ?? 4,
       resolveWizardId: entry.id,
     }, workspaceReducer);
   }
@@ -280,7 +277,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     return result === state ? state : { ...result, revision: state.revision + 1 };
   }
   if (command.slice === 'load') {
-    const candidate = workspaceFromSnapshot(state, command.snapshot, command.legacy, command.limit);
+    const candidate = workspaceFromSnapshot(state, command.snapshot, command.legacy);
     if (!candidate) return {
       ...state,
       ui: uiReducer(state.ui, {
@@ -377,8 +374,10 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         },
       },
     };
+    const countLimit = action.type === 'CREATE_ANALYSIS_OUTPUT' ? action.payload.paneLimit : undefined;
+    const maxGrid = command.maxGrid ?? gridLimitForCount(countLimit);
     return otherAxis
-      ? placeOnOwnAxis(added, output, action.type === 'CREATE_ANALYSIS_OUTPUT' ? action.payload.paneLimit ?? 4 : 4, workspaceReducer)
+      ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer)
       : added;
   }
   let next = state;
@@ -434,7 +433,6 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     case 'panes': {
       let action = command.action;
       if (![
-        'SET_PANE_COUNT',
         'SET_RENDER_MODE',
         'CREATE_PANE_WITH_TRACE',
         'ASSIGN_TRACE_TO_PANE',
@@ -481,17 +479,6 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
           };
         }
       }
-      if (action.type === 'SET_PANE_COUNT' && action.payload < state.panes.panes.length && !action.confirmed) {
-        const plan = planPaneRemoval(
-          state.panes.panes,
-          entries,
-          action.targetPaneId ? [action.targetPaneId] : state.panes.panes.slice(action.payload).map(pane => pane.id)
-        );
-        if (!plan.ok || plan.plan.unplaced.length) return refusal(
-          plan.ok ? 'Removing these panes would leave traces unplaced; confirmation is required.' : plan.reason,
-          state.panes.activePaneId
-        );
-      }
       if (action.type === 'SET_RENDER_MODE'
         && action.payload.confirmed
         && action.payload.expectedRevision !== undefined
@@ -506,19 +493,25 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
           action.payload.paneId
         );
       }
-      if (action.type === 'SET_PANE_COUNT') action = { ...action, limit: command.limit, traces: entries };
-      else if (action.type === 'SET_RENDER_MODE') action = { ...action, payload: { ...action.payload, traces: entries } };
+      if (action.type === 'SET_RENDER_MODE') action = { ...action, payload: { ...action.payload, traces: entries } };
       if (action.type === 'CREATE_PANE_WITH_TRACE') {
-        const trace = view.allKnownTraces.find(item => item.id === action.payload.trace.id && item.name === action.payload.trace.name);
+        const trace = entries.find(item => item.trace.id === action.payload.trace.id && item.trace.name === action.payload.trace.name);
         if (!trace) return state;
-        next = {
-          ...state,
-          panes: paneReducer(state.panes, {
-            type: 'CREATE_PANE_WITH_TRACE',
-            limit: command.limit,
-            payload: { trace, allTraces: view.allKnownTraces, displayTraces: view.allDisplayTraces },
-          }),
-        };
+        const maxGrid = command.maxGrid ?? gridLimitForCount(command.limit);
+        const change = appendPaneSlot(state.layout.grid, maxGrid);
+        if (!change.added.length) return refusal(gridLimitMessage(maxGrid), state.panes.activePaneId);
+        const created = applyGridChange(state, change);
+        const pane = created.panes.panes[change.added[0] ?? -1];
+        if (!pane) return state;
+        const source = state.panes.panes.find(item => item.id === state.panes.activePaneId) ?? state.panes.panes[0];
+        const preferred = { ...pane, renderMode: source?.renderMode ?? pane.renderMode };
+        const compatible = canRenderInPane(trace, preferred).allowed ? preferred : pane;
+        const placed = paneReducer({ ...created.panes, panes: created.panes.panes.map(item => item.id === pane.id ? compatible : item) }, {
+          type: 'ADD_MEMBERSHIP',
+          payload: { trace: trace.trace, targetPaneId: pane.id, allTraces: view.allKnownTraces, displayTraces: view.allDisplayTraces },
+        });
+        if (!placed.tracePaneMap[trace.trace.name]?.includes(pane.id)) return state;
+        next = { ...created, panes: placed };
       } else if (action.type === 'ASSIGN_TRACE_TO_PANE') next = {
         ...state,
         panes: paneReducer(state.panes, {
@@ -544,7 +537,12 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       break;
     }
   }
-  if (next.files === state.files
+  return finishChange(state, next, command);
+}
+
+function finishChange(state: WorkspaceState, next: WorkspaceState, command: WorkspaceAction): WorkspaceState {
+  if (next.layout === state.layout
+    && next.files === state.files
     && next.traces === state.traces
     && next.panes === state.panes
     && next.markers === state.markers
@@ -685,7 +683,6 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       layout: {
         ...next.layout,
         paneOrder: panes.map(p => p.id),
-        preset: fallbackPreset(next.layout.preset, panes.length, command.slice === 'panes' ? command.limit : 8),
       },
       lines: refLineReducer(next.lines, { type: 'CLEANUP_ORPHANED_LINES', payload: { paneIds: panes.map(p => p.id) } }),
     };

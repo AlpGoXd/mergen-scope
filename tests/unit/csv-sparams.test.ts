@@ -379,7 +379,7 @@ describe("wizard preview and workspace edit integration for S-parameters", () =>
     const parsed = parseForImport(csv, "dut.csv");
     let engine = workspaceEngineReducer(initialWorkspaceEngine(), {
       type: "change",
-      command: { slice: "open-data", inputs: [{ id: "dut-1", name: "dut.csv", text: csv, parsed }], limit: 4 },
+      command: { slice: "open-data", inputs: [{ id: "dut-1", name: "dut.csv", text: csv, parsed }], maxGrid: 4 },
     });
     const queued = engine.present.files.wizardQueue[0];
     const suggested = queued?.suggestedConfig;
@@ -388,7 +388,7 @@ describe("wizard preview and workspace edit integration for S-parameters", () =>
 
     engine = workspaceEngineReducer(engine, {
       type: "change",
-      command: { slice: "files", limit: 4, action: { type: "RESOLVE_WIZARD", payload: { id: "dut-1", config: suggested } } },
+      command: { slice: "files", maxGrid: 4, action: { type: "RESOLVE_WIZARD", payload: { id: "dut-1", config: suggested } } },
     });
     expect(engine.present.files.wizardQueue).toHaveLength(0);
     const file = engine.present.files.files[0];

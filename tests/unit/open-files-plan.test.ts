@@ -1,11 +1,13 @@
+import { fromLegacyPreset, resizeGrid } from '../../src/domain/pane-grid';
 import { describe, expect, it } from 'vitest';
 import { planOpenFiles } from '../../src/domain/open-files-plan';
 import type { OpenData, OpenInput, OpenMember, OpenPlanContext, OpenState, OpenTrace } from '../../src/types/open-files-plan';
 
 const trace = (id: string, key = id): OpenTrace => ({ id, key });
 const data = (inputId: string, selection: Extract<OpenData['result'], { ok: true }>['selection'], name = inputId): OpenData => ({ kind: 'data', inputId, name, result: { ok: true, fileId: `file-${inputId}`, selection } });
-const empty: OpenState = { hasWork: false, files: [], panes: [{ id: 'alpha' }], members: [], targetPaneId: 'alpha' };
-const ctx = (state = empty): OpenPlanContext => ({ revision: 7, state, paneLimit: 4, issuedPaneIds: [], duplicateChoices: {}, canPlace: (t, p, members) => members.some(m => m.paneIds.includes(p.id) && m.trace.key.split(':')[0] !== t.key.split(':')[0]) ? { allowed: false, reason: 'incompatible' } : { allowed: true }, newPane: (_t, panes) => ({ id: `fresh-${panes.length}` }) });
+const rows = (count: number) => fromLegacyPreset('rows', count, {});
+const empty: OpenState = { hasWork: false, files: [], grid: rows(1), panes: [{ id: 'alpha' }], members: [], targetPaneId: 'alpha' };
+const ctx = (state = empty): OpenPlanContext => ({ revision: 7, state, maxGrid: 4, issuedPaneIds: [], duplicateChoices: {}, canPlace: (t, p, members) => members.some(m => m.paneIds.includes(p.id) && m.trace.key.split(':')[0] !== t.key.split(':')[0]) ? { allowed: false, reason: 'incompatible' } : { allowed: true }, newPane: (_t, panes) => ({ id: `fresh-${panes.length}` }) });
 const fileSteps = (result: ReturnType<typeof planOpenFiles>) => result.ok ? result.steps.filter(step => step.kind === 'file') : [];
 
 describe('file opening plans', () => {
@@ -26,14 +28,15 @@ describe('file opening plans', () => {
   });
   it('uses target, compatible pane, fresh pane, then unplaced; includes hidden memberships', () => {
     const hidden: OpenMember = { trace: trace('hidden', 'Hz'), paneIds: ['alpha'] };
-    const state: OpenState = { ...empty, panes: [{ id: 'alpha' }, { id: 'beta' }], members: [hidden] };
+    const state: OpenState = { ...empty, grid: rows(2), panes: [{ id: 'alpha' }, { id: 'beta' }], members: [hidden] };
     const result = planOpenFiles([data('t', { kind: 'single', trace: trace('time', 's') })], ctx(state));
     expect(fileSteps(result)[0]?.traces[0]?.paneIds).toEqual(['beta']);
     const busy = { ...state, members: [...state.members, { trace: trace('busy', 'Hz'), paneIds: ['beta'] }] };
     const created = planOpenFiles([data('t', { kind: 'single', trace: trace('time', 's') })], ctx(busy));
     expect(created.ok && created.steps.map(step => step.kind)).toEqual(['new-pane', 'file']);
     expect(fileSteps(created)[0]?.traces[0]?.paneIds).toEqual(['fresh-2']);
-    const full = { ...busy, panes: [...busy.panes, { id: 'c' }, { id: 'd' }], members: [...busy.members, { trace: trace('busy2', 'Hz'), paneIds: ['c','d'] }] };
+    const fullPanes = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}` }));
+    const full = { ...busy, grid: resizeGrid(rows(1), 4, 4).grid, panes: fullPanes, members: [{ trace: trace('busy2', 'Hz'), paneIds: fullPanes.map(pane => pane.id) }] };
     const unplaced = fileSteps(planOpenFiles([data('t', { kind: 'single', trace: trace('time', 's') })], ctx(full)))[0]?.traces[0];
     expect(unplaced?.paneIds).toEqual([]); expect(unplaced?.unplacedReason).toBeTruthy();
   });
@@ -84,17 +87,21 @@ describe('file opening plans', () => {
     const workspace: OpenInput = { kind: 'workspace', inputId: 'w', name: 'w', result: { ok: true, state: empty } };
     expect(planOpenFiles([workspace], ctx({ ...empty, hasWork: true }))).toMatchObject({ ok: false, kind: 'decision' });
   });
-  it('respects the experimental eight-pane limit', () => {
-    const panes = Array.from({ length: 5 }, (_, i) => ({ id: `p${i}` }));
-    const state = { ...empty, panes, targetPaneId: 'p0', members: [{ trace: trace('old', 'Hz'), paneIds: panes.map(p => p.id) }] };
+  it('respects the experimental grid limit and adds a full-width pane', () => {
+    const panes = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}` }));
+    const state = { ...empty, grid: resizeGrid(rows(1), 4, 4).grid, panes, targetPaneId: 'p0', members: [{ trace: trace('old', 'Hz'), paneIds: panes.map(p => p.id) }] };
     const input = data('time', { kind: 'single', trace: trace('new', 's') });
     expect(fileSteps(planOpenFiles([input], ctx(state)))[0]?.traces[0]?.paneIds).toEqual([]);
-    expect(fileSteps(planOpenFiles([input], { ...ctx(state), paneLimit: 8 }))[0]?.traces[0]?.paneIds).toEqual(['fresh-5']);
+    const expanded = planOpenFiles([input], { ...ctx(state), maxGrid: 6 });
+    expect(fileSteps(expanded)[0]?.traces[0]?.paneIds).toEqual(['fresh-16']);
+    expect(expanded.ok && expanded.steps[0]).toMatchObject({
+      kind: 'new-pane', index: 16, grid: { cols: 4, rows: 5, merges: [{ c0: 0, c1: 3, r0: 4, r1: 4 }] },
+    });
   });
   it('uses the loaded target after workspace replacement, even when an old pane ID coincides', () => {
     const input = data('d', { kind: 'single', trace: trace('t') });
     for (const panes of [[{ id: 'restored' }], [{ id: 'alpha' }, { id: 'restored' }]]) {
-      const workspace: OpenInput = { kind: 'workspace', inputId: 'w', name: 'ws', result: { ok: true, state: { ...empty, panes, targetPaneId: 'restored' } } };
+      const workspace: OpenInput = { kind: 'workspace', inputId: 'w', name: 'ws', result: { ok: true, state: { ...empty, grid: rows(panes.length), panes, targetPaneId: 'restored' } } };
       const result = planOpenFiles([input, workspace], { ...ctx(), explicitPaneId: 'alpha' });
       expect(fileSteps(result)[0]?.traces[0]?.paneIds).toEqual(['restored']);
     }

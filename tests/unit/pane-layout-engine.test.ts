@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest';
 import { initialWorkspaceEngine, workspaceEngineReducer } from '../../src/stores/aggregate-workspace-store';
-import type { WorkspaceAction } from '../../src/stores/aggregate-workspace-store';
+import { captureLayoutSession } from '../../src/stores/workspace/workspace-state';
 import { makeTestTrace } from './helpers';
 import { lineView } from '../../src/domain/line-view';
 
 it('swaps pane identities in one silent undo step without moving slot sizes or memberships', () => {
   let engine = initialWorkspaceEngine();
-  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 3 } } });
+  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 3, maxGrid: 4 } } });
   engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-3', title: 'Custom' } } } });
-  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_LAYOUT_SIZES', sizes: { 'rows:0': 0.4 } } } });
+  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_WEIGHTS', colWeights: [1], rowWeights: [0.4, 0.4, 0.2] } } });
   const traces = ['a', 'b', 'c'].map(name => makeTestTrace({ name, id: name }));
   engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: { id: 'f', fileName: 'f.dat', text: 'source', parsed: { format: 'rs-dat', meta: {}, traces } } } } });
   traces.forEach((trace, index) => { engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: `pane-${index + 1}`, allTraces: traces } } } }); });
@@ -23,7 +23,7 @@ it('swaps pane identities in one silent undo step without moving slot sizes or m
   expect(engine.present.panes.panes.map(p => p.id)).toEqual([last.id, before.panes.panes[1]?.id, first.id]);
   expect(engine.present.panes.panes.map(p => p.title)).toEqual(['Custom', 'Pane 2', 'Pane 3']);
   expect(engine.present.layout.paneOrder).toEqual(engine.present.panes.panes.map(p => p.id));
-  expect(engine.present.layout.sizes).toEqual(before.layout.sizes);
+  expect(engine.present.layout.grid).toEqual(before.layout.grid);
   expect(engine.present.panes.tracePaneMap).toEqual(before.panes.tracePaneMap);
   expect(engine.present.lines).toEqual(before.lines);
   expect(engine.present.markers.markers).toEqual(before.markers.markers);
@@ -42,29 +42,29 @@ it('swaps pane identities in one silent undo step without moving slot sizes or m
   expect(engine.present.lines.refLines).toEqual(before.lines.refLines);
 });
 
-it('records layouts, order, fallback and undo as workspace changes', () => {
-  let engine = initialWorkspaceEngine();
-  const change = (command: WorkspaceAction) => { engine = workspaceEngineReducer(engine, { type: 'change', command }); };
-  change({ slice: 'layout', action: { type: 'SET_LAYOUT_PRESET', preset: 'grid', limit: 4 } });
-  expect(engine.present.layout.preset).toBe('rows');
-  expect(engine.present.ui.paneAssignmentWarning?.message).toBe('2 × 2 needs exactly 4 panes');
-  change({ slice: 'layout', action: { type: 'SET_LAYOUT_SIZES', sizes: { 'rows:0': 0.7 } } });
-  change({ slice: 'layout', action: { type: 'SET_LAYOUT_PRESET', preset: 'columns', limit: 4 } });
-  change({ slice: 'layout', action: { type: 'SET_LAYOUT_SIZES', sizes: { 'columns:0': 0.4 } } });
-  change({ slice: 'layout', action: { type: 'SET_LAYOUT_PRESET', preset: 'rows', limit: 4 } });
-  expect(engine.present.layout.sizes).toEqual({ 'rows:0': 0.7, 'columns:0': 0.4 });
-  change({ slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 3 } });
-  change({ slice: 'layout', action: { type: 'ADD_PANE_AFTER', targetPaneId: 'pane-1', limit: 4 } });
-  expect(engine.present.panes.panes.map(p => p.id)).toEqual(['pane-1', 'pane-4', 'pane-2', 'pane-3']);
-  expect(engine.present.panes.panes.map(p => p.title)).toEqual(['Pane 1', 'Pane 2', 'Pane 3', 'Pane 4']);
-  expect(engine.present.layout.paneOrder).toEqual(engine.present.panes.panes.map(p => p.id));
-  change({ slice: 'layout', action: { type: 'SET_LAYOUT_PRESET', preset: 'grid', limit: 4 } });
-  const before = engine.present;
-  change({ slice: 'remove-empty-pane', targetPaneId: 'pane-4', expectedRevision: before.revision, confirmed: true, limit: 4 });
-  expect(engine.present.layout.preset).toBe('rows');
-  engine = workspaceEngineReducer(engine, { type: 'undo' });
-  expect(engine.present.layout).toEqual(before.layout);
-  expect(engine.present.panes.panes).toEqual(before.panes.panes);
-  change({ slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 3, confirmed: true } });
-  expect(engine.present.layout.preset).toBe('rows');
+
+it('groups a layout session into one step, or restores its start without adding to history', () => {
+  const start = initialWorkspaceEngine();
+  const snapshot = captureLayoutSession(start.present);
+  const begin = () => workspaceEngineReducer(start, { type: 'begin-gesture' });
+  const edits = () => {
+    let engine = begin();
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 2, maxGrid: 4 } } });
+    return workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'MERGE_RECT', rect: { c0: 0, c1: 1, r0: 0, r1: 0 } } } });
+  };
+
+  const saved = workspaceEngineReducer(edits(), { type: 'commit-gesture', toastMessage: 'Layout applied' });
+  expect(saved.history.past).toHaveLength(1);
+  expect(saved.toastMessage).toBe('Layout applied');
+  const undone = workspaceEngineReducer(saved, { type: 'undo' });
+  expect(undone.present.layout).toEqual(start.present.layout);
+  expect(undone.present.panes.panes).toEqual(start.present.panes.panes);
+
+  const reverted = workspaceEngineReducer(edits(), { type: 'cancel-gesture' });
+  expect(reverted.history).toBe(start.history);
+  expect(reverted.present.layout).toEqual(snapshot.layout);
+  expect(reverted.present.panes.panes).toEqual(snapshot.panes.panes);
+  const restored = workspaceEngineReducer(saved, { type: 'change', command: { slice: 'layout', action: { type: 'RESTORE_LAYOUT_SESSION', snapshot } } });
+  expect(restored.history.past).toHaveLength(saved.history.past.length + 1);
+  expect(restored.present.layout).toEqual(snapshot.layout);
 });

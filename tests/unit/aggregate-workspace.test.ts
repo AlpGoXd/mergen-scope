@@ -18,7 +18,7 @@ describe('aggregate workspace transitions', () => {
   });
   it('keeps issued pane and marker identifiers monotonic across restores', () => {
     const initial = initialWorkspaceState(); const trace = makeTestTrace({name:'one',id:'one'});
-    let state = workspaceReducer(initial, {slice:'panes',limit:4,action:{type:'SET_PANE_COUNT',payload:2}});
+    let state = workspaceReducer(initial, {slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 }});
     state = workspaceReducer(state, {slice:'markers',action:{type:'PLACE_MARKER',payload:{trace,targetFreq:5}}});
     const restored = workspaceReducer(state, {slice:'restore',state:initial});
     expect(restored.panes.issuedPaneIds).toContain('pane-2');
@@ -79,7 +79,7 @@ describe('aggregate workspace transitions', () => {
     const trace = makeTestTrace({ name: 'scalar', id: 'scalar' });
     let engine = initialWorkspaceEngine();
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: { id: 'f', fileName: 'f.dat', text: 'source', parsed: { format: 'rs-dat', meta: {}, traces: [trace] } } } } });
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 2 } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } } });
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } } } });
     const before = engine.history.past.length;
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: engine.present.revision } } } });
@@ -92,7 +92,7 @@ describe('aggregate workspace transitions', () => {
   it('rejects stale confirmation and accepts the current revision in one undo step', () => {
     let engine = initialWorkspaceEngine();
     const revision = engine.present.revision;
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 2 } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } } });
     const before = engine.present.panes;
     const count = engine.history.past.length;
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: revision } } } });

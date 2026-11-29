@@ -1,9 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from 'react';
 import { FileStateContext, FileDispatchContext } from './file-store';
 import type { FileAction } from './file-store';
 import { TraceStateContext, TraceDispatchContext } from './trace-store';
 import type { TraceAction } from './trace-store';
-import { PaneStateContext, PaneDispatchContext, PaneLimitContext } from './pane-store';
+import { PaneStateContext, PaneDispatchContext, PaneLimitContext, usePaneLimitPreference } from './pane-store';
 import type { PaneAction } from './pane-store';
 import { MarkerStateContext, MarkerDispatchContext } from './marker-store';
 import type { MarkerAction } from './marker-store';
@@ -29,7 +29,6 @@ export { captureWorkspace, sameWorkspaceMemento, restoreWorkspaceMemento } from 
 export type { WorkspaceMemento } from './workspace/workspace-memento';
 export { snapshotFromWorkspace, workspaceFromSnapshot } from './workspace/workspace-snapshot';
 export {
-  planLastPaneRemoval,
   planWorkspacePaneRemoval,
   planLastPaneLines,
 } from '../domain/workspace/workspace-pane-removal';
@@ -73,26 +72,14 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
   }, [engine.historyNotice, engine.toastMessage, show]);
   const state = engine.present;
   const dispatch = useCallback<React.Dispatch<WorkspaceAction>>(command => historyDispatch({ type: 'change', command }), []);
-  const [limit, setLimit] = useState<4 | 8>(() => {
-    try {
-      return localStorage.getItem('mergen-experimental-eight-panes') === 'true' ? 8 : 4;
-    } catch {
-      return 4;
-    }
-  });
-  const setExperimental = useCallback((enabled: boolean) => {
-    setLimit(enabled ? 8 : 4);
-    try {
-      if (enabled) localStorage.setItem('mergen-experimental-eight-panes', 'true');
-      else localStorage.removeItem('mergen-experimental-eight-panes');
-    } catch { /* storage unavailable */ }
-  }, []);
-  const fileDispatch = useCallback<React.Dispatch<FileAction>>(action => dispatch({ slice: 'files', action, limit }), [limit]);
+  const paneLimit = usePaneLimitPreference();
+  const { maxGrid } = paneLimit;
+  const fileDispatch = useCallback<React.Dispatch<FileAction>>(action => dispatch({ slice: 'files', action, maxGrid }), [maxGrid]);
   const traceDispatch = useCallback<React.Dispatch<TraceAction>>(action => dispatch({ slice: 'traces', action }), []);
-  const paneDispatch = useCallback<React.Dispatch<PaneAction>>(action => dispatch({ slice: 'panes', action, limit }), [limit]);
+  const paneDispatch = useCallback<React.Dispatch<PaneAction>>(action => dispatch({ slice: 'panes', action, maxGrid }), [maxGrid]);
   const markerDispatch = useCallback<React.Dispatch<MarkerAction>>(action => dispatch({ slice: 'markers', action }), []);
   const lineDispatch = useCallback<React.Dispatch<RefLineAction>>(action => dispatch({ slice: 'lines', action }), []);
-  const analysisDispatch = useCallback<React.Dispatch<AnalysisAction>>(action => dispatch({ slice: 'analysis', action }), []);
+  const analysisDispatch = useCallback<React.Dispatch<AnalysisAction>>(action => dispatch({ slice: 'analysis', action, maxGrid }), [maxGrid]);
   const uiDispatch = useCallback<React.Dispatch<UiAction>>(action => dispatch({ slice: 'ui', action }), []);
   const view = useMemo(() => traceView(state.files, state.traces), [state.files, state.traces]);
   return <WorkspaceContext.Provider value={{
@@ -113,7 +100,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
                     <FileStateContext.Provider value={state.files}>
                       <TraceDispatchContext.Provider value={traceDispatch}>
                         <TraceStateContext.Provider value={view}>
-                          <PaneLimitContext.Provider value={{ limit, setExperimental }}>
+                          <PaneLimitContext.Provider value={paneLimit}>
                             <PaneDispatchContext.Provider value={paneDispatch}>
                               <PaneStateContext.Provider value={state.panes}>
                                 {children}

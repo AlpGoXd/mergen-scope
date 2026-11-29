@@ -10,7 +10,7 @@ type View = { x: readonly [number, number] | null; y: readonly [number, number] 
 
 export function lineView(
   line: RefLine,
-  layout: readonly { id: string; title: string }[],
+  layout: readonly { id: string; title: string; customTitle?: boolean }[],
   views: Readonly<Record<string, View>>,
   intersections: readonly LineIntersection[],
   value: string,
@@ -29,14 +29,14 @@ export function lineView(
 }
 
 /** Pane name as shown everywhere: its title, or "Pane N" by position when it has none. */
-export function paneName(panes: readonly { id: string; title: string }[], paneId: string): string {
+export function paneName(panes: readonly { id: string; title: string; customTitle?: boolean }[], paneId: string): string {
   const index = panes.findIndex(pane => pane.id === paneId);
   const pane = panes[index];
-  return pane && pane.title && !isDefaultTitle(pane.title) ? pane.title : (index >= 0 ? defaultTitle(index) : 'pane');
+  return pane && pane.title && (pane.customTitle || !isDefaultTitle(pane.title)) ? pane.title : (index >= 0 ? defaultTitle(index) : 'pane');
 }
 
 /** The axis unit a line has in a pane: Y unit for H lines, the encoded X group for V lines (null when mixed or unknown). */
-export function linePaneAxisUnit(line: RefLine, paneId: string, entries: readonly PlacementTrace[]): string | null {
+export function linePaneAxisUnit(line: Pick<RefLine, 'type'>, paneId: string, entries: readonly PlacementTrace[]): string | null {
   const units = entries.filter(entry => entry.paneIds.includes(paneId)).map(({ trace }) => {
     if (line.type === 'h') return trace.units.y || null;
     const group = traceXGroup(trace);

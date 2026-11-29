@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Menu } from '../../src/components/left-panel/Menu';
 import { initialWorkspaceEngine, workspaceEngineReducer } from '../../src/stores/aggregate-workspace-store';
-import { defaultPaneState, paneReducer } from '../../src/stores/pane-store';
+import { initialWorkspaceState, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import { makeComplexDisplayTrace } from '../../src/types/display';
 import { makeTestTrace } from './helpers';
 
@@ -43,39 +43,31 @@ it('allocates from current state for queued creations and after undo', () => {
   engine = workspaceEngineReducer(engine, action);
   expect(engine.present.panes.panes.map(pane => pane.id)).toEqual(['pane-1', 'pane-2', 'pane-4']);
   expect(engine.present.panes.tracePaneMap[trace.name]).toEqual(['pane-1', 'pane-2', 'pane-4']);
-  engine = workspaceEngineReducer(engine, action);
-  const full = engine;
-  engine = workspaceEngineReducer(engine, action);
-  expect(engine.present).toBe(full.present);
+  const full = workspaceReducer(engine.present, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 4, rows: 4, maxGrid: 4 } });
+  const refused = workspaceEngineReducer({ ...engine, present: full }, action).present;
+  expect(refused.layout).toBe(full.layout);
+  expect(refused.ui.paneAssignmentWarning?.message).toBe('The grid is at its 4 × 4 maximum');
   const stale = { ...action, command: { ...action.command, action: { ...action.command.action, payload: { trace: makeTestTrace({ id: 'missing' }), allTraces: [] } } } };
   expect(workspaceEngineReducer(initial, stale).present).toBe(initial.present);
 });
 
 it('falls back from Smith to a compatible chart for a new pane', () => {
   const trace = makeTestTrace();
-  const state = { ...defaultPaneState, panes: defaultPaneState.panes.map(pane => ({ ...pane, renderMode: 'smith' as const })) };
-  const next = paneReducer(state, { type: 'CREATE_PANE_WITH_TRACE', limit: 4, payload: { trace, allTraces: [trace] } });
+  const initial = initialWorkspaceState();
+  const state = { ...initial, panes: { ...initial.panes, panes: initial.panes.panes.map(pane => ({ ...pane, renderMode: 'smith' as const })) },
+    files: { ...initial.files, files: [{ id: 'file', fileName: 'test.dat', meta: {}, format: 'rs-dat', traces: [trace] }] } };
+  const next = workspaceReducer(state, { slice: 'panes', action: { type: 'CREATE_PANE_WITH_TRACE', payload: { trace, allTraces: [trace] } } }).panes;
   expect(next.panes[1]?.renderMode).toBe('cartesian');
   expect(next.tracePaneMap[trace.name]).toEqual(['pane-2']);
-});
-
-it('permits eight panes only with the experimental limit and stops at eight', () => {
-  const trace = makeTestTrace();
-  const action = { type: 'CREATE_PANE_WITH_TRACE' as const, limit: 8 as const, payload: { trace, allTraces: [trace] } };
-  let state = defaultPaneState;
-  for (let i = 2; i <= 8; i++) {
-    state = paneReducer(state, action);
-    expect(state.panes).toHaveLength(i);
-    expect(state.tracePaneMap[trace.name]).toContain(`pane-${i}`);
-  }
-  expect(paneReducer(state, action)).toBe(state);
 });
 
 it('preserves Smith for a compatible reflection trace in a new pane', () => {
   const trace = makeTestTrace();
   const display = makeComplexDisplayTrace(trace.id, 'dataset', 'network', { sourceType: 'network-parameter', parameterFamily: 'S', basis: 'native', row: 0, col: 0, component: 'complex' }, [], { xUnit: 'Hz', semantics: 'network-parameter' });
-  const state = { ...defaultPaneState, panes: defaultPaneState.panes.map(pane => ({ ...pane, renderMode: 'smith' as const })) };
-  const next = paneReducer(state, { type: 'CREATE_PANE_WITH_TRACE', limit: 4, payload: { trace, allTraces: [trace], displayTraces: [display] } });
+  const initial = initialWorkspaceState();
+  const state = { ...initial, panes: { ...initial.panes, panes: initial.panes.panes.map(pane => ({ ...pane, renderMode: 'smith' as const })) },
+    files: { ...initial.files, files: [{ id: 'file', fileName: 'test.dat', meta: {}, format: 'rs-dat', traces: [trace], displayTraces: [display] }] } };
+  const next = workspaceReducer(state, { slice: 'panes', action: { type: 'CREATE_PANE_WITH_TRACE', payload: { trace, allTraces: [trace] } } }).panes;
   expect(next.panes[1]?.renderMode).toBe('smith');
   expect(next.tracePaneMap[trace.name]).toEqual(['pane-2']);
 });

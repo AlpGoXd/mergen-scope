@@ -105,9 +105,7 @@ describe('pane grid persistence', () => {
     const restored = workspaceReducer(initialWorkspaceState(), { slice: 'load', snapshot: migrated, legacy: false });
     expect(restored.layout.grid).toEqual(grid);
 
-    const { layout } = restored;
-    const reorderedSizes = Object.fromEntries(Object.entries(layout.sizes).reverse());
-    const saved = snapshotFromWorkspace({ ...restored, layout: { ...layout, sizes: reorderedSizes } });
+    const saved = snapshotFromWorkspace(restored);
     expect(saved?.layout).toEqual({
       grid, preset: 'rows', paneOrder: legacy.layout.paneOrder,
       sizes: { 'rows:0': 1 / 3, 'rows:1': 1 / 3, 'rows:2': 1 / 3 },
@@ -115,21 +113,20 @@ describe('pane grid persistence', () => {
     expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)))?.layout).toEqual(saved?.layout);
   });
 
-  it('rebuilds the saved grid after preset, sizes, count or pane order changes', () => {
-    const legacy = legacyWorkspace(3, 'rows', { 'rows:0': 0.25, 'rows:1': 0.5, 'rows:2': 0.25 });
+  it('saves grid edits, weights and reordered pane IDs', () => {
+    const legacy = legacyWorkspace(3, 'rows', {});
     const restored = workspaceFromSnapshot(initialWorkspaceState(), { ...legacy, layout: { ...legacy.layout, grid: sideGrid } });
     if (!restored) throw new Error('Restore failed');
-    const withColumns = workspaceReducer(restored, { slice: 'layout', action: { type: 'SET_LAYOUT_PRESET', preset: 'columns', limit: 4 } });
-    expect(snapshotFromWorkspace(withColumns)?.layout.grid).toMatchObject({ cols: 3, rows: 1, merges: [] });
+    const resized = workspaceReducer(restored, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 3, rows: 1, maxGrid: 4 } });
+    expect(snapshotFromWorkspace(resized)?.layout.grid).toMatchObject({ cols: 3, rows: 1, merges: [] });
 
-    const withSizes = workspaceReducer(restored, { slice: 'layout', action: { type: 'SET_LAYOUT_SIZES', sizes: { 'rows:0': 1, 'rows:1': 1, 'rows:2': 2 } } });
-    expect(snapshotFromWorkspace(withSizes)?.layout.grid).toEqual({ ...rowsGrid, rowWeights: [0.25, 0.25, 0.5] });
+    const withSizes = workspaceReducer(restored, { slice: 'layout', action: { type: 'SET_GRID_WEIGHTS', colWeights: [3, 1], rowWeights: [1, 1] } });
+    expect(snapshotFromWorkspace(withSizes)?.layout.grid).toEqual({ ...sideGrid, colWeights: [0.75, 0.25], rowWeights: [0.5, 0.5] });
 
-    const withFourth = workspaceReducer(restored, { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 4 } });
-    expect(snapshotFromWorkspace(withFourth)?.layout.grid).toMatchObject({ cols: 1, rows: 4, merges: [] });
-
+    const appended = workspaceReducer(restored, { slice: 'layout', action: { type: 'APPEND_PANE', maxGrid: 4 } });
+    expect(snapshotFromWorkspace(appended)?.layout.grid).toMatchObject({ cols: 2, rows: 3, merges: [...sideGrid.merges, { c0: 0, c1: 1, r0: 2, r1: 2 }] });
     const swapped = workspaceReducer(restored, { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: 'pane-1', targetPaneId: 'pane-3' } });
-    expect(snapshotFromWorkspace(swapped)?.layout).toMatchObject({ grid: rowsGrid, paneOrder: ['pane-1', 'pane-2', 'pane-3'] });
+    expect(snapshotFromWorkspace(swapped)?.layout).toMatchObject({ grid: sideGrid, paneOrder: ['pane-1', 'pane-2', 'pane-3'] });
   });
 
   it('opens and re-saves a grid above the current maximum without dropping panes or reordering IDs', () => {
@@ -137,7 +134,7 @@ describe('pane grid persistence', () => {
     const grid: PaneGrid = { cols: 8, rows: 8, merges: [], colWeights: Array(8).fill(1 / 8), rowWeights: Array(8).fill(1 / 8) };
     const migrated = migrateWorkspaceV5({ ...legacy, layout: { ...legacy.layout, grid } });
     if (!migrated) throw new Error('Migration failed');
-    const loaded = workspaceReducer(initialWorkspaceState(), { slice: 'load', snapshot: migrated, legacy: false, limit: 4 });
+    const loaded = workspaceReducer(initialWorkspaceState(), { slice: 'load', snapshot: migrated, legacy: false, maxGrid: 4 });
     expect(loaded.panes.panes.map(pane => pane.id)).toEqual(legacy.layout.paneOrder);
     expect(loaded.panes.activePaneId).toBe('pane-64');
     expect(loaded.layout.grid).toEqual(grid);
@@ -226,11 +223,11 @@ it('validates per-preset layout size keys', () => {
 it('restores incompatible saved presets as Rows', () => {
   for (const [count, preset] of [[3, 'grid'], [1, 'one-side']] as const) {
     let state = initialWorkspaceState();
-    if (count > 1) state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: count } });
+    if (count > 1) state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: count, maxGrid: 4 } });
     const snapshot = snapshotFromWorkspace(state); if (!snapshot) throw new Error('snapshot');
     const saved = migrateWorkspaceV5({ ...snapshot, layout: { ...snapshot.layout, preset, sizes: { 'rows:0': 1 } } });
     if (!saved) throw new Error('migration');
-    expect(workspaceFromSnapshot(initialWorkspaceState(), saved)?.layout.preset).toBe('rows');
+    expect(workspaceFromSnapshot(initialWorkspaceState(), saved)?.layout.grid).toMatchObject({ cols: 1, rows: count });
   }
 });
 it('preserves and validates Smith ranges', () => {
@@ -803,11 +800,11 @@ it('round-trips WizardConfig.network in v5 workspaces and rejects invalid networ
   let resolved = workspaceReducer(state, {
     slice: 'open-data',
     inputs: [{ id: 'csv-net', name: 'amp.csv', text: csv, parsed: openParsed }],
-    limit: 4,
+    maxGrid: 4,
   });
   resolved = workspaceReducer(resolved, {
     slice: 'files',
-    limit: 4,
+    maxGrid: 4,
     action: { type: 'RESOLVE_WIZARD', payload: { id: 'csv-net', config: networkConfig } },
   });
 
@@ -855,4 +852,13 @@ it('round-trips WizardConfig.network in v5 workspaces and rejects invalid networ
       { row: 1, col: 0, first: 2, second: 3 },
     ],
   }))).toBeNull();
+});
+
+it('round-trips a user-entered title that matches the generated title pattern', () => {
+  let state = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Pane 10' } } });
+  state = workspaceReducer(state, { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: 'pane-1', targetPaneId: 'pane-2' } });
+  const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(state))));
+  expect(saved?.panes.map(pane => pane.title)).toEqual(['Pane 1', 'Pane 10']);
+  expect(saved?.panes[1]?.customTitle).toBe(true);
 });
