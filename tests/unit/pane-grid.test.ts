@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendPaneSlot, closePane, deleteColumns, deleteRows, equalWeights, evenPair, expandOverMerges,
-  fromLegacyPreset, gapSegments, gridSizeTier, insertColumn, insertRow, mergeRect, moveBoundary, normaliseGrid,
+  fromLegacyPreset, gapSegments, gridSizeTier, insertColumn, insertRow, mergeRect, mergeSurvivor, moveBoundary, normaliseGrid,
   paneCount, paneRects, resizeGrid, splitPanes, toLegacyPreset, xTickHidden,
 } from '../../src/domain/pane-grid';
 import type { PaneChange } from '../../src/domain/pane-grid';
@@ -383,5 +383,35 @@ describe('grid size tiers', () => {
         }
       }
     }
+  });
+});
+
+describe('merge survivor', () => {
+  const panes = ['p1', 'p2', 'p3', 'p4'].map(id => ({ id, renderMode: 'cartesian' }));
+  const all = rect(0, 0, 1, 1);
+  const layout = grid(2, 2);
+
+  it('takes the first selected pane that has content', () => {
+    expect(mergeSurvivor(layout, all, panes, { a: ['p2'], b: ['p4'] }, ['p4', 'p2'])).toEqual({ survivor: 3, topLeft: 0 });
+    expect(mergeSurvivor(layout, all, panes, { a: ['p2'], b: ['p4'] }, ['p3', 'p2', 'p4'])).toEqual({ survivor: 1, topLeft: 0 });
+  });
+
+  it('counts a type other than Chart as content', () => {
+    const typed = panes.map(pane => pane.id === 'p3' ? { ...pane, renderMode: 'smith' } : pane);
+    expect(mergeSurvivor(layout, all, typed, {}, ['p4', 'p3']).survivor).toBe(2);
+  });
+
+  it('falls back to reading order, then to the top-left pane', () => {
+    expect(mergeSurvivor(layout, all, panes, { a: ['p3'], b: ['p2'] }, ['p4']).survivor).toBe(1);
+    expect(mergeSurvivor(layout, all, panes, {}, ['p4']).survivor).toBe(0);
+    expect(mergeSurvivor(layout, rect(1, 0, 1, 1), panes, {}, ['p4']).survivor).toBe(1);
+  });
+
+  it('ignores selected panes outside the expanded rectangle and expands over merges', () => {
+    const merged = grid(3, 2, [rect(0, 0, 1, 0)]);
+    const five = ['p1', 'p2', 'p3', 'p4', 'p5'].map(id => ({ id, renderMode: 'cartesian' }));
+    // Panes in order: p1 = merge (0,0)-(1,0), p2 = (2,0), p3 = (0,1), p4 = (1,1), p5 = (2,1).
+    expect(mergeSurvivor(merged, rect(1, 0, 1, 1), five, { a: ['p5'], b: ['p4'] }, ['p5', 'p4']).survivor).toBe(3);
+    expect(mergeSurvivor(merged, rect(1, 0, 1, 1), five, { a: ['p1'] }, ['p5', 'p4']).survivor).toBe(0);
   });
 });

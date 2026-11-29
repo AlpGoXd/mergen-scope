@@ -233,6 +233,31 @@ export function mergeRect(grid: PaneGrid, rect: GridRect): PaneChange {
   return changeRects(grid, survivors);
 }
 
+/** Minimal pane shape the survivor rule needs. */
+interface SurvivorPane { readonly id: string; readonly renderMode: string }
+
+/**
+ * Which pane keeps its identity when `rect` (expanded over merges) is merged. Indices are in pane order.
+ * First selected pane with content, else first pane with content in row-major order, else the top-left pane.
+ * Content means traces in the pane or a type other than the default Chart. `topLeft` is -1 when no pane is inside.
+ */
+export function mergeSurvivor(
+  grid: PaneGrid, rect: GridRect, panes: readonly SurvivorPane[],
+  tracePaneMap: Readonly<Record<string, readonly string[]>>, selection: readonly string[] = [],
+): { readonly survivor: number; readonly topLeft: number } {
+  const expanded = expandOverMerges(grid, rect);
+  const inside = paneRects(grid).flatMap((pane, index) => contains(expanded, pane) && panes[index] ? [index] : []);
+  const topLeft = inside[0] ?? -1;
+  const occupied = new Set(Object.values(tracePaneMap).flat());
+  const hasContent = (index: number) => {
+    const pane = panes[index];
+    return !!pane && (pane.renderMode !== 'cartesian' || occupied.has(pane.id));
+  };
+  const chosen = selection.map(id => panes.findIndex(pane => pane.id === id)).find(index => inside.includes(index) && hasContent(index))
+    ?? inside.find(hasContent);
+  return { survivor: chosen ?? topLeft, topLeft };
+}
+
 export function splitPanes(grid: PaneGrid, paneIndices: readonly number[]): PaneChange {
   const selected = new Set(paneIndices);
   const survivors = paneRects(grid).map((pane, index) => selected.has(index)

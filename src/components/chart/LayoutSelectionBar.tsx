@@ -54,10 +54,10 @@ function PaneSelectionBar({ scroll, style, label, testId, children, popover }: {
   </div>;
 }
 
-export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, joining, hasMerge, maxGrid, growColumnReason,
+export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, joining, keeps, hasMerge, maxGrid, growColumnReason,
   growRowReason, onEdit, onClear }: {
   scroll: RefObject<HTMLDivElement | null>; style: CSSProperties; grid: PaneGrid; rect: GridRect;
-  ids: readonly string[]; indices: readonly number[]; joining: number; hasMerge: boolean; maxGrid: MaxGrid;
+  ids: readonly string[]; indices: readonly number[]; joining: number; keeps: string | undefined; hasMerge: boolean; maxGrid: MaxGrid;
   growColumnReason: string | undefined; growRowReason: string | undefined;
   onEdit: (action: LayoutAction) => void; onClear: () => void;
 }) {
@@ -87,8 +87,8 @@ export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, jo
       </div>
     </PopoverAt> : undefined}>
       <span className="t-label">{ids.length} selected</span>
-      {ids.length >= 2 && <Btn small data-testid="layout-merge" onClick={() => edit({ type: 'MERGE_RECT', rect })}
-        title={joining ? `${joining} extra ${joining === 1 ? 'pane joins' : 'panes join'} the merge` : undefined}>
+      {ids.length >= 2 && <Btn small data-testid="layout-merge" onClick={() => edit({ type: 'MERGE_RECT', rect, selection: ids })}
+        title={[keeps, joining ? `${joining} extra ${joining === 1 ? 'pane joins' : 'panes join'} the merge` : undefined].filter(Boolean).join('. ') || undefined}>
         Merge {ids.length + joining} panes
       </Btn>}
       {hasMerge && <Btn small data-testid="layout-split" onClick={() => edit({ type: 'SPLIT_PANES', paneIndices: indices })}>Split</Btn>}

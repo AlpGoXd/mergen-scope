@@ -2,8 +2,8 @@ import { useRef } from 'react';
 import { closePaneText } from '../domain/confirm-text';
 import { exportTraceName } from '../domain/export-plot';
 import { paneName } from '../domain/line-view';
-import { deleteColumns, deleteRows, expandOverMerges, mergeRect, paneRects, resizeGrid } from '../domain/pane-grid';
-import { planGridPaneChange } from '../domain/workspace/workspace-pane-removal';
+import { deleteColumns, deleteRows, resizeGrid } from '../domain/pane-grid';
+import { planGridPaneChange, planMerge } from '../domain/workspace/workspace-pane-removal';
 import { traceView, useAggregateWorkspace } from '../stores/aggregate-workspace-store';
 import { useAsk } from '../stores/dialog-store';
 import { useLayoutModeView } from '../stores/layout-mode-store';
@@ -22,13 +22,13 @@ export function useGridEdit() {
   return async (action: LayoutAction, sizeToast?: string) => {
     const { grid } = state.layout;
     if (action.type === 'SET_GRID_SIZE' || action.type === 'DELETE_TRACKS' || action.type === 'MERGE_RECT') {
-      const change = action.type === 'SET_GRID_SIZE' ? resizeGrid(grid, action.cols, action.rows)
-        : action.type === 'MERGE_RECT' ? mergeRect(grid, action.rect)
-        : action.axis === 'column' ? deleteColumns(grid, action.first, action.last) : deleteRows(grid, action.first, action.last);
-      if (change.grid === grid) return;
-      const survivor = action.type === 'MERGE_RECT' ? expandOverMerges(grid, action.rect) : undefined;
-      const survivorIndex = survivor ? paneRects(grid).findIndex(rect => rect.c0 === survivor.c0 && rect.r0 === survivor.r0) : -1;
-      const result = planGridPaneChange(state, change, state.panes.panes[survivorIndex]?.id);
+      const merge = action.type === 'MERGE_RECT' ? planMerge(state, action.rect, action.selection) : undefined;
+      const change = merge ? merge.change
+        : action.type === 'SET_GRID_SIZE' ? resizeGrid(grid, action.cols, action.rows)
+        : action.type === 'DELETE_TRACKS' ? (action.axis === 'column' ? deleteColumns(grid, action.first, action.last) : deleteRows(grid, action.first, action.last))
+        : undefined;
+      if (!change || change.grid === grid) return;
+      const result = planGridPaneChange(merge?.state ?? state, change, merge?.survivorId);
       if (!result.ok) { toast?.show({ message: result.reason, kind: 'error' }); return; }
 
       const unplaced = result.plan?.unplaced ?? [];

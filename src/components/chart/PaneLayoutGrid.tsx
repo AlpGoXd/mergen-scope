@@ -2,18 +2,21 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
   fittedTrackWeights, gapSegments, gridGrowthBlocked, gridLimitMessage, gridTrackMinimums, MAX_GRID_TRACKS,
-  MIN_PANE_HEIGHT, MIN_PANE_WIDTH, minimumTrackExtent, PANE_GAP, paneRects, paneSelection, resizeGrid, smallestPaneSize, xTickHidden,
+  MIN_PANE_HEIGHT, MIN_PANE_WIDTH, mergeSurvivor, minimumTrackExtent, PANE_GAP, paneRects, paneSelection, resizeGrid, smallestPaneSize, xTickHidden,
 } from '../../domain/pane-grid';
 import type { GapSegment, GridAxis } from '../../domain/pane-grid';
 import type { GridRect, PaneGrid } from '../../types/pane-grid';
 import { describeXUnit, linkedPeers } from '../../domain/x-link';
 import { paneName } from '../../domain/line-view';
+import { paneTypeOfMode } from '../../domain/pane-type-registry';
+import type { Pane } from '../../types/pane';
 import { useGridEdit } from '../../hooks/use-grid-edit';
 import { usePaneFlip } from '../../hooks/use-pane-flip';
 import { VisibleRefLinesProvider } from '../../stores/ref-line-store';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useLayoutModeView } from '../../stores/layout-mode-store';
 import { usePaneLimit } from '../../stores/pane-store';
+import type { PaneState } from '../../stores/pane-store';
 import { isTextEntry } from '../../stores/shortcut-store';
 import { MessageBar } from '../shared/Controls';
 import { ChartPane } from './ChartPane';
@@ -30,6 +33,16 @@ const tracks = (weights: readonly number[], minima: readonly number[]) => Array.
 const paneSpan = (start: number, end: number) => `${2 * start + 1} / ${2 * end + 2}`;
 const paneStyle = (rect: GridRect): CSSProperties => ({ gridColumn: paneSpan(rect.c0, rect.c1), gridRow: paneSpan(rect.r0, rect.r1) });
 const focusedRect: GridRect = { c0: 0, c1: 0, r0: 0, r1: 0 };
+
+/** "Keeps Pane 2 (Smith, its range)": the pane a merge of the selection would keep. */
+function mergeKeepsText(grid: PaneGrid, rect: GridRect, panes: readonly Pane[], state: PaneState, selection: readonly string[]) {
+  const pane = panes[mergeSurvivor(grid, rect, panes, state.tracePaneMap, selection).survivor];
+  if (!pane) return undefined;
+  const type = paneTypeOfMode(pane.renderMode);
+  const range = state.paneXZooms[pane.id] || state.paneYZooms[pane.id]
+    || (pane.renderMode === 'polar' ? pane.settings.polar?.range : pane.renderMode.startsWith('smith') ? pane.settings.smith.range : null);
+  return `Keeps ${paneName(panes, pane.id)} (${type.charAt(0).toUpperCase()}${type.slice(1)}${range ? ', its range' : ''})`;
+}
 
 function focusLinkOverlay(grid: HTMLDivElement | null, id: string | null) {
   if (!grid || !id) return;
@@ -230,7 +243,8 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
         aria-label="Add a column and a row" aria-disabled={!!bothReason} title={bothReason ?? 'Add a column and a row'}
         onClick={bothReason ? undefined : () => void edit({ type: 'SET_GRID_SIZE', cols: saved.cols + 1, rows: saved.rows + 1, maxGrid })}>+</button>
       {bounds && !candidate && <LayoutSelectionBar scroll={scrollRef} style={paneStyle(bounds.rect)} grid={saved} rect={bounds.rect}
-        ids={selected} indices={indices} joining={bounds.joining.length} hasMerge={bounds.merged} maxGrid={maxGrid}
+        ids={selected} indices={indices} joining={bounds.joining.length} keeps={mergeKeepsText(saved, bounds.rect, panes, state.panes, selected)}
+        hasMerge={bounds.merged} maxGrid={maxGrid}
         growColumnReason={columnReason} growRowReason={rowReason} onEdit={action => void edit(action)} onClear={() => setSelection([])} />}
       {candidate && <LayoutSizePreview candidate={candidate} paneIds={paneIds} names={paneIds.map(id => paneName(panes, id))} />}
     </>}

@@ -14,14 +14,14 @@ import { autoOutputName, makeAnalysisOutput, recomputeOutputs, visibleOutputSour
 import { getAnalysisTool } from '../../domain/analysis/tool-registry';
 import { defaultTitle, renumberTitles } from '../../domain/pane-layout';
 import {
-  appendPaneSlot, closePane, deleteColumns, deleteRows, expandOverMerges, gridGrowthBlocked, gridLimitForCount,
-  gridLimitMessage, insertColumn, insertRow, mergeRect, normaliseGrid, paneRects, resizeGrid, splitPanes,
+  appendPaneSlot, closePane, deleteColumns, deleteRows, gridGrowthBlocked, gridLimitForCount,
+  gridLimitMessage, insertColumn, insertRow, normaliseGrid, resizeGrid, splitPanes,
 } from '../../domain/pane-grid';
 import type { PaneChange } from '../../domain/pane-grid';
 import type { WorkspaceState, WorkspaceAction, LayoutAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
 import { workspaceFromSnapshot } from './workspace-snapshot';
-import { planGridPaneChange } from '../../domain/workspace/workspace-pane-removal';
+import { planGridPaneChange, planMerge } from '../../domain/workspace/workspace-pane-removal';
 import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
 import { analysisView, placeOnOwnAxis } from './workspace-analysis';
@@ -81,10 +81,9 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
     case 'DELETE_TRACKS':
       return applyGridChange(state, action.axis === 'column' ? deleteColumns(grid, action.first, action.last) : deleteRows(grid, action.first, action.last), action.confirmed);
     case 'MERGE_RECT': {
-      const change = mergeRect(grid, action.rect);
-      const { c0, r0 } = expandOverMerges(grid, action.rect);
-      const survivor = paneRects(grid).findIndex(rect => rect.c0 === c0 && rect.r0 === r0);
-      return applyGridChange(state, change, action.confirmed, state.panes.panes[survivor]?.id);
+      const { change, state: arranged, survivorId } = planMerge(state, action.rect, action.selection);
+      const next = applyGridChange(arranged, change, action.confirmed, survivorId);
+      return next === arranged ? state : next;
     }
     case 'SPLIT_PANES':
       return applyGridChange(state, splitPanes(grid, action.paneIndices));

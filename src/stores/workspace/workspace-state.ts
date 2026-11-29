@@ -34,7 +34,7 @@ export type LayoutAction =
   | ({ type: 'SET_GRID_SIZE'; cols: number; rows: number; maxGrid: MaxGrid } & RemovalCheck)
   | { type: 'INSERT_TRACK'; axis: GridAxis; after: number; maxGrid: MaxGrid }
   | ({ type: 'DELETE_TRACKS'; axis: GridAxis; first: number; last: number } & RemovalCheck)
-  | ({ type: 'MERGE_RECT'; rect: GridRect } & RemovalCheck)
+  | ({ type: 'MERGE_RECT'; rect: GridRect; /** Pane ids in the order they were tapped. */ selection?: readonly string[] } & RemovalCheck)
   | { type: 'SPLIT_PANES'; paneIndices: readonly number[] }
   | { type: 'SET_GRID_WEIGHTS'; colWeights: readonly number[]; rowWeights: readonly number[] }
   | { type: 'RESTORE_LAYOUT_SESSION'; snapshot: LayoutSession }

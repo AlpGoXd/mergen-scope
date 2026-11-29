@@ -1,5 +1,6 @@
-import { closePane } from '../pane-grid';
+import { closePane, mergeRect, mergeSurvivor } from '../pane-grid';
 import type { PaneChange } from '../pane-grid';
+import type { GridRect } from '../../types/pane-grid';
 import { createPane } from '../pane-math';
 import { planPaneRemoval } from '../pane-placement';
 import { decodeXAxisUnit, encodeXAxisUnit } from '../../types/ref-line';
@@ -45,6 +46,26 @@ export function planGridPaneChange(state: WorkspaceState, change: PaneChange, pr
     ...result, panes: slots, issued,
     lines: planRemovedPaneLines(state, removed, result.plan.memberships, fresh),
   };
+}
+
+/**
+ * A merge keeps the pane chosen by `mergeSurvivor`. When that is not the top-left pane, the two panes swap
+ * positions first, so the survivor owns the merged rectangle. `state` is the arranged state to plan and apply on.
+ */
+export function planMerge(state: WorkspaceState, rect: GridRect, selection: readonly string[] = []) {
+  const { grid } = state.layout;
+  const change = mergeRect(grid, rect);
+  if (change.grid === grid) return { change, state, survivorId: undefined };
+  const { survivor, topLeft } = mergeSurvivor(grid, rect, state.panes.panes, state.panes.tracePaneMap, selection);
+  const panes = [...state.panes.panes];
+  const first = panes[topLeft];
+  const kept = panes[survivor];
+  if (survivor !== topLeft && first && kept) {
+    panes[topLeft] = kept;
+    panes[survivor] = first;
+  }
+  const moved = panes.some((pane, index) => pane !== state.panes.panes[index]);
+  return { change, state: moved ? { ...state, panes: { ...state.panes, panes } } : state, survivorId: (kept ?? first)?.id };
 }
 
 /** Compatibility entry point for the pane header's close confirmation. */

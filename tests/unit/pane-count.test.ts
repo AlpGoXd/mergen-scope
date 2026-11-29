@@ -1,8 +1,9 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { closePane, resizeGrid } from '../../src/domain/pane-grid';
 import { migrateWorkspaceV5 } from '../../src/domain/workspace-migrate-v5';
 import { initialWorkspaceEngine, initialWorkspaceState, snapshotFromWorkspace, workspaceEngineReducer, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import type { WorkspaceState } from '../../src/stores/aggregate-workspace-store';
+import type { GridRect } from '../../src/types/pane-grid';
 import { makeTestTrace } from './helpers';
 
 const resize = (state: WorkspaceState, cols: number, rows: number, maxGrid: 4 | 6 = 4, confirmed = false) =>
@@ -107,4 +108,55 @@ it('clears a pane whose neighbours cannot cover it and reports what happened', (
   expect(engine.present.panes.tracePaneMap.example).toEqual([previous]);
   expect(engine.toastMessage).toBe('Pane 3 was cleared, not closed: no neighbour fits its space. Use Edit layout to merge or delete it.');
   expect(engine.history.past).toHaveLength(1);
+});
+
+describe('which pane survives a merge', () => {
+  const merge = (state: WorkspaceState, rect: GridRect, selection?: readonly string[]) =>
+    workspaceReducer(state, { slice: 'layout', action: { type: 'MERGE_RECT', rect, ...(selection ? { selection } : {}) } });
+
+  function smithAtCentre() {
+    let state = resize(initialWorkspaceState(), 3, 3);
+    state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-5', mode: 'smith' } } });
+    return workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-5', zoom: { left: 1e9, right: 2e9 } } } });
+  }
+
+  it('keeps a zoomed Smith pane when it merges with an empty Chart pane above and to its left', () => {
+    const start = smithAtCentre();
+    expect(start.panes.panes[4]?.renderMode).toBe('smith');
+    const next = merge(start, { c0: 1, r0: 0, c1: 2, r1: 1 }, ['pane-5', 'pane-2']);
+    expect(next.layout.paneOrder).toEqual(['pane-1', 'pane-5', 'pane-4', 'pane-7', 'pane-8', 'pane-9']);
+    const kept = next.panes.panes.find(pane => pane.id === 'pane-5');
+    expect(kept?.renderMode).toBe('smith');
+    expect(next.panes.paneXZooms['pane-5']).toEqual({ left: 1e9, right: 2e9 });
+    expect(next.panes.panes.map(pane => pane.id)).toEqual(next.layout.paneOrder);
+    expect(next.layout.grid.merges).toEqual([{ c0: 1, r0: 0, c1: 2, r1: 1 }]);
+  });
+
+  it('keeps the first selected pane that has content, not the first in reading order', () => {
+    const start = withTraces(resize(initialWorkspaceState(), 2, 1), { a: 'pane-1', b: 'pane-2' });
+    const rect = { c0: 0, r0: 0, c1: 1, r1: 0 };
+    const ba = merge(start, rect, ['pane-2', 'pane-1']);
+    expect(ba.layout.paneOrder).toEqual(['pane-2']);
+    expect(ba.panes.tracePaneMap).toEqual({ a: ['pane-2'], b: ['pane-2'] });
+    expect(merge(start, rect, ['pane-1', 'pane-2']).layout.paneOrder).toEqual(['pane-1']);
+    expect(merge(start, rect).layout.paneOrder).toEqual(['pane-1']);
+  });
+
+  it('keeps the top-left pane when no pane has content', () => {
+    const next = merge(resize(initialWorkspaceState(), 2, 2), { c0: 1, r0: 0, c1: 1, r1: 1 }, ['pane-4', 'pane-2']);
+    expect(next.layout.paneOrder).toEqual(['pane-1', 'pane-2', 'pane-3']);
+  });
+
+  it('is one undo step that restores the layout and the pane order', () => {
+    const present = smithAtCentre();
+    const engine = workspaceEngineReducer({ ...initialWorkspaceEngine(), present }, {
+      type: 'change', command: { slice: 'layout', action: { type: 'MERGE_RECT', rect: { c0: 1, r0: 0, c1: 2, r1: 1 }, selection: ['pane-5'] } },
+    });
+    expect(engine.history.past).toHaveLength(1);
+    expect(engine.present.layout.paneOrder).toContain('pane-5');
+    const undone = workspaceEngineReducer(engine, { type: 'undo' });
+    expect(undone.present.layout).toEqual(present.layout);
+    expect(undone.present.panes.panes).toEqual(present.panes.panes);
+    expect(undone.present.panes.paneXZooms).toEqual(present.panes.paneXZooms);
+  });
 });
