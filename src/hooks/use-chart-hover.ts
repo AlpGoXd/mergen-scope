@@ -15,10 +15,11 @@ interface ChartHoverOptions {
   resolveTraceColor: (name: string) => string;
   isExport: boolean;
   isSmith: boolean;
+  subscribeGhost?: boolean;
 }
 
 export function useChartHover({
-  paneId, paneTraces, activeTrace, visibleXSpan, resolveTraceColor, isExport, isSmith,
+  paneId, paneTraces, activeTrace, visibleXSpan, resolveTraceColor, isExport, isSmith, subscribeGhost = true,
 }: ChartHoverOptions) {
   const [hoverFreq, setHoverFreq] = useState<number | null>(null);
   const publishHover = useSharedHoverPublisher();
@@ -29,7 +30,7 @@ export function useChartHover({
 
   // Matching X units share a crosshair independently of the pane's X zoom link.
   const paneXUnit = paneTraces[0] ? traceXGroup(paneTraces[0]) : null;
-  const ghostX = useSharedHoverValue(paneId, isSmith ? null : paneXUnit);
+  const ghostX = useSharedHoverValue(paneId, subscribeGhost && !isSmith ? paneXUnit : null);
   const crosshairX = !isExport && hoverFreq != null && Number.isFinite(hoverFreq) ? hoverFreq : null;
   const ghostCrosshairX = !isExport && hoverFreq == null && ghostX != null && Number.isFinite(ghostX) ? ghostX : null;
 
@@ -60,5 +61,5 @@ export function useChartHover({
     publishReadout(null, paneId);
   };
 
-  return { hoverFreq, hoverRows, crosshairX, ghostCrosshairX, updateHover, clearHover };
+  return { hoverFreq, hoverRows, crosshairX, ghostCrosshairX, paneXUnit: isSmith ? null : paneXUnit, updateHover, clearHover };
 }

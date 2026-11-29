@@ -1,10 +1,16 @@
-import React, { useMemo, useState, useRef, useEffect, useContext } from 'react';
+import React, { useMemo, useState, useRef, useEffect, useContext, useCallback } from 'react';
 import type { LineChart } from 'recharts';
 import { planLastPaneLines, planWorkspacePaneRemoval, useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
+import type { WorkspaceEngineAction } from '../../stores/aggregate-workspace-store';
 import { usePaneState, usePaneDispatch, usePaneLimit } from '../../stores/pane-store';
+import type { PaneAction } from '../../stores/pane-store';
 import { useMarkerState, useMarkerDispatch } from '../../stores/marker-store';
-import { useRefLineState, useRefLineDispatch } from '../../stores/ref-line-store';
+import type { MarkerAction, MarkerState } from '../../stores/marker-store';
+import { useRefLineCoreState, useRefLineDispatch } from '../../stores/ref-line-store';
+import type { RefLineAction, RefLineCoreState } from '../../stores/ref-line-store';
+import { usePaneViewPublisher } from '../../stores/pane-view-store';
 import { useUiState, useUiDispatch } from '../../stores/ui-store';
+import type { UiAction } from '../../stores/ui-store';
 import { useTraceState } from '../../stores/trace-store';
 import { useChartHover } from '../../hooks/use-chart-hover';
 import { useLegendDodge } from '../../hooks/use-legend-dodge';
@@ -24,7 +30,7 @@ import { ampRangeInX, mergePaneData, paneExtent, plotBuckets } from '../../domai
 import { useTheme } from '../../hooks/use-theme';
 import { usePaneTraces } from '../../hooks/use-pane-data';
 import { useTableView } from '../../hooks/use-table-view';
-import { useAnalysisOverlays } from '../../hooks/use-analysis-overlays';
+import type { TableView } from '../../hooks/use-table-view';
 import { useTraceColors } from '../../hooks/use-trace-colors';
 import { useFileImport } from '../../hooks/use-file-import';
 import { deriveAxisInfo } from '../../domain/units';
@@ -45,6 +51,7 @@ import { isEnvelopeTrace } from '../../domain/trace-model';
 import { sampleDotsZoomFactor, visibleSampleCount } from '../../domain/dots-and-symbols';
 import { formatCount } from '../../domain/import-wizard';
 import { allocateTraceColors } from '../../domain/trace-palette';
+import type { TraceColorAssignment, TraceSymbol as SymbolKind } from '../../domain/trace-palette';
 import { Btn } from '../shared/Btn';
 import { ChartHoverLegend } from './ChartHoverLegend';
 import { ChartReferenceEdgeTags } from './ChartReferenceEdgeTags';
@@ -53,9 +60,10 @@ import { ChartPanePlot } from './ChartPanePlot';
 import type { ChartMouseEvent } from './ChartPanePlot';
 import { useChartPaneAxes } from './use-chart-pane-axes';
 import { useTraceSymbols } from '../../hooks/use-trace-symbols';
-import type { ToastKind } from '../../stores/toast-store';
+import type { ToastInput, ToastKind } from '../../stores/toast-store';
 import { useOptionalToast } from '../../stores/toast-store';
 import { useAsk } from '../../stores/dialog-store';
+import type { Ask } from '../../stores/dialog-store';
 import { closePaneText } from '../../domain/confirm-text';
 import type { PlotView } from './LinesLayer';
 import { lineContextEntries, lineShowInEntries } from '../lines/Lines';
@@ -75,8 +83,16 @@ import { XLinkChip } from './XLinkChip';
 import { fittedXBounds, linkedPeers } from '../../domain/x-link';
 import { usePaneImageExport } from './export/export-context';
 import { exportTraceName } from '../../domain/export-plot';
-import type { ExportView } from './export/export-context';
+import type { ExportView, PaneImageExport } from './export/export-context';
 import { DEFAULT_CHART_AXES, DEFAULT_POLAR_SETTINGS, defaultPaneSettings } from '../../types/pane';
+import type { ChartAxesSettings, Pane, PaneSettings, PolarSettings, SmithSettings, TableSettings } from '../../types/pane';
+import type { Marker, ZoomWindow } from '../../types/marker';
+import type { RefLine } from '../../types/ref-line';
+import type { Trace } from '../../types/trace';
+import type { DisplayTrace } from '../../types/display';
+import type { ThemeColors } from '../../types/theme';
+import type { DropHintInput } from '../../domain/pane-drop-hints';
+import type { TableVisibleRange } from '../../domain/table-view';
 import { usePaneDrag } from './use-pane-drag';
 import { PaneDragOverlay } from './PaneDragOverlay';
 import { planTraceDrop } from '../../domain/pane-drop-hints';
@@ -93,51 +109,282 @@ const CHART_MARGIN_TOP = 10;
 const CHART_X_AXIS_HEIGHT = 35; // approximate height for x-axis ticks + label
 const ENVELOPE_SAMPLES_TITLE = 'This trace is a display envelope, not measured samples. Re-import with Keep all to see samples.';
 
-export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportView }: ChartPaneProps) {
+const EMPTY_STRING_ARRAY: string[] = [];
+const EMPTY_TRACES: Trace[] = [];
+const EMPTY_VIS: Readonly<Record<string, boolean>> = {};
+const EMPTY_PANE_MARKERS: readonly { marker: Marker; index: number }[] = [];
+const EMPTY_REF_LINES: readonly RefLine[] = [];
+const EMPTY_COLOR_MAP: ReadonlyMap<string, string> = new Map();
+const EMPTY_SYMBOL_MAP: ReadonlyMap<string, SymbolKind | null> = new Map();
+const EMPTY_ASSIGNMENTS: ReadonlyMap<string, TraceColorAssignment> = new Map();
+
+function stabilizeArray<T>(prev: T[], next: T[], same: (a: T, b: T) => boolean, empty: T[]): T[] {
+  if (next.length === 0) return empty;
+  if (prev.length === next.length && prev.every((item, i) => same(item, next[i] as T))) return prev;
+  return next;
+}
+
+function stabilizeReadonlyArray<T>(prev: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean, empty: readonly T[]): readonly T[] {
+  if (next.length === 0) return empty;
+  if (prev.length === next.length && prev.every((item, i) => same(item, next[i] as T))) return prev;
+  return next;
+}
+
+function stabilizeRecord(prev: Readonly<Record<string, boolean>>, next: Record<string, boolean>): Readonly<Record<string, boolean>> {
+  const nextKeys = Object.keys(next);
+  if (nextKeys.length === 0) return EMPTY_VIS;
+  const prevKeys = Object.keys(prev);
+  if (prevKeys.length === nextKeys.length && nextKeys.every(k => Object.prototype.hasOwnProperty.call(prev, k) && prev[k] === next[k])) {
+    return prev;
+  }
+  return next;
+}
+
+function stabilizeMap<K, V>(
+  prev: ReadonlyMap<K, V>,
+  next: Map<K, V>,
+  empty: ReadonlyMap<K, V>,
+  sameValue?: (a: V, b: V) => boolean,
+): ReadonlyMap<K, V> {
+  if (next.size === 0) return empty;
+  if (!sameValue) {
+    if (prev.size === next.size) {
+      let allSame = true;
+      for (const [k, v] of next) {
+        if (!prev.has(k) || prev.get(k) !== v) { allSame = false; break; }
+      }
+      if (allSame) return prev;
+    }
+    return next;
+  }
+  let allSame = prev.size === next.size;
+  for (const [k, v] of next) {
+    if (!prev.has(k)) {
+      allSame = false;
+      continue;
+    }
+    const existing = prev.get(k) as V;
+    if (sameValue(existing, v)) {
+      next.set(k, existing);
+    } else {
+      allSame = false;
+    }
+  }
+  return allSame ? prev : next;
+}
+
+function sameColorAssignment(a: TraceColorAssignment, b: TraceColorAssignment): boolean {
+  return a === b || (a.palette === b.palette && a.index === b.index && a.round === b.round && a.hue === b.hue);
+}
+
+function sameRangeHz(
+  a: { readonly startHz: number; readonly stopHz: number } | null | undefined,
+  b: { readonly startHz: number; readonly stopHz: number } | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.startHz === b.startHz && a.stopHz === b.stopHz;
+}
+
+function sameChartAxes(a: ChartAxesSettings | undefined, b: ChartAxesSettings | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.gain === b.gain && a.x === b.x && a.y === b.y && a.phase === b.phase;
+}
+
+function samePolarSettings(a: PolarSettings | undefined, b: PolarSettings | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const sameManual = a.manual === b.manual || (
+    !!a.manual && !!b.manual
+    && a.manual.linearMax === b.manual.linearMax
+    && a.manual.dbTop === b.manual.dbTop
+    && a.manual.dbRange === b.manual.dbRange
+  );
+  return (
+    a.radius === b.radius
+    && a.zero === b.zero
+    && a.direction === b.direction
+    && sameManual
+    && sameRangeHz(a.range, b.range)
+  );
+}
+
+function sameSmithSettings(a: SmithSettings, b: SmithSettings): boolean {
+  if (a === b) return true;
+  return (
+    sameRangeHz(a.range, b.range)
+    && a.outside === b.outside
+    && a.grid === b.grid
+    && a.labels === b.labels
+    && a.direction === b.direction
+    && a.readout.length === b.readout.length
+    && a.readout.every((item, i) => item === b.readout[i])
+  );
+}
+
+function sameTableSettings(a: TableSettings | undefined, b: TableSettings | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.range === b.range;
+}
+
+function samePaneSettings(a: PaneSettings, b: PaneSettings): boolean {
+  if (a === b) return true;
+  return (
+    sameChartAxes(a.axes, b.axes)
+    && samePolarSettings(a.polar, b.polar)
+    && sameSmithSettings(a.smith, b.smith)
+    && sameTableSettings(a.table, b.table)
+    && a.gridMajor === b.gridMajor
+    && a.gridMinor === b.gridMinor
+    && a.gridMajorThickness === b.gridMajorThickness
+    && a.gridMinorThickness === b.gridMinorThickness
+    && a.gridMajorOpacity === b.gridMajorOpacity
+    && a.gridMinorOpacity === b.gridMinorOpacity
+    && a.gridDashStyle === b.gridDashStyle
+    && a.showSampleDots === b.showSampleDots
+    && a.showMarkers === b.showMarkers
+    && a.showReferenceLines === b.showReferenceLines
+    && a.showLineLabels === b.showLineLabels
+    && a.showMarkerLabels === b.showMarkerLabels
+  );
+}
+
+function samePane(a: Pane, b: Pane): boolean {
+  if (a === b) return true;
+  return (
+    a.id === b.id
+    && a.title === b.title
+    && a.renderMode === b.renderMode
+    && a.typed === b.typed
+    && a.xLinkGroup === b.xLinkGroup
+    && samePaneSettings(a.settings, b.settings)
+  );
+}
+
+function sameTableVisible(a: TableVisibleRange, b: TableVisibleRange): boolean {
+  if (a === b) return true;
+  if (a.available !== b.available) return false;
+  if (!a.available && !b.available) return a.reason === b.reason;
+  if (a.available && b.available) {
+    if (a.window === b.window) return true;
+    if (!a.window || !b.window) return false;
+    return a.window.min === b.window.min && a.window.max === b.window.max;
+  }
+  return false;
+}
+
+interface ChartPaneLatest {
+  aggregate: ReturnType<typeof useOptionalAggregateWorkspace>;
+  revision: number | undefined;
+  pane: Pane | undefined;
+  panes: readonly Pane[];
+  tracePaneMap: Readonly<Record<string, readonly string[]>>;
+  allTraces: Trace[];
+  allKnownTraces: Trace[];
+  allDisplayTraces: readonly DisplayTrace[];
+  vis: Readonly<Record<string, boolean>>;
+  activePaneId: string | null;
+  markers: readonly Marker[];
+  armed: MarkerState['armed'];
+  refLines: readonly RefLine[];
+  refMode: RefLineCoreState['refMode'];
+  hoveredRefLineId: number | null;
+  markerTrace: string;
+  selectedTraceName: string | null;
+  imageExport: PaneImageExport | null;
+  toastShow: ((toast: ToastInput) => void) | undefined;
+  paneDispatch: React.Dispatch<PaneAction>;
+  markerDispatch: React.Dispatch<MarkerAction>;
+  refLineDispatch: React.Dispatch<RefLineAction>;
+  uiDispatch: React.Dispatch<UiAction>;
+  historyDispatch: React.Dispatch<WorkspaceEngineAction> | undefined;
+}
+
+interface ChartPaneInnerProps {
+  paneId: string;
+  pane: Pane;
+  hideXTicksProp: boolean;
+  exportView: ExportView | undefined;
+  paneDisplayTitle: string;
+  canClose: boolean;
+  compactEmpty: boolean;
+  isActive: boolean;
+  hasAggregate: boolean;
+  hasImageExport: boolean;
+  limit: 4 | 8;
+  currentXZoom: ZoomWindow | null;
+  currentYZoom: { min: number; max: number } | null;
+  activeTraceName: string | null;
+  traceNamesInPane: string[];
+  sourceTraces: Trace[];
+  paneMembers: Trace[];
+  paneVis: Readonly<Record<string, boolean>>;
+  hasAnyTraces: boolean;
+  linkedFit: { min: number; max: number } | null;
+  paneSourceMarkers: readonly { marker: Marker; index: number }[];
+  selectedPaneMkrIdx: number;
+  paneSourceRefLines: readonly RefLine[];
+  litPaneRefLineId: number | null;
+  selectedPaneRefLineId: number | null;
+  hoveredPaneRefLineType: 'v' | 'h' | null;
+  selectedPaneTraceName: string | null;
+  paneDropWarning: string | null;
+  huePalette: 'standard' | 'colour-blind';
+  paneColorMap: ReadonlyMap<string, string>;
+  paneSymbolMap: ReadonlyMap<string, SymbolKind | null>;
+  paneColorAssignments: ReadonlyMap<string, TraceColorAssignment>;
+  tableView: TableView | null;
+  colors: ThemeColors | null;
+  ask: Ask;
+  importFiles: ReturnType<typeof useFileImport>;
+  publishPaneView: (paneId: string, view: { x: readonly [number, number] | null; y: readonly [number, number] | null } | null) => void;
+  paneDispatch: React.Dispatch<PaneAction>;
+  markerDispatch: React.Dispatch<MarkerAction>;
+  refLineDispatch: React.Dispatch<RefLineAction>;
+  uiDispatch: React.Dispatch<UiAction>;
+  historyDispatch: React.Dispatch<WorkspaceEngineAction>;
+  getDropHintInput: () => Omit<DropHintInput, 'drag'>;
+  latestRef: React.RefObject<ChartPaneLatest>;
+}
+
+const ChartPaneInner = React.memo(function ChartPaneInner({
+  paneId, pane, hideXTicksProp, exportView, paneDisplayTitle, canClose, compactEmpty, isActive,
+  hasAggregate, hasImageExport, limit, currentXZoom, currentYZoom, activeTraceName,
+  traceNamesInPane, sourceTraces, paneMembers, paneVis, hasAnyTraces, linkedFit,
+  paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
+  hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, huePalette,
+  paneColorMap, paneSymbolMap, paneColorAssignments, tableView, colors, ask, importFiles,
+  publishPaneView, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
+  getDropHintInput, latestRef,
+}: ChartPaneInnerProps) {
   const isExport = exportView !== undefined;
   const hideXTicks = hideXTicksProp && !isExport;
   const xAxisHeight = hideXTicks ? 0 : CHART_X_AXIS_HEIGHT;
-  const imageExport = usePaneImageExport();
-  const overlays = useAnalysisOverlays(paneId);
-  const aggregate = useOptionalAggregateWorkspace();
-  const ask = useAsk();
-  const toast = useOptionalToast();
-  const historyDispatch = aggregate?.historyDispatch;
-  const revision = aggregate?.state.revision;
-  const { panes, activePaneId, tracePaneMap, paneActiveTraceMap, paneXZooms, paneYZooms } = usePaneState();
-  const { markers, selectedMkrIdx, armed } = useMarkerState();
-  const markerDispatch = useMarkerDispatch();
-  const { refLines, refMode, selectedRefLineId, hoveredRefLineId } = useRefLineState();
-  const refLineDispatch = useRefLineDispatch();
-  const { selectedTraceName, markerTrace, traceHueSlots, paneAssignmentWarning } = useUiState();
-  const resolveColor = useTraceColors(exportView?.colorTheme, exportView?.paperTone);
-  const traceSymbol = useTraceSymbols(isExport ? 'always' : undefined);
-  const uiDispatch = useUiDispatch();
-  const paneDispatch = usePaneDispatch();
-  const { limit } = usePaneLimit();
-  const importFiles = useFileImport();
-  const { allTraces, allKnownTraces, allDisplayTraces, vis } = useTraceState();
-  const tableView = useTableView(paneId);
-  const colorAssignments = useMemo(() => allocateTraceColors(allKnownTraces, new Map(Object.entries(traceHueSlots))), [allKnownTraces, traceHueSlots]);
-  const { colors } = useTheme();
 
-  const pane = panes.find((item) => item.id === paneId) || panes[0];
-  if (!pane) return null;
-  const drag = usePaneDrag({ pane, panes, traces: allKnownTraces, memberships: tracePaneMap, displays: allDisplayTraces }, source => historyDispatch?.({ type: 'change', command: { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: source, targetPaneId: paneId } } }));
+  const swapPanes = useCallback((source: string) => {
+    if (hasAggregate) {
+      historyDispatch({ type: 'change', command: { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: source, targetPaneId: paneId } } });
+    }
+  }, [hasAggregate, historyDispatch, paneId]);
+
+  const drag = usePaneDrag(pane.id, getDropHintInput, swapPanes);
   useEffect(() => {
-    if (isExport || paneAssignmentWarning?.source !== 'drop' || paneAssignmentWarning.paneId !== paneId) return;
-    drag.showRefusal(paneAssignmentWarning.message);
+    if (!paneDropWarning) return;
+    drag.showRefusal(paneDropWarning);
     uiDispatch({ type: 'SET', payload: { key: 'paneAssignmentWarning', value: null } });
-  }, [paneAssignmentWarning, paneId, uiDispatch]);
-  const isActive = activePaneId === paneId;
+  }, [paneDropWarning, uiDispatch]);
+
   const isSmith = pane.renderMode === 'smith' || pane.renderMode === 'smith-inverted';
   const isPolar = pane.renderMode === 'polar';
   const isRadial = isSmith || isPolar;
   const appearance = exportView?.appearance;
-  const settings = {
-    ...defaultPaneSettings(), ...pane.settings,
+  const settings = useMemo(() => ({
+    ...defaultPaneSettings(),
+    ...pane.settings,
     ...(appearance ? { gridMajor: appearance.grid, showMarkerLabels: appearance.include.markerTags, showReferenceLines: appearance.include.refLines } : {}),
-  };
+  }), [pane.settings, appearance]);
 
   // The line layer reports the plot rectangle and the real scale domains: they feed the edge tags here and the rows' "off view" text.
   const [plotView, setPlotView] = useState<PlotView | null>(null);
@@ -167,7 +414,16 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   const typeTriggerRef = useRef<HTMLElement | null>(null);
   const returnToTileRef = useRef<string | null>(null);
   const paneRootRef = useRef<HTMLDivElement>(null);
-  const paneTypes = createPaneTypeRegistry({ smithCapability: trace => canRenderInPane({ trace, paneIds: [], displayTrace: allDisplayTraces.find(display => display.id === trace.id || display.id === trace.parameters?.['displayTraceId']) }, { ...pane, renderMode: 'smith' }) });
+  const paneTypes = useMemo(() => createPaneTypeRegistry({
+    smithCapability: trace => canRenderInPane(
+      {
+        trace,
+        paneIds: [],
+        displayTrace: latestRef.current.allDisplayTraces.find(display => display.id === trace.id || display.id === trace.parameters?.['displayTraceId']),
+      },
+      { ...pane, renderMode: 'smith' },
+    ),
+  }), [pane, latestRef]);
   const currentType = paneTypeOfMode(pane.renderMode);
   const RadialRenderer = isRadial ? rendererFor(currentType) : null;
   const TableRenderer = currentType === 'table' ? rendererFor(currentType) : null;
@@ -184,6 +440,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   const selectPaneType = (type: PaneTypeDefinition, confirmed = false) => {
     if (type.status !== 'available' || type.renderMode === null || (type.id === currentType && pane.typed)) return;
     const mode = type.renderMode;
+    const { allKnownTraces, tracePaneMap, allDisplayTraces, panes, revision } = latestRef.current;
     const entries = allKnownTraces.map(trace => ({ trace, paneIds: tracePaneMap[trace.name] ?? [], displayTrace: allDisplayTraces.find(display => display.id === trace.id || display.id === trace.parameters?.['displayTraceId']) }));
     const plan = planPaneTypeChange(panes, entries, paneId, mode);
     if (!plan.ok) return;
@@ -196,7 +453,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
       return;
     }
     const action = { type: 'SET_RENDER_MODE' as const, payload: { paneId, mode, confirmed, ...(confirmed && typeChange?.revision !== undefined ? { expectedRevision: typeChange.revision } : {}) } };
-    if (historyDispatch) historyDispatch({ type: 'change', command: { slice: 'panes', action, limit } });
+    if (hasAggregate) historyDispatch({ type: 'change', command: { slice: 'panes', action, limit } });
     else paneDispatch({ ...action, payload: { ...action.payload, traces: entries } });
     setTypeChange(null);
     setTypeAnchor(null);
@@ -219,23 +476,15 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     target?.focus({ preventScroll: true });
   }, [typeAnchor, settingsAnchor, pendingType]);
 
-  const traceNamesInPane = useMemo(() => {
-    return Object.entries(tracePaneMap)
-      .filter(([_, ids]) => ids.includes(paneId))
-      .map(([name]) => name);
-  }, [tracePaneMap, paneId]);
   const displayState = paneDisplayState(pane, traceNamesInPane.length);
 
   // Panes in one X link group hold the same zoom; the store applies a zoom to the whole group.
-  const currentXZoom = paneXZooms[paneId] || null;
-  const sourceTraces = usePaneTraces(traceNamesInPane);
   const configuredAxes = settings.axes ?? DEFAULT_CHART_AXES;
-  const paneMembers = useMemo(() => allTraces.filter(trace => traceNamesInPane.includes(trace.name)), [allTraces, traceNamesInPane]);
   const gain = useMemo(() => chartGainView(paneMembers, !isRadial && !TableRenderer ? configuredAxes.gain : undefined),
     [paneMembers, isRadial, TableRenderer, configuredAxes.gain]);
   const gainConverted = gain.traces !== paneMembers;
-  const paneTraces = useMemo(() => gainConverted ? gain.traces.filter(trace => vis[trace.name]) : sourceTraces,
-    [gainConverted, gain.traces, vis, sourceTraces]);
+  const paneTraces = useMemo(() => gainConverted ? gain.traces.filter(trace => paneVis[trace.name]) : sourceTraces,
+    [gainConverted, gain.traces, paneVis, sourceTraces]);
   const allEnvelopes = paneTraces.length > 0 && paneTraces.every(isEnvelopeTrace);
   // What the traces span in the visible range, without building a row per sample.
   const zoomLeft = currentXZoom?.left, zoomRight = currentXZoom?.right;
@@ -245,6 +494,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   const yReason = useMemo(() => logYReason(gain.traces), [gain.traces]);
   const xScale = xReason ? 'linear' : configuredAxes.x;
   const yScale = yReason ? 'linear' : configuredAxes.y;
+  const axisSettings = useMemo(() => ({ ...configuredAxes, x: xScale, y: yScale }), [configuredAxes, xScale, yScale]);
   // Drawing only: the plot gets about one pair of points (min and max) per pixel column. Everything that measures reads the full traces.
   const buckets = plotBuckets(plotView?.plot.width);
   const { displayTraces, byTrace, omitted, logYFit } = useMemo(
@@ -256,13 +506,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     () => mergePaneData(displayTraces, zoomLeft === undefined || zoomRight === undefined ? null : { left: zoomLeft, right: zoomRight }, true, { buckets }),
     [displayTraces, zoomLeft, zoomRight, buckets],
   );
-  const shownCount = TableRenderer ? tableView.traces.length : paneTraces.length;
-  const currentYZoom = paneYZooms[paneId] ?? null;
-  // A fitted linked pane shows the data range of its whole group, so every pane of the group shows the same X range.
-  const linkedFit = useMemo(() => {
-    const peers = linkedPeers(panes, paneId);
-    return peers.length ? fittedXBounds([paneId, ...peers], allTraces, tracePaneMap, vis) : null;
-  }, [panes, paneId, allTraces, tracePaneMap, vis]);
+  const shownCount = TableRenderer && tableView ? tableView.traces.length : paneTraces.length;
 
   const xDiv = useMemo(() => {
     let lo = Infinity, hi = -Infinity;
@@ -295,18 +539,19 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   }, [paneTraces, currentYZoom]);
 
   const hasRows = extent !== null;
-  const axisInfo = useMemo(() => deriveAxisInfo(gain.traces, vis, selectedTraceName, null, hasRows),
-    [gain.traces, vis, selectedTraceName, hasRows]);
+  const axisInfo = useMemo(() => deriveAxisInfo(gain.traces, paneVis, selectedPaneTraceName, null, hasRows),
+    [gain.traces, paneVis, selectedPaneTraceName, hasRows]);
 
   const paneMarkers = useMemo(() => {
-    return markers.flatMap((marker, index) => {
-      if (!traceNamesInPane.includes(marker.trace)) return [];
-      const displayed = gainConverted && gain.traces.find(trace => trace.name === marker.trace);
-      return [{ marker: displayed ? { ...marker, amp: placeMarker(displayed, marker.freq).amp } : marker, index }];
+    if (paneSourceMarkers.length === 0) return EMPTY_PANE_MARKERS;
+    if (!gainConverted) return paneSourceMarkers;
+    return paneSourceMarkers.map(({ marker, index }) => {
+      const displayed = gain.traces.find(trace => trace.name === marker.trace);
+      return { marker: displayed ? { ...marker, amp: placeMarker(displayed, marker.freq).amp } : marker, index };
     });
-  }, [markers, traceNamesInPane, gainConverted, gain.traces]);
+  }, [paneSourceMarkers, gainConverted, gain.traces]);
 
-  const yZoom = paneYZooms[paneId];
+  const yZoom = currentYZoom;
   // Stable between renders: a hover re-renders this pane on every mouse move, and everything that depends on the Y domain would rerun.
   const yDomain = useMemo((): [number, number] | ['auto', 'auto'] => yScale === 'log'
     ? [yZoom && yZoom.min > 0 ? yZoom.min : logYFit.min, yZoom && yZoom.min > 0 ? yZoom.max : logYFit.max]
@@ -316,10 +561,12 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     : Math.max((extent?.xMax ?? 0) - (extent?.xMin ?? 0), 1e-12);
 
   const paneRefLines = useMemo(() => {
-    return refLines.filter(l => l.paneIds.includes(paneId))
-      .map(line => gainConverted && line.type === 'h' ? { ...line, value: gain.toDisplay(line.value) } : line)
+    if (paneSourceRefLines.length === 0) return EMPTY_REF_LINES;
+    if (!gainConverted) return paneSourceRefLines;
+    return paneSourceRefLines
+      .map(line => line.type === 'h' ? { ...line, value: gain.toDisplay(line.value) } : line)
       .filter(line => Number.isFinite(line.value));
-  }, [refLines, paneId, gainConverted, gain.toDisplay]);
+  }, [paneSourceRefLines, gainConverted, gain.toDisplay]);
 
   const paneVLines = useMemo(() => paneRefLines.filter(l => l.type === 'v'), [paneRefLines]);
   const paneHLines = useMemo(() => paneRefLines.filter(l => l.type === 'h'), [paneRefLines]);
@@ -369,7 +616,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   const [lineMenu, setLineMenu] = useState<{ lineId: number; at: { x: number; y: number }; mode: 'main' | 'showin' } | null>(null);
   const { listCrossings } = useContext(LineCrossingsContext);
   const changeLine = (action: Parameters<typeof refLineDispatch>[0], message: string, toastKind?: ToastKind) => {
-    if (historyDispatch) historyDispatch({ type: 'change', ...(toastKind ? { toastMessage: message, toastKind } : {}), command: { slice: 'lines', action } });
+    if (hasAggregate) historyDispatch({ type: 'change', ...(toastKind ? { toastMessage: message, toastKind } : {}), command: { slice: 'lines', action } });
     else refLineDispatch(action);
   };
   const [pointerDrag, dispatchPointerDrag] = React.useReducer(dragReducer, idleDragState);
@@ -450,12 +697,11 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   }, [paneTraces]);
 
   const activePaneTrace = useMemo(() => {
-    const activeTraceName = paneActiveTraceMap[paneId];
     return paneTraces.find((trace) => trace.name === activeTraceName)
-      ?? paneTraces.find((trace) => trace.name === selectedTraceName)
+      ?? paneTraces.find((trace) => trace.name === selectedPaneTraceName)
       ?? paneTraces[0]
       ?? null;
-  }, [paneActiveTraceMap, paneId, paneTraces, selectedTraceName]);
+  }, [activeTraceName, paneTraces, selectedPaneTraceName]);
 
   // Visible Y range: the zoom window, or the data extremes when Recharts auto-scales.
   const yValueRange = useMemo((): { min: number; max: number } | null => {
@@ -506,7 +752,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     return { svgLeft: rect.left, svgTop: rect.top, plot: plotView.plot };
   };
 
-  const resolveClientFreq = (
+  const resolveClientFreq = React.useCallback((
     clientX: number,
     domainOverride?: { left: number; right: number } | null,
   ): number | null => {
@@ -522,7 +768,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     const rect = chartEl.getBoundingClientRect();
     const plotWidth = rect.width - yAxisWidth - CHART_MARGIN_RIGHT;
     return pixelToAxisValue(clientX - rect.left, yAxisWidth, plotWidth, domainLeft, domainRight, false, xScale);
-  };
+  }, [plotView, currentXZoom, extent, xScale, yAxisWidth]);
 
   const resolveBaseYDomain = React.useCallback((): { min: number; max: number } | null => {
     if (Array.isArray(yDomain) && yDomain[0] !== 'auto') {
@@ -535,9 +781,9 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   const handlePlotView = React.useCallback((view: PlotView) => {
     setPlotView(prev => prev && prev.x?.[0] === view.x?.[0] && prev.x?.[1] === view.x?.[1] && prev.y?.[0] === view.y?.[0] && prev.y?.[1] === view.y?.[1]
       && prev.plot.left === view.plot.left && prev.plot.top === view.plot.top && prev.plot.width === view.plot.width && prev.plot.height === view.plot.height ? prev : view);
-    if (!isExport) refLineDispatch({ type: 'SET_PANE_VIEW', payload: { paneId, view: { x: view.x, y: view.y } } });
-  }, [refLineDispatch, paneId, isExport]);
-  useEffect(() => isExport ? undefined : () => refLineDispatch({ type: 'SET_PANE_VIEW', payload: { paneId, view: null } }), [refLineDispatch, paneId, isExport]);
+    if (!isExport) publishPaneView(paneId, { x: view.x, y: view.y });
+  }, [publishPaneView, paneId, isExport]);
+  useEffect(() => isExport ? undefined : () => publishPaneView(paneId, null), [publishPaneView, paneId, isExport]);
 
   const computeRefLineYTolerance = (): number => {
     const chartEl = chartAreaRef.current;
@@ -548,7 +794,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     return domain ? refLineYTolerance(domain, height) : 0;
   };
 
-  const resolveClientAmp = (clientY: number, overshootFraction = 0): number | null => {
+  const resolveClientAmp = React.useCallback((clientY: number, overshootFraction = 0): number | null => {
     const chartEl = chartAreaRef.current;
     if (!chartEl) return null;
     const geometry = plotGeometry();
@@ -565,7 +811,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     const rect = chartEl.getBoundingClientRect();
     const plotHeight = rect.height - CHART_MARGIN_TOP - xAxisHeight;
     return pixelToAxisValue(clientY - rect.top, CHART_MARGIN_TOP, plotHeight, yMin, yMax, true, yScale);
-  };
+  }, [plotView, drawnYDomain, resolveBaseYDomain, yScale, xAxisHeight]);
 
   const resolveEventAmp = (e: ChartMouseEvent | undefined): number | null => {
     if (!e) return null;
@@ -641,242 +887,16 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     return pointerFreq;
   };
 
-  const handleMouseDown = (e: ChartMouseEvent | undefined, button: number) => {
-    if (activePaneId !== paneId) {
-      paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
-    }
-    const freq = resolveEventFreq(e, true);
-    if (freq == null || !Number.isFinite(freq)) return;
+  const resolveTraceColor = useCallback((traceName: string): string => {
+    return paneColorMap.get(traceName) ?? 'var(--accent)';
+  }, [paneColorMap]);
 
-    if (button === 2) return;
-    if (button !== 0) return;
-    // Ctrl+drag pans (handleContainerMouseDown starts it): never place, select or drag anything under it.
-    if (lastCtrlPanRef.current) return;
+  const traceSymbol = useCallback((id: string): SymbolKind | null => {
+    return paneSymbolMap.get(id) ?? null;
+  }, [paneSymbolMap]);
 
-    if (refMode === 'v') {
-      const newId = Date.now();
-      refLineDispatch({ type: 'ADD_LINE', payload: { id: newId, type: 'v', value: freq, paneIds: [paneId], label: nextLineLabel('v', refLines) } });
-      refLineDispatch({ type: 'SET_MODE', payload: null });
-      refLineDispatch({ type: 'SET_SELECTED', payload: newId });
-      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
-      return;
-    }
-    if (refMode === 'h') {
-      const yVal = gain.toSource(resolveEventAmp(e) ?? 0);
-      if (!Number.isFinite(yVal)) return;
-      const newId = Date.now();
-      refLineDispatch({ type: 'ADD_LINE', payload: { id: newId, type: 'h', value: yVal, paneIds: [paneId], label: nextLineLabel('h', refLines) } });
-      refLineDispatch({ type: 'SET_MODE', payload: null });
-      refLineDispatch({ type: 'SET_SELECTED', payload: newId });
-      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
-      return;
-    }
-
-    if (armed) {
-      const reference = armed.kind === 'delta' ? markers.find(marker => marker.id === armed.refId) : null;
-      const placementTrace = reference ? null : resolvePlacementTrace(freq, e?.nativeEvent?.clientY ?? lastPointerClientYRef.current);
-      const trace = reference ? allTraces.find(item => item.name === reference.trace && traceNamesInPane.includes(item.name))
-        : gainConverted ? allTraces.find(item => item.name === placementTrace?.name) : placementTrace;
-      if (trace) { refLineDispatch({ type: 'SET_SELECTED', payload: null }); markerDispatch({ type: 'PLACE_MARKER', payload: { trace, targetFreq: freq, markerType: armed.kind, refId: reference?.id ?? null, magneticSnap: { nearestPointPixelDistance: computeNearestPixelDist(trace, freq), snapThresholdPx: 10 } } }); }
-      return;
-    }
-
-    const chartWidth = chartAreaRef.current?.getBoundingClientRect().width;
-    const fallbackWidth = chartWidth === undefined ? 0 : chartWidth - yAxisWidth - CHART_MARGIN_RIGHT;
-    const logView = plotView?.x ? { min: plotView.x[0], max: plotView.x[1] } : xDomain;
-    const tol = xScale === 'log'
-      ? computeLogMarkerHitTolerance(plotGeometry()?.plot.width ?? fallbackWidth, logView, paneDataBounds)
-      : markerHitToleranceForPlot(fallbackWidth, visibleXSpan, paneDataBounds);
-
-    // Click near an existing marker → select it and start drag (in all modes)
-    const markerHit = findMarkerHit(paneMarkers, freq, tol, xScale);
-    if (markerHit) {
-      refLineDispatch({ type: 'SET_SELECTED', payload: null });
-      markerDispatch({ type: 'SET_SELECTED_IDX', payload: markerHit.index });
-      historyDispatch?.({type:'begin-gesture'});
-      dispatchPointerDrag({ type: 'start-marker', index: markerHit.index });
-      return;
-    }
-
-    const lineHit = refLines
-      .filter((line) => line.type === 'v' && line.paneIds.includes(paneId))
-      .find((line) => withinXAxisTolerance(line.value, freq, tol, xScale));
-    if (lineHit) {
-      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
-      refLineDispatch({ type: 'SET_SELECTED', payload: lineHit.id });
-      historyDispatch?.({type:'begin-gesture'});
-      dispatchPointerDrag({ type: 'start-line', id: lineHit.id });
-      return;
-    }
-
-    const cursorAmp = resolveEventAmp(e);
-    const yTol = computeRefLineYTolerance();
-    const hLineHit = cursorAmp != null && yTol > 0
-      ? paneHLines.find((line) => Math.abs(cursorAmp - line.value) < yTol)
-      : null;
-    if (hLineHit) {
-      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
-      refLineDispatch({ type: 'SET_SELECTED', payload: hLineHit.id });
-      historyDispatch?.({type:'begin-gesture'});
-      dispatchPointerDrag({ type: 'start-line', id: hLineHit.id });
-      return;
-    }
-
-    markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
-    refLineDispatch({ type: 'SET_SELECTED', payload: null });
-    uiDispatch({ type: 'SET', payload: { key: 'selectedTraceName', value: null } });
-  };
-
-  const handleMouseMove = (e: ChartMouseEvent | undefined) => {
-    if (e?.yAxisMap) yAxisMapRef.current = e.yAxisMap;
-    const freq = resolveEventFreq(e, true);
-    if (freq == null || !Number.isFinite(freq)) return;
-    updateHover(freq, () => resolveEventAmp(e));
-
-    if (draggingMarkerIdx !== null) {
-      const marker = markers[draggingMarkerIdx];
-      const trace = marker ? sourceTraces.find((item) => item.name === marker.trace) : undefined;
-      if (trace) {
-        const placement = placeMarker(trace, freq, { nearestPointPixelDistance: computeNearestPixelDist(trace, freq), snapThresholdPx: 10 });
-        markerDispatch({ type: 'SET_SELECTED_IDX', payload: draggingMarkerIdx });
-        markerDispatch({ type: 'UPDATE_MARKER', payload: { idx: draggingMarkerIdx, updates: { requestedFreq: placement.requestedFreq, freq: placement.freq, amp: placement.amp, interpolated: placement.interpolated } } });
-      }
-      return;
-    }
-    if (draggingRefLineId !== null) {
-      const draggingLine = refLines.find(l => l.id === draggingRefLineId);
-      if (draggingLine) {
-        refLineDispatch({ type: 'SET_SELECTED', payload: draggingRefLineId });
-        const amplitude = draggingLine.type === 'h' ? resolveEventAmp(e) : null;
-        const newValue = draggingLine.type === 'v' ? freq : amplitude === null ? draggingLine.value : gain.toSource(amplitude);
-        if (Number.isFinite(newValue)) refLineDispatch({ type: 'UPDATE_LINE', payload: { id: draggingRefLineId, updates: { value: newValue } } });
-      }
-      return;
-    }
-  };
-
-  const handleMouseLeave = () => {
-    clearHover();
-    lastPointerClientXRef.current = null;
-    lastPointerClientYRef.current = null;
-    legendDodge.onPointerLeave();
-  };
-
-  const handleMouseUp = () => {
-    if (zoomDragActive || panStartZoom) return;
-    if (draggingMarkerIdx !== null || draggingRefLineId !== null) historyDispatch?.({type:'commit-gesture'});
-    finishPointerDrag('release');
-  };
-
-  React.useEffect(() => {
-    if (draggingMarkerIdx === null && draggingRefLineId === null) return;
-    const finish = () => { historyDispatch?.({type:'commit-gesture'}); finishPointerDrag('release'); };
-    const cancel = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      historyDispatch?.({type:'cancel-gesture'}); finishPointerDrag('cancel'); event.preventDefault(); event.stopPropagation();
-    };
-    window.addEventListener('mouseup',finish);
-    window.addEventListener('keydown',cancel,true);
-    return () => { window.removeEventListener('mouseup',finish); window.removeEventListener('keydown',cancel,true); };
-  },[draggingMarkerIdx,draggingRefLineId,historyDispatch,finishPointerDrag]);
-
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const direction: -1 | 1 = e.deltaY > 0 ? 1 : -1; // +1 = out, -1 = in
-    if (e.ctrlKey) {
-      if (!xDomain) return;
-      const zoom = wheelAxisDomain(xDomain, direction, resolveClientFreq(e.clientX), false, xScale);
-      if (zoom) paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: { left: zoom.min, right: zoom.max } } });
-      return;
-    }
-    const baseDomain = (yScale === 'linear' ? yZoom : null) ?? ((plotGeometry() && drawnYDomain) || resolveBaseYDomain());
-    if (!baseDomain || !(baseDomain.max > baseDomain.min)) return;
-    const zoom = wheelAxisDomain(baseDomain, direction, resolveClientAmp(e.clientY), e.shiftKey, yScale);
-    if (zoom) paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom } });
-  };
-
-  const handleContainerMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (activePaneId !== paneId) {
-      paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
-    }
-    lastPointerButtonRef.current = e.button;
-    if ((e.button === 0 && e.ctrlKey) || e.button === 1) {
-      // Middle-click fits on release. Middle-drag pans once it moves beyond the click threshold.
-      const zoom = xDomain ? { left: xDomain.min, right: xDomain.max } : null;
-      if (!zoom) return;
-      e.preventDefault();
-      middlePress.current = e.button === 1 ? { y: e.clientY, moved: false } : null;
-      dispatchPointerDrag({ type: 'start-pan', startZoom: { left: zoom.left, right: zoom.right }, startClientX: e.clientX });
-      return;
-    }
-    if (e.button === 2) {
-      if (armed || refMode) return;
-      e.preventDefault();
-      const startFreq = resolveClientFreq(e.clientX);
-      if (startFreq == null || !Number.isFinite(startFreq)) return;
-      const startAmp = resolveClientAmp(e.clientY);
-      dispatchPointerDrag({
-        type: 'start-zoom',
-        start: startFreq,
-        ...(startAmp != null && Number.isFinite(startAmp) ? { startY: startAmp } : {}),
-        startClientY: e.clientY,
-      });
-      return;
-    }
-  };
-
-  // Double-click fits both axes, like the Fit button. Not while a tool is armed (its clicks place things) or over a line.
-  const handleDoubleClick = () => {
-    if (armed || refMode || hoveredRefLineId !== null || draggingRefLineId !== null) return;
-    paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } });
-    paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } });
-  };
-
-  // Right-click on a chart: the browser menu never appears. A line (or its label) handles it itself and opens its own menu first;
-  // on anything else it does nothing, except that it cancels an armed tool, like Esc.
-  const handlePaneContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
-    const handledByLine = e.defaultPrevented;
-    e.preventDefault();
-    if (handledByLine) return;
-    if (refMode !== null) refLineDispatch({ type: 'SET_MODE', payload: null });
-    if (armed) markerDispatch({ type: 'ARM', payload: null });
-  };
-
-  // Fixed-size exports need their axis labels before the resize observer runs.
-  const labelRoom = exportView ? Math.max(0, exportView.height - CHART_MARGIN_TOP - xAxisHeight - 10) : plotHeight;
-  const { xAxis, yAxis } = useChartPaneAxes({
-    paneId, paneTraces, activePaneTrace, axisInfo, xDomain, yDomain, visibleXSpan, plotView,
-    labelRoom, yAxisWidth, formatYTick, hideXTicks, exportView, xScale, yScale,
-  });
-
-  // Close pane (Pane settings and the empty-pane header): traces and lines move by the closing-pane rule.
-  const closePane = async () => {
-    if (!aggregate) return;
-    const state = aggregate.state;
-    const result = planWorkspacePaneRemoval(state, paneId);
-    if (!result.ok) { toast?.show({ message: result.reason, kind: 'error' }); return; }
-    const { moved, unplaced } = result.plan;
-    const lines = planLastPaneLines(state, paneId, result.plan.memberships);
-    if (unplaced.length || lines.length) {
-      const label = (name: string) => { const trace = allKnownTraces.find(item => item.name === name); return trace ? exportTraceName(trace) : name; };
-      const details = [...moved.map(move => `${label(move.traceName)} → ${paneName(panes, move.to)}`), ...unplaced.map(name => `${label(name)} → not in a pane`), ...lines.map(move => `${move.line.label || `Line ${move.line.id}`} → ${move.to ? paneName(panes, move.to) : 'not in a pane'}`)];
-      const hiddenMarkers = state.markers.markers.filter(marker => unplaced.includes(marker.trace)).length;
-      if (await ask(closePaneText(paneName(panes, paneId), details, unplaced.length, hiddenMarkers)) !== 'confirm') return;
-    }
-    const latest = aggregate.state;
-    const destinations = [...new Set(moved.map(move => paneName(panes, move.to)))];
-    aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: latest.revision, confirmed: unplaced.length > 0 || lines.length > 0, limit }, ...(moved.length ? { toastMessage: `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}`, toastKind: 'moved' as const } : {}) });
-  };
-
-  const resolveTraceColor = useMemo(() => {
-    return (traceName: string): string => {
-      const trace = allTraces.find((item) => item.name === traceName);
-      return trace ? resolveColor(trace) : 'var(--accent)';
-    };
-  }, [allTraces, resolveColor]);
-
-  const { hoverFreq, hoverRows, crosshairX, ghostCrosshairX, updateHover, clearHover } = useChartHover({
-    paneId, paneTraces, activeTrace: activePaneTrace, visibleXSpan, resolveTraceColor, isExport, isSmith: isRadial,
+  const { hoverFreq, hoverRows, crosshairX, paneXUnit, updateHover, clearHover } = useChartHover({
+    paneId, paneTraces, activeTrace: activePaneTrace, visibleXSpan, resolveTraceColor, isExport, isSmith: isRadial, subscribeGhost: false,
   });
 
   // The hover legend steps aside for the cursor and the hover dots (see domain/chart/legend-placement.ts).
@@ -884,6 +904,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   const legendDodge = useLegendDodge({ containerRef: chartAreaRef, rows: displayPlotData, xKey: 'fs', yKeys: paneTraceNames, plotView });
 
   const resolvePlacementTrace = React.useCallback((targetFreq?: number, pointerClientY?: number | null) => {
+    const { markerTrace, selectedTraceName, allTraces, tracePaneMap, vis } = latestRef.current;
     // Specific trace selected from toolbar dropdown — always honour it
     if (markerTrace && markerTrace !== '__auto__') {
       const explicitTrace = paneTraces.find((trace) => trace.name === markerTrace) ?? null;
@@ -934,9 +955,9 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     }
 
     // Fallback: sidebar-selected trace, or pane active trace, or first trace
-    const preferredTraceName = paneActiveTraceMap[paneId] || selectedTraceName || paneTraces[0]?.name;
+    const preferredTraceName = activeTraceName || selectedTraceName || paneTraces[0]?.name;
     return paneTraces.find((trace) => trace.name === preferredTraceName) ?? paneTraces[0] ?? null;
-  }, [markerTrace, selectedTraceName, paneActiveTraceMap, paneId, paneTraces, currentXZoom, allTraces, tracePaneMap, vis]);
+  }, [latestRef, activeTraceName, paneId, paneTraces, currentXZoom]);
 
   const computeNearestPixelDist = React.useCallback((trace: typeof paneTraces[0], targetFreq: number): number => {
     const el = chartAreaRef.current;
@@ -946,6 +967,240 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     const plotWidth = el.getBoundingClientRect().width - yAxisWidth - CHART_MARGIN_RIGHT;
     return nearestPixelDistForPlot(trace.data, targetFreq, domainLeft, domainRight, plotWidth, xScale);
   }, [xDomain, xScale, yAxisWidth]);
+
+  const handleMouseDown = (e: ChartMouseEvent | undefined, button: number) => {
+    const { activePaneId, refMode, refLines, armed, allTraces } = latestRef.current;
+    if (activePaneId !== paneId) {
+      paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
+    }
+    const freq = resolveEventFreq(e, true);
+    if (freq == null || !Number.isFinite(freq)) return;
+
+    if (button === 2) return;
+    if (button !== 0) return;
+    // Ctrl+drag pans (handleContainerMouseDown starts it): never place, select or drag anything under it.
+    if (lastCtrlPanRef.current) return;
+
+    if (refMode === 'v') {
+      const newId = Date.now();
+      refLineDispatch({ type: 'ADD_LINE', payload: { id: newId, type: 'v', value: freq, paneIds: [paneId], label: nextLineLabel('v', refLines) } });
+      refLineDispatch({ type: 'SET_MODE', payload: null });
+      refLineDispatch({ type: 'SET_SELECTED', payload: newId });
+      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      return;
+    }
+    if (refMode === 'h') {
+      const yVal = gain.toSource(resolveEventAmp(e) ?? 0);
+      if (!Number.isFinite(yVal)) return;
+      const newId = Date.now();
+      refLineDispatch({ type: 'ADD_LINE', payload: { id: newId, type: 'h', value: yVal, paneIds: [paneId], label: nextLineLabel('h', refLines) } });
+      refLineDispatch({ type: 'SET_MODE', payload: null });
+      refLineDispatch({ type: 'SET_SELECTED', payload: newId });
+      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      return;
+    }
+
+    if (armed) {
+      const reference = armed.kind === 'delta' ? latestRef.current.markers.find(marker => marker.id === armed.refId) : null;
+      const placementTrace = reference ? null : resolvePlacementTrace(freq, e?.nativeEvent?.clientY ?? lastPointerClientYRef.current);
+      const trace = reference ? allTraces.find(item => item.name === reference.trace && traceNamesInPane.includes(item.name))
+        : gainConverted ? allTraces.find(item => item.name === placementTrace?.name) : placementTrace;
+      if (trace) { refLineDispatch({ type: 'SET_SELECTED', payload: null }); markerDispatch({ type: 'PLACE_MARKER', payload: { trace, targetFreq: freq, markerType: armed.kind, refId: reference?.id ?? null, magneticSnap: { nearestPointPixelDistance: computeNearestPixelDist(trace, freq), snapThresholdPx: 10 } } }); }
+      return;
+    }
+
+    const chartWidth = chartAreaRef.current?.getBoundingClientRect().width;
+    const fallbackWidth = chartWidth === undefined ? 0 : chartWidth - yAxisWidth - CHART_MARGIN_RIGHT;
+    const logView = plotView?.x ? { min: plotView.x[0], max: plotView.x[1] } : xDomain;
+    const tol = xScale === 'log'
+      ? computeLogMarkerHitTolerance(plotGeometry()?.plot.width ?? fallbackWidth, logView, paneDataBounds)
+      : markerHitToleranceForPlot(fallbackWidth, visibleXSpan, paneDataBounds);
+
+    // Click near an existing marker → select it and start drag (in all modes)
+    const markerHit = findMarkerHit(paneMarkers, freq, tol, xScale);
+    if (markerHit) {
+      refLineDispatch({ type: 'SET_SELECTED', payload: null });
+      markerDispatch({ type: 'SET_SELECTED_IDX', payload: markerHit.index });
+      if (hasAggregate) historyDispatch({ type: 'begin-gesture' });
+      dispatchPointerDrag({ type: 'start-marker', index: markerHit.index });
+      return;
+    }
+
+    const lineHit = refLines
+      .filter((line) => line.type === 'v' && line.paneIds.includes(paneId))
+      .find((line) => withinXAxisTolerance(line.value, freq, tol, xScale));
+    if (lineHit) {
+      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      refLineDispatch({ type: 'SET_SELECTED', payload: lineHit.id });
+      if (hasAggregate) historyDispatch({ type: 'begin-gesture' });
+      dispatchPointerDrag({ type: 'start-line', id: lineHit.id });
+      return;
+    }
+
+    const cursorAmp = resolveEventAmp(e);
+    const yTol = computeRefLineYTolerance();
+    const hLineHit = cursorAmp != null && yTol > 0
+      ? paneHLines.find((line) => Math.abs(cursorAmp - line.value) < yTol)
+      : null;
+    if (hLineHit) {
+      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      refLineDispatch({ type: 'SET_SELECTED', payload: hLineHit.id });
+      if (hasAggregate) historyDispatch({ type: 'begin-gesture' });
+      dispatchPointerDrag({ type: 'start-line', id: hLineHit.id });
+      return;
+    }
+
+    markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+    refLineDispatch({ type: 'SET_SELECTED', payload: null });
+    uiDispatch({ type: 'SET', payload: { key: 'selectedTraceName', value: null } });
+  };
+
+  const handleMouseMove = (e: ChartMouseEvent | undefined) => {
+    if (e?.yAxisMap) yAxisMapRef.current = e.yAxisMap;
+    const freq = resolveEventFreq(e, true);
+    if (freq == null || !Number.isFinite(freq)) return;
+    updateHover(freq, () => resolveEventAmp(e));
+
+    if (draggingMarkerIdx !== null) {
+      const marker = latestRef.current.markers[draggingMarkerIdx];
+      const trace = marker ? sourceTraces.find((item) => item.name === marker.trace) : undefined;
+      if (trace) {
+        const placement = placeMarker(trace, freq, { nearestPointPixelDistance: computeNearestPixelDist(trace, freq), snapThresholdPx: 10 });
+        markerDispatch({ type: 'SET_SELECTED_IDX', payload: draggingMarkerIdx });
+        markerDispatch({ type: 'UPDATE_MARKER', payload: { idx: draggingMarkerIdx, updates: { requestedFreq: placement.requestedFreq, freq: placement.freq, amp: placement.amp, interpolated: placement.interpolated } } });
+      }
+      return;
+    }
+    if (draggingRefLineId !== null) {
+      const draggingLine = latestRef.current.refLines.find(l => l.id === draggingRefLineId);
+      if (draggingLine) {
+        refLineDispatch({ type: 'SET_SELECTED', payload: draggingRefLineId });
+        const amplitude = draggingLine.type === 'h' ? resolveEventAmp(e) : null;
+        const newValue = draggingLine.type === 'v' ? freq : amplitude === null ? draggingLine.value : gain.toSource(amplitude);
+        if (Number.isFinite(newValue)) refLineDispatch({ type: 'UPDATE_LINE', payload: { id: draggingRefLineId, updates: { value: newValue } } });
+      }
+      return;
+    }
+  };
+
+  const handleMouseLeave = () => {
+    clearHover();
+    lastPointerClientXRef.current = null;
+    lastPointerClientYRef.current = null;
+    legendDodge.onPointerLeave();
+  };
+
+  const handleMouseUp = () => {
+    if (zoomDragActive || panStartZoom) return;
+    if ((draggingMarkerIdx !== null || draggingRefLineId !== null) && hasAggregate) historyDispatch({ type: 'commit-gesture' });
+    finishPointerDrag('release');
+  };
+
+  React.useEffect(() => {
+    if (draggingMarkerIdx === null && draggingRefLineId === null) return;
+    const finish = () => { if (hasAggregate) historyDispatch({ type: 'commit-gesture' }); finishPointerDrag('release'); };
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (hasAggregate) historyDispatch({ type: 'cancel-gesture' });
+      finishPointerDrag('cancel');
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('mouseup', finish);
+    window.addEventListener('keydown', cancel, true);
+    return () => { window.removeEventListener('mouseup', finish); window.removeEventListener('keydown', cancel, true); };
+  }, [draggingMarkerIdx, draggingRefLineId, hasAggregate, historyDispatch, finishPointerDrag]);
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const direction: -1 | 1 = e.deltaY > 0 ? 1 : -1; // +1 = out, -1 = in
+    if (e.ctrlKey) {
+      if (!xDomain) return;
+      const zoom = wheelAxisDomain(xDomain, direction, resolveClientFreq(e.clientX), false, xScale);
+      if (zoom) paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: { left: zoom.min, right: zoom.max } } });
+      return;
+    }
+    const baseDomain = (yScale === 'linear' ? yZoom : null) ?? ((plotGeometry() && drawnYDomain) || resolveBaseYDomain());
+    if (!baseDomain || !(baseDomain.max > baseDomain.min)) return;
+    const zoom = wheelAxisDomain(baseDomain, direction, resolveClientAmp(e.clientY), e.shiftKey, yScale);
+    if (zoom) paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom } });
+  };
+
+  const handleContainerMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isActive) {
+      paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
+    }
+    lastPointerButtonRef.current = e.button;
+    if ((e.button === 0 && e.ctrlKey) || e.button === 1) {
+      // Middle-click fits on release. Middle-drag pans once it moves beyond the click threshold.
+      const zoom = xDomain ? { left: xDomain.min, right: xDomain.max } : null;
+      if (!zoom) return;
+      e.preventDefault();
+      middlePress.current = e.button === 1 ? { y: e.clientY, moved: false } : null;
+      dispatchPointerDrag({ type: 'start-pan', startZoom: { left: zoom.left, right: zoom.right }, startClientX: e.clientX });
+      return;
+    }
+    if (e.button === 2) {
+      if (latestRef.current.armed || latestRef.current.refMode) return;
+      e.preventDefault();
+      const startFreq = resolveClientFreq(e.clientX);
+      if (startFreq == null || !Number.isFinite(startFreq)) return;
+      const startAmp = resolveClientAmp(e.clientY);
+      dispatchPointerDrag({
+        type: 'start-zoom',
+        start: startFreq,
+        ...(startAmp != null && Number.isFinite(startAmp) ? { startY: startAmp } : {}),
+        startClientY: e.clientY,
+      });
+      return;
+    }
+  };
+
+  // Double-click fits both axes, like the Fit button. Not while a tool is armed (its clicks place things) or over a line.
+  const handleDoubleClick = () => {
+    const { armed, refMode, hoveredRefLineId } = latestRef.current;
+    if (armed || refMode || hoveredRefLineId !== null || draggingRefLineId !== null) return;
+    paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } });
+    paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } });
+  };
+
+  // Right-click on a chart: the browser menu never appears. A line (or its label) handles it itself and opens its own menu first;
+  // on anything else it does nothing, except that it cancels an armed tool, like Esc.
+  const handlePaneContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const handledByLine = e.defaultPrevented;
+    e.preventDefault();
+    if (handledByLine) return;
+    if (latestRef.current.refMode !== null) refLineDispatch({ type: 'SET_MODE', payload: null });
+    if (latestRef.current.armed) markerDispatch({ type: 'ARM', payload: null });
+  };
+
+  // Fixed-size exports need their axis labels before the resize observer runs.
+  const labelRoom = exportView ? Math.max(0, exportView.height - CHART_MARGIN_TOP - xAxisHeight - 10) : plotHeight;
+  const { xAxis, yAxis } = useChartPaneAxes({
+    paneId, paneTraces, activePaneTrace, axisInfo, xDomain, yDomain, visibleXSpan, plotView,
+    labelRoom, yAxisWidth, formatYTick, hideXTicks, exportView, xScale, yScale,
+  });
+
+  // Close pane (Pane settings and the empty-pane header): traces and lines move by the closing-pane rule.
+  const closePane = async () => {
+    const aggregate = latestRef.current.aggregate;
+    if (!aggregate) return;
+    const state = aggregate.state;
+    const { panes, allKnownTraces, toastShow } = latestRef.current;
+    const result = planWorkspacePaneRemoval(state, paneId);
+    if (!result.ok) { toastShow?.({ message: result.reason, kind: 'error' }); return; }
+    const { moved, unplaced } = result.plan;
+    const lines = planLastPaneLines(state, paneId, result.plan.memberships);
+    if (unplaced.length || lines.length) {
+      const label = (name: string) => { const trace = allKnownTraces.find(item => item.name === name); return trace ? exportTraceName(trace) : name; };
+      const details = [...moved.map(move => `${label(move.traceName)} → ${paneName(panes, move.to)}`), ...unplaced.map(name => `${label(name)} → not in a pane`), ...lines.map(move => `${move.line.label || `Line ${move.line.id}`} → ${move.to ? paneName(panes, move.to) : 'not in a pane'}`)];
+      const hiddenMarkers = state.markers.markers.filter(marker => unplaced.includes(marker.trace)).length;
+      if (await ask(closePaneText(paneName(panes, paneId), details, unplaced.length, hiddenMarkers)) !== 'confirm') return;
+    }
+    const latest = aggregate.state;
+    const destinations = [...new Set(moved.map(move => paneName(latest.panes.panes, move.to)))];
+    aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: latest.revision, confirmed: unplaced.length > 0 || lines.length > 0, limit }, ...(moved.length ? { toastMessage: `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}`, toastKind: 'moved' as const } : {}) });
+  };
 
   const handlePaneDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (drag.over(e)) return;
@@ -965,6 +1220,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
     setPaneDragOver(false);
     const traceName = e.dataTransfer.getData('application/x-mergen-trace') || e.dataTransfer.getData('text/plain');
     // Only a known trace name is a trace move; file drags can carry unrelated text/plain too.
+    const { panes, allKnownTraces, tracePaneMap, allDisplayTraces, activePaneId } = latestRef.current;
     const trace = traceName ? allKnownTraces.find((item) => item.name === traceName) : undefined;
     if (trace) {
       const plan = planTraceDrop({ pane, panes, traces: allKnownTraces, memberships: tracePaneMap, displays: allDisplayTraces }, trace.name, activePaneId, e.altKey);
@@ -977,12 +1233,12 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
       const action = plan.fromPaneId
         ? { type: 'MOVE_MEMBERSHIP' as const, payload: { ...payload, fromPaneId: plan.fromPaneId } }
         : { type: 'ADD_MEMBERSHIP' as const, payload };
-      if (historyDispatch && plan.mode !== pane.renderMode) {
+      if (hasAggregate && plan.mode !== pane.renderMode) {
         historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [{ slice: 'panes', limit, action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', limit, action }] } });
         return;
       }
       paneDispatch(action);
-      if (!aggregate) {
+      if (!hasAggregate) {
         paneDispatch({ type: 'SET_PANE_ACTIVE_TRACE', payload: { paneId, traceName: trace.name } });
         paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
       }
@@ -1119,40 +1375,48 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
       }
     },
   } : null;
+
+  const mouseHandlersRef = useRef({ handleMouseDown, handleMouseMove, handleMouseLeave, handleMouseUp });
+  mouseHandlersRef.current = { handleMouseDown, handleMouseMove, handleMouseLeave, handleMouseUp };
+  const mouseEvents = useMemo(() => ({
+    onMouseDown: (state: ChartMouseEvent | undefined) => mouseHandlersRef.current.handleMouseDown(
+      state, (state?.nativeEvent as { button?: number } | undefined)?.button ?? lastPointerButtonRef.current ?? 0,
+    ),
+    onMouseMove: (state: ChartMouseEvent | undefined) => mouseHandlersRef.current.handleMouseMove(state),
+    onMouseLeave: () => mouseHandlersRef.current.handleMouseLeave(),
+    onMouseUp: () => mouseHandlersRef.current.handleMouseUp(),
+  }), []);
+
+  const visibleLines = settings.showReferenceLines ? paneRefLines : EMPTY_REF_LINES;
+  const linesLayer = useMemo(() => ({
+    lines: visibleLines,
+    litId: isExport ? null : litPaneRefLineId,
+    selectedId: isExport ? null : selectedPaneRefLineId,
+    onView: handlePlotView,
+    onHover: (id: number | null) => refLineDispatch({ type: 'SET_HOVERED', payload: id }),
+    onContextMenu: (line: RefLine, event: React.MouseEvent<SVGGElement>) => {
+      event.preventDefault();
+      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      refLineDispatch({ type: 'SET_SELECTED', payload: line.id });
+      setLineMenu({ lineId: line.id, at: { x: event.clientX, y: event.clientY }, mode: 'main' });
+    },
+    onLabelClick: (line: RefLine) => {
+      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      refLineDispatch({ type: 'SET_SELECTED', payload: line.id });
+    },
+  }), [visibleLines, isExport, litPaneRefLineId, selectedPaneRefLineId, handlePlotView, refLineDispatch, markerDispatch]);
+
   const chartPlot = hasChart ? (
     <ChartPanePlot
       paneId={paneId} plotData={displayPlotData} plotView={plotView} lineChartRef={lineChartRef}
-      axisSettings={{ ...configuredAxes, x: xScale, y: yScale }} displayTraces={displayTraces} logRows={byTrace}
-      mouseEvents={{
-        onMouseDown: state => handleMouseDown(
-          state, (state?.nativeEvent as { button?: number } | undefined)?.button ?? lastPointerButtonRef.current ?? 0,
-        ),
-        onMouseMove: handleMouseMove,
-        onMouseLeave: handleMouseLeave,
-        onMouseUp: handleMouseUp,
-      }}
+      axisSettings={axisSettings} displayTraces={displayTraces} logRows={byTrace}
+      mouseEvents={mouseEvents}
       settings={settings} exportView={exportView} axisInfo={axisInfo} xAxis={xAxis} yAxis={yAxis}
       paneTraces={paneTraces} activePaneTrace={activePaneTrace} visibleXSpan={visibleXSpan}
-      resolveTraceColor={resolveTraceColor} traceSymbol={traceSymbol} colorAssignments={colorAssignments}
-      crosshairX={crosshairX} ghostCrosshairX={ghostCrosshairX} paneMarkers={paneMarkers} selectedMkrIdx={selectedMkrIdx}
-      linesLayer={{
-        lines: settings.showReferenceLines ? paneRefLines : [],
-        litId: isExport ? null : hoveredRefLineId ?? selectedRefLineId,
-        selectedId: isExport ? null : selectedRefLineId,
-        onView: handlePlotView,
-        onHover: id => refLineDispatch({ type: 'SET_HOVERED', payload: id }),
-        onContextMenu: (line, event) => {
-          event.preventDefault();
-          markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
-          refLineDispatch({ type: 'SET_SELECTED', payload: line.id });
-          setLineMenu({ lineId: line.id, at: { x: event.clientX, y: event.clientY }, mode: 'main' });
-        },
-        onLabelClick: line => {
-          markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
-          refLineDispatch({ type: 'SET_SELECTED', payload: line.id });
-        },
-      }}
-      overlays={overlays} paneRefLines={paneRefLines} vDeltaPairs={vDeltaPairs} hDeltaPairs={hDeltaPairs}
+      resolveTraceColor={resolveTraceColor} traceSymbol={traceSymbol} huePalette={huePalette} colorAssignments={paneColorAssignments}
+      crosshairX={crosshairX} paneXUnit={paneXUnit} paneMarkers={paneMarkers} selectedMkrIdx={selectedPaneMkrIdx}
+      linesLayer={linesLayer}
+      paneRefLines={paneRefLines} vDeltaPairs={vDeltaPairs} hDeltaPairs={hDeltaPairs}
       colors={colors} dragStart={dragStart} dragCurrent={dragCurrent} dragBoxY={dragBoxY}
     />
   ) : null;
@@ -1162,6 +1426,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
   const typeNote = () => {
     const id = hoveredType ?? focusedType;
     if (!id) return undefined;
+    const { allKnownTraces, panes } = latestRef.current;
     const members = allKnownTraces.filter(trace => traceNamesInPane.includes(trace.name));
     const accepted = members.filter(trace => paneTypes[id].appliesTo(trace).allowed).map(trace => trace.dn || trace.name);
     return paneTypeCompatibilityNote(paneName(panes, paneId), paneTypes[id].title, members.length, accepted);
@@ -1204,14 +1469,14 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
       <PaneDragOverlay hint={drag.hint} />
       {displayState === 'picker' ? (
         <div data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={`ph${isActive ? ' is-target' : ''}${drag.dragging ? ' pane-header-dragging' : ''}`}>
-          <span className="ph-title t-card-title" title={paneName(panes, paneId)}>{paneName(panes, paneId)}</span>
+          <span className="ph-title t-card-title" title={paneDisplayTitle}>{paneDisplayTitle}</span>
           <span className="t-caption">Empty</span>
           <span className="ph-spacer" />
-          {panes.length > 1 && <button type="button" className="lp-icon-btn ph-close" aria-label={`Close ${paneName(panes, paneId)}`} onClick={event => { event.stopPropagation(); closePane(); }}><CloseIcon /></button>}
+          {canClose && <button type="button" className="lp-icon-btn ph-close" aria-label={`Close ${paneDisplayTitle}`} onClick={event => { event.stopPropagation(); closePane(); }}><CloseIcon /></button>}
         </div>
       ) : (
         <PaneHeader data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
-          name={paneName(panes, paneId)} target={isActive}
+          name={paneDisplayTitle} target={isActive}
           count={shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
           scale={axes ? `X ${axes.x} · Y ${axes.y}` : null}
           onScaleClick={axes ? anchor => { setTypeAnchor(null); setSettingsAnchor(null); setAxisMenu(null); setScaleAnchor(current => current ? null : anchor); } : null}
@@ -1245,7 +1510,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
               onTileHover={target => setHoveredType(tileFromTarget(target))}
               onTileFocus={target => setFocusedType(tileFromTarget(target))}
               menu={{
-                paneName: paneName(panes, paneId),
+                paneName: paneDisplayTitle,
                 current: currentType,
                 tiles: panePickerTiles(Object.values(paneTypes)),
                 pending: pendingType ?? undefined,
@@ -1256,22 +1521,22 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
               }}
             />
           )}>
-          <PaneSettingsPopover paneId={paneId} settings={settings} sections={paneTypes[currentType].settings} paneName={paneName(panes, paneId)} current={currentType} tiles={panePickerTiles(Object.values(paneTypes))} pending={pendingType} anchor={settingsAnchor} contentRef={settingsMenuRef}
+          <PaneSettingsPopover paneId={paneId} settings={settings} sections={paneTypes[currentType].settings} paneName={paneDisplayTitle} current={currentType} tiles={panePickerTiles(Object.values(paneTypes))} pending={pendingType} anchor={settingsAnchor} contentRef={settingsMenuRef}
             onAnchorChange={anchor => { setTypeChange(null); returnToTileRef.current = null; setTypeAnchor(null); setSettingsAnchor(anchor); if (anchor) typeTriggerRef.current = anchor; else { typeTriggerRef.current?.focus({ preventScroll: true }); typeTriggerRef.current = null; } }}
             onChoose={choosePaneType} onConfirm={confirmPaneType} onCancel={cancelTypeChange}
-            table={TableRenderer ? { settings: tableView.settings, visible: tableView.visible } : null}
+            table={TableRenderer && tableView ? { settings: tableView.settings, visible: tableView.visible } : null}
             samplesDisabledReason={allEnvelopes ? ENVELOPE_SAMPLES_TITLE : undefined}
             axes={axes}
             resolvedPolarRadius={isPolar ? polarRadius((settings.polar ?? DEFAULT_POLAR_SETTINGS).radius, paneTraces) : undefined}
             onFit={isRadial && paneTraces.length > 0 ? () => setRadialFitRequest(value => value + 1) : null}
             actions={{
-              onCopyImage: imageExport && paneTraces.length > 0 ? () => imageExport.copyImage(paneId) : null,
-              onDownloadImage: imageExport && paneTraces.length > 0 ? () => imageExport.downloadImage(paneId) : null,
-              onDownloadSvg: imageExport && paneTraces.length > 0 ? () => imageExport.downloadSvg(paneId) : null,
-              onCopyLatex: imageExport && !TableRenderer && !isPolar && paneTraces.length > 0 ? () => imageExport.copyLatex(paneId) : null,
-              onExportOptions: imageExport && traceNamesInPane.length > 0 ? () => imageExport.openDialog(paneId) : null,
-              onExportData: imageExport && traceNamesInPane.length > 0 ? () => imageExport.openDialog(paneId, 'csv') : null,
-              onClose: panes.length > 1 ? closePane : null,
+              onCopyImage: hasImageExport && paneTraces.length > 0 ? () => latestRef.current.imageExport?.copyImage(paneId) : null,
+              onDownloadImage: hasImageExport && paneTraces.length > 0 ? () => latestRef.current.imageExport?.downloadImage(paneId) : null,
+              onDownloadSvg: hasImageExport && paneTraces.length > 0 ? () => latestRef.current.imageExport?.downloadSvg(paneId) : null,
+              onCopyLatex: hasImageExport && !TableRenderer && !isPolar && paneTraces.length > 0 ? () => latestRef.current.imageExport?.copyLatex(paneId) : null,
+              onExportOptions: hasImageExport && traceNamesInPane.length > 0 ? () => latestRef.current.imageExport?.openDialog(paneId) : null,
+              onExportData: hasImageExport && traceNamesInPane.length > 0 ? () => latestRef.current.imageExport?.openDialog(paneId, 'csv') : null,
+              onClose: canClose ? closePane : null,
             }} />
         </PaneHeader>
       )}
@@ -1299,11 +1564,11 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
         ) : RadialRenderer && traceNamesInPane.length > 0 ? (
           <RadialRenderer paneId={paneId} fitRequest={radialFitRequest} />
         ) : traceNamesInPane.length === 0 ? (
-          <EmptyChartPane mode={allTraces.length > 0 ? 'traces' : 'files'} paneId={paneId} compact={panes.length > 2} types={Object.values(paneTypes)} currentType={currentType} displayState={displayState} onSelectType={selectPaneType} />
+          <EmptyChartPane mode={hasAnyTraces ? 'traces' : 'files'} paneId={paneId} compact={compactEmpty} types={Object.values(paneTypes)} currentType={currentType} displayState={displayState} onSelectType={selectPaneType} />
         ) : extent === null ? (
           <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--dim)', fontSize: 'var(--font-title)' }}>No visible traces in this pane.</div>
         ) : (
-          <div data-testid={`chart-plot-${paneId}`} data-line-labels={settings.showLineLabels ? 'on' : 'off'} ref={chartAreaRef} onWheel={handleWheel} onMouseDownCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; lastPointerButtonRef.current = e.button; lastCtrlPanRef.current = e.button === 0 && e.ctrlKey; }} onDoubleClick={handleDoubleClick} onMouseMoveCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; legendDodge.onPointerMove(e.clientX, e.clientY, hoverRows.map(row => ({ x: row.placement.freq, y: row.placement.amp }))); }} onMouseDown={handleContainerMouseDown} style={{ height: '100%', background: 'var(--plot)', cursor: draggingRefLineId !== null ? 'grabbing' : hoveredRefLineId !== null ? (refLines.find(l => l.id === hoveredRefLineId)?.type === 'h' ? 'ns-resize' : 'ew-resize') : undefined }}>
+          <div data-testid={`chart-plot-${paneId}`} data-line-labels={settings.showLineLabels ? 'on' : 'off'} ref={chartAreaRef} onWheel={handleWheel} onMouseDownCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; lastPointerButtonRef.current = e.button; lastCtrlPanRef.current = e.button === 0 && e.ctrlKey; }} onDoubleClick={handleDoubleClick} onMouseMoveCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; legendDodge.onPointerMove(e.clientX, e.clientY, hoverRows.map(row => ({ x: row.placement.freq, y: row.placement.amp }))); }} onMouseDown={handleContainerMouseDown} style={{ height: '100%', background: 'var(--plot)', cursor: draggingRefLineId !== null ? 'grabbing' : hoveredPaneRefLineType !== null ? (hoveredPaneRefLineType === 'h' ? 'ns-resize' : 'ew-resize') : undefined }}>
             <div style={{ height: omitted ? 'calc(100% - 18px)' : '100%' }} onClick={event => {
               const target = event.target;
               if (!(target instanceof Element) || !target.closest('.recharts-cartesian-axis-tick-value')) return;
@@ -1326,7 +1591,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
                 </div>
               </div>
             </PopoverAt>}
-            {scaleAnchor && axes && <PopoverAt label={`${paneName(panes, paneId)} axes`} at={scaleAnchor} onClose={() => setScaleAnchor(null)} keepAnchorVisible>
+            {scaleAnchor && axes && <PopoverAt label={`${paneDisplayTitle} axes`} at={scaleAnchor} onClose={() => setScaleAnchor(null)} keepAnchorVisible>
               <div className="axis-pop" onClick={event => event.stopPropagation()}>
                 <AxisRangeControls
                   x={{ domain: axes.xDomain, scale: axes.effectiveXScale, unit: axes.xUnit, perDiv: axes.x, onSetRange: axes.onSetXRange, onFit: axes.onFitX }}
@@ -1341,7 +1606,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
             {settings.showReferenceLines && plotView && (
               <ChartReferenceEdgeTags
                 paneRefLines={paneRefLines} plotView={plotView} activePaneTrace={activePaneTrace}
-                yUnit={axisInfo.yUnit} litId={hoveredRefLineId ?? selectedRefLineId}
+                yUnit={axisInfo.yUnit} litId={litPaneRefLineId}
                 onReveal={(line, range) => {
                   if (line.type === 'v') {
                     const zoom = centerXDomain(line.value, visibleXSpan, paneDataBounds);
@@ -1363,6 +1628,7 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
         )}
       </div>
       {lineMenu && (() => {
+        const { refLines, allKnownTraces, tracePaneMap, panes } = latestRef.current;
         const line = refLines.find(item => item.id === lineMenu.lineId);
         if (!line) return null;
         const name = line.label ?? (line.type === 'v' ? 'V' : 'H');
@@ -1391,4 +1657,275 @@ export function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportVi
       })()}
     </div>
   );
-}
+});
+
+export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportView }: ChartPaneProps) {
+  const isExport = exportView !== undefined;
+  const imageExport = usePaneImageExport();
+  const aggregate = useOptionalAggregateWorkspace();
+  const ask = useAsk();
+  const toast = useOptionalToast();
+  const historyDispatch = aggregate?.historyDispatch;
+  const revision = aggregate?.state.revision;
+  const { panes, activePaneId, tracePaneMap, paneActiveTraceMap, paneXZooms, paneYZooms } = usePaneState();
+  const { markers, selectedMkrIdx, armed } = useMarkerState();
+  const markerDispatch = useMarkerDispatch();
+  const { refLines, refMode, selectedRefLineId, hoveredRefLineId } = useRefLineCoreState();
+  const refLineDispatch = useRefLineDispatch();
+  const publishPaneView = usePaneViewPublisher();
+  const { selectedTraceName, markerTrace, traceHueSlots, paneAssignmentWarning, huePalette } = useUiState();
+  const resolveColor = useTraceColors(exportView?.colorTheme, exportView?.paperTone);
+  const traceSymbol = useTraceSymbols(isExport ? 'always' : undefined);
+  const uiDispatch = useUiDispatch();
+  const paneDispatch = usePaneDispatch();
+  const { limit } = usePaneLimit();
+  const importFiles = useFileImport();
+  const { allTraces, allKnownTraces, allDisplayTraces, vis } = useTraceState();
+  const rawTableView = useTableView(paneId);
+  const { colors } = useTheme();
+
+  const rawPane = panes.find((item) => item.id === paneId) || panes[0];
+  const prevPaneRef = useRef<Pane | undefined>(undefined);
+  const pane = useMemo(() => {
+    if (!rawPane) {
+      prevPaneRef.current = undefined;
+      return undefined;
+    }
+    const prev = prevPaneRef.current;
+    if (prev && samePane(prev, rawPane)) return prev;
+    prevPaneRef.current = rawPane;
+    return rawPane;
+  }, [rawPane]);
+
+  const latestRef = useRef<ChartPaneLatest>({
+    aggregate, revision, pane, panes, tracePaneMap, allTraces, allKnownTraces, allDisplayTraces, vis,
+    activePaneId, markers, armed, refLines, refMode, hoveredRefLineId, markerTrace, selectedTraceName,
+    imageExport, toastShow: toast?.show, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
+  });
+  latestRef.current = {
+    aggregate, revision, pane, panes, tracePaneMap, allTraces, allKnownTraces, allDisplayTraces, vis,
+    activePaneId, markers, armed, refLines, refMode, hoveredRefLineId, markerTrace, selectedTraceName,
+    imageExport, toastShow: toast?.show, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
+  };
+
+  const stablePaneDispatch = useCallback<React.Dispatch<PaneAction>>(action => latestRef.current.paneDispatch(action), []);
+  const stableMarkerDispatch = useCallback<React.Dispatch<MarkerAction>>(action => latestRef.current.markerDispatch(action), []);
+  const stableRefLineDispatch = useCallback<React.Dispatch<RefLineAction>>(action => latestRef.current.refLineDispatch(action), []);
+  const stableUiDispatch = useCallback<React.Dispatch<UiAction>>(action => latestRef.current.uiDispatch(action), []);
+  const stableHistoryDispatch = useCallback<React.Dispatch<WorkspaceEngineAction>>(action => latestRef.current.historyDispatch?.(action), []);
+  const getDropHintInput = useCallback((): Omit<DropHintInput, 'drag'> => ({
+    pane: latestRef.current.pane ?? { id: paneId, title: '', renderMode: 'cartesian', typed: false, xLinkGroup: null, settings: defaultPaneSettings() },
+    panes: latestRef.current.panes,
+    traces: latestRef.current.allKnownTraces,
+    memberships: latestRef.current.tracePaneMap,
+    displays: latestRef.current.allDisplayTraces,
+  }), [paneId]);
+
+  const prevTraceNamesRef = useRef<string[]>(EMPTY_STRING_ARRAY);
+  const traceNamesInPane = useMemo(() => {
+    const next = Object.entries(tracePaneMap)
+      .filter(([_, ids]) => ids.includes(paneId))
+      .map(([name]) => name);
+    const stable = stabilizeArray(prevTraceNamesRef.current, next, (a, b) => a === b, EMPTY_STRING_ARRAY);
+    prevTraceNamesRef.current = stable;
+    return stable;
+  }, [tracePaneMap, paneId]);
+
+  const sourceTraces = usePaneTraces(traceNamesInPane);
+
+  const prevMembersRef = useRef<Trace[]>(EMPTY_TRACES);
+  const paneMembers = useMemo(() => {
+    const next = allTraces.filter(trace => traceNamesInPane.includes(trace.name));
+    const stable = stabilizeArray(prevMembersRef.current, next, (a, b) => a === b, EMPTY_TRACES);
+    prevMembersRef.current = stable;
+    return stable;
+  }, [allTraces, traceNamesInPane]);
+
+  const prevVisRef = useRef<Readonly<Record<string, boolean>>>(EMPTY_VIS);
+  const paneVis = useMemo(() => {
+    const next: Record<string, boolean> = {};
+    for (const name of traceNamesInPane) {
+      if (Object.prototype.hasOwnProperty.call(vis, name)) {
+        next[name] = vis[name] as boolean;
+      }
+    }
+    const stable = stabilizeRecord(prevVisRef.current, next);
+    prevVisRef.current = stable;
+    return stable;
+  }, [traceNamesInPane, vis]);
+
+  const prevLinkedFitRef = useRef<{ min: number; max: number } | null>(null);
+  const linkedPeersList = useMemo(() => linkedPeers(panes, paneId), [panes, paneId]);
+  const linkedFit = useMemo(() => {
+    if (linkedPeersList.length === 0) {
+      prevLinkedFitRef.current = null;
+      return null;
+    }
+    const next = fittedXBounds([paneId, ...linkedPeersList], allTraces, tracePaneMap, vis);
+    const prev = prevLinkedFitRef.current;
+    if (next === null) {
+      prevLinkedFitRef.current = null;
+      return null;
+    }
+    if (prev && prev.min === next.min && prev.max === next.max) return prev;
+    prevLinkedFitRef.current = next;
+    return next;
+  }, [linkedPeersList, paneId, allTraces, tracePaneMap, vis]);
+
+  const prevMarkersRef = useRef<readonly { marker: Marker; index: number }[]>(EMPTY_PANE_MARKERS);
+  const paneSourceMarkers = useMemo(() => {
+    const next = markers.flatMap((marker, index) => traceNamesInPane.includes(marker.trace) ? [{ marker, index }] : []);
+    const stable = stabilizeReadonlyArray(
+      prevMarkersRef.current,
+      next,
+      (a, b) => a.index === b.index && a.marker === b.marker,
+      EMPTY_PANE_MARKERS,
+    );
+    prevMarkersRef.current = stable;
+    return stable;
+  }, [markers, traceNamesInPane]);
+
+  const selectedPaneMkrIdx = paneSourceMarkers.some(item => item.index === selectedMkrIdx) ? selectedMkrIdx : -1;
+
+  const prevRefLinesRef = useRef<readonly RefLine[]>(EMPTY_REF_LINES);
+  const paneSourceRefLines = useMemo(() => {
+    const next = refLines.filter(line => line.paneIds.includes(paneId));
+    const stable = stabilizeReadonlyArray(prevRefLinesRef.current, next, (a, b) => a === b, EMPTY_REF_LINES);
+    prevRefLinesRef.current = stable;
+    return stable;
+  }, [refLines, paneId]);
+
+  const rawLitRefLineId = hoveredRefLineId ?? selectedRefLineId;
+  const litPaneRefLineId = rawLitRefLineId !== null && paneSourceRefLines.some(line => line.id === rawLitRefLineId) ? rawLitRefLineId : null;
+  const selectedPaneRefLineId = selectedRefLineId !== null && paneSourceRefLines.some(line => line.id === selectedRefLineId) ? selectedRefLineId : null;
+  const hoveredPaneRefLineType = hoveredRefLineId !== null ? (paneSourceRefLines.find(line => line.id === hoveredRefLineId)?.type ?? null) : null;
+
+  const allColorAssignments = useMemo(
+    () => allocateTraceColors(allKnownTraces, new Map(Object.entries(traceHueSlots))),
+    [allKnownTraces, traceHueSlots],
+  );
+  const prevAssignmentsRef = useRef<ReadonlyMap<string, TraceColorAssignment>>(EMPTY_ASSIGNMENTS);
+  const paneColorAssignments = useMemo(() => {
+    const next = new Map<string, TraceColorAssignment>();
+    for (const trace of paneMembers) {
+      const assignment = allColorAssignments.get(trace.id);
+      if (assignment) next.set(trace.id, assignment);
+    }
+    const stable = stabilizeMap(prevAssignmentsRef.current, next, EMPTY_ASSIGNMENTS, sameColorAssignment);
+    prevAssignmentsRef.current = stable;
+    return stable;
+  }, [paneMembers, allColorAssignments]);
+
+  const prevColorMapRef = useRef<ReadonlyMap<string, string>>(EMPTY_COLOR_MAP);
+  const paneColorMap = useMemo(() => {
+    const next = new Map<string, string>();
+    for (const trace of paneMembers) {
+      next.set(trace.name, resolveColor(trace));
+    }
+    for (const { marker } of paneSourceMarkers) {
+      if (marker.trace && !next.has(marker.trace)) {
+        const trace = allTraces.find(item => item.name === marker.trace);
+        next.set(marker.trace, trace ? resolveColor(trace) : 'var(--accent)');
+      }
+    }
+    const stable = stabilizeMap(prevColorMapRef.current, next, EMPTY_COLOR_MAP);
+    prevColorMapRef.current = stable;
+    return stable;
+  }, [paneMembers, paneSourceMarkers, allTraces, resolveColor]);
+
+  const prevSymbolMapRef = useRef<ReadonlyMap<string, SymbolKind | null>>(EMPTY_SYMBOL_MAP);
+  const paneSymbolMap = useMemo(() => {
+    const next = new Map<string, SymbolKind | null>();
+    for (const trace of paneMembers) {
+      next.set(trace.id, traceSymbol(trace.id));
+    }
+    const stable = stabilizeMap(prevSymbolMapRef.current, next, EMPTY_SYMBOL_MAP);
+    prevSymbolMapRef.current = stable;
+    return stable;
+  }, [paneMembers, traceSymbol]);
+
+  const prevTableRef = useRef<TableView | null>(null);
+  const tableView = useMemo<TableView | null>(() => {
+    if (pane?.renderMode !== 'table') {
+      prevTableRef.current = null;
+      return null;
+    }
+    const prev = prevTableRef.current;
+    if (
+      prev
+      && prev.xGroup === rawTableView.xGroup
+      && prev.settings.range === rawTableView.settings.range
+      && sameTableVisible(prev.visible, rawTableView.visible)
+      && prev.traces.length === rawTableView.traces.length
+      && prev.traces.every((t, i) => t === rawTableView.traces[i])
+    ) {
+      return prev;
+    }
+    prevTableRef.current = rawTableView;
+    return rawTableView;
+  }, [pane?.renderMode, rawTableView]);
+
+  if (!pane) return null;
+
+  const paneDisplayTitle = paneName(panes, paneId);
+  const canClose = panes.length > 1;
+  const compactEmpty = panes.length > 2;
+  const isActive = activePaneId === paneId;
+  const hasAggregate = aggregate !== null;
+  const hasImageExport = imageExport !== null;
+  const currentXZoom = paneXZooms[paneId] || null;
+  const currentYZoom = paneYZooms[paneId] ?? null;
+  const activeTraceName = paneActiveTraceMap[paneId] ?? null;
+  const hasAnyTraces = allTraces.length > 0;
+  const selectedPaneTraceName = selectedTraceName && traceNamesInPane.includes(selectedTraceName) ? selectedTraceName : null;
+  const paneDropWarning = !isExport && paneAssignmentWarning?.source === 'drop' && paneAssignmentWarning.paneId === paneId ? paneAssignmentWarning.message : null;
+
+  return (
+    <ChartPaneInner
+      paneId={paneId}
+      pane={pane}
+      hideXTicksProp={hideXTicksProp}
+      exportView={exportView}
+      paneDisplayTitle={paneDisplayTitle}
+      canClose={canClose}
+      compactEmpty={compactEmpty}
+      isActive={isActive}
+      hasAggregate={hasAggregate}
+      hasImageExport={hasImageExport}
+      limit={limit}
+      currentXZoom={currentXZoom}
+      currentYZoom={currentYZoom}
+      activeTraceName={activeTraceName}
+      traceNamesInPane={traceNamesInPane}
+      sourceTraces={sourceTraces}
+      paneMembers={paneMembers}
+      paneVis={paneVis}
+      hasAnyTraces={hasAnyTraces}
+      linkedFit={linkedFit}
+      paneSourceMarkers={paneSourceMarkers}
+      selectedPaneMkrIdx={selectedPaneMkrIdx}
+      paneSourceRefLines={paneSourceRefLines}
+      litPaneRefLineId={litPaneRefLineId}
+      selectedPaneRefLineId={selectedPaneRefLineId}
+      hoveredPaneRefLineType={hoveredPaneRefLineType}
+      selectedPaneTraceName={selectedPaneTraceName}
+      paneDropWarning={paneDropWarning}
+      huePalette={huePalette}
+      paneColorMap={paneColorMap}
+      paneSymbolMap={paneSymbolMap}
+      paneColorAssignments={paneColorAssignments}
+      tableView={tableView}
+      colors={colors}
+      ask={ask}
+      importFiles={importFiles}
+      publishPaneView={publishPaneView}
+      paneDispatch={stablePaneDispatch}
+      markerDispatch={stableMarkerDispatch}
+      refLineDispatch={stableRefLineDispatch}
+      uiDispatch={stableUiDispatch}
+      historyDispatch={stableHistoryDispatch}
+      getDropHintInput={getDropHintInput}
+      latestRef={latestRef}
+    />
+  );
+});

@@ -1,3 +1,4 @@
+import { useMemo, useRef } from 'react';
 import { useFileDispatch, useFileState } from '../../stores/file-store';
 import { usePaneState } from '../../stores/pane-store';
 import { showPaneWarningBanner, useUiDispatch, useUiState } from '../../stores/ui-store';
@@ -16,6 +17,16 @@ export function ChartWorkspace() {
   const fileDispatch = useFileDispatch();
   const imageExport = usePaneImageExport();
   const exportNotice = imageExport?.notice ?? null;
+  const prevPaneIdsRef = useRef<string[]>([]);
+  const paneIds = useMemo(() => {
+    const next = panes.map(pane => pane.id);
+    const prev = prevPaneIdsRef.current;
+    if (prev.length === next.length && prev.every((id, index) => id === next[index])) {
+      return prev;
+    }
+    prevPaneIdsRef.current = next;
+    return next;
+  }, [panes]);
 
   return (
     <div style={{
@@ -34,7 +45,7 @@ export function ChartWorkspace() {
           onDismiss={() => fileDispatch({ type: 'DISMISS_IMPORT_ERROR', payload: { id: error.id } })}
         />
       ))}
-      {paneAssignmentWarning && showPaneWarningBanner(paneAssignmentWarning, panes.map(pane => pane.id)) && (
+      {paneAssignmentWarning && showPaneWarningBanner(paneAssignmentWarning, paneIds) && (
         <Notice
           message={paneAssignmentWarning.message}
           onDismiss={() => uiDispatch({ type: 'SET', payload: { key: 'paneAssignmentWarning', value: null } })}
@@ -48,7 +59,7 @@ export function ChartWorkspace() {
           onDismiss={imageExport.dismissNotice}
         />
       )}
-      <PaneLayoutGrid paneIds={panes.map(pane => pane.id)} />
+      <PaneLayoutGrid paneIds={paneIds} />
     </div>
   );
 }

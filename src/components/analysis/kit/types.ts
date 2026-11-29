@@ -51,6 +51,7 @@ export interface AnalysisCardProps {
   /** Shown in the header when collapsed, e.g. "86.2 MHz". */
   summary?: string;
   selected?: boolean;
+  stale?: boolean;
   menuOpen?: boolean;
   onToggle?: () => void;
   onMenu?: (anchor: HTMLElement) => void;

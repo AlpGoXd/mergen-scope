@@ -38,8 +38,21 @@ export const defaultRefLineState: RefLineState = {
   paneViews: {},
 };
 
+export type RefLineCoreState = Omit<RefLineState, 'paneViews'>;
+
 export const RefLineStateContext = createContext<RefLineState | null>(null);
+export const RefLineCoreContext = createContext<RefLineCoreState | null>(null);
 export const RefLineDispatchContext = createContext<React.Dispatch<RefLineAction> | null>(null);
+
+export function RefLineCoreAdapter({ state, children }: { state: RefLineState; children: React.ReactNode }) {
+  const core = React.useMemo<RefLineCoreState>(() => ({
+    refLines: state.refLines,
+    refMode: state.refMode,
+    selectedRefLineId: state.selectedRefLineId,
+    hoveredRefLineId: state.hoveredRefLineId,
+  }), [state.refLines, state.refMode, state.selectedRefLineId, state.hoveredRefLineId]);
+  return <RefLineCoreContext.Provider value={core}>{children}</RefLineCoreContext.Provider>;
+}
 
 export function refLineReducer(state: RefLineState, action: RefLineAction): RefLineState {
   switch (action.type) {
@@ -119,7 +132,9 @@ export function RefLineStoreProvider({ children }: { children: React.ReactNode }
   return (
     <RefLineDispatchContext.Provider value={dispatch}>
       <RefLineStateContext.Provider value={state}>
-        {children}
+        <RefLineCoreAdapter state={state}>
+          {children}
+        </RefLineCoreAdapter>
       </RefLineStateContext.Provider>
     </RefLineDispatchContext.Provider>
   );
@@ -133,6 +148,16 @@ export function useRefLineState(): RefLineState {
   return context;
 }
 
+export function useRefLineCoreState(): RefLineCoreState {
+  const core = useContext(RefLineCoreContext);
+  if (core) return core;
+  const fallback = useContext(RefLineStateContext);
+  if (!fallback) {
+    throw new Error('useRefLineCoreState must be used within a RefLineStoreProvider');
+  }
+  return fallback;
+}
+
 export function useRefLineDispatch(): React.Dispatch<RefLineAction> {
   const context = useContext(RefLineDispatchContext);
   if (!context) {
@@ -143,10 +168,10 @@ export function useRefLineDispatch(): React.Dispatch<RefLineAction> {
 
 /** Scope chart rendering and hit testing to placed lines. */
 export function VisibleRefLinesProvider({ children }: { children: React.ReactNode }) {
-  const state = useRefLineState();
-  const value = React.useMemo(() => {
-    const refLines = state.refLines.filter(line => line.paneIds.length > 0);
-    return { ...state, refLines };
-  }, [state]);
-  return <RefLineStateContext.Provider value={value}>{children}</RefLineStateContext.Provider>;
+  const core = useRefLineCoreState();
+  const value = React.useMemo<RefLineCoreState>(() => {
+    const refLines = core.refLines.filter(line => line.paneIds.length > 0);
+    return { ...core, refLines };
+  }, [core]);
+  return <RefLineCoreContext.Provider value={value}>{children}</RefLineCoreContext.Provider>;
 }
