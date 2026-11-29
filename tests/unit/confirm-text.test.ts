@@ -30,7 +30,9 @@ describe('confirmation wording', () => {
     expect(text.title).toBe('Close Pane 2?');
     expect(text.message).toBe('Nothing is deleted. 1 trace will not be in a pane until you place it again; its 3 markers stay hidden until then.');
     expect(text.details).toEqual(['S21 -> not in a pane']);
-    expect(closePaneText('Pane 4', [], 2, 0, true).title).toBe('Remove the last pane (Pane 4)?');
+    expect(closePaneText('', [], 0, 0, { size: '2 × 2', unplacedLines: 0 })).toMatchObject({
+      title: 'Resize grid to 2 × 2?', message: 'Nothing is deleted.', confirmLabel: 'Resize grid',
+    });
     expect(closePaneText('Pane 4', [], 0, 0).message).toBe('Nothing is deleted. Some lines will not be in a pane until you place them again.');
   });
 });

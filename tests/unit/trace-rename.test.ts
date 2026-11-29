@@ -6,7 +6,7 @@ import { migrateWorkspaceV5 } from '../../src/domain/workspace-migrate-v5';
 it('renames a display trace as one undoable history change', () => {
   const text = 'time,a\n0,1\n1,2';
   const cfg = { delimiter: ',', skipRows: 1, xCol: 0, yCols: [1], xMult: 1, yMult: 1, domain: 'time' as const, confidence: 1, headers: ['time', 'a'] };
-  let engine = workspaceEngineReducer(initialWorkspaceEngine(), { type: 'change', command: { slice: 'open-data', inputs: [{ id: 'f', name: 'a.csv', text, parsed: parseTabularFile(text, 'a.csv', cfg) }], limit: 4 } });
+  let engine = workspaceEngineReducer(initialWorkspaceEngine(), { type: 'change', command: { slice: 'open-data', inputs: [{ id: 'f', name: 'a.csv', text, parsed: parseTabularFile(text, 'a.csv', cfg) }], maxGrid: 4 } });
   const display = engine.present.files.files[0]?.displayTraces?.[0];
   if (!display) throw new Error('missing display');
   const original = traceView(engine.present.files, engine.present.traces).allKnownTraces[0]?.dn;
@@ -26,7 +26,7 @@ it('renames a display trace as one undoable history change', () => {
 it('preserves a manual output name through settings and resumes automatic naming after reset', () => {
   const text = 'time,a,b\n0,1,2\n1,2,3';
   const cfg = { delimiter: ',', skipRows: 1, xCol: 0, yCols: [1, 2], xMult: 1, yMult: 1, domain: 'time' as const, confidence: 1, headers: ['time', 'a', 'b'] };
-  let engine = workspaceEngineReducer(initialWorkspaceEngine(), { type: 'change', command: { slice: 'open-data', inputs: [{ id: 'f', name: 'a.csv', text, parsed: parseTabularFile(text, 'a.csv', cfg) }], limit: 4 } });
+  let engine = workspaceEngineReducer(initialWorkspaceEngine(), { type: 'change', command: { slice: 'open-data', inputs: [{ id: 'f', name: 'a.csv', text, parsed: parseTabularFile(text, 'a.csv', cfg) }], maxGrid: 4 } });
   const sources = traceView(engine.present.files, engine.present.traces).allKnownTraces;
   const first = sources[0], second = sources[1];
   if (!first || !second) throw new Error('missing sources');

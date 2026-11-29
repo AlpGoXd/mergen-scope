@@ -406,7 +406,7 @@ describe('wavebin parser (Keysight AG & Rigol RG .bin)', () => {
     // Workspace v5 save & reload round-trip.
     const engine = workspaceEngineReducer(initialWorkspaceEngine(), {
       type: 'change',
-      command: { slice: 'open-data', inputs: [firstRead.input], limit: 4 },
+      command: { slice: 'open-data', inputs: [firstRead.input], maxGrid: 4 },
     });
     expect(engine.present.files.files).toHaveLength(1);
     expect(engine.present.files.wizardQueue).toHaveLength(0);

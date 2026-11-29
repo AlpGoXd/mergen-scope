@@ -1,7 +1,17 @@
 import type { GridRect, PaneGrid } from '../types/pane-grid';
-import { equalSizes, flattenLayoutSizes, moveDivider } from './pane-layout';
-import type { PresetId } from './pane-layout';
+export type PresetId = 'rows' | 'columns' | 'grid' | 'one-side';
+export type MaxGrid = 4 | 6 | 8;
 
+export const gridLimitForCount = (count: number | undefined): MaxGrid => count === 64 ? 8 : count === 36 ? 6 : 4;
+export const maxPanes = (maxGrid: MaxGrid): number => maxGrid ** 2;
+export const gridLimitMessage = (maxGrid: MaxGrid): string => `The grid is at its ${maxGrid} × ${maxGrid} maximum`;
+export const gridAboveLimit = (grid: PaneGrid, maxGrid: MaxGrid): boolean => grid.cols > maxGrid || grid.rows > maxGrid;
+export const gridGrowthBlocked = (grid: PaneGrid, cols: number, rows: number, maxGrid: MaxGrid): boolean =>
+  (cols > grid.cols || rows > grid.rows) && (cols > maxGrid || rows > maxGrid);
+
+export const PANE_GAP = 8;
+export const MIN_PANE_WIDTH = 160;
+export const MIN_PANE_HEIGHT = 120;
 export const MAX_GRID_TRACKS = 8;
 export const MAX_GRID_PANES = MAX_GRID_TRACKS ** 2;
 
@@ -232,14 +242,32 @@ export function evenPair(grid: PaneGrid, axis: GridAxis, boundary: number): Pane
   return withTracks(grid, axis, next);
 }
 
-export function moveBoundary(grid: PaneGrid, axis: GridAxis, boundary: number, deltaPx: number, trackPx: number, minPx: number): PaneGrid {
-  if (!Number.isInteger(boundary) || !Number.isFinite(trackPx) || !Number.isFinite(minPx)) return grid;
-  const kind = axis === 'column' ? 'columns' : 'rows';
-  const tracks = [...weightsOn(grid, axis)];
-  const moved = moveDivider({ kind, tracks }, `${kind}:${boundary + 1}`, deltaPx, trackPx, minPx);
-  // An absent minimum can put a divider exactly at an edge. Grid weights must stay positive.
-  if (moved.kind !== kind || moved.tracks === tracks || !moved.tracks.every(positive)) return grid;
-  return withTracks(grid, axis, moved.tracks);
+export function moveBoundary(grid: PaneGrid, axis: GridAxis, boundary: number, deltaPx: number, trackPx: number, minPx: number | readonly [number, number]): PaneGrid {
+  if (!Number.isInteger(boundary) || !Number.isFinite(trackPx)) return grid;
+  const tracks = weightsOn(grid, axis);
+  const first = tracks[boundary];
+  const second = tracks[boundary + 1];
+  if (first === undefined || second === undefined || trackPx <= 0 || !Number.isFinite(deltaPx) || deltaPx === 0) return grid;
+  const total = first + second;
+  const minima = typeof minPx === 'number' ? [minPx, minPx] as const : minPx;
+  if (!minima.every(Number.isFinite)) return grid;
+  const left = Math.max(0, minima[0] / trackPx);
+  const right = Math.max(0, minima[1] / trackPx);
+  const scale = left + right > total ? total / (left + right) : 1;
+  const next = Math.max(left * scale, Math.min(total - right * scale, first + deltaPx / trackPx));
+  if (next <= 0 || next >= total || next === first) return grid;
+  const weights = [...tracks];
+  weights[boundary] = next;
+  weights[boundary + 1] = total - next;
+  return withTracks(grid, axis, weights);
+}
+
+export function boundaryPercentages(grid: PaneGrid, axis: GridAxis, boundary: number): readonly [number, number] | undefined {
+  const weights = weightsOn(grid, axis);
+  const first = weights[boundary], second = weights[boundary + 1];
+  if (first === undefined || second === undefined) return undefined;
+  const percent = Math.round(100 * first / (first + second));
+  return [percent, 100 - percent];
 }
 
 function absorbOnSide(grid: PaneGrid, panes: readonly GridRect[], closing: GridRect, axis: GridAxis, direction: -1 | 1): PaneChange | undefined {
@@ -321,6 +349,7 @@ export function fromLegacyPreset(preset: PresetId, count: number, sizes: Readonl
 }
 
 export function toLegacyPreset(grid: PaneGrid): { preset: PresetId; sizes: Record<string, number> } {
+  const keyed = (prefix: string, weights: readonly number[]) => Object.fromEntries(weights.map((weight, i) => [prefix + i, weight]));
   if (grid.cols === 1 || grid.rows === 1) {
     const axis = grid.cols === 1 ? 'row' : 'column';
     const preset = axis === 'row' ? 'rows' : 'columns';
@@ -330,17 +359,17 @@ export function toLegacyPreset(grid: PaneGrid): { preset: PresetId; sizes: Recor
       const [start, end] = span(rect, axis);
       return weights.slice(start, end + 1).reduce((sum, weight) => sum + weight, 0);
     });
-    return { preset, sizes: flattenLayoutSizes({ kind: preset, tracks }) };
+    return { preset, sizes: keyed(preset + ':', tracks) };
   }
   if (grid.cols === 2 && grid.rows === 2 && grid.merges.length === 0) return {
-    preset: 'grid', sizes: flattenLayoutSizes({ kind: 'grid', cols: [...grid.colWeights], rows: [...grid.rowWeights] }),
+    preset: 'grid', sizes: { ...keyed('grid:c', grid.colWeights), ...keyed('grid:r', grid.rowWeights) },
   };
   const merge = grid.merges[0];
   if (grid.cols === 2 && (grid.rows === 2 || grid.rows === 3) && grid.merges.length === 1
     && merge?.c0 === 0 && merge.c1 === 0 && merge.r0 === 0 && merge.r1 === grid.rows - 1) return {
-    preset: 'one-side', sizes: flattenLayoutSizes({ kind: 'one-side', main: grid.colWeights[0] ?? 0.5, stack: [...grid.rowWeights] }),
+    preset: 'one-side', sizes: { 'side:main': grid.colWeights[0] ?? 0.5, ...keyed('side:s', grid.rowWeights) },
   };
-  return { preset: 'rows', sizes: flattenLayoutSizes(equalSizes('rows', paneCount(grid))) };
+  return { preset: 'rows', sizes: keyed('rows:', equal(paneCount(grid))) };
 }
 
 export function gapSegments(grid: PaneGrid): GapSegment[] {
@@ -375,5 +404,42 @@ export function xTickHidden(grid: PaneGrid, panes: readonly { xUnit: string | nu
     const below = rects.findIndex(candidate => candidate.r0 === rect.r1 + 1 && candidate.c0 === rect.c0 && candidate.c1 === rect.c1);
     const neighbour = panes[below];
     return neighbour?.xLinkGroup === pane.xLinkGroup && neighbour.xUnit === pane.xUnit;
+  });
+}
+
+/** Reserve enough track space for each pane, including those spanning a gap. */
+export function gridTrackMinimums(grid: PaneGrid, axis: GridAxis): number[] {
+  const minimum = axis === 'column' ? MIN_PANE_WIDTH : MIN_PANE_HEIGHT;
+  const tracks = Array.from({ length: trackCount(grid, axis) }, () => 0);
+  const spans = paneRects(grid).map(rect => span(rect, axis)).sort(([a, b], [c, d]) => b - a - (d - c));
+  for (const [start, end] of spans) {
+    const current = tracks.slice(start, end + 1).reduce((sum, size) => sum + size, (end - start) * PANE_GAP);
+    const extra = (minimum - current) / (end - start + 1);
+    if (extra <= 0) continue;
+    for (let i = start; i <= end; i++) tracks[i] = (tracks[i] ?? 0) + extra;
+  }
+  return tracks;
+}
+
+export function minimumTrackExtent(minima: readonly number[]): number {
+  return minima.reduce((sum, size) => sum + size, (minima.length - 1) * PANE_GAP);
+}
+
+/** Match CSS minmax(minimum, weight fr) after tracks hit their minimums. */
+export function fittedTrackWeights(weights: readonly number[], minima: readonly number[], pixels: number): readonly number[] {
+  if (pixels <= 0) return weights;
+  let freeSpace = pixels;
+  let freeWeight = 1;
+  const fixed = new Map<number, number>();
+  for (const item of weights.map((weight, index) => ({ weight, index, min: minima[index] ?? 0 }))
+    .sort((a, b) => b.min / b.weight - a.min / a.weight)) {
+    if (item.weight * freeSpace >= item.min * freeWeight) break;
+    fixed.set(item.index, item.min);
+    freeSpace -= item.min;
+    freeWeight -= item.weight;
+  }
+  return weights.map((weight, index) => {
+    const size = fixed.get(index) ?? (freeWeight > 0 ? weight * freeSpace / freeWeight : 0);
+    return Math.max(Number.EPSILON, size / pixels);
   });
 }

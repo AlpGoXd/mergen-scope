@@ -52,7 +52,7 @@ describe('mounted opening controller', () => {
 
   it('uses the latest active pane and preserves an intervening undo after a delayed read', async () => {
     const {result}=renderHook(harness,{wrapper});
-    act(() => result.current.pane({type:'SET_PANE_COUNT',payload:2}));
+    act(() => result.current.workspace.dispatch({ slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } }));
     const pending=delayedFile('new.csv'); let opening!:Promise<void>;
     act(() => { opening=result.current.open([pending.file]); });
     act(() => result.current.pane({type:'SET_ACTIVE_PANE',payload:'pane-2'}));
@@ -64,19 +64,21 @@ describe('mounted opening controller', () => {
     expect(result.current.panes.tracePaneMap[trace!.name]).toEqual(['pane-1']);
   });
 
-  it('uses the current pane limit after a delayed read', async () => {
+  it('uses the current grid limit after a delayed read', async () => {
     const {result}=renderHook(harness,{wrapper});
     const hz=makeTestTrace({id:'hz',name:'hz',units:{x:'Hz',y:'dB'}});
     act(() => result.current.file({type:'ADD_PARSED_FILE',payload:{id:'existing',fileName:'existing.dat',text:'original',parsed:{format:'rs-dat',meta:{},traces:[hz]}}}));
-    act(() => result.current.pane({type:'SET_PANE_COUNT',payload:4}));
+    act(() => result.current.workspace.dispatch({ slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 4, rows: 4, maxGrid: 4 } }));
     for (const pane of result.current.panes.panes) act(() => result.current.pane({type:'ADD_MEMBERSHIP',payload:{trace:hz,targetPaneId:pane.id,allTraces:[hz]}}));
     const pending=delayedFile('new.csv'); let opening!:Promise<void>;
     act(() => { opening=result.current.open([pending.file]); });
-    act(() => result.current.limit.setExperimental(true));
+    act(() => result.current.limit.setMaxGrid(6));
     await act(async () => {pending.resolve(csv); await opening;}); acceptWizards(result);
-    expect(result.current.panes.panes).toHaveLength(5);
-    const trace=result.current.traces.allKnownTraces.find(t=>t.name!==hz.name); expect(trace).toBeDefined();
-    expect(result.current.panes.tracePaneMap[trace!.name]).toEqual([result.current.panes.panes[4]!.id]);
+    expect(result.current.panes.panes).toHaveLength(17);
+    const trace = result.current.traces.allKnownTraces.find(t => t.name !== hz.name);
+    const pane = result.current.panes.panes[16];
+    if (!trace || !pane) throw new Error('Import did not create a trace pane');
+    expect(result.current.panes.tracePaneMap[trace.name]).toEqual([pane.id]);
   });
 
   it('undoes the complete open after App effects settle', async () => {
@@ -97,7 +99,7 @@ describe('mounted opening controller', () => {
     await act(async()=>{first.resolve(csv); await opening;}); acceptWizards(result);
     const trace=result.current.traces.allKnownTraces[0]; const file=result.current.files.files[0];
     expect(trace).toBeDefined(); expect(file).toBeDefined();
-    act(()=>result.current.pane({type:'SET_PANE_COUNT',payload:2}));
+    act(()=>result.current.workspace.dispatch({ slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } }));
     act(()=>result.current.pane({type:'ADD_MEMBERSHIP',payload:{trace:trace!,targetPaneId:'pane-2',allTraces:[trace!]}}));
     act(()=>result.current.marker({type:'PLACE_MARKER',payload:{trace:trace!,targetFreq:0}}));
     act(()=>result.current.setUi({type:'SET',payload:{key:'traceColors',value:{[trace!.name]:'#123456'}}}));
@@ -142,7 +144,7 @@ describe('mounted opening controller', () => {
     const {result}=renderHook(harness,{wrapper:appWrapper});
     const empty=snapshotFromWorkspace(initialWorkspaceEngine().present); if(!empty) throw Error('snapshot');
     const wizard={format:'needs-import-wizard',meta:{},traces:[],previewLines:['x,y','0,1','1,2']};
-    act(()=>result.current.workspace.historyDispatch({type:'change',command:{slice:'open-data',workspace:{snapshot:empty,legacy:false,choice:'replace'},inputs:[{id:'pending',name:'pending.csv',text:'x,y\n0,1\n1,2',parsed:wizard}],limit:4}}));
+    act(()=>result.current.workspace.historyDispatch({type:'change',command:{slice:'open-data',workspace:{snapshot:empty,legacy:false,choice:'replace'},inputs:[{id:'pending',name:'pending.csv',text:'x,y\n0,1\n1,2',parsed:wizard}],maxGrid:4}}));
     const trace=makeTestTrace({id:'intervening',name:'intervening'});
     act(()=>result.current.file({type:'ADD_PARSED_FILE',payload:{id:'intervening-file',fileName:'intervening.dat',text:'other',parsed:{format:'rs-dat',meta:{},traces:[trace]}}}));
     fireEvent.click(screen.getByRole('button',{name:'Add 1 trace'}));

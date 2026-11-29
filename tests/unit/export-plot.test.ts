@@ -1,3 +1,5 @@
+import { latexPaneLayout } from '../../src/domain/export-latex';
+import { DEFAULT_LATEX_OPTIONS } from '../../src/domain/export-document';
 import { describe, expect, it } from 'vitest';
 import { autoExportAxes, engineeringExportAxis, exportAxisTitle, exportGroupLayout, exportTick, exportTraceName, groupExportLegends, placeExportLabels } from '../../src/domain/export-plot';
 import type { Trace } from '../../src/types/trace';
@@ -50,9 +52,27 @@ it('stacks coincident marker labels and reports ones that cannot fit', () => {
   expect(positions[3]).toBeNull();
 });
 
-it('maps each workspace layout to its groupplots arrangement', () => {
-  expect(exportGroupLayout('rows', 4)).toEqual({ columns: 1, rows: 4, separateMain: false });
-  expect(exportGroupLayout('columns', 3)).toEqual({ columns: 3, rows: 1, separateMain: false });
-  expect(exportGroupLayout('grid', 4)).toEqual({ columns: 2, rows: 2, separateMain: false });
-  expect(exportGroupLayout('one-side', 4)).toEqual({ columns: 1, rows: 3, separateMain: true });
+it('honours merges, weights and gaps when laying out exported panes', () => {
+  const grid = { cols: 2, rows: 2, colWeights: [0.25, 0.75], rowWeights: [0.5, 0.5], merges: [{ c0: 0, c1: 0, r0: 0, r1: 1 }] };
+  expect(exportGroupLayout(grid)).toEqual({ columns: 2, rows: 2, boxes: [
+    { x: 0, y: 0, width: 0.25, height: 1 },
+    { x: 0.25, y: 0, width: 0.75, height: 0.5 },
+    { x: 0.25, y: 0.5, width: 0.75, height: 0.5 },
+  ] });
+  expect(exportGroupLayout(grid, [1, 2], [0.25, 0.25])).toEqual({ columns: 1, rows: 2, boxes: [
+    { x: 0, y: 0, width: 1, height: 0.375 },
+    { x: 0, y: 0.625, width: 1, height: 0.375 },
+  ] });
+});
+
+it('positions LaTeX axes by weighted grid rectangles, leaving skipped pane positions intact', () => {
+  const grid = {
+    cols: 2, rows: 2, colWeights: [0.4, 0.6], rowWeights: [0.5, 0.5],
+    merges: [{ c0: 0, c1: 0, r0: 0, r1: 1 }],
+  };
+  const axis = { source: '', files: [], axis: { colors: [], options: ['width=1mm, height=1mm,'], body: [] } };
+  const output = latexPaneLayout([axis, null, axis], { ...DEFAULT_LATEX_OPTIONS, width: 'fixed', widthMm: 100 }, '', grid, undefined, 0.6);
+  expect(output.source).toContain('at={(0mm,-0mm)},width=38.6mm,height=60mm,');
+  expect(output.source).toContain('at={(42.1mm,-31.35mm)},width=57.9mm,height=28.65mm,');
+  expect(output.source).not.toContain('width=1mm');
 });

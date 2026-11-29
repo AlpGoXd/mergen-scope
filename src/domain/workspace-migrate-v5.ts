@@ -2,7 +2,6 @@
 import { adaptDisplayTraceToLegacyTrace, adaptDisplayTracesToLegacyTraces } from './display-trace-adapter';
 import { autoLinkByUnit, paneXUnits } from './x-link';
 import { fromLegacyPreset, MAX_GRID_PANES, normaliseGrid, paneCount } from './pane-grid';
-import { fallbackPreset } from './pane-layout';
 import type { PaneGrid } from '../types/pane-grid';
 import type { RawFileRecord } from '../types/file';
 import { migrateWorkspaceSnapshot } from './workspace-migrate-v4';
@@ -628,6 +627,7 @@ function validCurrent(body: Record<string, unknown>): boolean {
         || !pane.id
         || paneIds.has(pane.id)
         || typeof pane.title !== 'string'
+        || (pane.customTitle !== undefined && typeof pane.customTitle !== 'boolean')
         || !['cartesian','smith','smith-inverted','table','polar'].includes(String(pane.renderMode))
         || !(pane.xLinkGroup === null || typeof pane.xLinkGroup === 'string')
         || !object(pane.settings)
@@ -889,6 +889,12 @@ export function linkLegacyPanes(snapshot: WorkspaceSnapshotV5): WorkspaceSnapsho
 }
 
 /** Keep saved geometry only when every merge is valid and there is one pane per saved ID. */
+function legacyPresetForCount(preset: WorkspaceSnapshotV5['layout']['preset'], count: number): WorkspaceSnapshotV5['layout']['preset'] {
+  if (preset === 'grid' && count !== 4) return 'rows';
+  if (preset === 'one-side' && count !== 3 && count !== 4) return 'rows';
+  return preset;
+}
+
 export function workspaceLayoutGrid(layout: WorkspaceSnapshotV5['layout'], count: number): PaneGrid {
   const fallback = fromLegacyPreset(layout.preset, count, layout.sizes);
   const normalised = normaliseGrid(layout.grid, fallback);
@@ -939,7 +945,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
     const layout = !object(rawLayout.sizes) || sizeEntries.length === 0 || legacySizes
       ? {
         ...rawLayout,
-        preset: legacySizes ? 'rows' : fallbackPreset(preset, oldPaneIds.size, MAX_GRID_PANES),
+        preset: legacySizes ? 'rows' : legacyPresetForCount(preset, oldPaneIds.size),
         paneOrder: Array.isArray(rawLayout.paneOrder)
           ? rawLayout.paneOrder
           : Array.isArray(body.panes) ? body.panes.flatMap(pane => object(pane) && typeof pane.id === 'string' ? [pane.id] : []) : [],
@@ -1099,6 +1105,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       const bounded = (key: keyof typeof defaults, min: number, max: number): number => finite(s[key]) && Number(s[key]) >= min && Number(s[key]) <= max ? Number(s[key]) : defaults[key] as number;
       return {
         id: String(p.id), title: typeof p.title === 'string' ? p.title : '',
+        ...(p.customTitle === true ? { customTitle: true } : {}),
         renderMode: p.renderMode === 'smith-inverted' ? 'smith' : p.renderMode === 'smith' || p.renderMode === 'table' || p.renderMode === 'polar' ? p.renderMode : 'cartesian',
         typed: typeof p.typed === 'boolean' ? p.typed : p.renderMode === 'smith' || p.renderMode === 'smith-inverted' || p.renderMode === 'table' || p.renderMode === 'polar',
         xLinkGroup: typeof p.xLinkGroup === 'string' ? p.xLinkGroup : null,

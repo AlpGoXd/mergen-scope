@@ -1,3 +1,4 @@
+import { initialWorkspaceState, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import { describe, expect, it } from 'vitest';
 import { autoLinkByUnit, canLinkX, fittedXBounds, linkMenuRows, linkXPanes, linkedPeers, normalizeXLinks, paneXUnits, unlinkXPane } from '../../src/domain/x-link';
 import type { LinkPane } from '../../src/domain/x-link';
@@ -14,7 +15,7 @@ const five = [pane('p1'), pane('p2'), pane('p3'), pane('p4'), pane('p5')];
 describe('X link groups', () => {
   it('panes start unlinked', () => {
     expect(defaultPaneState.panes.every(item => !item.xLinkGroup)).toBe(true);
-    const two = paneReducer(defaultPaneState, { type: 'SET_PANE_COUNT', payload: 2 });
+    const two = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } }).panes;
     expect(two.panes.map(item => item.xLinkGroup ?? null)).toEqual([null, null]);
   });
 
@@ -125,8 +126,9 @@ describe('X link groups', () => {
 });
 
 describe('linked zoom in the pane store', () => {
+  const workspace = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 3, maxGrid: 4 } });
   const state = (): PaneState => {
-    const base = paneReducer(defaultPaneState, { type: 'SET_PANE_COUNT', payload: 3 });
+    const base = workspace.panes;
     return { ...base, paneXZooms: { 'pane-1': { left: 10, right: 20 } } };
   };
   const hz = { 'pane-1': 'Hz', 'pane-2': 'Hz', 'pane-3': 's' };
@@ -155,7 +157,7 @@ describe('linked zoom in the pane store', () => {
 
   it('closing a pane dissolves a group left with one pane', () => {
     const linked = paneReducer(state(), { type: 'LINK_X_PANES', payload: { paneId: 'pane-1', otherId: 'pane-2', units: hz } });
-    const closed = paneReducer(linked, { type: 'SET_PANE_COUNT', payload: 2, targetPaneId: 'pane-2', traces: [] });
+    const closed = workspaceReducer({ ...workspace, panes: linked }, { slice: 'remove-pane', targetPaneId: 'pane-2', expectedRevision: workspace.revision, confirmed: true }).panes;
     expect(closed.panes.map(item => item.xLinkGroup ?? null)).toEqual([null, null]);
   });
 });

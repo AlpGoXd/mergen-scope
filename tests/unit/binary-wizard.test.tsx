@@ -95,7 +95,7 @@ function WizardHarness({ initialEntry, onState }: WizardHarnessProps) {
       type: 'change',
       command: {
         slice: 'open-data',
-        limit: 4,
+        maxGrid: 4,
         inputs: [
           {
             id: initialEntry.id,

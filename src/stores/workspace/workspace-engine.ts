@@ -1,3 +1,5 @@
+import { closePane, gridAboveLimit } from '../../domain/pane-grid';
+import type { MaxGrid } from '../../domain/pane-grid';
 import { allocateColourBlindCreated } from '../../domain/trace-colors';
 import {
   createTransactionHistory,
@@ -24,7 +26,8 @@ export interface WorkspaceEngine {
 
 export type WorkspaceEngineAction =
   | { type: 'change'; command: WorkspaceAction; record?: boolean; toastMessage?: string; toastKind?: ToastKind }
-  | { type: 'undo' | 'redo' | 'begin-gesture' | 'commit-gesture' | 'cancel-gesture' | 'clear-notice' };
+  | { type: 'commit-gesture'; toastMessage?: string }
+  | { type: 'undo' | 'redo' | 'begin-gesture' | 'cancel-gesture' | 'clear-notice' };
 
 export function initialWorkspaceEngine(): WorkspaceEngine {
   return { present: initialWorkspaceState(), history: createTransactionHistory<WorkspaceMemento>(), gesture: null, historyNotice: null };
@@ -32,9 +35,7 @@ export function initialWorkspaceEngine(): WorkspaceEngine {
 
 function recordable(command: WorkspaceAction): boolean {
   if (command.slice === 'layout') return true;
-  if (command.slice === 'remove-last-pane'
-    || command.slice === 'remove-empty-pane'
-    || command.slice === 'remove-pane'
+  if (command.slice === 'remove-pane'
     || command.slice === 'open-data'
     || command.slice === 'transaction'
     || command.slice === 'restore'
@@ -57,6 +58,15 @@ function recordable(command: WorkspaceAction): boolean {
   return false;
 }
 
+function workspaceLoadLimit(state: WorkspaceState, command: WorkspaceAction): MaxGrid | undefined {
+  if (command.slice === 'load' || (command.slice === 'open-data' && command.workspace)) return command.maxGrid ?? 4;
+  if (command.slice !== 'files') return undefined;
+  const { action } = command;
+  if ((action.type === 'RESOLVE_WIZARD' || action.type === 'RESOLVE_BINARY_WIZARD')
+    && state.files.wizardQueue.some(entry => entry.id === action.payload.id && entry.pendingBatch?.workspace)) return command.maxGrid ?? 4;
+  return undefined;
+}
+
 export function workspaceEngineReducer(engine: WorkspaceEngine, action: WorkspaceEngineAction): WorkspaceEngine {
   if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined };
   if (action.type === 'begin-gesture') return engine.gesture ? engine : { ...engine, gesture: captureWorkspace(engine.present) };
@@ -70,6 +80,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     return {
       ...engine,
       gesture: null,
+      toastMessage: result.outcome === 'noop' ? undefined : action.toastMessage,
       history: result.history,
       historyNotice: result.outcome === 'oversized' ? 'oversized' : result.prunedPast ? 'pruned' : null,
     };
@@ -111,6 +122,18 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
         failed ? `${failed} failed` : '',
       ].filter(Boolean).join(' - ')
       : undefined;
+  }
+  const command = action.command;
+  if (command.slice === 'remove-pane') {
+    const index = engine.present.panes.panes.findIndex(pane => pane.id === command.targetPaneId);
+    if (closePane(engine.present.layout.grid, index).outcome === 'cleared') {
+      toastMessage = `Pane ${index + 1} was cleared, not closed: no neighbour fits its space. Use Layout to merge or delete it.`;
+    }
+  }
+  const maxGrid = workspaceLoadLimit(engine.present, command);
+  const grid = next.layout.grid;
+  if (maxGrid && next.layout !== engine.present.layout && gridAboveLimit(grid, maxGrid)) {
+    toastMessage = `This workspace uses a ${grid.cols} × ${grid.rows} grid, above your ${maxGrid} × ${maxGrid} limit. It opens as saved; raise the limit in Settings › Experimental to grow it.`;
   }
   return {
     present: next,

@@ -14,9 +14,9 @@ const line: RefLine = { id: 1, type: 'v', value: 5, label: 'V1', paneIds: ['pane
 describe('line pane memberships', () => {
   it('never adds a line to other panes by itself: a new pane gets no lines and a line keeps only the pane it was placed in', () => {
     let state = initialWorkspaceEngine().present;
-    state = workspaceEngineReducer({ ...initialWorkspaceEngine(), present: state }, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 2, limit: 4 } } }).present;
+    state = workspaceEngineReducer({ ...initialWorkspaceEngine(), present: state }, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } } }).present;
     const placed = workspaceEngineReducer({ ...initialWorkspaceEngine(), present: state }, { type: 'change', command: { slice: 'lines', action: { type: 'ADD_LINE', payload: { id: 1, type: 'v', value: 5, label: 'V1', paneIds: ['pane-1'] } } } }).present;
-    const more = workspaceEngineReducer({ ...initialWorkspaceEngine(), present: placed }, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 4, limit: 4 } } }).present;
+    const more = workspaceEngineReducer({ ...initialWorkspaceEngine(), present: placed }, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 4, maxGrid: 4 } } }).present;
     expect(more.panes.panes).toHaveLength(4);
     expect(more.lines.refLines.map(item => item.paneIds)).toEqual([['pane-1']]);
   });
@@ -40,7 +40,7 @@ describe('line pane memberships', () => {
   it('does not add existing lines when a new pane is created', () => {
     let engine = initialWorkspaceEngine();
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'lines', action: { type: 'ADD_LINE', payload: line } } });
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_PANE_COUNT', payload: 2 } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } } });
     expect(engine.present.lines.refLines[0]?.paneIds).toEqual(['pane-1']);
   });
 
