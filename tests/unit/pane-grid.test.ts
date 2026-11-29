@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendPaneSlot, closePane, deleteColumns, deleteRows, equalWeights, evenPair, expandOverMerges,
-  fromLegacyPreset, gapSegments, insertColumn, insertRow, mergeRect, moveBoundary, normaliseGrid,
+  fromLegacyPreset, gapSegments, gridSizeTier, insertColumn, insertRow, mergeRect, moveBoundary, normaliseGrid,
   paneCount, paneRects, resizeGrid, splitPanes, toLegacyPreset, xTickHidden,
 } from '../../src/domain/pane-grid';
 import type { PaneChange } from '../../src/domain/pane-grid';
@@ -344,5 +344,44 @@ describe('legacy presets', () => {
     }
     expect(fromLegacyPreset('columns', 11, {})).toEqual(grid(4, 3, [rect(2, 2, 3, 2)]));
     expect(fromLegacyPreset('rows', 64, {})).toEqual(grid(8, 8));
+  });
+});
+
+describe('grid size tiers', () => {
+  // A 1080p-like chart area where 8 rows of 120 px panes cannot fit but 7 can.
+  const width = 1900;
+  const height = 900;
+
+  it('is comfortable when every pane is at least 320 x 200 and reports the pane size', () => {
+    expect(gridSizeTier(2, 2, 1000, 800)).toEqual({ tier: 'comfortable', width: 496, height: 396 });
+    expect(gridSizeTier(3, 4, 3 * 320 + 16, 4 * 200 + 24).tier).toBe('comfortable');
+  });
+
+  it('is small between 160 x 120 and 320 x 200 on either axis', () => {
+    expect(gridSizeTier(3, 2, 3 * 320 + 16 - 1, 1000).tier).toBe('small');
+    expect(gridSizeTier(2, 4, 1500, 4 * 200 + 24 - 1).tier).toBe('small');
+    expect(gridSizeTier(2, 2, 2 * 160 + 8, 2 * 120 + 8).tier).toBe('small');
+  });
+
+  it('is too small when a pane is under 160 x 120 on either axis', () => {
+    expect(gridSizeTier(2, 1, 2 * 160 + 8 - 1, 1000).tier).toBe('too-small');
+    expect(gridSizeTier(1, 2, 1900, 2 * 120 + 8 - 1).tier).toBe('too-small');
+    expect(gridSizeTier(1, 1, 100, 100).tier).toBe('too-small');
+  });
+
+  it('never calls 1 x 8 better than 2 x 8, or 7 x 1 better than 7 x 2', () => {
+    const rank = { comfortable: 0, small: 1, 'too-small': 2 } as const;
+    expect(gridSizeTier(1, 8, width, height).tier).toBe('too-small');
+    for (let cols = 2; cols <= 8; cols++) expect(gridSizeTier(cols, 8, width, height).tier).toBe('too-small');
+    expect(gridSizeTier(7, 1, 1100, 900).tier).toBe('too-small');
+    for (const [w, h] of [[width, height], [1100, 900], [1400, 650]] as const) {
+      for (let cols = 1; cols <= 8; cols++) {
+        for (let rows = 1; rows <= 8; rows++) {
+          const tier = rank[gridSizeTier(cols, rows, w, h).tier];
+          if (cols < 8) expect(rank[gridSizeTier(cols + 1, rows, w, h).tier]).toBeGreaterThanOrEqual(tier);
+          if (rows < 8) expect(rank[gridSizeTier(cols, rows + 1, w, h).tier]).toBeGreaterThanOrEqual(tier);
+        }
+      }
+    }
   });
 });

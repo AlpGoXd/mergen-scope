@@ -12,6 +12,9 @@ export const gridGrowthBlocked = (grid: PaneGrid, cols: number, rows: number, ma
 export const PANE_GAP = 8;
 export const MIN_PANE_WIDTH = 160;
 export const MIN_PANE_HEIGHT = 120;
+/** Every pane at least this big (CSS px) is comfortable; between the minimum and this it is small. */
+export const COMFORTABLE_PANE_WIDTH = 320;
+export const COMFORTABLE_PANE_HEIGHT = 200;
 export const MAX_GRID_TRACKS = 8;
 export const MAX_GRID_PANES = MAX_GRID_TRACKS ** 2;
 
@@ -471,4 +474,20 @@ export function fittedTrackWeights(weights: readonly number[], minima: readonly 
     const size = fixed.get(index) ?? (freeWeight > 0 ? weight * freeSpace / freeWeight : 0);
     return Math.max(Number.EPSILON, size / pixels);
   });
+}
+
+export type GridSizeTier = 'comfortable' | 'small' | 'too-small';
+
+/**
+ * Judge a plain `cols × rows` grid with equal weights in a chart area of `width × height` CSS px. Every cell counts as a
+ * pane and the current layout's merges are ignored, so the tier only gets worse as either count grows: a merged pane
+ * needs less track space than the cells it covers, and judging the candidate with the current merges made 1 × 8 look
+ * fine while 2 × 8 did not. Both axes carry equal weight; the tighter one decides.
+ */
+export function gridSizeTier(cols: number, rows: number, width: number, height: number): { tier: GridSizeTier; width: number; height: number } {
+  const paneWidth = Math.max(0, (width - (cols - 1) * PANE_GAP) / cols);
+  const paneHeight = Math.max(0, (height - (rows - 1) * PANE_GAP) / rows);
+  const tier = paneWidth < MIN_PANE_WIDTH || paneHeight < MIN_PANE_HEIGHT ? 'too-small'
+    : paneWidth < COMFORTABLE_PANE_WIDTH || paneHeight < COMFORTABLE_PANE_HEIGHT ? 'small' : 'comfortable';
+  return { tier, width: paneWidth, height: paneHeight };
 }

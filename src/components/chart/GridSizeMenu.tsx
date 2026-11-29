@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { gridAboveLimit, gridGrowthBlocked, gridLimitMessage, gridTrackMinimums, minimumTrackExtent, paneCount, resizeGrid } from '../../domain/pane-grid';
+import { gridAboveLimit, gridGrowthBlocked, gridLimitMessage, gridSizeTier, paneCount, resizeGrid } from '../../domain/pane-grid';
 import { paneName } from '../../domain/line-view';
 import { useGridEdit } from '../../hooks/use-grid-edit';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
@@ -71,10 +71,8 @@ export function GridSizeMenu() {
   const cells = Array.from({ length: maxGrid ** 2 }, (_, index) => ({
     cols: index % maxGrid + 1, rows: Math.floor(index / maxGrid) + 1,
   })).map(size => {
-    const candidate = box ? resizeGrid(grid, size.cols, size.rows).grid : null;
-    const scrolls = box && candidate && (minimumTrackExtent(gridTrackMinimums(candidate, 'column')) > box.width
-      || minimumTrackExtent(gridTrackMinimums(candidate, 'row')) > box.height);
-    return { ...size, scrolls, blocked: gridGrowthBlocked(grid, size.cols, size.rows, maxGrid) };
+    const fit = box ? gridSizeTier(size.cols, size.rows, box.width, box.height) : null;
+    return { ...size, fit, blocked: gridGrowthBlocked(grid, size.cols, size.rows, maxGrid) };
   });
   const initial = { cols: Math.min(grid.cols, maxGrid), rows: Math.min(grid.rows, maxGrid) };
   const selected = cells.find(cell => sameSize(cell, highlight));
@@ -95,8 +93,8 @@ export function GridSizeMenu() {
           style={{ gridTemplateColumns: `repeat(${maxGrid}, var(--grid-size-cell-width))` }}
           onKeyDown={keyboard} onPointerLeave={() => setHover(null)}>
           {cells.map(cell => <button type="button" key={sizeLabel(cell)}
-            className={`grid-size-cell${cell.cols <= highlight.cols && cell.rows <= highlight.rows ? ' is-highlighted' : ''}${cell.scrolls ? ' will-scroll' : ''}`}
-            aria-label={`${spokenSize(cell)}${cell.scrolls ? ', chart area will scroll' : ''}`}
+            className={`grid-size-cell${cell.cols <= highlight.cols && cell.rows <= highlight.rows ? ' is-highlighted' : ''}${cell.fit?.tier === 'small' ? ' is-small' : cell.fit?.tier === 'too-small' ? ' is-too-small' : ''}`}
+            aria-label={`${spokenSize(cell)}${cell.fit?.tier === 'small' ? ', panes will be small' : cell.fit?.tier === 'too-small' ? ', chart area will scroll' : ''}`}
             aria-disabled={cell.blocked || undefined} aria-current={sameSize(cell, grid) || undefined}
             title={cell.blocked ? gridLimitMessage(maxGrid) : sizeLabel(cell)}
             tabIndex={sameSize(cell, focus) ? 0 : -1} data-autofocus={sameSize(cell, initial) ? '' : undefined}
@@ -107,7 +105,8 @@ export function GridSizeMenu() {
         <div className="t-caption" aria-live="polite" data-testid="grid-size-caption">
           {sizeLabel(highlight)}{candidate ? ` · ${paneCount(candidate.grid)} ${paneCount(candidate.grid) === 1 ? 'pane' : 'panes'}` : ''}
           {removed.length ? ` · removes ${removed.join(', ')}` : ''}
-          {selected?.scrolls ? ' · Screen too small: the chart area will scroll' : ''}
+          {selected?.fit?.tier === 'small' ? ` · Panes will be small (about ${Math.round(selected.fit.width)} × ${Math.round(selected.fit.height)} px)` : ''}
+          {selected?.fit?.tier === 'too-small' ? ' · Screen too small: the chart area will scroll' : ''}
         </div>
         {gridAboveLimit(grid, maxGrid) && <div className="t-caption">Raise the limit in Settings › Experimental to grow this grid.</div>}
       </div>
