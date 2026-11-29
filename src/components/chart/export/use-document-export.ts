@@ -4,6 +4,7 @@ import { usePaneState } from '../../../stores/pane-store';
 import { useTraceState } from '../../../stores/trace-store';
 import { useMarkerState } from '../../../stores/marker-store';
 import { useRefLineState } from '../../../stores/ref-line-store';
+import { usePaneViews } from '../../../stores/pane-view-store';
 import { useUiState } from '../../../stores/ui-store';
 import { useOptionalAggregateWorkspace } from '../../../stores/aggregate-workspace-store';
 import { linkedPeers } from '../../../domain/x-link';
@@ -47,7 +48,9 @@ export function useDocumentExport(renderPane: RenderExportPane) {
   const { panes, activePaneId, tracePaneMap, paneXZooms } = usePaneState();
   const { allTraces, vis } = useTraceState();
   const { markers } = useMarkerState();
-  const { paneViews } = useRefLineState();
+  const { paneViews: reducerPaneViews } = useRefLineState();
+  const livePaneViews = usePaneViews();
+  const paneViews = Object.keys(livePaneViews).length ? (Object.keys(reducerPaneViews).length ? { ...reducerPaneViews, ...livePaneViews } : livePaneViews) : reducerPaneViews;
   const { theme: appTheme } = useUiState();
   const layoutPreset = useOptionalAggregateWorkspace()?.state.layout.preset ?? 'rows';
   // Only one offscreen pane renders at a time. Stale previews exit before taking the renderer.

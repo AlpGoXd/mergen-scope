@@ -4,7 +4,11 @@ import { dropHint } from '../../domain/pane-drop-hints';
 import type { DropHint, DropHintInput } from '../../domain/pane-drop-hints';
 
 let activeDrag: DropHintInput['drag'] | null = null;
-export function usePaneDrag(input: Omit<DropHintInput, 'drag'>, swap: (source: string) => void) {
+export function usePaneDrag(
+  paneId: string,
+  getInput: () => Omit<DropHintInput, 'drag'>,
+  swap: (source: string) => void,
+) {
   const [hint, setHint] = useState<DropHint | null>(null);
   const [traceDrag, setTraceDrag] = useState<Extract<DropHintInput['drag'], { kind: 'trace' }> | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -33,7 +37,7 @@ export function usePaneDrag(input: Omit<DropHintInput, 'drag'>, swap: (source: s
     const types = event.dataTransfer.types;
     const drag = types.includes('Files') ? { kind: 'file' as const } : activeDrag;
     if (!drag) return false;
-    const nextHint = dropHint({ ...input, drag: drag.kind === 'trace' ? { ...drag, add: event.altKey } : drag });
+    const nextHint = dropHint({ ...getInput(), drag: drag.kind === 'trace' ? { ...drag, add: event.altKey } : drag });
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = drag.kind === 'trace' && nextHint.kind !== 'move' ? 'none'
@@ -44,12 +48,12 @@ export function usePaneDrag(input: Omit<DropHintInput, 'drag'>, swap: (source: s
     setHint(null);
     if (!event.dataTransfer.types.includes('application/x-mergen-pane')) return false;
     event.preventDefault(); event.stopPropagation(); const source = event.dataTransfer.getData('application/x-mergen-pane');
-    if (source && source !== input.pane.id) swap(source);
+    if (source && source !== paneId) swap(source);
     activeDrag = null; return true;
   };
-  return { hint: hint ?? (traceDrag ? dropHint({ ...input, drag: traceDrag }) : null), dragging, showRefusal, over, drop, leave: () => setHint(null),
+  return { hint: hint ?? (traceDrag ? dropHint({ ...getInput(), drag: traceDrag }) : null), dragging, showRefusal, over, drop, leave: () => setHint(null),
     pointerDown: (event: React.PointerEvent<HTMLDivElement>) => { blocked.current = event.target instanceof Element && !!event.target.closest('button,input,select,textarea,a,[role="button"]'); },
-    start: (event: React.DragEvent<HTMLDivElement>) => { if (blocked.current) { event.preventDefault(); return; } event.dataTransfer.setData('application/x-mergen-pane', input.pane.id); event.dataTransfer.effectAllowed = 'move'; activeDrag = { kind: 'pane', paneId: input.pane.id }; setDragging(true); },
+    start: (event: React.DragEvent<HTMLDivElement>) => { if (blocked.current) { event.preventDefault(); return; } event.dataTransfer.setData('application/x-mergen-pane', paneId); event.dataTransfer.effectAllowed = 'move'; activeDrag = { kind: 'pane', paneId }; setDragging(true); },
     end: () => { activeDrag = null; setDragging(false); setHint(null); },
   };
 }

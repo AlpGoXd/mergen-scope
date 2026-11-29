@@ -32,6 +32,7 @@ import { useOptionalAggregateWorkspace, workspaceReducer, traceView, type Worksp
 import { useMarkerDispatch, useMarkerState, type MarkerAction } from '../../stores/marker-store';
 import { usePaneDispatch, usePaneLimit, usePaneState } from '../../stores/pane-store';
 import { useRefLineDispatch, useRefLineState, type RefLineAction } from '../../stores/ref-line-store';
+import { usePaneViews } from '../../stores/pane-view-store';
 import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useAnalysisState } from '../../stores/analysis-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
@@ -63,7 +64,15 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
   const { allTraces, allKnownTraces, allDisplayTraces, derivedTraces, vis, listOrder } = useTraceState();
   const { analyses } = useAnalysisState();
   const { markers, selectedMkrIdx } = useMarkerState();
-  const { refLines, selectedRefLineId, hoveredRefLineId, paneViews } = useRefLineState();
+  const { refLines, selectedRefLineId, hoveredRefLineId, paneViews: reducerPaneViews } = useRefLineState();
+  const livePaneViews = usePaneViews();
+  const paneViews = useMemo(() => {
+    const hasReducer = Object.keys(reducerPaneViews).length > 0;
+    const hasLive = Object.keys(livePaneViews).length > 0;
+    if (!hasReducer) return livePaneViews;
+    if (!hasLive) return reducerPaneViews;
+    return { ...reducerPaneViews, ...livePaneViews };
+  }, [reducerPaneViews, livePaneViews]);
   const { selectedTraceName, showSidebar, traceColors } = useUiState();
   const { panes, activePaneId, tracePaneMap, paneXZooms } = usePaneState();
 

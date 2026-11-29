@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { arrange, flattenLayoutSizes, normalizeSizes, xTickVisibility } from '../../domain/pane-layout';
 import { paneXUnits } from '../../domain/x-link';
@@ -16,6 +16,14 @@ function readSizes(preset: PresetId, count: number, saved: Readonly<Record<strin
   return normalizeSizes(preset, count, { kind: preset, tracks: values(`${preset}:`) });
 }
 const tracks = (weights: number[], minimum: number) => weights.map(weight => `minmax(${minimum}px, ${weight}fr)`).join(' 8px ');
+
+const MemoPaneSlot = React.memo(function PaneSlot({ paneId, hideXTicks }: { paneId: string; hideXTicks: boolean }) {
+  return (
+    <VisibleRefLinesProvider>
+      <ChartPane paneId={paneId} hideXTicks={hideXTicks} />
+    </VisibleRefLinesProvider>
+  );
+});
 
 export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const { state, dispatch } = useAggregateWorkspace();
@@ -60,7 +68,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
     return divider.tracks.includes(row) && !(preset === 'one-side' && index === 0);
   };
   return <div className="pane-layout-scroll"><div ref={gridRef} className="pane-layout-grid" style={{ gridTemplateColumns: tracks(cols, 160), gridTemplateRows: tracks(rows, 120), minWidth: cols.length * 160 + Math.max(0, cols.length - 1) * 8, minHeight: rows.length * 120 + Math.max(0, rows.length - 1) * 8 }}>
-    {paneIds.map((id, index) => <div key={id} className={`pane-layout-cell${dragged && !touches(index, dragged) ? ' is-dimmed' : ''}`} style={cellStyle(index)}><VisibleRefLinesProvider><ChartPane paneId={id} hideXTicks={visibility[index] === false} /></VisibleRefLinesProvider></div>)}
+    {paneIds.map((id, index) => <div key={id} className={`pane-layout-cell${dragged && !touches(index, dragged) ? ' is-dimmed' : ''}`} style={cellStyle(index)}><MemoPaneSlot paneId={id} hideXTicks={visibility[index] === false} /></div>)}
     {arrangement.dividers.map(divider => {
       const vertical = divider.orientation === 'vertical';
       const index = divider.tracks[0];

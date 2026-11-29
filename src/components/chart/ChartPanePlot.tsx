@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import type { ComponentRef, ReactElement, RefObject } from 'react';
 import {
   CartesianGrid, Customized, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine,
@@ -13,7 +13,6 @@ import { traceWidth } from '../../domain/trace-palette';
 import { placeMarker } from '../../domain/markers';
 import { isEnvelopeTrace } from '../../domain/trace-model';
 import type { TraceColorAssignment } from '../../domain/trace-palette';
-import type { AnalysisOverlay } from '../../hooks/use-analysis-overlays';
 import type { useTraceSymbols } from '../../hooks/use-trace-symbols';
 import type { Marker } from '../../types/marker';
 import type { ChartAxesSettings, PaneSettings } from '../../types/pane';
@@ -23,9 +22,10 @@ import type { Trace } from '../../types/trace';
 import type { AxisInfo } from '../../types/units';
 import { ExportFrame } from './export/ExportFrame';
 import type { ExportView } from './export/export-context';
+import { GhostCrosshair } from './GhostCrosshair';
 import { CrossingsLayer, LinesLayer, LogGrid } from './LinesLayer';
 import type { LinesLayerProps, PlotView } from './LinesLayer';
-import { OverlaysLayer } from './OverlaysLayer';
+import { PaneOverlaysLayer } from './PaneOverlaysLayer';
 import { MeasuredSampleDot, SymbolsLayer } from './SymbolsLayer';
 
 export interface ChartMouseEvent {
@@ -64,13 +64,13 @@ interface ChartPanePlotProps {
   visibleXSpan: number;
   resolveTraceColor: (name: string) => string;
   traceSymbol: ReturnType<typeof useTraceSymbols>;
+  huePalette?: 'standard' | 'colour-blind';
   colorAssignments: ReadonlyMap<string, TraceColorAssignment>;
   crosshairX: number | null;
-  ghostCrosshairX: number | null;
+  paneXUnit: string | null;
   paneMarkers: readonly { marker: Marker; index: number }[];
   selectedMkrIdx: number;
   linesLayer: LinesLayerProps;
-  overlays: readonly AnalysisOverlay[];
   paneRefLines: readonly RefLine[];
   vDeltaPairs: readonly [RefLine, RefLine][];
   hDeltaPairs: readonly [RefLine, RefLine][];
@@ -92,15 +92,16 @@ function markerGlyphPolygonPoints(type: 'normal' | 'delta' | 'peak', cx: number,
   return null;
 }
 
-export function ChartPanePlot({
+export const ChartPanePlot = React.memo(function ChartPanePlot({
   paneId, plotData, plotView, lineChartRef, mouseEvents, settings, exportView, axisInfo, xAxis, yAxis,
-  paneTraces, activePaneTrace, visibleXSpan, resolveTraceColor, traceSymbol, colorAssignments,
-  crosshairX, ghostCrosshairX, paneMarkers, selectedMkrIdx, linesLayer, overlays, paneRefLines,
+  paneTraces, activePaneTrace, visibleXSpan, resolveTraceColor, traceSymbol, huePalette, colorAssignments,
+  crosshairX, paneXUnit, paneMarkers, selectedMkrIdx, linesLayer, paneRefLines,
   vDeltaPairs, hDeltaPairs, colors, dragStart, dragCurrent, dragBoxY, axisSettings, displayTraces, logRows,
 }: ChartPanePlotProps) {
   const isExport = exportView !== undefined;
   const appearance = exportView?.appearance;
   const logX = axisSettings.x === 'log', logY = axisSettings.y === 'log';
+  const resolveTraceColorForTrace = useCallback((trace: Trace) => resolveTraceColor(trace.name), [resolveTraceColor]);
   // Each crossing scans the whole trace. A hover redraws this chart on every mouse move, so only recompute when the lines or traces change.
   const crossingPoints = useMemo(() => !settings.showReferenceLines ? [] : paneRefLines.flatMap((line) => {
     const intersections = line.type === 'v'
@@ -137,7 +138,7 @@ export function ChartPanePlot({
             ? <MeasuredSampleDot data={trace.data} /> : false} activeDot={false} isAnimationActive={false} connectNulls={!logRows.has(trace.name)} strokeWidth={exportView?.paper ? ptToCssPx(appearance?.paperLine ?? PAPER_LINE_PT) : colorAssignments.get(trace.id) ? traceWidth(colorAssignments.get(trace.id) as NonNullable<ReturnType<typeof colorAssignments.get>>) : 1.5} />
       ))}
       {crosshairX != null && <ReferenceLine x={crosshairX} stroke="color-mix(in oklch, var(--accent) 60%, var(--plot))" strokeDasharray="4 4" strokeWidth={1} />}
-      {ghostCrosshairX != null && <ReferenceLine className="x-ghost-crosshair" x={ghostCrosshairX} stroke="color-mix(in oklch, var(--accent) 60%, var(--plot))" strokeDasharray="4 4" strokeWidth={1} />}
+      {!isExport && <Customized component={<GhostCrosshair paneId={paneId} xUnit={paneXUnit} active={crosshairX !== null} />} />}
       {settings.showMarkers && paneMarkers.map(({ marker, index }) => {
         const trace = axisSettings.phase === 'unwrapped' ? displayTraces.find(trace => trace.name === marker.trace) : undefined;
         const amplitude = trace ? placeMarker(trace, marker.freq).amp : marker.amp;
@@ -246,8 +247,8 @@ export function ChartPanePlot({
         );
       })}
       <Customized component={<LinesLayer {...linesLayer} />} />
-      <Customized component={<OverlaysLayer overlays={overlays} />} />
-      <Customized component={<SymbolsLayer traces={displayTraces} showDots={settings.showSampleDots} symbolSetting={isExport ? 'always' : undefined} markScale={exportView?.markScale} colorTheme={exportView?.colorTheme} paperTone={exportView?.paperTone} />} />
+      <Customized component={<PaneOverlaysLayer paneId={paneId} />} />
+      <Customized component={<SymbolsLayer traces={displayTraces} showDots={settings.showSampleDots} symbolSetting={isExport ? 'always' : undefined} markScale={exportView?.markScale} colorTheme={exportView?.colorTheme} paperTone={exportView?.paperTone} resolveColorOverride={resolveTraceColorForTrace} traceSymbolOverride={traceSymbol} huePaletteOverride={huePalette} />} />
       {/* ΔX between V-line delta pairs */}
       {settings.showReferenceLines && vDeltaPairs.map(([a, b]) => {
         const lo = Math.min(a.value, b.value);
@@ -343,4 +344,4 @@ export function ChartPanePlot({
     </LineChart>
   );
   return exportView ? lineChart : <ResponsiveContainer width="100%" height="100%">{lineChart}</ResponsiveContainer>;
-}
+});

@@ -54,7 +54,7 @@ export function AnalysisCard(p: AnalysisCardProps): ReactElement {
   const cls = `an-card${p.collapsed ? ' is-collapsed' : ''}${showSummary ? ' has-summary' : ''}${p.selected ? ' is-selected' : ''}`;
   const bodyId = `an-card-body-${p.id}`;
   return (
-    <article {...p.dropTarget} className={cls} aria-label={p.title} data-testid={`analysis-card-${p.id}`}>
+    <article {...p.dropTarget} className={cls} aria-label={p.title} data-testid={`analysis-card-${p.id}`} data-stale={p.stale ? 'true' : undefined}>
       <div className="an-card__head" role="button" tabIndex={0} aria-expanded={!p.collapsed} aria-controls={bodyId}
         onClick={p.onToggle}
         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onToggle?.(); } }}>
