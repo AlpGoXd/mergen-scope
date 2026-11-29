@@ -432,6 +432,15 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     }
     case 'panes': {
       let action = command.action;
+      if (action.type === 'SET_X_LINK_GROUP' || action.type === 'UNLINK_X_PANES' || action.type === 'UNLINK_X_PANE') {
+        if (action.type === 'SET_X_LINK_GROUP') {
+          const { panes, tracePaneMap } = state.panes;
+          const units = paneXUnits(panes, traceView(state.files, state.traces).allKnownTraces, tracePaneMap);
+          action = { ...action, payload: { ...action.payload, units } };
+        }
+        const panes = paneReducer(state.panes, action);
+        return panes === state.panes ? state : { ...state, panes, revision: state.revision + 1 };
+      }
       if (![
         'SET_RENDER_MODE',
         'CREATE_PANE_WITH_TRACE',

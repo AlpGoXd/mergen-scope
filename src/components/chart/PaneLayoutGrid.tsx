@@ -6,19 +6,19 @@ import {
 } from '../../domain/pane-grid';
 import type { GapSegment, GridAxis } from '../../domain/pane-grid';
 import type { GridRect, PaneGrid } from '../../types/pane-grid';
-import { paneXUnits } from '../../domain/x-link';
+import { describeXUnit, linkedPeers } from '../../domain/x-link';
 import { paneName } from '../../domain/line-view';
 import { useGridEdit } from '../../hooks/use-grid-edit';
 import { VisibleRefLinesProvider } from '../../stores/ref-line-store';
-import { traceView, useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
+import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useLayoutModeView } from '../../stores/layout-mode-store';
 import { usePaneLimit } from '../../stores/pane-store';
 import { isTextEntry } from '../../stores/shortcut-store';
 import { MessageBar } from '../shared/Controls';
 import { ChartPane } from './ChartPane';
 import { LayoutDivider } from './LayoutDivider';
-import { LayoutSelectionBar } from './LayoutSelectionBar';
-import { ChainIcon } from './XLinkChip';
+import { LayoutSelectionBar, XLinkSelectionBar } from './LayoutSelectionBar';
+import { XLinkBadge } from './XLinkChip';
 import './pane-layout.css';
 
 // Keep the same track list shape so CSS can interpolate through inserts and deletes.
@@ -28,6 +28,13 @@ const tracks = (weights: readonly number[], minima: readonly number[]) => Array.
 }).join(' ');
 const paneSpan = (start: number, end: number) => `${2 * start + 1} / ${2 * end + 2}`;
 const paneStyle = (rect: GridRect): CSSProperties => ({ gridColumn: paneSpan(rect.c0, rect.c1), gridRow: paneSpan(rect.r0, rect.r1) });
+const focusedRect: GridRect = { c0: 0, c1: 0, r0: 0, r1: 0 };
+
+function focusLinkOverlay(grid: HTMLDivElement | null, id: string | null) {
+  if (!grid || !id) return;
+  Array.from(grid.querySelectorAll<HTMLButtonElement>('.link-pane-control'))
+    .find(button => button.dataset['testid'] === `link-x-pane-${id}`)?.focus({ preventScroll: true });
+}
 
 const PaneContent = memo(function PaneContent({ id, hideXTicks, editing }: { id: string; hideXTicks: boolean; editing: boolean }) {
   return <div className="pane-layout-content" inert={editing}>
@@ -36,10 +43,13 @@ const PaneContent = memo(function PaneContent({ id, hideXTicks, editing }: { id:
 });
 
 export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
-  const { state, historyDispatch, layoutSession } = useAggregateWorkspace();
+  const { state, dispatch, historyDispatch, layoutSession, linkSession } = useAggregateWorkspace();
   const layoutArmed = !!layoutSession;
+  const linkArmed = !!linkSession;
   const { maxGrid } = usePaneLimit();
-  const { selection, setSelection, preview } = useLayoutModeView();
+  const { selection, setSelection, preview, units, focused, linkIds, linkUnit, linkAnchor, toggleLinkPane, clearLinkSelection } = useLayoutModeView();
+  const target = state.panes.activePaneId;
+  const focusId = focused && !layoutArmed && !linkArmed ? (target && paneIds.includes(target) ? target : paneIds[0]) : undefined;
   const edit = useGridEdit();
   const saved = state.layout.grid;
   const [live, setLive] = useState<{ saved: PaneGrid; grid: PaneGrid } | null>(null);
@@ -50,15 +60,14 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const colMin = useMemo(() => gridTrackMinimums(saved, 'column'), [saved]);
   const rowMin = useMemo(() => gridTrackMinimums(saved, 'row'), [saved]);
   const panes = state.panes.panes;
-  const units = useMemo(() => paneXUnits(panes, traceView(state.files, state.traces).allKnownTraces, state.panes.tracePaneMap),
-    [panes, state.files, state.traces, state.panes.tracePaneMap]);
   const hidden = useMemo(() => xTickHidden(saved, panes.map(pane => ({
     xUnit: pane.renderMode === 'cartesian' ? units[pane.id] ?? null : null,
     xLinkGroup: pane.xLinkGroup ?? null,
   }))), [saved, panes, units]);
   const selected = layoutArmed ? selection.filter(id => paneIds.includes(id)) : [];
   const indices = selected.map(id => paneIds.indexOf(id));
-  const bounds = paneSelection(saved, rects, indices);
+  const bounds = layoutArmed ? paneSelection(saved, rects, indices) : null;
+  const linkRect = linkArmed && linkIds.length ? rects[paneIds.indexOf(linkAnchor ?? '')] ?? rects[paneIds.indexOf(linkIds[0] ?? '')] : undefined;
   const previewChange = preview && layoutArmed ? resizeGrid(saved, preview.cols, preview.rows) : null;
   const candidate = previewChange?.grid !== saved ? previewChange : null;
 
@@ -82,21 +91,24 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (!layoutArmed) return;
+    focusLinkOverlay(gridRef.current, linkSession?.selection?.anchor ?? null);
+  }, [linkSession]);
+  useEffect(() => {
+    if (!layoutArmed && !linkArmed) return;
     const handleKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      if (event.key !== 'Escape' && (!layoutArmed || event.key !== 'Enter')) return;
       if (document.querySelector('.ui-popover, [role="dialog"][aria-modal="true"]')) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
-      const layoutButton = document.querySelector<HTMLButtonElement>('[data-testid="layout-mode-button"]');
+      const toolButton = document.querySelector<HTMLButtonElement>(layoutArmed ? '[data-testid="layout-mode-button"]' : '[data-testid="link-x-mode-button"]');
       if (event.key === 'Enter' && (isTextEntry(target) || target?.closest('button:not(.layout-pane-control):not([data-testid="layout-mode-button"]), a[href]'))) return;
       event.preventDefault();
-      if (event.key === 'Escape' || (target && gridRef.current?.contains(target))) layoutButton?.focus({ preventScroll: true });
-      historyDispatch({ type: event.key === 'Escape' ? 'cancel-layout' : 'finish-layout' });
+      if (event.key === 'Escape' || (target && gridRef.current?.contains(target))) toolButton?.focus({ preventScroll: true });
+      historyDispatch({ type: linkArmed ? 'cancel-link-x' : event.key === 'Escape' ? 'cancel-layout' : 'finish-layout' });
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [layoutArmed, historyDispatch]);
+  }, [layoutArmed, linkArmed, historyDispatch]);
 
   const insert = (axis: GridAxis, after: number) => void edit({ type: 'INSERT_TRACK', axis, after, maxGrid });
   const columnReason = gridGrowthBlocked(saved, saved.cols + 1, saved.rows, maxGrid) ? gridLimitMessage(maxGrid) : undefined;
@@ -109,16 +121,20 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
     ? { gridColumn: 2 * boundary + 2, gridRow: paneSpan(start, end) }
     : { gridRow: 2 * boundary + 2, gridColumn: paneSpan(start, end) };
 
-  const minWidth = minimumTrackExtent(colMin);
-  const minHeight = minimumTrackExtent(rowMin);
+  const minWidth = focusId ? MIN_PANE_WIDTH : minimumTrackExtent(colMin);
+  const minHeight = focusId ? MIN_PANE_HEIGHT : minimumTrackExtent(rowMin);
   const tooSmall = layoutArmed && viewport.width > 0 && viewport.height > 0 && (minWidth > viewport.width || minHeight > viewport.height);
   const smallest = tooSmall ? smallestPaneSize(grid, viewport.width, viewport.height) : undefined;
+  const clearLink = () => {
+    focusLinkOverlay(gridRef.current, linkAnchor);
+    clearLinkSelection();
+  };
   return <div ref={regionRef} className="pane-layout-region">
     {smallest && <div className="layout-size-warning" data-testid="layout-too-small"><MessageBar status="warning">
       Your screen is too small for this layout: the smallest pane would be about {Math.round(smallest.width)} × {Math.round(smallest.height)} px, under the {MIN_PANE_WIDTH} × {MIN_PANE_HEIGHT} minimum, so the chart area will scroll.
     </MessageBar></div>}
-    <div ref={scrollRef} className="pane-layout-scroll"><div ref={gridRef} className={`pane-layout-grid${layoutArmed ? ' is-editing' : ''}${live ? ' is-resizing' : ''}${candidate ? ' has-layout-preview' : ''}`} style={{
-    gridTemplateColumns: tracks(grid.colWeights, colMin), gridTemplateRows: tracks(grid.rowWeights, rowMin),
+    <div ref={scrollRef} className="pane-layout-scroll"><div ref={gridRef} className={`pane-layout-grid${layoutArmed ? ' is-editing' : ''}${linkArmed ? ' is-linking' : ''}${live ? ' is-resizing' : ''}${candidate ? ' has-layout-preview' : ''}`} style={{
+    gridTemplateColumns: focusId ? '1fr' : tracks(grid.colWeights, colMin), gridTemplateRows: focusId ? '1fr' : tracks(grid.rowWeights, rowMin),
     minWidth, minHeight,
   }}>
     {paneIds.map((id, index) => {
@@ -130,29 +146,50 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
           ? (rect.c0 === boundary + 1 || rect.c1 === boundary) && rect.r0 <= end && rect.r1 >= start
           : (rect.r0 === boundary + 1 || rect.r1 === boundary) && rect.c0 <= end && rect.c1 >= start;
       });
-      const picked = selected.includes(id);
+      const picked = (linkArmed ? linkIds : selected).includes(id);
       const joins = bounds?.joining.includes(index) ?? false;
       const name = paneName(panes, id);
       const cols = rect.c1 - rect.c0 + 1;
       const rows = rect.r1 - rect.r0 + 1;
       const merged = cols > 1 || rows > 1;
-      const hint = picked ? '✓ Selected · tap to drop' : joins ? 'Joins the merge'
+      const unit = units[id] ?? null;
+      const group = panes[index]?.xLinkGroup ?? null;
+      const mismatch = linkArmed && unit !== null && linkUnit !== null && unit !== linkUnit;
+      const blocked = linkArmed && !picked && (!unit || mismatch || (linkIds.length > 0 && !linkUnit));
+      const layoutHint = picked ? '✓ Selected · tap to drop' : joins ? 'Joins the merge'
         : selected.length ? 'Tap to add' : merged ? 'Tap to select · split or merge' : 'Tap to select · merge';
-      return <div key={id} className={`pane-layout-cell${dragged && !touches ? ' is-dimmed' : ''}`} style={paneStyle(rect)}>
-        <PaneContent id={id} hideXTicks={hidden[index] === true} editing={layoutArmed} />
-        {layoutArmed && <button type="button" className={`layout-pane-control${joins ? ' joins-merge' : ''}`} aria-pressed={picked}
-          aria-label={`${name}${merged ? `, merged ${cols} by ${rows}` : ''}${picked ? ', selected' : ''}`}
-          data-testid={`layout-pane-${id}`} onClick={() => setSelection(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])}>
+      let hint = layoutHint;
+      if (linkArmed) {
+        if (mismatch) hint = `Shows ${describeXUnit(unit)}`;
+        else if (!unit) {
+          hint = Object.values(state.panes.tracePaneMap).some(ids => ids.includes(id)) ? 'No known X unit' : 'No data';
+          if (picked) hint += ' · tap to drop';
+        }
+        else if (blocked) hint = 'Clear the selection to link';
+        else hint = picked ? '✓ Selected · tap to drop' : 'Tap to select';
+      }
+      const overlay = linkArmed ? 'link-x-pane' : 'layout-pane';
+      return <div key={id} hidden={!!focusId && focusId !== id}
+        className={`pane-layout-cell${dragged && !touches ? ' is-dimmed' : ''}${mismatch ? ' is-link-mismatch' : ''}`}
+        style={paneStyle(focusId === id ? focusedRect : rect)}>
+        <PaneContent id={id} hideXTicks={focusId !== id && hidden[index] === true} editing={layoutArmed || linkArmed} />
+        {(layoutArmed || linkArmed) && <button type="button"
+          className={`layout-pane-control${joins ? ' joins-merge' : ''}${linkArmed ? ' link-pane-control' : ''}`}
+          aria-pressed={picked} aria-disabled={blocked || undefined}
+          aria-label={linkArmed ? `${name}${unit && !mismatch ? `, ${unit}` : ''}, ${hint.replace('✓ ', '')}`
+            : `${name}${merged ? `, merged ${cols} by ${rows}` : ''}${picked ? ', selected' : ''}`}
+          data-testid={`${overlay}-${id}`} onClick={linkArmed ? () => toggleLinkPane(id)
+            : () => setSelection(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])}>
           <span className="layout-pane-header">
             <span className="layout-pane-name t-card-title" title={name}>{name}</span>
-            {merged && <span className="t-caption">{cols} × {rows} cells</span>}
-            {panes[index]?.xLinkGroup && units[id] && <span className="layout-pane-link t-caption" title="X linked"><ChainIcon />{units[id]}</span>}
-            <span className="layout-pane-hint t-caption" data-testid={`layout-pane-hint-${id}`} title={hint}>{hint}</span>
+            {layoutArmed && merged && <span className="t-caption">{cols} × {rows} cells</span>}
+            {(group || (linkArmed && unit)) && <XLinkBadge group={group} unit={unit} peers={linkedPeers(panes, id).map(peer => paneName(panes, peer))} />}
+            <span className="layout-pane-hint t-caption" data-testid={`${overlay}-hint-${id}`} title={hint}>{hint}</span>
           </span>
         </button>}
       </div>;
     })}
-    {segments.map(segment => {
+    {!focusId && !linkArmed && segments.map(segment => {
       const { axis, boundary, start } = segment;
       const vertical = axis === 'column';
       const minima = vertical ? colMin : rowMin;
@@ -166,6 +203,16 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
         onActive={active => setDragged(current => active ? key : current === key ? null : current)}
         {...(layoutArmed ? { insertion: { run: () => insert(axis, boundary), reason: vertical ? columnReason : rowReason } } : {})} />;
     })}
+    {linkRect && <XLinkSelectionBar scroll={scrollRef} style={paneStyle(linkRect)} panes={panes} ids={linkIds} unit={linkUnit} units={units}
+      onLink={group => {
+        const paneIds = group ? linkIds.filter(id => units[id]) : linkIds;
+        dispatch({ slice: 'panes', action: { type: 'SET_X_LINK_GROUP', payload: { paneIds, units, group } } });
+        clearLink();
+      }}
+      onUnlink={() => {
+        dispatch({ slice: 'panes', action: { type: 'UNLINK_X_PANES', payload: { paneIds: linkIds } } });
+        clearLink();
+      }} onClear={clearLink} />}
     {layoutArmed && <>
       <span id="layout-gap-instructions" hidden>Space opens gap options. Enter evens out the tracks. Arrow keys resize.</span>
       <button type="button" className="layout-edge-slot layout-edge-column" data-testid="layout-add-column"

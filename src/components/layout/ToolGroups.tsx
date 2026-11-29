@@ -12,7 +12,9 @@ import { useInteractionMode } from '../../hooks/use-interaction-mode';
 import { Btn } from '../shared/Btn';
 import { MarkerSplitButton } from './MarkerSplitButton';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
+import { useLayoutModeView } from '../../stores/layout-mode-store';
 import { GridSizeMenu } from '../chart/GridSizeMenu';
+import { ChainIcon } from '../chart/XLinkChip';
 import './tool-zones.css';
 
 type ZoneTone = 'marker' | 'search' | 'lines' | 'pane';
@@ -66,7 +68,8 @@ export function ToolGroups() {
   const uiDispatch = useUiDispatch();
   const markerDispatch = useMarkerDispatch();
   const paneDispatch = usePaneDispatch();
-  const { toggleRefPlacement, toggleLayout, finishLayout, layoutArmed } = useInteractionMode();
+  const { toggleRefPlacement, toggleLayout, toggleLinkX, finishPaneSession, layoutArmed, linkArmed } = useInteractionMode();
+  const { focused, setFocused } = useLayoutModeView();
   const toggle = (key: keyof UiState, value: boolean) => uiDispatch({ type: 'SET', payload: { key, value: !value } });
 
   const paneTraceNames = React.useMemo(() => Object.entries(tracePaneMap)
@@ -81,7 +84,7 @@ export function ToolGroups() {
   // --- Peak/Min search handlers ---
   const moveOrPlace = (freq: number, amp: number) => {
     if (!activeTr) return;
-    finishLayout();
+    finishPaneSession();
     refDispatch({ type: 'SET_SELECTED', payload: null });
     if (selectedMkrIdx >= 0) {
       markerDispatch({ type: 'UPDATE_MARKER', payload: { idx: selectedMkrIdx, updates: { requestedFreq: freq, freq, amp, interpolated: false } } });
@@ -124,7 +127,7 @@ export function ToolGroups() {
   return <div className="tool-groups" onKeyDown={event => {
     // The global shortcut intentionally ignores native controls; let Escape
     // cancel placement when focus remains on a toolbar button.
-    if (!layoutArmed && event.key === 'Escape' && event.target instanceof HTMLButtonElement) {
+    if (!layoutArmed && !linkArmed && event.key === 'Escape' && event.target instanceof HTMLButtonElement) {
       markerDispatch({ type: 'ARM', payload: null });
       refDispatch({ type: 'SET_MODE', payload: null });
       markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
@@ -168,13 +171,18 @@ export function ToolGroups() {
           </svg>Layout
         </Btn>
         <GridSizeMenu />
+        <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}
+          disabled={layoutArmed} data-testid="pane-focus-button" title="Focus the target pane" onClick={() => {
+            if (linkArmed) finishPaneSession();
+            setFocused(current => !current);
+          }}>Focus</Btn>
       </>}
-      {/* Focus goes here. */}
       <Btn small className="zone-tool" title="Fit all panes" data-testid="pane-fit-all" disabled={layoutArmed} onClick={() => {
         paneDispatch({ type: 'CLEAR_ALL_ZOOMS' });
         window.dispatchEvent(new CustomEvent('mergen-fit-pane', { detail: { paneId: null } }));
       }}>Fit all</Btn>
-      {/* Link X goes here. */}
+      {aggregate && <Btn small className="zone-tool" variant="armed" tone="pane" active={linkArmed} aria-pressed={linkArmed}
+        data-testid="link-x-mode-button" onClick={toggleLinkX}><ChainIcon />Link X</Btn>}
     </ToolZone>
   </div>;
 }

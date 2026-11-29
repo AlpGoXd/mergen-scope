@@ -1,24 +1,23 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { MaxGrid } from '../../domain/pane-grid';
 import type { GridRect, PaneGrid } from '../../types/pane-grid';
 import type { LayoutAction } from '../../stores/workspace/workspace-state';
+import { planXLinkSelection } from '../../domain/x-link';
+import type { LinkPane, PaneXUnits } from '../../domain/x-link';
 import { Btn } from '../shared/Btn';
 import { PopoverAt } from '../shared/Controls';
 import { CaretDownIcon } from '../shared/Icons';
+import { useXLinkGroupStyle } from './XLinkChip';
 
 const band = (first: number, last: number) => first === last ? `${first + 1}` : `${first + 1}–${last + 1}`;
 
-export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, joining, hasMerge, maxGrid, growColumnReason,
-  growRowReason, onEdit, onClear }: {
-  scroll: RefObject<HTMLDivElement | null>; style: CSSProperties; grid: PaneGrid; rect: GridRect;
-  ids: readonly string[]; indices: readonly number[]; joining: number; hasMerge: boolean; maxGrid: MaxGrid;
-  growColumnReason: string | undefined; growRowReason: string | undefined;
-  onEdit: (action: LayoutAction) => void; onClear: () => void;
+function PaneSelectionBar({ scroll, style, label, testId, children, popover }: {
+  scroll: RefObject<HTMLDivElement | null>; style: CSSProperties; label: string; testId: string;
+  children: ReactNode; popover?: (opensUp: boolean) => ReactNode;
 }) {
   const area = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState<HTMLButtonElement | null>(null);
   const [opensUp, setOpensUp] = useState(false);
   useLayoutEffect(() => {
     const region = scroll.current;
@@ -40,14 +39,29 @@ export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, jo
       setOpensUp(!!gridBox && selection.top - gridBox.top >= gridBox.height / 2);
     };
     position();
-    const observer = new ResizeObserver(position);
-    observer.observe(region);
-    observer.observe(bounds);
-    observer.observe(toolbar);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(position) : undefined;
+    observer?.observe(region);
+    observer?.observe(bounds);
+    observer?.observe(toolbar);
     region.addEventListener('scroll', position);
-    return () => { observer.disconnect(); region.removeEventListener('scroll', position); };
+    return () => { observer?.disconnect(); region.removeEventListener('scroll', position); };
   }, [scroll, style]);
 
+  return <div ref={area} className="layout-selection-area" style={style}>
+    <span className="layout-selection-header-offset" aria-hidden="true" />
+    <div ref={bar} className="layout-selection-bar" role="toolbar" aria-label={label} data-testid={testId}>{children}</div>
+    {popover?.(opensUp)}
+  </div>;
+}
+
+export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, joining, hasMerge, maxGrid, growColumnReason,
+  growRowReason, onEdit, onClear }: {
+  scroll: RefObject<HTMLDivElement | null>; style: CSSProperties; grid: PaneGrid; rect: GridRect;
+  ids: readonly string[]; indices: readonly number[]; joining: number; hasMerge: boolean; maxGrid: MaxGrid;
+  growColumnReason: string | undefined; growRowReason: string | undefined;
+  onEdit: (action: LayoutAction) => void; onClear: () => void;
+}) {
+  const [menu, setMenu] = useState<HTMLButtonElement | null>(null);
   const { c0, c1, r0, r1 } = rect;
   const deleteColumnReason = c0 === 0 && c1 === grid.cols - 1 ? 'Keep at least one column' : undefined;
   const deleteRowReason = r0 === 0 && r1 === grid.rows - 1 ? 'Keep at least one row' : undefined;
@@ -64,9 +78,14 @@ export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, jo
     { id: 'clear-selection', text: 'Clear selection', reason: undefined, run: onClear },
   ];
   const [sourcePaneId, targetPaneId] = ids;
-  return <div ref={area} className="layout-selection-area" style={style}>
-    <span className="layout-selection-header-offset" aria-hidden="true" />
-    <div ref={bar} className="layout-selection-bar" role="toolbar" aria-label="Pane selection" data-testid="layout-selection-bar">
+  return <PaneSelectionBar scroll={scroll} style={style} label="Pane selection" testId="layout-selection-bar"
+    popover={menu ? opensUp => <PopoverAt label="Rows and columns" at={menu} preferAbove={opensUp} onClose={() => setMenu(null)}
+      onEscape={() => { setMenu(null); menu.focus({ preventScroll: true }); }}>
+      <div role="menu" aria-label="Rows and columns" data-testid="layout-rows-columns-menu">
+        {entries.map(({ id, text, reason, run }) => <button key={id} type="button" role="menuitem" data-testid={`layout-${id}`}
+          title={reason} aria-disabled={!!reason} onClick={reason ? undefined : run}>{text}</button>)}
+      </div>
+    </PopoverAt> : undefined}>
       <span className="t-label">{ids.length} selected</span>
       {ids.length >= 2 && <Btn small data-testid="layout-merge" onClick={() => edit({ type: 'MERGE_RECT', rect })}
         title={joining ? `${joining} extra ${joining === 1 ? 'pane joins' : 'panes join'} the merge` : undefined}>
@@ -78,13 +97,24 @@ export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, jo
       <Btn small data-testid="layout-rows-columns" aria-haspopup="menu" aria-expanded={!!menu}
         onClick={event => setMenu(menu ? null : event.currentTarget)}>Rows and columns <CaretDownIcon /></Btn>
       {ids.length === 1 && !hasMerge && <span className="t-caption">Tap more panes to merge or swap</span>}
-    </div>
-    {menu && <PopoverAt label="Rows and columns" at={menu} preferAbove={opensUp} onClose={() => setMenu(null)}
-      onEscape={() => { setMenu(null); menu.focus({ preventScroll: true }); }}>
-      <div role="menu" aria-label="Rows and columns" data-testid="layout-rows-columns-menu">
-        {entries.map(({ id, text, reason, run }) => <button key={id} type="button" role="menuitem" data-testid={`layout-${id}`}
-          title={reason} aria-disabled={!!reason} onClick={reason ? undefined : run}>{text}</button>)}
-      </div>
-    </PopoverAt>}
-  </div>;
+  </PaneSelectionBar>;
+}
+
+export function XLinkSelectionBar({ scroll, style, panes, ids, unit, units, onLink, onUnlink, onClear }: {
+  scroll: RefObject<HTMLDivElement | null>; style: CSSProperties;
+  panes: readonly LinkPane[]; ids: readonly string[]; unit: string | null; units: PaneXUnits;
+  onLink: (group?: string) => void; onUnlink: () => void; onClear: () => void;
+}) {
+  const plan = planXLinkSelection(panes, ids, unit ?? '—');
+  const colours = useXLinkGroupStyle(plan.kind === 'pick' ? null : plan.group);
+  const reason = plan.kind === 'link' && ids.some(id => !units[id]) ? 'Drop panes with no known X unit before linking' : undefined;
+  return <PaneSelectionBar scroll={scroll} style={style} label="Link X selection" testId="link-x-selection-bar">
+    {plan.kind !== 'pick' && <Btn small className={colours ? 'x-link-tinted' : undefined} style={colours}
+      data-testid="link-x-apply" aria-disabled={!!reason} title={reason} onClick={reason ? undefined : () => {
+        if (plan.kind === 'unlink') onUnlink();
+        else onLink(plan.kind === 'add' ? plan.group : undefined);
+      }}>{plan.label}</Btn>}
+    {plan.caption && <span className="t-caption">{plan.caption}</span>}
+    <Btn small data-testid="link-x-clear" onClick={onClear}>Clear</Btn>
+  </PaneSelectionBar>;
 }
