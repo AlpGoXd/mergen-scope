@@ -21,23 +21,60 @@ type ZoneTone = 'marker' | 'search' | 'lines' | 'pane';
 
 const Chevron = () => <svg className="tool-zone__chevron" aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 5l7 7-7 7" /></svg>;
 
+const prefersReducedMotion = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Safety net for the close: the track's transitionend normally unmounts the tools, this covers a transition that never runs. */
+const CLOSE_FALLBACK_MS = 250;
+
 /**
- * One tool group of the top bar: its chip is the zone's title, and when open the tools follow inline,
- * in the same row. Closed, it is just the chip. The tools slide out when the group goes from closed to open,
- * not when it is already open at first paint. The chip keeps the SAME box closed and pressed (only its colours and
- * the chevron's direction change): the label cell also holds a hidden semibold copy of the label, so the chip is as
- * wide as its semibold text in both states and does not jump when it opens.
+ * One tool group of the top bar: its chip is the zone's title (a text label on the open zone), and when open the tools
+ * glide out to its right, in the same row. Closed, it is just the chip. The chip keeps the SAME box closed and open (only
+ * its colours and the chevron's direction change): the label cell also holds a hidden semibold copy of the label, so the
+ * chip is as wide as its semibold text in both states and does not jump when it opens.
+ *
+ * Lifecycle: `open` (the prop) drives aria-expanded at once. The tools stay mounted while the group closes and unmount
+ * when the close ends (the track's grid-template-columns transitionend, or a timeout); while closing the track is inert.
+ * `.is-open` (the visual and test signal) is set only while `open` is true. Opening from closed mounts the track while
+ * the zone is not yet `.is-open`, flushes style, then sets `.is-open` before paint, so the transition runs from 0fr.
+ * A group that is open at first paint renders open with no animation.
  */
 function ToolZone({ tone, label, open, onToggle, children }: { tone: ZoneTone; label: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
-  const wasOpen = React.useRef(open);
-  const slideRef = React.useRef(false);
-  if (open && !wasOpen.current) slideRef.current = true;
-  if (!open) slideRef.current = false;
-  wasOpen.current = open;
-  const slide = slideRef.current;
-  return <div className={`tool-zone tool-zone--${tone}${open ? ' is-open' : ''}`} data-testid={tone === 'pane' ? 'pane-tool-group' : undefined}>
+  const [mounted, setMounted] = React.useState(open);
+  const [shown, setShown] = React.useState(open);
+  const track = React.useRef<HTMLDivElement>(null);
+  const openRef = React.useRef(open);
+  openRef.current = open;
+  const finishClose = React.useCallback(() => {
+    if (openRef.current) return;
+    setMounted(false);
+    setShown(false);
+  }, []);
+
+  // Opening: the track is already in the DOM (rendered while `open` and not yet `shown`); read a layout property so its
+  // 0fr state is computed, then show it. React re-renders synchronously, before paint. Reopening mid-close resumes.
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    void track.current?.offsetWidth;
+    setMounted(true);
+    setShown(true);
+  }, [open]);
+
+  // Closing: unmount when the track has finished closing (transitionend), or after a fallback timeout, or at once
+  // when the user prefers reduced motion.
+  React.useEffect(() => {
+    if (open || !mounted) return;
+    if (prefersReducedMotion()) { finishClose(); return; }
+    const timer = window.setTimeout(finishClose, CLOSE_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, mounted, finishClose]);
+
+  const present = open || mounted;
+  const isOpen = open && shown;
+  return <div className={`tool-zone tool-zone--${tone}${isOpen ? ' is-open' : ''}`} data-testid={tone === 'pane' ? 'pane-tool-group' : undefined}>
     <Btn variant="chip" tone={tone} active={open} aria-expanded={open} className="tool-zone__chip" onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
-    {open && <div className={`tool-zone__tools${slide ? ' is-sliding' : ''}`}>{children}</div>}
+    {present && <div ref={track} className="tool-zone__track" inert={!open} onTransitionEnd={event => { if (event.target === event.currentTarget && event.propertyName === 'grid-template-columns') finishClose(); }}>
+      <div className="tool-zone__clip"><div className="tool-zone__tools">{children}</div></div>
+    </div>}
   </div>;
 }
 
