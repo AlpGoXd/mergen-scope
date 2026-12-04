@@ -135,7 +135,11 @@ export function Params({ cardId, fields }: { cardId: string; fields: ParamField[
                 <span id={id} hidden>{f.label}</span>
                 {c.options.map((o) => (
                   <button key={o.value} type="button" className="an-seg__item" aria-pressed={o.value === c.value}
-                    disabled={Boolean(o.disabledReason)} title={o.disabledReason} onClick={() => c.onChange(o.value)}>{o.label}</button>
+                    disabled={Boolean(o.disabledReason)} title={o.disabledReason ?? o.hint} onClick={() => c.onChange(o.value)}>
+                    {o.swatch && <span className="an-seg__swatch" style={{ background: o.swatch }} aria-hidden="true" />}
+                    {o.label}
+                    {o.swatch && <CheckIcon size={10} className="an-seg__check" />}
+                  </button>
                 ))}
               </span>
             )}

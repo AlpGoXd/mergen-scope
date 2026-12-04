@@ -72,6 +72,11 @@ describe('Eye diagram tool', () => {
     const eye = eyeResultOf(computeInstance(instance, { traces: [trace] }));
     expect(eye?.timing?.uiCount).toBeGreaterThanOrEqual(100);
     expect(eye?.histogram?.counts).toBeInstanceOf(Uint32Array);
+    expect(eye?.overlay?.openings[0]).toMatchObject({
+      height: expect.objectContaining({ x: 0.5 }),
+      width: expect.objectContaining({ y: expect.any(Number) }),
+      crossings: expect.arrayContaining([expect.objectContaining({ x: expect.any(Number) })]),
+    });
   });
 });
 

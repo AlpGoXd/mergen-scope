@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { analysisCard, openAnalysisPanel } from './analysis-helpers';
+import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
 
 test('Eye diagram owns a locked pane through drops, close, undo and workspace reload', async ({ page }) => {
@@ -80,4 +80,76 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await locked.click();
   await goToCard.click();
   await expect(card).toBeFocused();
+});
+
+test('Eye pane paints density, shares shading with the card, fits and exports', async ({ page }) => {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
+  await acceptImport(page);
+  const card = await addAnalysis(page, 'Eye diagram');
+  const eye = page.getByTestId('eye-pane');
+  const pane = page.getByTestId('chart-pane-pane-2');
+  const canvas = eye.getByTestId('eye-density');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await expect.poll(() => canvas.evaluate(element => {
+    if (!(element instanceof HTMLCanvasElement)) return false;
+    const data = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data;
+    return data?.some((value, index) => index % 4 === 3 && value > 0) ?? false;
+  })).toBe(true);
+
+  const settingsButton = pane.getByRole('button', { name: 'Pane settings', exact: true });
+  const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
+  await settingsButton.click();
+  await expect(settings.getByText('Pane 2 · Eye', { exact: true })).toBeVisible();
+  await settings.getByRole('button', { name: 'Grey', exact: true }).click();
+  await expect(card.getByRole('button', { name: 'Grey', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await card.getByRole('button', { name: 'Trace hue', exact: true }).click();
+  await settingsButton.click();
+  await expect(settings.getByRole('button', { name: 'Trace hue', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  const pixels = () => canvas.evaluate(element => element instanceof HTMLCanvasElement ? element.toDataURL() : '');
+  await expect(eye).toHaveAttribute('data-eye-density', 'log');
+  const logPixels = await pixels();
+  await settings.getByRole('button', { name: 'Linear', exact: true }).click();
+  await expect(eye).toHaveAttribute('data-eye-density', 'linear');
+  await expect.poll(pixels).not.toBe(logPixels);
+  await expect(eye.getByTestId('eye-opening').first()).toBeVisible();
+  await settings.getByRole('button', { name: 'Opening', exact: true }).click();
+  await expect(eye.getByTestId('eye-opening')).toHaveCount(0);
+  await expect(eye.getByTestId('eye-crossing').first()).toBeVisible();
+  await settings.getByRole('button', { name: 'Time', exact: true }).click();
+  await expect(eye.getByTestId('eye-x-unit')).toHaveText('ps');
+  await page.keyboard.press('Escape');
+
+  await eye.hover();
+  await expect(eye.getByTestId('eye-cursor-card')).toContainText(/\d+ passes here/);
+  await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,1.5');
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Control');
+  await expect(eye).not.toHaveAttribute('data-eye-x-range', '-0.5,1.5');
+  await eye.dblclick();
+  await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,1.5');
+
+  await settingsButton.click();
+  await settings.getByRole('button', { name: 'Export…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export · Pane 2' });
+  const preview = dialog.getByRole('img', { name: 'Export preview of Pane 2' });
+  await expect(preview).toBeVisible();
+  expect(await preview.evaluate(async element => {
+    if (!(element instanceof HTMLImageElement)) return false;
+    const markup = await (await fetch(element.src)).text();
+    const svg = new DOMParser().parseFromString(markup, 'image/svg+xml');
+    return svg.querySelector('image')?.getAttribute('href')?.startsWith('data:image/png;') ?? false;
+  })).toBe(true);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await settingsButton.click();
+  const downloaded = page.waitForEvent('download');
+  await settings.getByRole('button', { name: 'Download image', exact: true }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toMatch(/\.png$/);
+  const path = await download.path();
+  if (!path) throw new Error('Eye image download unavailable');
+  expect(readFileSync(path).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
 });

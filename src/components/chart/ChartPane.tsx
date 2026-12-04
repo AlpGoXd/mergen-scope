@@ -73,7 +73,8 @@ import { LineCrossingsContext } from '../analysis/line-crossings-context';
 import { lineShowInChoices, linePaneAxisUnit, paneName } from '../../domain/line-view';
 import { EmptyChartPane, panePickerTiles } from './EmptyChartPane';
 import { rendererFor } from './pane-renderers';
-import { EyeFoldedCount } from '../panes/EyePane';
+import { EyePane } from '../panes/EyePane';
+import type { EyePaneChrome } from '../panes/EyePane';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import { shortName } from '../../domain/footer-state';
 import { AxisScaleChoices, PaneSettingsPopover } from './PaneSettingsPopover';
@@ -237,6 +238,7 @@ function samePaneSettings(a: PaneSettings, b: PaneSettings): boolean {
   if (a === b) return true;
   return (
     sameChartAxes(a.axes, b.axes)
+    && a.eye === b.eye
     && samePolarSettings(a.polar, b.polar)
     && sameSmithSettings(a.smith, b.smith)
     && sameTableSettings(a.table, b.table)
@@ -342,6 +344,8 @@ interface ChartPaneInnerProps {
   tableView: TableView | null;
   eyeOwner?: AnalysisInstance;
   eyeSourceName?: string;
+  eyeChrome?: EyePaneChrome;
+  eyePlot?: React.ReactNode;
   colors: ThemeColors | null;
   ask: Ask;
   importFiles: ReturnType<typeof useFileImport>;
@@ -361,7 +365,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   traceNamesInPane, sourceTraces, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
   hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, huePalette,
-  paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', colors, ask, importFiles,
+  paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', eyeChrome, eyePlot, colors, ask, importFiles,
   publishPaneView, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
   getDropHintInput, latestRef,
 }: ChartPaneInnerProps) {
@@ -434,7 +438,6 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const currentType = paneTypeOfMode(pane.renderMode);
   const RadialRenderer = isRadial ? rendererFor(currentType) : null;
   const TableRenderer = currentType === 'table' ? rendererFor(currentType) : null;
-  const EyeRenderer = isEye ? rendererFor('eye') : null;
   const tileFromTarget = (target: EventTarget | null): PickerTileId | null => {
     if (!(target instanceof Element)) return null;
     const tile = target.closest('.ptm-tile');
@@ -1490,8 +1493,8 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       ) : (
         <PaneHeader data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
           name={paneDisplayTitle} target={isActive}
-          count={eyeOwner ? <EyeFoldedCount instance={eyeOwner} /> : shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
-          scale={axes ? `X ${axes.x} · Y ${axes.y}` : null}
+          count={isEye ? eyeChrome?.count : shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
+          scale={isEye ? eyeChrome?.scale ?? null : axes ? `X ${axes.x} · Y ${axes.y}` : null}
           onScaleClick={axes ? anchor => { setTypeAnchor(null); setSettingsAnchor(null); setAxisMenu(null); setScaleAnchor(current => current ? null : anchor); } : null}
           scaleOpen={scaleAnchor !== null}
           link={!isEye && traceNamesInPane.length > 0 ? iconOnly => <XLinkChip paneId={paneId} iconOnly={iconOnly} /> : null}
@@ -1553,13 +1556,14 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
                 slice: 'analysis', action: { type: 'SET_ANALYSIS_PARAMS', payload: { id: eyeOwner.id, params: { shading } } },
               }),
             } : undefined}
+            eyeChrome={eyeChrome}
             onFit={isRadial && paneTraces.length > 0 ? () => setRadialFitRequest(value => value + 1) : null}
             actions={{
-              onCopyImage: hasImageExport && paneTraces.length > 0 ? () => latestRef.current.imageExport?.copyImage(paneId) : null,
-              onDownloadImage: hasImageExport && paneTraces.length > 0 ? () => latestRef.current.imageExport?.downloadImage(paneId) : null,
+              onCopyImage: hasImageExport && (eyeChrome?.ready || paneTraces.length > 0) ? () => latestRef.current.imageExport?.copyImage(paneId) : null,
+              onDownloadImage: hasImageExport && (eyeChrome?.ready || paneTraces.length > 0) ? () => latestRef.current.imageExport?.downloadImage(paneId) : null,
               onDownloadSvg: hasImageExport && paneTraces.length > 0 ? () => latestRef.current.imageExport?.downloadSvg(paneId) : null,
               onCopyLatex: hasImageExport && !TableRenderer && !isPolar && paneTraces.length > 0 ? () => latestRef.current.imageExport?.copyLatex(paneId) : null,
-              onExportOptions: hasImageExport && traceNamesInPane.length > 0 ? () => latestRef.current.imageExport?.openDialog(paneId) : null,
+              onExportOptions: hasImageExport && (eyeChrome?.ready || traceNamesInPane.length > 0) ? () => latestRef.current.imageExport?.openDialog(paneId) : null,
               onExportData: hasImageExport && traceNamesInPane.length > 0 ? () => latestRef.current.imageExport?.openDialog(paneId, 'csv') : null,
               onClose: canClose || isEye ? closePane : null,
             }} />
@@ -1584,7 +1588,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
 
       {/* overflow hidden: pane content must never paint over (and steal clicks from) the next pane's header */}
       <div onClick={() => { if (traceNamesInPane.length === 0 && !isActive) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); }} style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden', containerType: 'size' }}>
-        {EyeRenderer ? <EyeRenderer paneId={paneId} /> : TableRenderer && displayState !== 'picker' ? (
+        {isEye ? eyePlot : TableRenderer && displayState !== 'picker' ? (
           <TableRenderer paneId={paneId} />
         ) : RadialRenderer && traceNamesInPane.length > 0 ? (
           <RadialRenderer paneId={paneId} fitRequest={radialFitRequest} />
@@ -1907,7 +1911,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const selectedPaneTraceName = selectedTraceName && traceNamesInPane.includes(selectedTraceName) ? selectedTraceName : null;
   const paneDropWarning = !isExport && paneAssignmentWarning?.source === 'drop' && paneAssignmentWarning.paneId === paneId ? paneAssignmentWarning.message : null;
 
-  return (
+  const render = (eyePlot?: React.ReactNode, eyeChrome?: EyePaneChrome) => (
     <ChartPaneInner
       paneId={paneId}
       pane={pane}
@@ -1944,6 +1948,8 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       tableView={tableView}
       eyeOwner={eyeOwner}
       eyeSourceName={eyeSource ? shortName(eyeSource.dn || eyeSource.name) : undefined}
+      eyeChrome={eyeChrome}
+      eyePlot={eyePlot}
       colors={colors}
       ask={ask}
       importFiles={importFiles}
@@ -1957,4 +1963,5 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       latestRef={latestRef}
     />
   );
+  return eyeOwner ? <EyePane paneId={paneId}>{render}</EyePane> : render();
 });

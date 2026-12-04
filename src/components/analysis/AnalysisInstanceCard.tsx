@@ -1,7 +1,7 @@
 // One analysis instance rendered with the Analysis kit (AC-3): generic over the registry tool.
 // The tool's params become the generated form, its outputs become key/value rows, a headline result,
 // crossings, or a created trace row. All formatting comes from domain/analysis/card-view.ts.
-import { useContext, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import './kit/analysis.css';
 import './peak-rows.css';
@@ -17,7 +17,7 @@ import { autoPickIp3 } from '../../domain/analysis/ip3-auto';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
-import { useUiDispatch } from '../../stores/ui-store';
+import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { useMarkerDispatch } from '../../stores/marker-store';
 import { PaneLimitContext } from '../../stores/pane-store';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
@@ -28,6 +28,7 @@ import { crossingsCsv, describeInstance, resultsText, traceMathAdvice } from '..
 import type { CardUnits } from '../../domain/analysis/card-view';
 import { formatCrossingValue, significantStep } from '../../domain/analysis/crossing-rows';
 import { oklchHue } from '../../domain/color-hue';
+import { eyeRamp, eyeRampCss } from '../../domain/analysis/eye/colour-maps';
 import { parseEngInput } from '../../domain/units';
 import { paneName } from '../../domain/line-view';
 import { paneTypeOfMode } from '../../domain/pane-type-registry';
@@ -105,6 +106,17 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
 
   const tool = getAnalysisTool(instance.toolId) as unknown as AnalysisTool<ParameterSchema> | undefined;
   const source = instance.source.traceId ? ctx.traceById.get(instance.source.traceId) : undefined;
+  const { theme } = useUiState();
+  const isEye = instance.toolId === 'eye-diagram';
+  const eyeHue = isEye && source ? oklchHue(ctx.resolveTraceColor(source, 'palette-a')) ?? 0 : 0;
+  const eyeShading = useMemo(() => {
+    if (!isEye) return undefined;
+    const colourTheme = theme === 'light' ? 'light' : 'dark';
+    return {
+      'trace-hue': { swatch: eyeRampCss(eyeRamp('trace-hue', colourTheme, eyeHue)), hint: 'Uses the trace colour' },
+      grey: { swatch: eyeRampCss(eyeRamp('grey', colourTheme, eyeHue)), hint: 'For print and reports' },
+    };
+  }, [eyeHue, isEye, theme]);
   const second = instance.source.secondTraceId ? ctx.traceById.get(instance.source.secondTraceId) : undefined;
   const line = instance.source.lineId != null ? ctx.refLines.find(item => item.id === instance.source.lineId) : undefined;
   // A Math tool that also reads values (FFT) keeps computing after it has made its trace.
@@ -121,7 +133,6 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
 
   if (!tool) return null;
   const isLine = instance.toolId === 'line-crossings';
-  const isEye = instance.toolId === 'eye-diagram';
   const hasOverlay = tool.outputs.some(item => item.type === 'overlay' || item.type === 'shapes');
   const title = isLine ? `${line?.label ?? (line?.type === 'h' ? 'H' : 'V')} crossings` : instance.toolId === 'crossings' ? 'Threshold crossings' : tool.meta.title;
   const lineValue = line ? formatCrossingValue(line.value, line.type === 'v' ? units.x : units.y, significantStep(line.value, 6)) : '';
@@ -295,7 +306,10 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             control: {
               type: 'segmented',
               value,
-              options: field.options.map(option => ({ value: option, label: choiceLabel(option) })),
+              options: field.options.map(option => ({
+                value: option, label: choiceLabel(option),
+                ...(key === 'shading' && (option === 'trace-hue' || option === 'grey') ? eyeShading?.[option] : undefined),
+              })),
               onChange: next => setParam(key, next)
             }
           }

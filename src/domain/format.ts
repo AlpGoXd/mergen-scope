@@ -16,6 +16,11 @@ export type {
   ParseEngInputResult,
 } from "./units";
 
+/** An integer with a narrow no-break space between thousands. */
+export function formatCount(value: number): string {
+  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------

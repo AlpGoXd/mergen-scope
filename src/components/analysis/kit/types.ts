@@ -62,7 +62,7 @@ export interface AnalysisCardProps {
 export type ParamControl =
   | { type: 'number'; value: string; unit?: string; invalid?: boolean; placeholder?: string; onCommit: (text: string) => void }
   | { type: 'select'; value: string; title?: string; /** trace pickers: the trace colour */ hue?: number; onOpen: (anchor: HTMLElement) => void }
-  | { type: 'segmented'; options: { value: string; label: string; disabledReason?: string }[]; value: string; onChange: (value: string) => void };
+  | { type: 'segmented'; options: { value: string; label: string; disabledReason?: string; swatch?: string; hint?: string }[]; value: string; onChange: (value: string) => void };
 
 export interface ParamField { id: string; label: string; control: ParamControl }
 

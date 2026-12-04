@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { usePaneState } from '../../../stores/pane-store';
+import { useAnalysisState } from '../../../stores/analysis-store';
 import { useTraceState } from '../../../stores/trace-store';
 import { useUiState } from '../../../stores/ui-store';
 import { useMarkerState } from '../../../stores/marker-store';
@@ -35,6 +36,7 @@ import { TraceSymbol } from '../../shared/TraceSymbol';
 import { ChartPane } from '../ChartPane';
 import { SmithPaneContainer } from '../../smith/SmithPaneContainer';
 import { PolarPane } from '../../panes/PolarPane';
+import { EyePane } from '../../panes/EyePane';
 import type { SmithPaneTrace } from '../../smith/SmithPane';
 import { PaneImageExportContext } from './export-context';
 import type { ExportNotice, ExportPlotInfo, ExportView, PaneImageExport } from './export-context';
@@ -73,7 +75,7 @@ type JobMode = 'png' | 'svg' | 'latex';
 interface Job {
   readonly id: number;
   readonly paneId: string;
-  readonly kind: 'chart' | 'smith' | 'table' | 'polar';
+  readonly kind: 'chart' | 'smith' | 'table' | 'polar' | 'eye';
   readonly mode: JobMode;
   readonly options: ExportImageOptions;
   readonly geometry: ExportGeometry;
@@ -100,7 +102,8 @@ const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() =>
 /** `shortcutsOff` (embed mode): Copy image and Download image keys are taken but do nothing. */
 export function ExportImageProvider({ children, shortcutsOff = false }: { children: ReactNode; shortcutsOff?: boolean }) {
   const { panes, activePaneId, tracePaneMap } = usePaneState();
-  const { allTraces, vis } = useTraceState();
+  const { allTraces, allKnownTraces, vis } = useTraceState();
+  const { analyses } = useAnalysisState();
   const { theme: appTheme } = useUiState();
   const toast = useOptionalToast();
   const [job, setJob] = useState<Job | null>(null);
@@ -110,15 +113,19 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
   const jobRef = useRef<Job | null>(null);
   const renderQueue = useRef<Promise<unknown>>(Promise.resolve());
   const counter = useRef(0);
-  const latest = useRef({ panes, activePaneId, tracePaneMap, allTraces, vis, appTheme });
-  latest.current = { panes, activePaneId, tracePaneMap, allTraces, vis, appTheme };
+  const latest = useRef({ panes, activePaneId, tracePaneMap, allTraces, allKnownTraces, vis, appTheme, analyses });
+  latest.current = { panes, activePaneId, tracePaneMap, allTraces, allKnownTraces, vis, appTheme, analyses };
 
   const unavailable = useCallback((paneId: string, format: 'image' | 'latex'): string | null => {
     const state = latest.current;
     const pane = state.panes.find(item => item.id === paneId);
     if (!pane) return 'The pane no longer exists';
     const type = paneTypeOfMode(pane.renderMode);
-    if (type === 'eye') return 'Eye pane export is unavailable.';
+    if (type === 'eye') {
+      if (format === 'latex') return 'Choose an image format for an Eye pane';
+      const owner = state.analyses.find(item => item.toolId === 'eye-diagram' && item.ownedPaneId === paneId);
+      return owner && state.allKnownTraces.some(trace => trace.id === owner.source.traceId) ? null : 'The Eye pane has no source trace';
+    }
     if (format === 'latex' && type === 'polar') return 'Not available for Polar panes yet';
     if (format === 'latex' && type === 'table') return 'Choose CSV or an image for a Table pane';
     const shown = state.allTraces.some(trace => (state.tracePaneMap[trace.name] ?? []).includes(paneId) && state.vis[trace.name] !== false);
@@ -131,11 +138,11 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
       const reason = unavailable(paneId, mode === 'latex' ? 'latex' : 'image');
       const pane = state.panes.find(item => item.id === paneId);
       const kind = pane && paneTypeOfMode(pane.renderMode);
-      if (reason || (kind !== 'chart' && kind !== 'smith' && kind !== 'table' && kind !== 'polar')) { reject(new Error(reason ?? 'The pane no longer exists')); return; }
+      if (reason || (kind !== 'chart' && kind !== 'smith' && kind !== 'table' && kind !== 'polar' && kind !== 'eye')) { reject(new Error(reason ?? 'The pane no longer exists')); return; }
       const element = document.querySelector(`[data-testid="chart-pane-${CSS.escape(paneId)}"]`);
       const box = element?.getBoundingClientRect() ?? { width: 800, height: 500 };
       // LaTeX takes its ranges and labels from a print render; its look is set in the .tex itself.
-      const theme = mode === 'latex' || pdf ? 'print' : resolveExportTheme(rememberedExportTheme(), state.appTheme);
+      const theme = mode === 'latex' || pdf ? 'print' : resolveExportTheme((settings && chosen.theme) || rememberedExportTheme(), state.appTheme);
       const next: Job = {
         id: ++counter.current, paneId, kind, mode, options: chosen,
         geometry: geometry ?? exportGeometry(chosen, { width: box.width, height: box.height }), document: settings, pdf, latexSize, theme, resolve, reject,
@@ -166,7 +173,9 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
 
   const fileNameFor = useCallback((paneId: string, extension: 'png' | 'svg' | 'tex') => {
     const state = latest.current;
-    const firstTrace = state.allTraces.find(trace => (state.tracePaneMap[trace.name] ?? []).includes(paneId) && state.vis[trace.name] !== false);
+    const owner = state.analyses.find(item => item.toolId === 'eye-diagram' && item.ownedPaneId === paneId);
+    const firstTrace = owner ? state.allKnownTraces.find(trace => trace.id === owner.source.traceId)
+      : state.allTraces.find(trace => (state.tracePaneMap[trace.name] ?? []).includes(paneId) && state.vis[trace.name] !== false);
     return exportFileName(firstTrace?.file ?? null, paneName(state.panes, paneId), new Date(), extension);
   }, []);
 
@@ -289,7 +298,7 @@ function ExportStage({ job, onDone }: { job: Job; onDone: (id: number) => void }
     const layout = layoutLegend(widths, geometry.cssWidth, { itemGap: Math.round(fontPx * 1.5), rowHeight, padding }, lines.map(parts => Math.ceil((rowHeight + (parts.length - 1) * lineHeight) / rowHeight)));
     return { labels, lines, lineHeight, traces, rowHeight, ...layout };
   }, [job.document, job.paneId, paneTraces, fontPx, fontFamily, geometry.cssWidth]);
-  const bodyHeight = Math.max(40, geometry.cssHeight - legend.height);
+  const bodyHeight = Math.max(job.kind === 'eye' ? 1 : 40, geometry.cssHeight - legend.height);
   const plotInfo = useRef<ExportPlotInfo | null>(null);
   const onPlot = useCallback((info: ExportPlotInfo) => { plotInfo.current = info; }, []);
   const smithTraces = useRef<readonly SmithPaneTrace[] | null>(null);
@@ -309,12 +318,13 @@ function ExportStage({ job, onDone }: { job: Job; onDone: (id: number) => void }
     if (started.current) return;
     started.current = true;
     const run = async (): Promise<ExportedPane> => {
-      if (traceCount === 0) throw new Error('the pane has no visible traces');
+      if (traceCount === 0 && job.kind !== 'eye') throw new Error('the pane has no visible traces');
       let chart: SVGSVGElement | null = null;
       for (let frame = 0; frame < 90 && !chart; frame += 1) {
         await nextFrame();
         const host = hostRef.current;
-        const selector = { chart: '[data-export-chart] svg.recharts-surface', smith: 'svg.smith-svg', table: 'svg[data-export-table]', polar: 'svg.polar-svg' }[job.kind];
+        if (job.kind === 'eye' && host?.querySelector('[data-eye-unavailable]')) throw new Error('there is no eye diagram to export');
+        const selector = { chart: '[data-export-chart] svg.recharts-surface', smith: 'svg.smith-svg', table: 'svg[data-export-table]', polar: 'svg.polar-svg', eye: 'svg[data-eye-export-ready]' }[job.kind];
         const candidate = host?.querySelector<SVGSVGElement>(selector) ?? null;
         const box = candidate?.getBoundingClientRect();
         const drawn = job.kind !== 'chart' || ((host?.querySelectorAll('[data-export-chart] .recharts-line').length ?? 0) >= traceCount && (job.mode !== 'latex' || plotInfo.current !== null));
@@ -360,6 +370,9 @@ function ExportStage({ job, onDone }: { job: Job; onDone: (id: number) => void }
         {job.kind === 'chart' && <ChartPane paneId={job.paneId} exportView={view} />}
         {job.kind === 'smith' && <SmithPaneContainer paneId={job.paneId} exportView={view} />}
         {job.kind === 'polar' && <PolarPane paneId={job.paneId} exportView={view} />}
+        {job.kind === 'eye' && <EyePane paneId={job.paneId} exportView={view}
+          exportLegend={!job.document || (job.document.include.legend && job.document.legend !== 'off')}
+          pixelRatio={Math.max(geometry.pixelWidth / geometry.cssWidth, geometry.pixelHeight / geometry.cssHeight)} />}
         {job.kind === 'table' && <ExportTableSvg paneId={job.paneId} view={view} fontPx={fontPx} />}
       </div>
       {legend.height > 0 && <svg data-export-legend={job.paneId} width={geometry.cssWidth} height={legend.height} viewBox={`0 0 ${geometry.cssWidth} ${legend.height}`} style={{ display: 'block', flex: 'none' }}>

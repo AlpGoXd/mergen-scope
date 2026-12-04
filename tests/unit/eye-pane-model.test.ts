@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { eyeRamp, eyeRampColour } from '../../src/domain/analysis/eye/colour-maps';
+import { eyeCountAt, eyeDensity, eyeXTicks, paintEyeDensity } from '../../src/domain/analysis/eye/eye-pane-model';
+import type { EyeHistogram } from '../../src/domain/analysis/eye/types';
+import { oklchHue } from '../../src/domain/color-hue';
+import { makeTraceColorResolver } from '../../src/domain/trace-colors';
+import { makeTestTrace } from './helpers';
+
+describe('Eye shading', () => {
+  it.each([
+    ['trace-hue', 'light', 0.90, 0.40, 0.035, 0.165],
+    ['trace-hue', 'dark', 0.36, 0.90, 0.06, 0.14],
+    ['grey', 'light', 0.90, 0.28, 0, 0],
+    ['grey', 'dark', 0.35, 0.95, 0, 0],
+  ] as const)('%s in %s keeps the specified endpoints and monotonic lightness', (shading, theme, lowL, highL, lowC, highC) => {
+    const hue = 244;
+    const rare = eyeRampColour(shading, theme, hue, 0);
+    const often = eyeRampColour(shading, theme, hue, 1);
+    expect(rare).toEqual({ l: lowL, c: lowC, h: hue });
+    expect(often.l).toBeCloseTo(highL);
+    expect(often.c).toBeCloseTo(highC);
+    const ramp = eyeRamp(shading, theme, hue);
+    // Recover OKLab L from the quantized display colours, including out-of-gamut stops.
+    const lightness = (index: number) => {
+      const [r = 0, g = 0, b = 0] = Array.from(ramp.slice(index * 4, index * 4 + 3), byte => {
+        const v = byte / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2104542553 * Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        + 0.793617785 * Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        - 0.0040720468 * Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    };
+    expect(lightness(0)).toBeCloseTo(lowL, 2);
+    expect(lightness(255)).toBeCloseTo(highL, 2);
+    for (let i = 8; i < 256; i += 8) {
+      const previous = eyeRampColour(shading, theme, hue, (i - 8) / 255);
+      const next = eyeRampColour(shading, theme, hue, i / 255);
+      const sign = theme === 'light' ? -1 : 1;
+      expect(sign * (next.l - previous.l)).toBeGreaterThan(0);
+      expect(sign * (lightness(i) - lightness(i - 8))).toBeGreaterThan(0);
+    }
+  });
+
+  it('maps counts with the requested density scale and clamps both ends', () => {
+    expect(eyeDensity(9, 99, 'log')).toBeCloseTo(0.5);
+    expect(eyeDensity(9, 99, 'linear')).toBeCloseTo(9 / 99);
+    expect(eyeDensity(0, 99, 'log')).toBe(0);
+    expect(eyeDensity(10, 0, 'linear')).toBe(0);
+    expect(eyeDensity(200, 99, 'linear')).toBe(1);
+  });
+
+  it('uses the Palette A hue for shading even when the trace has a custom colour', () => {
+    const trace = makeTestTrace({ id: 'scope', name: 'scope' });
+    const overrides = { scope: '#ff0000' };
+    const standard = makeTraceColorResolver([trace], overrides, 'light', {}, 'standard');
+    const accessible = makeTraceColorResolver([trace], overrides, 'light', {}, 'colour-blind');
+    expect(standard(trace, 'palette-a')).toBe('#ff0000');
+    expect(accessible(trace)).toBe('#ff0000');
+    expect(oklchHue(accessible(trace, 'palette-a'))).toBe(244);
+  });
+});
+
+const histogram: EyeHistogram = {
+  xBins: 2, yBins: 2, counts: new Uint32Array([3, 0, 1, 12]),
+  xSpanUI: [-0.5, 1.5], ySpanV: [-1, 1], pointCount: 16, maxCount: 12,
+};
+
+describe('Eye plot', () => {
+  it('looks up bins in physical coordinates, including the outer edges', () => {
+    expect(eyeCountAt(histogram, 0, -0.5)).toBe(3);
+    expect(eyeCountAt(histogram, 0.5, 0)).toBe(12);
+    expect(eyeCountAt(histogram, 1.5, 1)).toBe(12);
+    expect(eyeCountAt(histogram, 1, -1)).toBe(0);
+    expect(eyeCountAt(histogram, 1.51, 0)).toBe(0);
+    expect(eyeCountAt(histogram, 0, Number.NaN)).toBe(0);
+  });
+
+  it('draws high voltage at the top, leaves empty bins clear and preserves peaks when shrinking', () => {
+    const view = { x: { min: -0.5, max: 1.5 }, y: { min: -1, max: 1 } };
+    const ramp = eyeRamp('grey', 'light', 0);
+    const data = new Uint8ClampedArray(2 * 2 * 4);
+    paintEyeDensity(data, 2, 2, histogram, view, ramp, 'linear');
+    expect([data[3], data[7], data[11], data[15]]).toEqual([255, 255, 255, 0]);
+    expect(data.slice(4, 8)).toEqual(ramp.slice(-4));
+    const downsampled = new Uint8ClampedArray(4);
+    paintEyeDensity(downsampled, 1, 1, histogram, view, ramp, 'log');
+    expect(downsampled).toEqual(ramp.slice(-4));
+  });
+
+  it('uses half-UI ticks and shows the same positions in picoseconds', () => {
+    const range = { min: -0.5, max: 1.5 };
+    expect(eyeXTicks(range, 'ui', 100e-12)).toEqual({
+      step: 0.5, unit: 'UI',
+      ticks: [
+        { value: -0.5, label: '−0.5' }, { value: 0, label: '0' }, { value: 0.5, label: '0.5' },
+        { value: 1, label: '1' }, { value: 1.5, label: '1.5' },
+      ],
+    });
+    const ps = eyeXTicks(range, 'time', 100e-12);
+    expect(ps.unit).toBe('ps');
+    expect(ps.step).toBeCloseTo(50);
+    expect(ps.ticks.map(tick => tick.label)).toEqual(['−50', '0', '50', '100', '150']);
+  });
+
+  it('adds subdivisions when zoomed and rejects a non-finite range', () => {
+    expect(eyeXTicks({ min: 0.24, max: 0.42 }, 'ui', 100e-12).ticks.map(tick => tick.value)).toEqual([0.25, 0.3125, 0.375]);
+    expect(eyeXTicks({ min: -Infinity, max: 1 }, 'ui', 0).ticks).toEqual([]);
+  });
+});

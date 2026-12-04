@@ -141,8 +141,9 @@ export function traceDisplaySymbol(assignment: TraceColorAssignment, setting: Sy
 
 export function makeTraceColorResolver(traces: readonly Trace[], overrides: Readonly<Record<string, string>>, theme: Theme, slots: Readonly<Record<string, TraceColorAssignment>>, palette: Palette, highContrast = false) {
   const assignments = allocateColourBlindCreated(traces, new Map(Object.entries(slots)));
-  return (trace: Trace): string => {
+  return (trace: Trace, prefer?: 'palette-a'): string => {
     const assignment = assignments.get(trace.id);
-    return overrides[trace.name] || (assignment ? displayTraceColor(assignment, theme, palette, highContrast) : 'var(--accent)');
+    const useOverride = prefer !== 'palette-a' || palette !== 'colour-blind';
+    return (useOverride && overrides[trace.name]) || (assignment ? displayTraceColor(assignment, theme, palette, highContrast) : 'var(--accent)');
   };
 }
