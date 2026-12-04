@@ -159,7 +159,7 @@ export const VNA_RECIPE: DemoRecipe = {
       which: 'min',
     },
   ],
-  linkXGroups: [[0, 2]],
+  linkXGroups: [[0, 1, 2]],
   activePaneIndex: 0,
   openAnalysisPanel: true,
 };

@@ -76,7 +76,7 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
 
     expect(snapshot.panes[0]?.xLinkGroup).toBeTruthy();
     expect(snapshot.panes[0]?.xLinkGroup).toBe(snapshot.panes[2]?.xLinkGroup);
-    expect(snapshot.panes[1]?.xLinkGroup ?? null).toBeNull();
+    expect(snapshot.panes[1]?.xLinkGroup).toBe(snapshot.panes[0]?.xLinkGroup);
 
     expect(snapshot.markers.length).toBe(2);
 
