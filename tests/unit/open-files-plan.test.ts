@@ -1,4 +1,5 @@
-import { fromLegacyPreset, resizeGrid } from '../../src/domain/pane-grid';
+import { resizeGrid } from '../../src/domain/pane-grid';
+import { fromLegacyPreset } from '../../src/domain/pane-grid-legacy';
 import { describe, expect, it } from 'vitest';
 import { planOpenFiles } from '../../src/domain/open-files-plan';
 import type { OpenData, OpenInput, OpenMember, OpenPlanContext, OpenState, OpenTrace } from '../../src/types/open-files-plan';

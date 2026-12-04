@@ -116,7 +116,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
   const uiDispatch = useCallback<React.Dispatch<UiAction>>(action => dispatch({ slice: 'ui', action }), []);
   const view = useMemo(() => traceView(state.files, state.traces), [state.files, state.traces]);
   // A stable context value, so panes that read the limit do not re-render on every workspace change.
-  const paneLimitValue = useMemo(() => paneLimit, [paneLimit.maxGrid, paneLimit.setMaxGrid, paneLimit.limit]);
+  const paneLimitValue = useMemo(() => paneLimit, [paneLimit.maxGrid, paneLimit.setMaxGrid]);
   return <WorkspaceContext.Provider value={{
     state,
     dispatch,

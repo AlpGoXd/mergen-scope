@@ -157,10 +157,10 @@ describe('pane grid persistence', () => {
 
 it('preserves Polar pane settings through the live save path and rejects invalid rings', () => {
   let state = initialWorkspaceState();
-  state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'polar' } } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'polar' } } });
   const polar = { radius: 'db', zero: 'top', direction: 'cw', manual: { linearMax: 2, dbTop: -10, dbRange: 60 },
     range: { startHz: 1e6, stopHz: 2e6 } } as const;
-  state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { polar } } } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { polar } } } });
   const saved = snapshotFromWorkspace(state);
   if (!saved) throw new Error('snapshot');
   expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)))?.panes[0]).toMatchObject({ renderMode: 'polar', settings: { polar } });
@@ -186,7 +186,7 @@ it('defaults old chart axes and round-trips the saved scales and phase mode', ()
   expect(migrateWorkspaceV5(withAxes({ ...axes, gain: 'linear' }))?.panes[0]?.settings.axes?.gain).toBe('linear');
   expect(migrateWorkspaceV5(withAxes({ ...axes, gain: 'db' }))?.panes[0]?.settings.axes?.gain).toBe('db');
   expect(migrateWorkspaceV5(withAxes({ ...axes, gain: 'volts' }))).toBeNull();
-  const state = workspaceReducer(initialWorkspaceState(), { slice: 'panes', limit: 4,
+  const state = workspaceReducer(initialWorkspaceState(), { slice: 'panes',
     action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { axes } } } });
   expect(snapshotFromWorkspace(state)?.panes[0]?.settings.axes).toEqual(axes);
 });
@@ -244,7 +244,7 @@ it('preserves and validates Smith ranges', () => {
   let state = initialWorkspaceState();
   const pane = state.panes.panes[0];
   if (!pane) throw new Error('pane');
-  state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_PANE_SETTINGS', payload: { paneId: pane.id, patch: { smith: { ...pane.settings.smith, range, outside: 'faint' } } } } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: pane.id, patch: { smith: { ...pane.settings.smith, range, outside: 'faint' } } } } });
   expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(state))))?.panes[0]?.settings.smith).toMatchObject({ range, outside: 'faint' });
 });
 it('migrates Smith labels and inverted panes and validates current settings', () => {
@@ -258,7 +258,7 @@ it('migrates Smith labels and inverted panes and validates current settings', ()
   expect(migrateWorkspaceV5(withSmith('ohms'))?.panes[0]?.settings.smith.labels).toBe('ohms');
   let state = initialWorkspaceState();
   const smith = { ...state.panes.panes[0]?.settings.smith, grid: 'z' as const, labels: 'ohms' as const, direction: 'ends' as const, readout: ['z' as const] };
-  state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { smith } } } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { smith } } } });
   const saved = snapshotFromWorkspace(state);
   expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)))?.panes[0]?.settings.smith).toEqual(smith);
   expect(migrateWorkspaceV5(withSmith('invalid'))).toBeNull();
@@ -269,7 +269,7 @@ it('migrates Smith labels and inverted panes and validates current settings', ()
 });
 it('persists typed panes and derives missing types in older workspaces', () => {
   let state = initialWorkspaceState();
-  state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'cartesian' } } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'cartesian' } } });
   const written = snapshotFromWorkspace(state);
   if (!written) throw new Error('snapshot');
   expect(written.panes[0]?.typed).toBe(true);
@@ -596,7 +596,7 @@ describe('v5 migration boundary', () => {
     const raw = state.files.files[0]?.traces[0]; const display = state.files.files[0]?.displayTraces?.[0];
     const trace = traceView(state.files, state.traces).allKnownTraces[0]; if (!raw || !display || !trace) throw Error('missing parsed records');
     expect(raw.id).not.toBe(display.id); expect(trace.id).toBe(display.id);
-    state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } } });
+    state = workspaceReducer(state, { slice: 'panes', action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } } });
     state = workspaceReducer(state, { slice: 'markers', action: { type: 'PLACE_MARKER', payload: { trace, targetFreq: 0 } } });
     const save = () => { const snapshot = snapshotFromWorkspace(state); if (!snapshot) throw Error('snapshot'); return migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshot))); };
     const visible = save(); expect(visible).not.toBeNull();

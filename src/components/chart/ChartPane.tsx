@@ -2,7 +2,7 @@ import React, { useMemo, useState, useRef, useEffect, useContext, useCallback } 
 import type { LineChart } from 'recharts';
 import { planLastPaneLines, planWorkspacePaneRemoval, useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import type { WorkspaceEngineAction } from '../../stores/aggregate-workspace-store';
-import { usePaneState, usePaneDispatch, usePaneLimit } from '../../stores/pane-store';
+import { usePaneState, usePaneDispatch } from '../../stores/pane-store';
 import type { PaneAction } from '../../stores/pane-store';
 import { useMarkerState, useMarkerDispatch } from '../../stores/marker-store';
 import type { MarkerAction, MarkerState } from '../../stores/marker-store';
@@ -313,7 +313,6 @@ interface ChartPaneInnerProps {
   isActive: boolean;
   hasAggregate: boolean;
   hasImageExport: boolean;
-  limit: number;
   currentXZoom: ZoomWindow | null;
   currentYZoom: { min: number; max: number } | null;
   activeTraceName: string | null;
@@ -351,7 +350,7 @@ interface ChartPaneInnerProps {
 
 const ChartPaneInner = React.memo(function ChartPaneInner({
   paneId, pane, hideXTicksProp, exportView, paneDisplayTitle, canClose, compactEmpty, isActive,
-  hasAggregate, hasImageExport, limit, currentXZoom, currentYZoom, activeTraceName,
+  hasAggregate, hasImageExport, currentXZoom, currentYZoom, activeTraceName,
   traceNamesInPane, sourceTraces, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
   hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, huePalette,
@@ -453,7 +452,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       return;
     }
     const action = { type: 'SET_RENDER_MODE' as const, payload: { paneId, mode, confirmed, ...(confirmed && typeChange?.revision !== undefined ? { expectedRevision: typeChange.revision } : {}) } };
-    if (hasAggregate) historyDispatch({ type: 'change', command: { slice: 'panes', action, limit } });
+    if (hasAggregate) historyDispatch({ type: 'change', command: { slice: 'panes', action } });
     else paneDispatch({ ...action, payload: { ...action.payload, traces: entries } });
     setTypeChange(null);
     setTypeAnchor(null);
@@ -1199,7 +1198,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     }
     const latest = aggregate.state;
     const destinations = [...new Set(moved.map(move => paneName(latest.panes.panes, move.to)))];
-    aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: latest.revision, confirmed: unplaced.length > 0 || lines.length > 0, limit }, ...(moved.length ? { toastMessage: `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}`, toastKind: 'moved' as const } : {}) });
+    aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: latest.revision, confirmed: unplaced.length > 0 || lines.length > 0 }, ...(moved.length ? { toastMessage: `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}`, toastKind: 'moved' as const } : {}) });
   };
 
   const handlePaneDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -1234,7 +1233,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         ? { type: 'MOVE_MEMBERSHIP' as const, payload: { ...payload, fromPaneId: plan.fromPaneId } }
         : { type: 'ADD_MEMBERSHIP' as const, payload };
       if (hasAggregate && plan.mode !== pane.renderMode) {
-        historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [{ slice: 'panes', limit, action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', limit, action }] } });
+        historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [{ slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', action }] } });
         return;
       }
       paneDispatch(action);
@@ -1678,7 +1677,6 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const traceSymbol = useTraceSymbols(isExport ? 'always' : undefined);
   const uiDispatch = useUiDispatch();
   const paneDispatch = usePaneDispatch();
-  const { limit } = usePaneLimit();
   const importFiles = useFileImport();
   const { allTraces, allKnownTraces, allDisplayTraces, vis } = useTraceState();
   const rawTableView = useTableView(paneId);
@@ -1892,7 +1890,6 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       isActive={isActive}
       hasAggregate={hasAggregate}
       hasImageExport={hasImageExport}
-      limit={limit}
       currentXZoom={currentXZoom}
       currentYZoom={currentYZoom}
       activeTraceName={activeTraceName}

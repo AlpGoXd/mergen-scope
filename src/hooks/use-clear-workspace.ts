@@ -29,7 +29,7 @@ export function useClearWorkspace() {
         ...files.map(file => ({slice:'files' as const,action:{type:'REMOVE_FILE' as const,payload:{fileId:String(file.id)}}})),
         {slice:'markers',action:{type:'CLEAR_ALL'}},
         ...refLines.map(line => ({slice:'lines' as const,action:{type:'REMOVE_LINE' as const,payload:line.id}})),
-        {slice:'panes',limit:4,action:{type:'CLEAR_ALL_ZOOMS'}},
+        {slice:'panes',action:{type:'CLEAR_ALL_ZOOMS'}},
       ]}}); return;
     }
     analyses.forEach(item => analysisDispatch({type:'REMOVE_ANALYSIS',payload:{id:item.id}}));

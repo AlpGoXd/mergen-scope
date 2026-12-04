@@ -1,7 +1,7 @@
 // One analysis instance rendered with the Analysis kit (AC-3): generic over the registry tool.
 // The tool's params become the generated form, its outputs become key/value rows, a headline result,
 // crossings, or a created trace row. All formatting comes from domain/analysis/card-view.ts.
-import { useContext, useState } from 'react';
+import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import './kit/analysis.css';
 import './peak-rows.css';
@@ -19,7 +19,6 @@ import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-
 import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useUiDispatch } from '../../stores/ui-store';
 import { useMarkerDispatch } from '../../stores/marker-store';
-import { PaneLimitContext } from '../../stores/pane-store';
 import { getAnalysisTool } from '../../domain/analysis/tool-registry';
 import { autoOutputName } from '../../domain/analysis/instances';
 import { describeStimulus } from '../../domain/analysis/trace-math-align';
@@ -95,7 +94,6 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const [ip3Note, setIp3Note] = useState<string | null>(null);
   const [invalidKey, setInvalidKey] = useState<string | null>(null);
   const [currentRow, setCurrentRow] = useState<string | null>(null);
-  const paneLimit = useContext(PaneLimitContext)?.limit ?? 4;
 
   const tool = getAnalysisTool(instance.toolId) as unknown as AnalysisTool<ParameterSchema> | undefined;
   const source = instance.source.traceId ? ctx.traceById.get(instance.source.traceId) : undefined;
@@ -485,7 +483,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             : <CreateRow
               {...(disabledReason ? { disabledReason } : {})}
               {...createNote}
-              onCreate={() => analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id, paneLimit } })}
+              onCreate={() => analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id } })}
             />
         ) : null}
         </Results>

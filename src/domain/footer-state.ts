@@ -39,14 +39,14 @@ export function footerSentence({ armed, refMode, markers, refLines, layoutSelect
   if (layoutSelectionCount !== undefined) return {
     tone: 'pane',
     text: layoutSelectionCount === 0
-      ? `Edit layout · tap panes to select them · tap a gap for options · drag a gap to resize · press Edit layout again to finish · ${cancel}`
-      : `${layoutSelectionCount} ${layoutSelectionCount === 1 ? 'pane' : 'panes'} selected · merge, split or swap on the selection · tap a pane again to drop it · press Edit layout again to finish · ${cancel}`,
+      ? 'Edit layout · tap panes to select · drag gaps to resize'
+      : `Edit layout · ${layoutSelectionCount} ${layoutSelectionCount === 1 ? 'pane' : 'panes'} selected · merge, split or swap on the selection`,
   };
   if (linkSelection) return {
     tone: 'pane',
     text: linkSelection.count > 0
-      ? `Link X · ${linkSelection.count} selected (${linkSelection.unit ?? 'X unit unknown'}) · the bar on the panes says what Link does · press Link X again to finish · ${cancel}`
-      : 'Link X · tap the panes to link, as far apart as you like · nothing links until you press the button · press Link X again to finish',
+      ? `Link X · ${linkSelection.count} selected (${linkSelection.unit ?? 'X unit unknown'}) · the bar on the panes says what Link does`
+      : 'Link X · tap panes to link · nothing links until you apply',
   };
   if (refMode) return { text: `Placing ${nextLineLabel(refMode, refLines)} · click the plot · ${cancel}`, tone: 'lines' };
   if (!armed) return { text: IDLE_SENTENCE, tone: null };

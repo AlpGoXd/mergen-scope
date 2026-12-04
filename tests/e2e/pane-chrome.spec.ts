@@ -17,6 +17,9 @@ async function chartAndSmith(page: Page) {
   await expect(pane(page, 2).locator('[data-testid^="smith-trace-"]').first()).toBeVisible();
 }
 
+test.describe('pane chrome layout checks', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 test('the header reads Pane N, chart type, trace count, scale, X link, Samples, settings and has no Move Here, Set Target, Fit or ⋯', async ({ page }) => {
   await chartAndSmith(page);
   const first = header(page, 1);
@@ -185,6 +188,7 @@ test('a marker value is plain text until clicked, then a field; a bad value keep
   await field.fill('4 GHz'); await field.press('Enter');
   await expect(value).toHaveText(/^4(\.0+)? ?G/);
 });
+});
 
 test('dividers are invisible at rest, dim the other panes while dragged and move 2% per arrow key', async ({ page }) => {
   await page.goto('/app.html');
@@ -223,6 +227,7 @@ test('dividers are invisible at rest, dim the other panes while dragged and move
 });
 
 test('Close pane in Pane settings closes any pane and moves its traces', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await chartAndSmith(page);
   await addPane(page);
   await expect(pane(page, 3)).toBeVisible();

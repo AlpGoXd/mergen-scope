@@ -35,7 +35,7 @@ it('allocates from current state for queued creations and after undo', () => {
   const trace = makeTestTrace();
   const initial = initialWorkspaceEngine();
   let engine = { ...initial, present: { ...initial.present, traces: { ...initial.present.traces, derivedTraces: [trace] }, panes: { ...initial.present.panes, tracePaneMap: { [trace.name]: ['pane-1'] } } } };
-  const action = { type: 'change' as const, command: { slice: 'panes' as const, limit: 4 as const, action: { type: 'CREATE_PANE_WITH_TRACE' as const, payload: { trace, allTraces: [trace] } } } };
+  const action = { type: 'change' as const, command: { slice: 'panes' as const, maxGrid: 4 as const, action: { type: 'CREATE_PANE_WITH_TRACE' as const, payload: { trace, allTraces: [trace] } } } };
   engine = workspaceEngineReducer(engine, action);
   engine = workspaceEngineReducer(engine, action);
   expect(engine.present.panes.tracePaneMap[trace.name]).toEqual(['pane-1', 'pane-2', 'pane-3']);

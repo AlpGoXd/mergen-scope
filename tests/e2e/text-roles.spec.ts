@@ -1,6 +1,6 @@
 import { addPane } from './pane-grid-helpers';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { acceptImport } from './import-helpers';
@@ -137,6 +137,14 @@ test('the overlays keep to the role sizes too: wizard, settings, help, export me
   }
 });
 
+async function waitForOverlay(locator: Locator) {
+  await expect(locator).toBeVisible();
+  await expect.poll(() => locator.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+  await locator.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map(animation => animation.finished));
+  });
+}
+
 // Screenshots for review: TEXT_ROLES_SHOTS=1 npx playwright test text-roles.spec.ts -g screenshots
 test('screenshots', async ({ browser }) => {
   test.skip(!process.env['TEXT_ROLES_SHOTS'], 'set TEXT_ROLES_SHOTS=1 to write .scratch/text-roles-*.png');
@@ -165,15 +173,15 @@ test('screenshots', async ({ browser }) => {
       await page.locator('.an-panel').screenshot({ path: name('analysis') });
       await page.locator('footer.footer-bar').screenshot({ path: name('footer') });
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      await page.waitForTimeout(300); // menus and sheets fade in over 120 ms
+      await waitForOverlay(page.getByRole('dialog', { name: 'App settings' }));
       await page.screenshot({ path: name('settings') });
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Help', exact: true }).click();
-      await page.waitForTimeout(300); // menus and sheets fade in over 120 ms
+      await waitForOverlay(page.getByTestId('help-sheet'));
       await page.screenshot({ path: name('help') });
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: /^Export/ }).click();
-      await page.waitForTimeout(300); // menus and sheets fade in over 120 ms
+      await waitForOverlay(page.getByRole('dialog', { name: /Export/ }));
       await page.screenshot({ path: name('export-menu') });
       await page.keyboard.press('Escape');
       await context.close();

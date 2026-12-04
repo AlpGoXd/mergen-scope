@@ -12,6 +12,8 @@ const plot = (page: Page, id: number) => page.getByTestId(`chart-plot-pane-${id}
 const chip = (page: Page, id: number) => page.getByTestId(`x-link-chip-pane-${id}`);
 const ticks = async (page: Page, id: number) => (await plot(page, id).locator('.recharts-xAxis .recharts-cartesian-axis-tick-value').allTextContents()).join(' | ');
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 
 async function setup(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });

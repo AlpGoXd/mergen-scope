@@ -38,9 +38,13 @@ test('embed=1 shows the demo without side panels, toasts or Help, and the crossh
   page.on('download', () => { downloads += 1; });
   let choosers = 0;
   page.on('filechooser', () => { choosers += 1; });
+  await page.evaluate(() => { (window as { __mergenShortcutLog?: string[] }).__mergenShortcutLog = []; });
   await page.getByTestId('chart-plot-pane-1').hover();
   for (const keys of ['Control+o', 'Control+s', 'Control+Shift+e', 'Control+Shift+c', 'Control+Shift+s']) await page.keyboard.press(keys);
-  await page.waitForTimeout(500);
+  await expect.poll(() => page.evaluate(() => (window as { __mergenShortcutLog?: string[] }).__mergenShortcutLog ?? [])).toEqual([
+    'open', 'save', 'export', 'copy-image', 'download-image',
+  ]);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   expect({ downloads, choosers, errors }).toEqual({ downloads: 0, choosers: 0, errors: [] });
   await expect(page.getByRole('menu', { name: 'Export' })).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: /^Export/ })).toHaveCount(0);

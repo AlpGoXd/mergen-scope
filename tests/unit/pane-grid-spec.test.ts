@@ -1,6 +1,7 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { appendPaneSlot, closePane, deleteColumns, deleteRows, fromLegacyPreset, insertColumn, insertRow, mergeRect, paneCount, paneRects, paneSelection, resizeGrid, splitPanes, toLegacyPreset, xTickHidden } from '../../src/domain/pane-grid';
+import { appendPaneSlot, closePane, deleteColumns, deleteRows, insertColumn, insertRow, mergeRect, paneCount, paneRects, paneSelection, resizeGrid, splitPanes, xTickHidden } from '../../src/domain/pane-grid';
 import type { PaneChange } from '../../src/domain/pane-grid';
+import { fromLegacyPreset, toLegacyPreset } from '../../src/domain/pane-grid-legacy';
 import type { GridRect, PaneGrid } from '../../src/types/pane-grid';
 
 const rect = (c0: number, r0: number, c1 = c0, r1 = r0): GridRect => ({ c0, r0, c1, r1 });

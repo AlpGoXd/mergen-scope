@@ -40,6 +40,45 @@ export function describeXUnit(unit: string): string {
   return unit;
 }
 
+export function xLinkPaneHint({
+  picked,
+  mismatch,
+  blocked,
+  unit,
+  linkUnit,
+  hasTraces,
+  narrow,
+}: {
+  picked: boolean;
+  mismatch: boolean;
+  blocked: boolean;
+  unit: string | null;
+  linkUnit: string | null;
+  hasTraces: boolean;
+  narrow: boolean;
+}): { full: string; text: string } {
+  let full: string;
+  let short: string;
+  if (mismatch && unit !== null && linkUnit !== null) {
+    full = `Shows ${describeXUnit(unit)}`;
+    short = `${unit} ≠ ${linkUnit}`;
+  } else if (!unit) {
+    full = hasTraces ? 'No known X unit' : 'No data';
+    short = hasTraces ? 'No X unit' : 'No data';
+    if (picked) {
+      full += ' · tap to drop';
+      short += ' · drop';
+    }
+  } else if (blocked) {
+    full = 'Clear the selection to link';
+    short = 'Clear';
+  } else {
+    full = picked ? '✓ Selected · tap to drop' : 'Tap to select';
+    short = picked ? '✓' : 'Tap';
+  }
+  return { full, text: narrow ? short : full };
+}
+
 export function linkGroupOf(panes: readonly LinkPane[], paneId: string): string | null {
   return panes.find(pane => pane.id === paneId)?.xLinkGroup ?? null;
 }

@@ -10,6 +10,8 @@ const paneTitle = (page: Page, title: string) => page.getByText(title, { exact: 
 const paneFrame = (page: Page, title: string) => page.locator('.pane-layout-cell').filter({ has: paneTitle(page, title) });
 const frequencyFixture = resolve('test files/cascade_ip3_-12dBm.DAT');
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html');

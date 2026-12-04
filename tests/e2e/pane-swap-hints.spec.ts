@@ -11,6 +11,8 @@ const timeCsv = 'Time (s),CH1 (V)\n0,1\n0.5,2\n1,3\n';
 const pane = (page: Page, id: number) => page.getByTestId(`chart-pane-pane-${id}`);
 const header = (page: Page, id: number) => page.getByTestId(`chart-pane-header-pane-${id}`);
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 async function threePanes(page: Page) {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(fixture);

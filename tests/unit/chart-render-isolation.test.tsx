@@ -43,7 +43,6 @@ function seedEightPaneState(linked: boolean, initialZoom?: { left: number; right
   let state = initialWorkspaceState();
   state = workspaceReducer(state, {
     slice: 'files',
-    limit: 8,
     action: {
       type: 'ADD_PARSED_FILE',
       payload: {
@@ -60,7 +59,6 @@ function seedEightPaneState(linked: boolean, initialZoom?: { left: number; right
     const trace = traces[i]!;
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 8,
       action: {
         type: 'ASSIGN_TRACE_TO_PANE',
         payload: { trace, targetPaneId: `pane-${i + 1}`, allTraces: traces },
@@ -79,7 +77,6 @@ function seedEightPaneState(linked: boolean, initialZoom?: { left: number; right
     for (let i = 2; i <= 8; i++) {
       state = workspaceReducer(state, {
         slice: 'panes',
-        limit: 8,
         action: {
           type: 'LINK_X_PANES',
           payload: { paneId: 'pane-1', otherId: `pane-${i}`, units },
@@ -90,7 +87,6 @@ function seedEightPaneState(linked: boolean, initialZoom?: { left: number; right
   if (initialZoom) {
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 8,
       action: {
         type: 'SET_PANE_ZOOM',
         payload: { paneId: 'pane-1', zoom: initialZoom },
@@ -436,18 +432,15 @@ describe('ChartPane render isolation', () => {
     let state = initialWorkspaceState();
     state = workspaceReducer(state, {
       slice: 'files',
-      limit: 4,
       action: { type: 'ADD_PARSED_FILE', payload: { id: 'f1', fileName: 'two.dat', text: '', parsed: { format: 'rs-dat', meta: {}, traces: [trace1, trace2] } } },
     });
     state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 1, maxGrid: 4 } });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace: trace1, targetPaneId: 'pane-1', allTraces: [trace1, trace2] } },
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace: trace2, targetPaneId: 'pane-2', allTraces: [trace1, trace2] } },
     });
     state = workspaceReducer(state, {
@@ -537,12 +530,10 @@ describe('ChartPane render isolation', () => {
     let state = initialWorkspaceState();
     state = workspaceReducer(state, {
       slice: 'files',
-      limit: 4,
       action: { type: 'ADD_PARSED_FILE', payload: { id: 'f-time', fileName: 't.csv', text: '', parsed: { format: 'csv', meta: {}, traces: [timeTrace] } } },
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace: timeTrace, targetPaneId: 'pane-1', allTraces: [timeTrace] } },
     });
     state = workspaceReducer(state, {
@@ -608,7 +599,7 @@ describe('ChartPane render isolation', () => {
     act(() => {
       getInspect().dispatch({
         type: 'change',
-        command: { slice: 'panes', limit: 8, action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Renamed 1' } } },
+        command: { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Renamed 1' } } },
       });
     });
     expect(innerCounts.get('pane-1') ?? 0).toBeGreaterThanOrEqual(1);
@@ -619,7 +610,7 @@ describe('ChartPane render isolation', () => {
     act(() => {
       getInspect().dispatch({
         type: 'change',
-        command: { slice: 'panes', limit: 8, action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { showSampleDots: true } } } },
+        command: { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { showSampleDots: true } } } },
       });
     });
     expect(innerCounts.get('pane-1') ?? 0).toBeGreaterThanOrEqual(1);

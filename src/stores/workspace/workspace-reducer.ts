@@ -14,7 +14,7 @@ import { autoOutputName, makeAnalysisOutput, recomputeOutputs, visibleOutputSour
 import { getAnalysisTool } from '../../domain/analysis/tool-registry';
 import { defaultTitle, renumberTitles } from '../../domain/pane-layout';
 import {
-  appendPaneSlot, closePane, deleteColumns, deleteRows, gridGrowthBlocked, gridLimitForCount,
+  appendPaneSlot, closePane, deleteColumns, deleteRows, gridGrowthBlocked,
   gridLimitMessage, insertColumn, insertRow, normaliseGrid, resizeGrid, splitPanes,
 } from '../../domain/pane-grid';
 import type { PaneChange } from '../../domain/pane-grid';
@@ -373,8 +373,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         },
       },
     };
-    const countLimit = action.type === 'CREATE_ANALYSIS_OUTPUT' ? action.payload.paneLimit : undefined;
-    const maxGrid = command.maxGrid ?? gridLimitForCount(countLimit);
+    const maxGrid = command.maxGrid ?? 4;
     return otherAxis
       ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer)
       : added;
@@ -505,7 +504,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       if (action.type === 'CREATE_PANE_WITH_TRACE') {
         const trace = entries.find(item => item.trace.id === action.payload.trace.id && item.trace.name === action.payload.trace.name);
         if (!trace) return state;
-        const maxGrid = command.maxGrid ?? gridLimitForCount(command.limit);
+        const maxGrid = command.maxGrid ?? 4;
         const change = appendPaneSlot(state.layout.grid, maxGrid);
         if (!change.added.length) return refusal(gridLimitMessage(maxGrid), state.panes.activePaneId);
         const created = applyGridChange(state, change);
