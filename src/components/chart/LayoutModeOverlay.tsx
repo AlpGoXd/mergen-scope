@@ -55,8 +55,9 @@ export function LayoutPaneOverlay({
     className={`layout-pane-control${joins ? ' joins-merge' : ''}`}
     aria-pressed={picked}
     aria-label={`${name}${merged ? `, merged ${cols} by ${rows}` : ''}${picked ? ', selected' : ''}`}
-    title={hint.full}
+    aria-describedby={`layout-pane-hint-full-${id}`}
     data-testid={`layout-pane-${id}`} onClick={onToggle}>
+    <span id={`layout-pane-hint-full-${id}`} hidden>{hint.full.replace('✓ ', '')}</span>
     <span className="layout-pane-header">
       <span className="layout-pane-name t-card-title" title={name}>{name}</span>
       {merged && <span className="t-caption">{cols} × {rows} cells</span>}

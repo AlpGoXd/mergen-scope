@@ -241,7 +241,12 @@ function stubPaneWidths(initial: Record<string, number> = {}) {
   };
 }
 
-it('uses short layout hints per pane width while keeping full title and accessible label', () => {
+function paneHintDescription(testId: string): string {
+  const id = screen.getByTestId(testId).getAttribute('aria-describedby') ?? '';
+  return document.getElementById(id)?.textContent ?? '';
+}
+
+it('uses short layout hints per pane width while keeping full title and accessible description', () => {
   const setWidth = stubPaneWidths({
     'layout-pane-pane-1': 220,
     'layout-pane-pane-2': 360,
@@ -255,24 +260,24 @@ it('uses short layout hints per pane width while keeping full title and accessib
     // Narrow panes shorten while wide panes in the same 2x2 grid stay full.
     expect(screen.getByTestId('layout-pane-hint-pane-1').textContent).toBe('Tap');
     expect(screen.getByTestId('layout-pane-hint-pane-1').getAttribute('title')).toBe('Tap to select · merge');
-    expect(screen.getByTestId('layout-pane-pane-1').getAttribute('aria-label')).toContain('Tap to select · merge');
+    expect(paneHintDescription('layout-pane-pane-1')).toContain('Tap to select · merge');
     expect(screen.getByTestId('layout-pane-hint-pane-2').textContent).toBe('Tap to select · merge');
 
     // Select pane-1 (narrow) and pane-4 (wide) -> pane-3 becomes Add, pane-2 joins merge
     click('layout-pane-pane-1');
     expect(screen.getByTestId('layout-pane-hint-pane-1').textContent).toBe('✓');
     expect(screen.getByTestId('layout-pane-hint-pane-1').getAttribute('title')).toBe('✓ Selected · tap to drop');
-    expect(screen.getByTestId('layout-pane-pane-1').getAttribute('aria-label')).toContain('Selected · tap to drop');
+    expect(paneHintDescription('layout-pane-pane-1')).toContain('Selected · tap to drop');
     expect(screen.getByTestId('layout-pane-hint-pane-3').textContent).toBe('Add');
     expect(screen.getByTestId('layout-pane-hint-pane-3').getAttribute('title')).toBe('Tap to add');
-    expect(screen.getByTestId('layout-pane-pane-3').getAttribute('aria-label')).toContain('Tap to add');
+    expect(paneHintDescription('layout-pane-pane-3')).toContain('Tap to add');
 
     click('layout-pane-pane-4');
     expect(screen.getByTestId('layout-pane-hint-pane-2').textContent).toBe('Joins the merge');
     act(() => setWidth('layout-pane-pane-2', 220));
     expect(screen.getByTestId('layout-pane-hint-pane-2').textContent).toBe('Joins');
     expect(screen.getByTestId('layout-pane-hint-pane-2').getAttribute('title')).toBe('Joins the merge');
-    expect(screen.getByTestId('layout-pane-pane-2').getAttribute('aria-label')).toContain('Joins the merge');
+    expect(paneHintDescription('layout-pane-pane-2')).toContain('Joins the merge');
 
     act(() => setWidth('layout-pane-pane-1', 360));
     expect(screen.getByTestId('layout-pane-hint-pane-1').textContent).toBe('✓ Selected · tap to drop');
@@ -284,13 +289,13 @@ it('uses short layout hints per pane width while keeping full title and accessib
     act(() => setWidth('layout-pane-pane-1', 220));
     expect(screen.getByTestId('layout-pane-hint-pane-1').textContent).toBe('Tap');
     expect(screen.getByTestId('layout-pane-hint-pane-1').getAttribute('title')).toBe('Tap to select · split or merge');
-    expect(screen.getByTestId('layout-pane-pane-1').getAttribute('aria-label')).toContain('Tap to select · split or merge');
+    expect(paneHintDescription('layout-pane-pane-1')).toContain('Tap to select · split or merge');
   } finally {
     vi.unstubAllGlobals();
   }
 });
 
-it('uses short Link X hints per pane width while keeping full title and accessible label', () => {
+it('uses short Link X hints per pane width while keeping full title and accessible description', () => {
   const setWidth = stubPaneWidths({
     'link-x-pane-pane-1': 220,
     'link-x-pane-pane-2': 220,
