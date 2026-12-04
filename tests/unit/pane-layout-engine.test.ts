@@ -8,7 +8,19 @@ import { lineView } from '../../src/domain/line-view';
 it('swaps pane identities in one silent undo step without moving slot sizes or memberships', () => {
   let engine = initialWorkspaceEngine();
   engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 3, maxGrid: 4 } } });
-  engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-3', title: 'Custom' } } } });
+  engine = workspaceEngineReducer(engine, {
+    type: 'change',
+    command: {
+      slice: 'restore',
+      state: {
+        ...engine.present,
+        panes: {
+          ...engine.present.panes,
+          panes: engine.present.panes.panes.map(pane => pane.id === 'pane-3' ? { ...pane, title: 'Custom', customTitle: true } : pane),
+        },
+      },
+    },
+  });
   engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_WEIGHTS', colWeights: [1], rowWeights: [0.4, 0.4, 0.2] } } });
   const traces = ['a', 'b', 'c'].map(name => makeTestTrace({ name, id: name }));
   engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: { id: 'f', fileName: 'f.dat', text: 'source', parsed: { format: 'rs-dat', meta: {}, traces } } } } });
@@ -383,7 +395,7 @@ describe('pane session undo paths', () => {
       if (!layoutSession2) throw new Error('missing layout Undo');
       panesAfterLayout = workspaceEngineReducer(panesAfterLayout, {
         type: 'change',
-        command: { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Renamed' } } },
+        command: { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { showSampleDots: true } } } },
       });
       expect(workspaceEngineReducer(panesAfterLayout, { type: 'undo-pane-session-toast', session: layoutSession2 })).toBe(panesAfterLayout);
 
@@ -412,7 +424,7 @@ describe('pane session undo paths', () => {
       if (!linkSession) throw new Error('missing Link X Undo');
       const linkTitleEdited = workspaceEngineReducer(panesAfterLink, {
         type: 'change',
-        command: { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-2', title: 'Edited' } } },
+        command: { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { showSampleDots: true } } } },
       });
       expect(workspaceEngineReducer(linkTitleEdited, { type: 'undo-pane-session-toast', session: linkSession })).toBe(linkTitleEdited);
 
@@ -630,7 +642,7 @@ describe('pane session undo paths', () => {
       });
       const afterSilent = workspaceEngineReducer(engine, {
         type: 'change',
-        command: { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Keep' } } },
+        command: { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { showSampleDots: true } } } },
       });
       expect(afterSilent.paneSession).toBeNull();
       expect(afterSilent.toastMessage).toBe('Layout applied');
@@ -650,12 +662,12 @@ describe('pane session undo paths', () => {
       engine2 = linkTwo(engine2, ['pane-1', 'pane-4']);
       const afterToast = workspaceEngineReducer(engine2, {
         type: 'change',
-        command: { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Renamed' } } },
+        command: { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { showSampleDots: true } } } },
         toastKind: 'info',
-        toastMessage: 'Pane renamed',
+        toastMessage: 'Pane updated',
       });
       expect(afterToast.paneSession).toBeNull();
-      expect(afterToast.toastMessage).toBe('Pane renamed');
+      expect(afterToast.toastMessage).toBe('Pane updated');
       expect(afterToast.paneSessionUndo).toBeUndefined();
       expect(afterToast.history.past).toHaveLength(engine2.history.past.length + 2);
     });

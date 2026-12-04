@@ -41,7 +41,7 @@ export function normalizePaneRenderMode(
   let mode = String(renderMode ?? "cartesian").trim().toLowerCase()
     .replace(/\s+/g, "-").replace(/_/g, "-");
   if (mode === "smithinverted") mode = "smith-inverted";
-  if (mode !== "smith" && mode !== "smith-inverted" && mode !== "cartesian" && mode !== "table" && mode !== "polar") mode = "cartesian";
+  if (mode !== "smith" && mode !== "smith-inverted" && mode !== "cartesian" && mode !== "table" && mode !== "polar" && mode !== "results") mode = "cartesian";
   return mode as PaneRenderMode;
 }
 
@@ -58,6 +58,7 @@ export function clonePane(pane: Pane | null | undefined, _index: number): Pane |
     ...(pane.customTitle ? { customTitle: true } : {}),
     renderMode: normalizePaneRenderMode(pane.renderMode),
     typed: pane.typed ?? false,
+    ...(pane.resultsSource !== undefined ? { resultsSource: pane.resultsSource } : {}),
     settings: {
       ...defaultPaneSettings(),
       ...(pane.settings ?? {}),
@@ -92,6 +93,7 @@ export function buildPanes(
       ...(prev?.customTitle ? { customTitle: true } : {}),
       renderMode: normalizePaneRenderMode(prev?.renderMode),
       typed: prev?.typed ?? false,
+      ...(prev?.resultsSource !== undefined ? { resultsSource: prev.resultsSource } : {}),
       settings: {
         ...defaultPaneSettings(),
         ...(prev?.settings ?? {}),
@@ -133,6 +135,7 @@ export function normalizePanes(
       ...(prev?.customTitle ? { customTitle: true } : {}),
       renderMode: normalizePaneRenderMode(prev?.renderMode ?? pane.renderMode),
       typed: prev?.typed ?? pane.typed,
+      ...((prev?.resultsSource ?? pane.resultsSource) !== undefined ? { resultsSource: prev?.resultsSource ?? pane.resultsSource } : {}),
       settings: {
         ...defaultPaneSettings(),
         ...(prev?.settings ?? pane.settings ?? {}),
@@ -153,6 +156,7 @@ export function normalizeTracePaneMap(
   panes: readonly Pane[],
 ): Record<string, string> {
   const next: Record<string, string> = { ...(prevMap ?? {}) };
+  const paneById = new Map(panes.map((p) => [p.id, p]));
   const paneIds = panes.map((p) => p.id);
   const traceNames = allTr.map((tr) => tr.name);
 
@@ -160,12 +164,13 @@ export function normalizeTracePaneMap(
   // domain matches; traces that still have a valid pane are placed first so they define the domains.
   const homeless = allTr.filter((tr) => {
     const paneId = next[tr.name];
-    if (paneId && paneIds.includes(paneId)) return false;
+    if (paneId && paneIds.includes(paneId) && paneById.get(paneId)?.renderMode !== "results") return false;
     delete next[tr.name];
     return true;
   });
+  const fallbackPaneId = panes.find((p) => p.renderMode !== "results")?.id ?? paneIds[0] ?? "pane-1";
   for (const trace of homeless) {
-    next[trace.name] = paneIds.find((id) => canAssignTraceToPane(trace, id, allTr, next).allowed) ?? paneIds[0] ?? "pane-1";
+    next[trace.name] = paneIds.find((id) => canAssignTraceToPane(trace, id, allTr, next, panes).allowed) ?? fallbackPaneId;
   }
 
   // Remove traces that no longer exist
@@ -252,7 +257,11 @@ export function canAssignTraceToPane(
   paneId: string,
   existingTraces: readonly Trace[],
   tracePaneMap: Readonly<Record<string, string>>,
+  panes?: readonly Pane[],
 ): PaneAssignmentResult {
+  if (panes?.find((p) => p.id === paneId)?.renderMode === "results") {
+    return { allowed: false, reason: "Results panes show an analysis card, not traces." };
+  }
   // Find traces already in the target pane
   const paneTraces = existingTraces.filter(
     (t) => (tracePaneMap[t.name] ?? "pane-1") === paneId,
@@ -280,7 +289,7 @@ export function createPane(source: Pane, issued: ReadonlySet<string>): Pane {
   let index = 1;
   while (issued.has(`pane-${index}`)) index++;
   return {
-    ...source, id: `pane-${index}`, title: '', customTitle: undefined, renderMode: 'cartesian', typed: false, xLinkGroup: null,
+    ...source, id: `pane-${index}`, title: '', customTitle: undefined, renderMode: 'cartesian', typed: false, xLinkGroup: null, resultsSource: null,
     settings: { ...source.settings, table: undefined, smith: { ...source.settings.smith, range: null } },
   };
 }

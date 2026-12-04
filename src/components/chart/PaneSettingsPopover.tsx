@@ -122,6 +122,8 @@ export interface PaneTableOptions {
   readonly visible: TableVisibleRange;
 }
 export interface PaneActions {
+  /** Results pane only: copy results text matching the card's "Copy results". */
+  readonly onCopyResults?: (() => void) | null;
   /** Image actions; null when the pane has no traces. */
   readonly onCopyImage: (() => void) | null;
   readonly onDownloadImage: (() => void) | null;
@@ -293,7 +295,7 @@ export function PaneSettingsPopover({
                 onChange={linearMax => setPolar({ manual: { ...manual, linearMax } })} /></Row>)}
               {onFit && <Row label="View"><Btn small onClick={onFit}>Fit</Btn></Row>}
             </Section>}
-            {!table && !polar && <Section title="Axes">
+            {!table && !polar && current !== 'results' && <Section title="Axes">
               {axes ? <>
                 <Row label="X scale"><AxisScaleChoices axis="x" axes={axes} />{axes.suggestLog && <span className="t-caption">Log suggested</span>}</Row>
                 {axes.gainMode && <Row label="Gain display"><div role="group" aria-label="Gain display">
@@ -329,6 +331,9 @@ export function PaneSettingsPopover({
             </Section>}
 
             <div className="pset-actions" role="group" aria-label={`${paneName} actions`}>
+              {actions.onCopyResults && (
+                <Btn small title="Copy results" onClick={() => { close(); actions.onCopyResults?.(); }}>Copy results</Btn>
+              )}
               {([
                 ['Copy image', 'Copy image (Ctrl+Shift+C)', actions.onCopyImage],
                 ['Download image', 'Download image (Ctrl+Shift+S)', actions.onDownloadImage],
@@ -338,7 +343,7 @@ export function PaneSettingsPopover({
                 ['Export…', 'Export… (Ctrl+Shift+E)', actions.onExportOptions],
               ] as const).map(([label, title, run]) => run
                 ? <Btn key={label} small title={title} onClick={() => { close(); run(); }}>{label}</Btn>
-                : <Tooltip key={label} text={label === 'Copy as LaTeX' && polar ? 'Not available for Polar panes yet' : label === 'Copy as LaTeX' && actions.onCopyImage ? 'Table panes export as an image or CSV' : 'This pane has nothing to export'}><Btn small disabled>{label}</Btn></Tooltip>)}
+                : <Tooltip key={label} text={label === 'Copy as LaTeX' && polar ? 'Not available for Polar panes yet' : label === 'Copy as LaTeX' && current === 'results' ? 'Choose CSV or an image for a Results pane' : label === 'Copy as LaTeX' && actions.onCopyImage ? 'Table panes export as an image or CSV' : 'This pane has nothing to export'}><Btn small disabled>{label}</Btn></Tooltip>)}
               <span className="pset-actions__gap" />
               {actions.onClose
                 ? <Btn small className="pset-close" onClick={() => { close(); actions.onClose?.(); }}>Close pane</Btn>

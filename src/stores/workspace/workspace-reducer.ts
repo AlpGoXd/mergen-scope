@@ -441,6 +441,8 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       }
       if (![
         'SET_RENDER_MODE',
+        'SHOW_RESULTS_IN_PANE',
+        'SHOW_RESULTS_IN_NEW_PANE',
         'CREATE_PANE_WITH_TRACE',
         'ASSIGN_TRACE_TO_PANE',
         'ADD_MEMBERSHIP',
@@ -501,7 +503,27 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         );
       }
       if (action.type === 'SET_RENDER_MODE') action = { ...action, payload: { ...action.payload, traces: entries } };
-      if (action.type === 'CREATE_PANE_WITH_TRACE') {
+      if (action.type === 'SHOW_RESULTS_IN_PANE') {
+        const instance = state.analysis.analyses.find(item => item.id === action.payload.instanceId);
+        if (!instance || getAnalysisTool(instance.toolId)?.kind !== 'measure') return state;
+        next = { ...state, panes: paneReducer(state.panes, action) };
+      } else if (action.type === 'SHOW_RESULTS_IN_NEW_PANE') {
+        const instance = state.analysis.analyses.find(item => item.id === action.payload.instanceId);
+        if (!instance || getAnalysisTool(instance.toolId)?.kind !== 'measure') return state;
+        const maxGrid = command.maxGrid ?? 4;
+        const change = appendPaneSlot(state.layout.grid, maxGrid);
+        if (!change.added.length) return refusal(gridLimitMessage(maxGrid), state.panes.activePaneId);
+        const created = applyGridChange(state, change);
+        const pane = created.panes.panes[change.added[0] ?? -1];
+        if (!pane) return state;
+        next = {
+          ...created,
+          panes: paneReducer(created.panes, {
+            type: 'SHOW_RESULTS_IN_PANE',
+            payload: { paneId: pane.id, instanceId: action.payload.instanceId },
+          }),
+        };
+      } else if (action.type === 'CREATE_PANE_WITH_TRACE') {
         const trace = entries.find(item => item.trace.id === action.payload.trace.id && item.trace.name === action.payload.trace.name);
         if (!trace) return state;
         const maxGrid = command.maxGrid ?? 4;

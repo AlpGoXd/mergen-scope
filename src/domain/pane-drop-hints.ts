@@ -32,7 +32,7 @@ export function planTraceDrop(
     ? canRenderInPane(entry, pane)
     : registry[paneTypeOfMode(pane.renderMode)].appliesTo(trace);
   const choice = acceptsCurrent.allowed ? { mode: pane.renderMode }
-    : !pane.typed ? planEmptyPaneType(registry, pane, trace, members.length === 0)
+    : !pane.typed && pane.renderMode !== 'results' ? planEmptyPaneType(registry, pane, trace, members.length === 0)
     : { mode: null, reason: acceptsCurrent.reason };
   const targetPanes = choice.mode === pane.renderMode ? panes : panes.map(item => item.id === pane.id ? { ...item, renderMode: choice.mode ?? item.renderMode } : item);
   const validation = choice.mode ? checkPaneAssignment(trace, pane.id, traces, memberships, targetPanes, displays)

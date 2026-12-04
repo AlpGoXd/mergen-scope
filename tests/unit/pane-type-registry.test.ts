@@ -7,7 +7,8 @@ const registry = createPaneTypeRegistry({ smithCapability: () => ({ allowed: fal
 
 describe('pane type registry', () => {
   it('lists available and planned types in order', () => {
-    expect(Object.keys(registry)).toEqual(['chart', 'table', 'smith', 'polar', 'eye', 'spectrogram']);
+    expect(Object.keys(registry)).toEqual(['chart', 'table', 'smith', 'polar', 'results', 'eye', 'spectrogram']);
+    expect(registry.results.source).toBe('analysis');
     expect(registry.eye.source).toBe('analysis');
     expect(Object.values(registry).filter(type => type.source !== 'analysis').map(type => type.id)).toEqual(['chart', 'table', 'smith', 'polar', 'spectrogram']);
     expect(registry.table.status).toBe('available');

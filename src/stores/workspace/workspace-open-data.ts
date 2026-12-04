@@ -198,7 +198,7 @@ export function openData(
       const acceptsCurrent = target.renderMode === 'smith' || target.renderMode === 'smith-inverted'
         ? canRenderInPane(entry, target)
         : registry[paneTypeOfMode(target.renderMode)].appliesTo(actual);
-      if (!target.typed && !entries.some(member => member.paneIds.includes(target.id)) && !acceptsCurrent.allowed) {
+      if (!target.typed && target.renderMode !== 'results' && !entries.some(member => member.paneIds.includes(target.id)) && !acceptsCurrent.allowed) {
         const choice = planEmptyPaneType(registry, target, actual, true);
         if (!choice.mode) return { allowed: false, reason: choice.reason ?? acceptsCurrent.reason };
         candidate = { ...target, renderMode: choice.mode, typed: true };
