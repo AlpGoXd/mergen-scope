@@ -29,7 +29,7 @@ const probeStyle = (page: Page, property: string, value: string) => page.evaluat
 // The hover tint of a flat zone tool, resolved inside its own zone.
 const tint = (target: Locator) => target.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'color-mix(in oklch, var(--zone-bg) 84%, var(--zone-ink))'; el.closest('.tool-zone')!.appendChild(span); const colour = getComputedStyle(span).backgroundColor; span.remove(); return colour; });
 
-test('each open group is a rounded tint zone with one hairline around its text-label chip: control height + 4 px, 2 px above and below, 6 px before the chip and 7 px after the tools, tools inside at 7 px', async ({ page }) => {
+test('each open group is a rounded tint zone with one hairline around its text-label chip: control height like a closed chip, centred, 6 px before the chip and 7 px after the tools, tools inside at 7 px', async ({ page }) => {
   await openApp(page, 2048);
   await expect.poll(() => rows(page)).toBe(1);
   const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map((zone, index) => {
@@ -64,10 +64,10 @@ test('each open group is a rounded tint zone with one hairline around its text-l
   }));
   expect(report).toHaveLength(4);
   for (const zone of report) {
-    expect(zone, zone.tone).toMatchObject({ height: zone.control + 4, radius: '8px8px', border: '0px', padding: '2px 7px 2px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 2, lastToEdge: 7, firstToEdge: 6 });
-    // 2 px above and below, and it fits inside the row.
-    expect(zone.above, zone.tone).toBe(2);
-    expect(zone.below, zone.tone).toBe(2);
+    expect(zone, zone.tone).toMatchObject({ height: zone.control, radius: '8px8px', border: '0px', padding: '0px 7px 0px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 2, lastToEdge: 7, firstToEdge: 6 });
+    // As tall as a closed chip, centred: the same room above and below, and it fits inside the row.
+    expect(zone.above, zone.tone).toBe((zone.row - zone.height) / 2);
+    expect(zone.below, zone.tone).toBe(zone.above);
     expect(zone.height, zone.tone).toBeLessThanOrEqual(zone.row);
     expect(zone.above + zone.height + zone.below, zone.tone).toBe(zone.content);
     // 4 px between tools inside a set, 10 px between sets (a zero-width spacer with 1 px margins).
@@ -80,11 +80,11 @@ test('each open group is a rounded tint zone with one hairline around its text-l
   }
 });
 
-test('wrapped, the zones sit 6 px apart vertically and never touch, one zone-high line each', async ({ page }) => {
+test('wrapped, the zones sit 6 px apart vertically and never touch, one control-high line each', async ({ page }) => {
   await openApp(page, 1024);
   const { zone, inset, content, zones } = await page.evaluate(() => {
     const root = getComputedStyle(document.documentElement);
-    const zone = parseFloat(root.getPropertyValue('--control-height')) + 4;
+    const zone = parseFloat(root.getPropertyValue('--control-height'));
     const bar = document.querySelector('.tool-groups')!.parentElement!;
     const barBox = bar.getBoundingClientRect(), borderBottom = parseFloat(getComputedStyle(bar).borderBottomWidth);
     const zones = Array.from(document.querySelectorAll('.tool-zone')).map(el => { const rect = el.getBoundingClientRect(); return { top: rect.top - barBox.top, height: rect.height, left: rect.left, right: rect.right }; });
@@ -418,7 +418,7 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
 
   // A closed group is just its chip: no side padding or margin, the zone's radius and height, transparent fill and hairline.
   const closed = await zone.evaluate(el => { const style = getComputedStyle(el); return { padding: style.padding, marginLeft: style.marginLeft, radius: style.borderTopLeftRadius, height: el.getBoundingClientRect().height, bg: style.backgroundColor, shadow: style.boxShadow }; });
-  expect(closed).toEqual({ padding: '2px 0px', marginLeft: '0px', radius: '8px', height: parseFloat(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control-height'))) + 4, bg: 'rgba(0, 0, 0, 0)', shadow: 'rgba(0, 0, 0, 0) 0px 0px 0px 1px inset' });
+  expect(closed).toEqual({ padding: '0px', marginLeft: '0px', radius: '8px', height: parseFloat(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control-height'))), bg: 'rgba(0, 0, 0, 0)', shadow: 'rgba(0, 0, 0, 0) 0px 0px 0px 1px inset' });
 
   // Opening: the track is mounted and .is-open is set before the first frame, so the 220 ms open timing applies.
   const opening = await clickAndRead(page, 'Lines');
@@ -477,8 +477,8 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
       return { row: parseFloat(root.getPropertyValue('--top-row-height')), control: parseFloat(root.getPropertyValue('--control-height')), zone: box.height, above: box.top - barBox.top, below: barBox.top + barBox.height - parseFloat(getComputedStyle(bar).borderBottomWidth) - box.bottom, chip: [chipBox.x, chipBox.y, chipBox.width, chipBox.height] };
     });
     const open = await measure();
-    // control height + 4 px, and it fits the row with the same room above and below (2 px) in every size.
-    expect(open.zone).toBe(open.control + 4);
+    // Control height (the same as the closed chip), and it fits the row with the same room above and below in every size.
+    expect(open.zone).toBe(open.control);
     expect(open.zone).toBeLessThanOrEqual(open.row);
     expect([open.above, open.below]).toEqual([(open.row - open.zone) / 2, (open.row - open.zone) / 2]);
     expect(open.chip[3]).toBe(open.control);
@@ -524,8 +524,8 @@ test('high contrast: the open name stays bold text with no box, and every tool i
   // One 1 px line under the whole content of every tool, drawn in the text colour: it spans icons and the select value.
   const underlines = await page.locator('.tool-zone.is-open .zone-tool:not(.is-active):not(.is-armed)').evaluateAll(tools => tools.map(tool => {
     const style = getComputedStyle(tool);
-    return { image: style.backgroundImage.startsWith('linear-gradient'), size: style.backgroundSize, position: style.backgroundPosition, border: style.borderTopColor, bg: style.backgroundColor };
+    return { image: style.backgroundImage.startsWith('linear-gradient'), size: style.backgroundSize, repeat: style.backgroundRepeat, border: style.borderTopColor, bg: style.backgroundColor };
   }));
   expect(underlines.length).toBeGreaterThan(0);
-  for (const line of underlines) expect(line).toEqual({ image: true, size: 'calc(100% - 14px) 1px', position: '50% calc(100% - 3px)', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
+  for (const line of underlines) expect(line).toEqual({ image: true, size: 'calc(100% - 14px) 1px', repeat: 'no-repeat', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
 });
