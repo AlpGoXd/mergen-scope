@@ -1,0 +1,109 @@
+export interface EyeSamples {
+  readonly time: ArrayLike<number>;
+  readonly value: ArrayLike<number>;
+}
+
+export interface EyeSettings {
+  readonly levels?: 'auto' | 'nrz' | 'pam4';
+  readonly timing?: 'auto' | 'manual';
+  /** Seconds from the first valid sample. */
+  readonly offsetS?: number;
+  readonly bitLengthS?: number;
+  readonly clock?: 'constant' | 'pll';
+  readonly pllBandwidthHz?: number;
+  readonly uiShown?: number;
+  readonly riseFall?: '20-80' | '10-90';
+}
+
+export interface EyeTiming {
+  readonly source: 'auto' | 'manual';
+  readonly offsetS: number;
+  readonly bitLengthS: number;
+  /** For PAM4 the bit timing controls still refer to one symbol per UI. */
+  readonly bitRate: number;
+  readonly edgeCount: number;
+  readonly uiCount: number;
+}
+
+export interface EyeLevels {
+  readonly source: 'auto' | 'forced';
+  readonly count: 2 | 4;
+  readonly modulation: 'nrz' | 'pam4';
+  readonly voltages: readonly (number | null)[];
+}
+
+export interface EyeHistogram {
+  readonly xBins: number;
+  readonly yBins: number;
+  /** Row-major, with lower voltages in the first row. */
+  readonly counts: Uint32Array;
+  readonly xSpanUI: readonly [number, number];
+  readonly ySpanV: readonly [number, number];
+  readonly pointCount: number;
+  readonly maxCount: number;
+}
+
+export interface EyeOpening {
+  readonly heightV: number | null;
+  readonly widthUI: number | null;
+  readonly widthS: number | null;
+  readonly qFactor: number | null;
+}
+
+export interface EyeMeasurements {
+  readonly amplitude: {
+    readonly eyeHeightV: number | null;
+    readonly eyeAmplitudeV: number | null;
+    readonly oneLevelV: number | null;
+    readonly zeroLevelV: number | null;
+    readonly railNoiseRmsV: readonly (number | null)[];
+    readonly qFactor: number | null;
+    readonly snrDb: number | null;
+    readonly crossingPercent: number | null;
+    readonly overshootPercent: number | null;
+    readonly undershootPercent: number | null;
+    readonly settlingTimeS: number | null;
+  };
+  readonly timing: {
+    readonly eyeWidthUI: number | null;
+    readonly eyeWidthS: number | null;
+    readonly jitterRmsS: number | null;
+    readonly jitterPeakToPeakS: number | null;
+    readonly dcdS: number | null;
+    readonly riseTimeS: number | null;
+    readonly fallTimeS: number | null;
+    readonly slewRateVPerS: number | null;
+  };
+  readonly equalization: {
+    readonly transitionMeanV: number | null;
+    readonly runMeanV: number | null;
+    readonly ratioDb: number | null;
+    readonly verdict: 'under' | 'balanced' | 'over' | null;
+    readonly ddjS: number | null;
+  };
+  readonly eyes: readonly EyeOpening[];
+  readonly rlm: number | null;
+}
+
+export interface EyeOverlay {
+  /** One entry per eye, from the bottom up. A closed eye has a null entry. */
+  readonly openings: readonly ({
+    readonly height: { readonly x: number; readonly y1: number; readonly y2: number };
+    readonly width: { readonly x1: number; readonly x2: number; readonly y: number };
+    readonly crossings: readonly { readonly x: number; readonly y: number }[];
+  } | null)[];
+}
+
+export type EyeMessage =
+  | { readonly code: 'too-little-data' | 'rough-statistics'; readonly uiCount: number; readonly edgeCount: number }
+  | { readonly code: 'no-edges' | 'timing-not-found'; readonly edgeCount: number }
+  | { readonly code: 'closed-eye'; readonly closedEyeCount: number };
+
+export interface EyeResult {
+  readonly timing: EyeTiming | null;
+  readonly levels: EyeLevels | null;
+  readonly histogram: EyeHistogram | null;
+  readonly measurements: EyeMeasurements | null;
+  readonly overlay: EyeOverlay | null;
+  readonly messages: readonly EyeMessage[];
+}
