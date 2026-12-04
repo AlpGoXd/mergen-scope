@@ -136,17 +136,14 @@
 /* Armed and toggled-on tools in an open zone ("A2 soft fill", 5 Dec 2026): the same box hover shows, made deeper
    (zone tint mixed 64% with the group ink, 58% in dark), with normal text, not a solid colour block. Hover already
    shows that box, so pressing deepens it instead of popping a bigger shape out. Covers the armed tools (V line,
-   H line, Edit layout, Link X), the Focus toggle and the armed "+ Marker ▾". High contrast adds the 1.5 px outline in
-   the group's line colour, so the state does not rest on a fill alone. */
-.tool-zone__tools .zone-tool.ui-btn--armed.is-active, .tool-zone__tools .zone-tool.ui-btn--armed.is-active:hover:not(:disabled),
-.tool-zone__tools .zone-tool.ui-btn--slate.is-active, .tool-zone__tools .zone-tool.ui-btn--slate.is-active:hover:not(:disabled),
-.tool-zone__tools .zone-tool.split-btn.is-armed, .tool-zone__tools .zone-tool.split-btn.is-armed:hover { background: color-mix(in oklch, var(--zone-bg) 64%, var(--zone-ink)); border-color: transparent; color: var(--text); }
-.theme-dark .tool-zone__tools .zone-tool.ui-btn--armed.is-active, .theme-dark .tool-zone__tools .zone-tool.ui-btn--armed.is-active:hover:not(:disabled),
-.theme-dark .tool-zone__tools .zone-tool.ui-btn--slate.is-active, .theme-dark .tool-zone__tools .zone-tool.ui-btn--slate.is-active:hover:not(:disabled),
-.theme-dark .tool-zone__tools .zone-tool.split-btn.is-armed, .theme-dark .tool-zone__tools .zone-tool.split-btn.is-armed:hover { background: color-mix(in oklch, var(--zone-bg) 58%, var(--zone-ink)); border-color: transparent; color: var(--text); }
-.tool-zone__tools .zone-tool.split-btn.is-armed .split-btn__divider { background: color-mix(in oklch, var(--zone-ink) 25%, transparent); }
-:root[data-contrast="high"] .tool-zone__tools .zone-tool:is(.ui-btn--armed.is-active, .ui-btn--slate.is-active, .split-btn.is-armed),
-:root[data-contrast="high"] .tool-zone__tools .zone-tool:is(.ui-btn--armed.is-active, .ui-btn--slate.is-active, .split-btn.is-armed):hover:not(:disabled) { border-color: var(--zone-line); }
+   H line, Edit layout, Link X), the Focus toggle and the armed "+ Marker ▾". High contrast keeps the solid armed
+   fill (the group colour with white text, Focus in the accent): next to underlined tools a soft fill did not read as
+   armed. */
+:root:not([data-contrast="high"]) .tool-zone__tools .zone-tool:is(.ui-btn--armed.is-active, .ui-btn--slate.is-active, .split-btn.is-armed),
+:root:not([data-contrast="high"]) .tool-zone__tools .zone-tool:is(.ui-btn--armed.is-active, .ui-btn--slate.is-active, .split-btn.is-armed):hover:not(:disabled) { background: color-mix(in oklch, var(--zone-bg) 64%, var(--zone-ink)); border-color: transparent; color: var(--text); }
+:root.theme-dark:not([data-contrast="high"]) .tool-zone__tools .zone-tool:is(.ui-btn--armed.is-active, .ui-btn--slate.is-active, .split-btn.is-armed),
+:root.theme-dark:not([data-contrast="high"]) .tool-zone__tools .zone-tool:is(.ui-btn--armed.is-active, .ui-btn--slate.is-active, .split-btn.is-armed):hover:not(:disabled) { background: color-mix(in oklch, var(--zone-bg) 58%, var(--zone-ink)); }
+:root:not([data-contrast="high"]) .tool-zone__tools .zone-tool.split-btn.is-armed .split-btn__divider { background: color-mix(in oklch, var(--zone-ink) 25%, transparent); }
 
 /* The ▾ menu is the left panel's Menu inside a PopoverAt. The generic ".ui-popover [role=menuitem]" rules (block rows,
    45% opacity when disabled) would flatten its two-column rows, so restore the Menu's own row look here only. */

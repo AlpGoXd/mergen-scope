@@ -488,6 +488,15 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
   });
 }
 
+test('armed tools take the soft fill (the hover box made deeper, normal text), not a solid block', async ({ page }) => {
+  await openApp(page, 2048);
+  const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
+  await vLine.click();
+  await expect(vLine).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(0, 0);
+  await expect.poll(() => vLine.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'color-mix(in oklch, var(--zone-bg) 64%, var(--zone-ink))'; span.style.color = 'var(--text)'; el.closest('.tool-zone')!.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return style.backgroundColor === out.bg && style.color === out.ink; })).toBe(true);
+});
+
 test('ink tools: the open name is neutral text, tools are the group ink, and space (not lines) splits the sets', async ({ page }) => {
   await openApp(page, 2048);
   const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => {
@@ -532,4 +541,11 @@ test('high contrast: the open name stays bold text with no box, and every tool i
   }));
   expect(underlines.length).toBeGreaterThan(0);
   for (const line of underlines) expect(line).toEqual({ image: true, size: 'calc(100% - 14px) 1px', repeat: 'no-repeat', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
+  // Armed keeps the app's solid high-contrast armed fill (the group's armed colour and ink): a soft fill next to the
+  // underlined tools did not read as armed.
+  const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
+  await vLine.click();
+  await expect(vLine).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => vLine.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'var(--armed-fill)'; span.style.color = 'var(--armed-ink)'; el.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return { solid: style.backgroundColor === out.bg, ink: style.color === out.ink }; })).toEqual({ solid: true, ink: true });
+  await vLine.click();
 });
