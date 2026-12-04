@@ -87,7 +87,10 @@
 }
 .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { background: transparent; border-color: transparent; color: var(--zone-ink); }
 .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed):hover:not(:disabled) { background: color-mix(in oklch, var(--zone-bg) 84%, var(--zone-ink)); border-color: transparent; }
-:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+/* High contrast underlines each tool instead of boxing it: ONE 1 px line in the text colour under the whole content
+   (a background image, inset by the 7 px padding, 3 px above the bottom), so icons (Edit layout, Link X) and the
+   Trace field's select value sit on it too; text-decoration skips both. */
+:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { background-image: linear-gradient(currentColor, currentColor); background-repeat: no-repeat; background-size: calc(100% - 14px) 1px; background-position: center bottom 3px; }
 
 /* "Trace: Auto ▾" is ONE control: the field is the button face (label, value, arrow); the native select sits
    inside it with no box of its own (no border, radius, height or padding), so it keeps its picker, keyboard use

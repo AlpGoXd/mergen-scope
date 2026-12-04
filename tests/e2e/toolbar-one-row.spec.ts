@@ -514,13 +514,18 @@ test('ink tools: the open name is neutral text, tools are the group ink, and spa
   ]);
 });
 
-test('high contrast: the open name stays bold text with no box, and the tools are underlined instead of boxed', async ({ page }) => {
+test('high contrast: the open name stays bold text with no box, and every tool is underlined (icons and the Trace value included) instead of boxed', async ({ page }) => {
   await openApp(page, 2048);
   await page.evaluate(() => { document.documentElement.dataset['contrast'] = 'high'; });
   const chip = page.getByRole('button', { name: 'Search', exact: true });
   await page.mouse.move(0, 0);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   expect(await chip.evaluate(el => { const style = getComputedStyle(el); return { border: style.borderTopColor, weight: style.fontWeight }; })).toEqual({ border: 'rgba(0, 0, 0, 0)', weight: '700' });
-  const peak = page.getByRole('button', { name: 'Peak', exact: true });
-  expect(await peak.evaluate(el => { const style = getComputedStyle(el); return { line: style.textDecorationLine, border: style.borderTopColor, bg: style.backgroundColor }; })).toEqual({ line: 'underline', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
+  // One 1 px line under the whole content of every tool, drawn in the text colour: it spans icons and the select value.
+  const underlines = await page.locator('.tool-zone.is-open .zone-tool:not(.is-active):not(.is-armed)').evaluateAll(tools => tools.map(tool => {
+    const style = getComputedStyle(tool);
+    return { image: style.backgroundImage.startsWith('linear-gradient'), size: style.backgroundSize, position: style.backgroundPosition, border: style.borderTopColor, bg: style.backgroundColor };
+  }));
+  expect(underlines.length).toBeGreaterThan(0);
+  for (const line of underlines) expect(line).toEqual({ image: true, size: 'calc(100% - 14px) 1px', position: '50% calc(100% - 3px)', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
 });
