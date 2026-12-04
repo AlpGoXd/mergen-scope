@@ -93,8 +93,8 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
       const numOut = res.outputs?.find((o) => o.type === 'numbers');
       expect(numOut).toBeDefined();
       if (numOut && numOut.type === 'numbers') {
-        expect(numOut.values['refAmp']).toBeCloseTo(40.16, 1);
-        expect(numOut.values['bandwidth']).toBeCloseTo(359.9e6, -5);
+        expect(numOut.values['refAmp']).toBeCloseTo(-0.78, 1);
+        expect(numOut.values['bandwidth']).toBeCloseTo(414.2e6, -5);
       }
     }
   });

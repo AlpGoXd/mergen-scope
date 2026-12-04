@@ -10,7 +10,7 @@ import type { WorkspaceSnapshotV5 } from '../types/workspace-v5';
 import { buildDemoSnapshot, type ParsedDemoFileInput } from './build-demo';
 import { getDemoRecipe, type DemoId, type DemoRecipe } from './recipes';
 
-import vnaCascadedChainRaw from '../../demo-assets/vna/cascaded chain.s2p?raw';
+import vnaFilterRaw from '../../demo-assets/vna/ZX75BP-1450.s2p?raw';
 import sMatrixHybridCouplerRaw from '../../demo-assets/s-matrix/hybrid_coupler.s4p?raw';
 import spectrumIp3Raw from '../../demo-assets/spectrum/demo_cascade_ip3_-15dBm.DAT?raw';
 import scopeSineRaw from '../../demo-assets/scope/scope_1khz_sine_100ksps.csv?raw';
@@ -18,7 +18,7 @@ import antennaHornRaw from '../../demo-assets/antenna/antenna_horn.s1p?raw';
 import antennaAzimuthRaw from '../../demo-assets/antenna/antenna-far-field-azimuth.csv?raw';
 
 const BUNDLED_DEMO_FILES: Readonly<Record<string, string>> = {
-  'vna/cascaded chain.s2p': vnaCascadedChainRaw,
+  'vna/ZX75BP-1450.s2p': vnaFilterRaw,
   's-matrix/hybrid_coupler.s4p': sMatrixHybridCouplerRaw,
   'spectrum/demo_cascade_ip3_-15dBm.DAT': spectrumIp3Raw,
   'scope/scope_1khz_sine_100ksps.csv': scopeSineRaw,

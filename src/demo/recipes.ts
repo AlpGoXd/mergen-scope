@@ -107,12 +107,12 @@ export interface DemoRecipe {
 export const VNA_RECIPE: DemoRecipe = {
   id: 'vna',
   title: 'Filter or amplifier',
-  description: 'Gain, 3 dB bandwidth and match of a real three-stage RF chain, from one .s2p file.',
+  description: 'Insertion loss, 3 dB bandwidth and match of a 1450 MHz band-pass filter, from one .s2p file.',
   tags: ['S-parameters', 'Smith chart', 'Bandwidth'],
   files: [
     {
-      path: 'vna/cascaded chain.s2p',
-      fileName: 'cascaded chain.s2p',
+      path: 'vna/ZX75BP-1450.s2p',
+      fileName: 'ZX75BP-1450.s2p',
       touchstoneViews: [
         { family: 'S', row: 2, col: 1, view: 'dB' },
         { family: 'S', row: 1, col: 1, view: 'dB' },
@@ -128,34 +128,34 @@ export const VNA_RECIPE: DemoRecipe = {
   panes: [
     {
       mode: 'cartesian',
-      traces: [{ kind: 'touchstone', fileName: 'cascaded chain.s2p', family: 'S', row: 2, col: 1, view: 'dB' }],
+      traces: [{ kind: 'touchstone', fileName: 'ZX75BP-1450.s2p', family: 'S', row: 2, col: 1, view: 'dB' }],
     },
     {
       mode: 'smith',
-      traces: [{ kind: 'touchstone', fileName: 'cascaded chain.s2p', family: 'S', row: 1, col: 1, view: 'dB' }],
+      traces: [{ kind: 'touchstone', fileName: 'ZX75BP-1450.s2p', family: 'S', row: 1, col: 1, view: 'dB' }],
     },
     {
       mode: 'cartesian',
-      traces: [{ kind: 'touchstone', fileName: 'cascaded chain.s2p', family: 'S', row: 1, col: 1, view: 'dB' }],
+      traces: [{ kind: 'touchstone', fileName: 'ZX75BP-1450.s2p', family: 'S', row: 1, col: 1, view: 'dB' }],
     },
   ],
   analyses: [
     {
       key: 'bandwidth',
       toolId: 'bandwidth',
-      source: { kind: 'touchstone', fileName: 'cascaded chain.s2p', family: 'S', row: 2, col: 1, view: 'dB' },
+      source: { kind: 'touchstone', fileName: 'ZX75BP-1450.s2p', family: 'S', row: 2, col: 1, view: 'dB' },
       params: { drop: 3 },
     },
   ],
   markers: [
     {
       kind: 'extrema',
-      trace: { kind: 'touchstone', fileName: 'cascaded chain.s2p', family: 'S', row: 2, col: 1, view: 'dB' },
+      trace: { kind: 'touchstone', fileName: 'ZX75BP-1450.s2p', family: 'S', row: 2, col: 1, view: 'dB' },
       which: 'max',
     },
     {
       kind: 'extrema',
-      trace: { kind: 'touchstone', fileName: 'cascaded chain.s2p', family: 'S', row: 1, col: 1, view: 'dB' },
+      trace: { kind: 'touchstone', fileName: 'ZX75BP-1450.s2p', family: 'S', row: 1, col: 1, view: 'dB' },
       which: 'min',
     },
   ],

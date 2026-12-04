@@ -9,7 +9,7 @@ const DEMO_ASSETS_DIR = resolve("demo-assets");
 const BUDGET_BYTES = 700 * 1024;
 
 const EXPECTED_FILES = [
-  "vna/cascaded chain.s2p",
+  "vna/ZX75BP-1450.s2p",
   "s-matrix/hybrid_coupler.s4p",
   "spectrum/demo_cascade_ip3_-15dBm.DAT",
   "scope/scope_1khz_sine_100ksps.csv",

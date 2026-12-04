@@ -9,13 +9,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('demo recipe loader', () => {
   it('fetches recipe data files over HTTP, parses them, and builds a v5 snapshot', async () => {
-    const s2pText = readFileSync(join(DEMO_ASSETS_DIR, 'vna/cascaded chain.s2p'), 'utf8');
+    const s2pText = readFileSync(join(DEMO_ASSETS_DIR, 'vna/ZX75BP-1450.s2p'), 'utf8');
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, text: async () => s2pText });
     vi.stubGlobal('fetch', fetchMock);
 
     const snapshot = await loadDemoRecipeSnapshot('vna');
 
-    expect(fetchMock).toHaveBeenCalledWith('./demo-assets/vna/cascaded%20chain.s2p');
+    expect(fetchMock).toHaveBeenCalledWith('./demo-assets/vna/ZX75BP-1450.s2p');
     expect(snapshot.version).toBe(5);
     expect(snapshot.panes.length).toBe(3);
   });
