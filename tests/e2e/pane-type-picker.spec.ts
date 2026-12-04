@@ -6,20 +6,20 @@ import { acceptImport } from './import-helpers';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const labels = ['Chart', 'Table', 'Smith', 'Polar', 'Spectrogram', 'Open file…'];
+const labels = ['Chart', 'Table', 'Results', 'Smith', 'Polar', 'Spectrogram'];
 
 test('empty picker has ordered actions and opens the chart empty state', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html');
   const pane = page.getByTestId('chart-pane-pane-1');
   const tiles = pane.locator('.ptp-tile');
-  await expect(tiles).toHaveCount(6);
+  await expect(tiles).toHaveCount(labels.length);
   await expect(pane.getByRole('button', { name: 'Eye', exact: true })).toHaveCount(0);
   const boxes = await Promise.all(labels.map((_, index) => tiles.nth(index).boundingBox()));
   const firstBox = boxes[0];
   if (!firstBox) throw new Error('Picker tile has no box');
   for (const box of boxes) { expect(box).not.toBeNull(); if (box) expect(Math.abs(box.width - firstBox.width)).toBeLessThanOrEqual(0.5); }
-  await expect(pane.locator('.ptp-inner > :not(.ptp-head):not(.ptp-grid)')).toHaveCount(0);
+  await expect(pane.locator('.ptp-inner > :not(.ptp-head):not(.ptp-grid):not(.ptp-open)')).toHaveCount(0);
   expect(new Set(boxes.map(box => box?.x)).size).toBe(3);
   expect(new Set(boxes.map(box => box?.y)).size).toBe(2);
   for (let i = 0; i < labels.length; i++) {
@@ -140,7 +140,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 640
       const pane = page.getByTestId(`chart-pane-pane-${i}`);
       const box = await pane.boundingBox(); expect(box).not.toBeNull();
       const tiles = pane.locator('.ptp-tile');
-      await expect(tiles).toHaveCount(6);
+      await expect(tiles).toHaveCount(labels.length);
       for (let index = 0; index < labels.length; index++) {
         const tile = tiles.nth(index); await expect(tile).toBeVisible();
         const rect = await tile.boundingBox();

@@ -47,6 +47,8 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
   readonly target: boolean;
   /** The Chart type control, drawn at the fit the header can afford. */
   readonly chip: (fit: ChartTypeChipFit) => ReactNode;
+  /** Optional chip rendered immediately after the type chip (e.g. Results source chip). */
+  readonly afterChip?: ReactNode;
   /** "1 trace", or null when the pane has none. */
   readonly count: string | null;
   /** "X 200 k/div · Y 50/div", or null. */
@@ -67,7 +69,7 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
  * It never wraps and never overlaps. A measured priority list decides what shows: after each change of
  * width or content the header starts from everything and drops one step at a time until its content fits.
  */
-export function PaneHeader({ name, target, chip, count, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
+export function PaneHeader({ name, target, chip, afterChip = null, count, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [fit, setFit] = useState<{ key: string; level: number }>({ key: '', level: 0 });
@@ -93,6 +95,7 @@ export function PaneHeader({ name, target, chip, count, scale, onScaleClick = nu
     <div ref={ref} {...rest} className={`ph${target ? ' is-target' : ''} ${className}`.trim()} data-level={level}>
       <span className="ph-title t-card-title" title={name}>{name}</span>
       {chip(chipFitForLevel(level))}
+      {afterChip}
       {count && level < 2 && <span className="ph-count t-caption">{count}</span>}
       <span className="ph-spacer" />
       {scale && level < 1 && (onScaleClick ? (

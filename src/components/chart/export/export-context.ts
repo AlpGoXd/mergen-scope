@@ -53,6 +53,7 @@ export interface ExportNotice {
 
 export interface PaneImageExport {
   copyImage: (paneId: string) => void;
+  copyResults: (paneId: string) => void;
   downloadImage: (paneId: string) => void;
   downloadSvg: (paneId: string) => void;
   copyLatex: (paneId: string) => void;

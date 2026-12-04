@@ -16,6 +16,7 @@ import { useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { autoPickIp3 } from '../../domain/analysis/ip3-auto';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
+import { usePaneDispatch, usePaneLimit } from '../../stores/pane-store';
 import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useUiDispatch } from '../../stores/ui-store';
 import { useMarkerDispatch } from '../../stores/marker-store';
@@ -25,6 +26,9 @@ import { describeStimulus } from '../../domain/analysis/trace-math-align';
 import { UNEVEN_SAMPLES } from '../../domain/analysis/fft';
 import { crossingsCsv, describeInstance, resultsText, traceMathAdvice } from '../../domain/analysis/card-view';
 import type { CardUnits } from '../../domain/analysis/card-view';
+import { analysisCardTitle } from '../../domain/analysis/results-pane-view';
+import { newResultsPaneOutcome, resultsPaneTargetOutcome } from '../../domain/results-pane-targets';
+import { getLastKnownAnalysisCardTitle } from '../panes/ResultsPaneContainer';
 import { formatCrossingValue, significantStep } from '../../domain/analysis/crossing-rows';
 import { oklchHue } from '../../domain/color-hue';
 import { parseEngInput } from '../../domain/units';
@@ -86,11 +90,14 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const markerDispatch = useMarkerDispatch();
   const uiDispatch = useUiDispatch();
   const aggregate = useOptionalAggregateWorkspace();
+  const paneDispatch = usePaneDispatch();
+  const { maxGrid } = usePaneLimit();
   const { derivedTraces } = useTraceState();
   const traceDispatch = useTraceDispatch();
   const [editingOutput, setEditingOutput] = useState(false);
   const [select, setSelect] = useState<SelectState | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [menuView, setMenuView] = useState<'main' | 'show-in'>('main');
   const [ip3Note, setIp3Note] = useState<string | null>(null);
   const [invalidKey, setInvalidKey] = useState<string | null>(null);
   const [currentRow, setCurrentRow] = useState<string | null>(null);
@@ -379,8 +386,33 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           }
           : {})}
         {...(summary ? { summary } : {})} menuOpen={menu !== null}
+        paneChips={tool.kind === 'measure' ? (() => {
+          const shownIn = ctx.panes.filter(pane => pane.renderMode === 'results' && pane.resultsSource === instance.id);
+          if (!shownIn.length) return null;
+          return shownIn.map(pane => (
+            <button
+              key={pane.id}
+              type="button"
+              className="an-in-pane-chip"
+              data-testid={`analysis-in-pane-${instance.id}-${pane.id}`}
+              onClick={event => {
+                event.stopPropagation();
+                paneDispatch({ type: 'SET_ACTIVE_PANE', payload: pane.id });
+                const el = document.querySelector<HTMLElement>(`[data-testid="chart-pane-${pane.id}"]`);
+                if (el) {
+                  el.classList.remove('is-results-flash');
+                  void el.offsetWidth;
+                  el.classList.add('is-results-flash');
+                  window.setTimeout(() => el.classList.remove('is-results-flash'), 650);
+                }
+              }}
+            >
+              In {paneTitle(pane.id)}
+            </button>
+          ));
+        })() : null}
         onToggle={() => analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: !instance.collapsed } })}
-        onMenu={anchor => setMenu(anchor)} onRemove={remove}>
+        onMenu={anchor => { setMenuView('main'); setMenu(anchor); }} onRemove={remove}>
         {fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
         <Results>
         {numbers?.facts ? <div className="an-result__note" data-testid="analysis-facts">{numbers.facts}</div> : null}
@@ -504,44 +536,124 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         </PopoverAt>
       ) : null}
       {menu ? (
-        <PopoverAt label={`${title} actions`} at={menu} onClose={() => setMenu(null)}>
-          <KitMenu label={`${title} actions`} entries={[
-            ...(instance.toolId === 'ip3' ? [{ label: 'Auto-place markers', ...(!source ? { disabledReason: 'Pick a trace first' } : {}), onSelect: autoPlaceIp3 }] : []),
-            ...(instance.toolId === 'peak-table'
-              ? [
-                {
-                  label: 'Add all as markers',
-                  ...(!missingPeaks.length || !source ? { disabledReason: 'All peaks already have markers' } : {}),
-                  onSelect: addAllMarkers
-                }
-              ]
-              : []),
-            ...(tool.kind === 'math' && output
-              ? [
-                {
-                  label: 'Freeze as a copy',
+        <PopoverAt label={menuView === 'show-in' ? 'Show in pane' : `${title} actions`} at={menu} onClose={() => { setMenu(null); setMenuView('main'); }}>
+          {menuView === 'show-in' && tool.kind === 'measure' ? (() => {
+            const grid = aggregate?.state.layout.grid ?? { cols: 1, rows: 1, colWeights: [1], rowWeights: [1], merges: [] };
+            const newPaneRule = newResultsPaneOutcome(grid, maxGrid);
+            const paneEntries = ctx.panes.map(pane => {
+              const hasTraces = Object.values(ctx.tracePaneMap).some(ids => ids.includes(pane.id));
+              const existing = pane.resultsSource ? analyses.find(item => item.id === pane.resultsSource) : undefined;
+              const existingLine = existing?.source.lineId != null
+                ? ctx.refLines.find(ref => ref.id === existing.source.lineId)
+                : undefined;
+              const currentCardTitle = existing
+                ? analysisCardTitle(existing, existingLine)
+                : getLastKnownAnalysisCardTitle(pane.resultsSource);
+              const outcome = resultsPaneTargetOutcome({
+                pane,
+                paneLabel: paneTitle(pane.id),
+                hasTraces,
+                card: { id: instance.id, title, kind: tool.kind },
+                currentCardTitle,
+              });
+              if (outcome.accepted) {
+                return {
+                  id: pane.id,
+                  label: outcome.menuLabel,
                   onSelect: () => {
+                    paneDispatch({ type: 'SHOW_RESULTS_IN_PANE', payload: { paneId: pane.id, instanceId: instance.id } });
                     setMenu(null);
-                    analysisDispatch({ type: 'FREEZE_ANALYSIS_COPY', payload: { id: instance.id } });
+                    setMenuView('main');
+                  },
+                };
+              }
+              return {
+                id: pane.id,
+                label: outcome.menuLabel,
+                note: outcome.menuReason,
+                noteBelow: true,
+                disabledReason: outcome.menuReason,
+              };
+            });
+            return (
+              <KitMenu
+                label="Show in pane"
+                title="Show in pane"
+                style={{ width: 240 }}
+                entries={[
+                  ...paneEntries,
+                  'separator' as const,
+                  {
+                    id: 'new-results-pane',
+                    label: newPaneRule.menuLabel,
+                    command: true,
+                    ...(newPaneRule.allowed
+                      ? {
+                        onSelect: () => {
+                          if (aggregate) {
+                            aggregate.historyDispatch({
+                              type: 'change',
+                              command: { slice: 'panes', action: { type: 'SHOW_RESULTS_IN_NEW_PANE', payload: { instanceId: instance.id } }, maxGrid },
+                            });
+                          } else {
+                            paneDispatch({ type: 'SHOW_RESULTS_IN_NEW_PANE', payload: { instanceId: instance.id } });
+                          }
+                          setMenu(null);
+                          setMenuView('main');
+                        },
+                      }
+                      : { disabledReason: newPaneRule.reason, note: newPaneRule.reason, noteBelow: true }),
+                  },
+                ]}
+              />
+            );
+          })() : (
+            <KitMenu label={`${title} actions`} entries={[
+              ...(instance.toolId === 'ip3' ? [{ label: 'Auto-place markers', ...(!source ? { disabledReason: 'Pick a trace first' } : {}), onSelect: autoPlaceIp3 }] : []),
+              ...(instance.toolId === 'peak-table'
+                ? [
+                  {
+                    label: 'Add all as markers',
+                    ...(!missingPeaks.length || !source ? { disabledReason: 'All peaks already have markers' } : {}),
+                    onSelect: addAllMarkers
                   }
-                }
-              ]
-              : []),
-            ...(output && instance.autoName !== undefined && output.dn !== instance.autoName ? [{ label: 'Reset name', onSelect: () => { setMenu(null); renameOutput(''); } }] : []),
-            ...(tool.kind === 'measure' || output
-              ? [
-                {
-                  label: 'Copy results',
-                  onSelect: () => {
-                    setMenu(null);
-                    copy(crossings ? crossingsCsv(crossings.groups, paneBadge, valueLabel) : resultsText(title, numbers));
+                ]
+                : []),
+              ...(tool.kind === 'math' && output
+                ? [
+                  {
+                    label: 'Freeze as a copy',
+                    onSelect: () => {
+                      setMenu(null);
+                      analysisDispatch({ type: 'FREEZE_ANALYSIS_COPY', payload: { id: instance.id } });
+                    }
                   }
-                },
-                'separator' as const
-              ]
-              : []),
-            { label: 'Remove', danger: true, onSelect: () => { setMenu(null); remove(); } },
-          ]} />
+                ]
+                : []),
+              ...(output && instance.autoName !== undefined && output.dn !== instance.autoName ? [{ label: 'Reset name', onSelect: () => { setMenu(null); renameOutput(''); } }] : []),
+              ...(tool.kind === 'measure'
+                ? [
+                  {
+                    label: 'Show in pane…',
+                    onSelect: () => setMenuView('show-in'),
+                  }
+                ]
+                : []),
+              ...(tool.kind === 'measure' || output
+                ? [
+                  {
+                    label: 'Copy results',
+                    onSelect: () => {
+                      setMenu(null);
+                      copy(crossings ? crossingsCsv(crossings.groups, paneBadge, valueLabel) : resultsText(title, numbers));
+                    }
+                  },
+                  'separator' as const
+                ]
+                : []),
+              { label: 'Remove', danger: true, onSelect: () => { setMenu(null); remove(); } },
+            ]} />
+          )}
         </PopoverAt>
       ) : null}
     </>

@@ -23,6 +23,11 @@ import { FOCUSED_PANE_RECT, LayoutFocusHandler, resolveFocusedPaneId } from './L
 import { LayoutModeOverlay, LayoutPaneOverlay } from './LayoutModeOverlay';
 import { LayoutSizePreview } from './LayoutSizePreview';
 import { isLinkMismatch, XLinkOverlay, XLinkPaneOverlay } from './XLinkOverlay';
+import { newResultsPaneOutcome, resultsPaneTargetOutcome } from '../../domain/results-pane-targets';
+import { analysisCardTitle } from '../../domain/analysis/results-pane-view';
+import { getLastKnownAnalysisCardTitle } from '../panes/ResultsPaneContainer';
+import { ResultsNewPaneStrip, ResultsPaneDropOverlay } from '../panes/ResultsDragOverlay';
+import { useActiveAnalysisDrag } from '../panes/results-drag';
 import './pane-layout.css';
 
 // Keep the same track list shape so CSS can interpolate through inserts and deletes.
@@ -110,6 +115,9 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const minHeight = focusId ? MIN_PANE_HEIGHT : minimumTrackExtent(rowMin);
   const tooSmall = layoutArmed && viewport.width > 0 && viewport.height > 0 && (minWidth > viewport.width || minHeight > viewport.height);
   const smallest = tooSmall ? smallestPaneSize(grid, viewport.width, viewport.height) : undefined;
+  const activeAnalysisDrag = useActiveAnalysisDrag();
+  const showResultsDrag = !layoutArmed && !linkArmed && activeAnalysisDrag !== null;
+  const newResultsOutcome = showResultsDrag ? newResultsPaneOutcome(saved, maxGrid) : null;
   return <div ref={regionRef} className="pane-layout-region">
     <LayoutFocusHandler gridRef={gridRef} layoutArmed={layoutArmed} linkArmed={linkArmed} onHistoryDispatch={historyDispatch} />
     {smallest && <div className="layout-size-warning" data-testid="layout-too-small"><MessageBar status="warning">
@@ -142,6 +150,35 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
           onToggle={() => setSelection(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} />}
         {linkArmed && <XLinkPaneOverlay id={id} panes={panes} group={group} unit={unit}
           linkIds={linkIds} linkUnit={linkUnit} tracePaneMap={state.panes.tracePaneMap} onToggle={toggleLinkPane} />}
+        {showResultsDrag && activeAnalysisDrag && panes[index] && (() => {
+          const pane = panes[index];
+          const hasTraces = Object.values(state.panes.tracePaneMap).some(ids => ids.includes(pane.id));
+          const existing = pane.resultsSource ? state.analysis.analyses.find(item => item.id === pane.resultsSource) : undefined;
+          const existingLine = existing?.source.lineId != null
+            ? state.lines.refLines.find(ref => ref.id === existing.source.lineId)
+            : undefined;
+          const currentCardTitle = existing
+            ? analysisCardTitle(existing, existingLine)
+            : getLastKnownAnalysisCardTitle(pane.resultsSource);
+          const outcome = resultsPaneTargetOutcome({
+            pane,
+            paneLabel: paneName(panes, pane.id),
+            hasTraces,
+            card: { id: activeAnalysisDrag.id, title: activeAnalysisDrag.title, kind: 'measure' },
+            currentCardTitle,
+          });
+          return (
+            <ResultsPaneDropOverlay
+              paneId={pane.id}
+              outcome={outcome}
+              fallbackInstanceId={activeAnalysisDrag.id}
+              onDropCard={instanceId => historyDispatch({
+                type: 'change',
+                command: { slice: 'panes', action: { type: 'SHOW_RESULTS_IN_PANE', payload: { paneId: pane.id, instanceId } } },
+              })}
+            />
+          );
+        })()}
       </div>;
     })}
     {!focusId && !linkArmed && segments.map(segment => {
@@ -167,5 +204,16 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
       maxGrid={maxGrid} columnReason={columnReason} rowReason={rowReason} onInsert={insert}
       onEdit={action => void edit(action)} onClearSelection={() => setSelection([])} onMergePreviewChange={setMergePreview} />}
     {layoutArmed && candidate && <LayoutSizePreview candidate={candidate} paneIds={paneIds} names={paneIds.map(id => paneName(panes, id))} />}
-  </div></div></div>;
+  </div></div>
+    {showResultsDrag && activeAnalysisDrag && newResultsOutcome && (
+      <ResultsNewPaneStrip
+        outcome={newResultsOutcome}
+        fallbackInstanceId={activeAnalysisDrag.id}
+        onDropCard={instanceId => historyDispatch({
+          type: 'change',
+          command: { slice: 'panes', action: { type: 'SHOW_RESULTS_IN_NEW_PANE', payload: { instanceId } }, maxGrid },
+        })}
+      />
+    )}
+  </div>;
 }

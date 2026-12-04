@@ -46,6 +46,12 @@ import { cssColorToRgb, downloadBlob, svgToPng } from './export-png';
 import { ExportOptionsPopover } from './ExportOptionsPopover';
 import { readExportOptions } from './export-options-storage';
 import { ExportTableSvg } from './ExportTableSvg';
+import { ExportResultsSvg } from './ExportResultsSvg';
+import { useAnalysisState } from '../../../stores/analysis-store';
+import { useAnalysisContext } from '../../../hooks/use-analysis-context';
+import { computeInstance } from '../../../domain/analysis/instances';
+import { analysisCardTitle, buildResultsPaneView, formatResultsMenuCopy } from '../../../domain/analysis/results-pane-view';
+import type { CardUnits } from '../../../domain/analysis/card-view';
 import { ExportDocumentDialog } from './ExportDocumentDialog';
 
 declare global {
@@ -73,7 +79,7 @@ type JobMode = 'png' | 'svg' | 'latex';
 interface Job {
   readonly id: number;
   readonly paneId: string;
-  readonly kind: 'chart' | 'smith' | 'table' | 'polar';
+  readonly kind: 'chart' | 'smith' | 'table' | 'polar' | 'results';
   readonly mode: JobMode;
   readonly options: ExportImageOptions;
   readonly geometry: ExportGeometry;
@@ -101,6 +107,8 @@ const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() =>
 export function ExportImageProvider({ children, shortcutsOff = false }: { children: ReactNode; shortcutsOff?: boolean }) {
   const { panes, activePaneId, tracePaneMap } = usePaneState();
   const { allTraces, vis } = useTraceState();
+  const { analyses } = useAnalysisState();
+  const analysisCtx = useAnalysisContext();
   const { theme: appTheme } = useUiState();
   const toast = useOptionalToast();
   const [job, setJob] = useState<Job | null>(null);
@@ -110,8 +118,8 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
   const jobRef = useRef<Job | null>(null);
   const renderQueue = useRef<Promise<unknown>>(Promise.resolve());
   const counter = useRef(0);
-  const latest = useRef({ panes, activePaneId, tracePaneMap, allTraces, vis, appTheme });
-  latest.current = { panes, activePaneId, tracePaneMap, allTraces, vis, appTheme };
+  const latest = useRef({ panes, activePaneId, tracePaneMap, allTraces, vis, appTheme, analyses, analysisCtx });
+  latest.current = { panes, activePaneId, tracePaneMap, allTraces, vis, appTheme, analyses, analysisCtx };
 
   const unavailable = useCallback((paneId: string, format: 'image' | 'latex'): string | null => {
     const state = latest.current;
@@ -120,6 +128,11 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
     const type = paneTypeOfMode(pane.renderMode);
     if (format === 'latex' && type === 'polar') return 'Not available for Polar panes yet';
     if (format === 'latex' && type === 'table') return 'Choose CSV or an image for a Table pane';
+    if (format === 'latex' && type === 'results') return 'Choose CSV or an image for a Results pane';
+    if (type === 'results') {
+      const hasCard = Boolean(pane.resultsSource && state.analyses.some(item => item.id === pane.resultsSource));
+      return hasCard ? null : `${paneName(state.panes, paneId)} has no results to export`;
+    }
     const shown = state.allTraces.some(trace => (state.tracePaneMap[trace.name] ?? []).includes(paneId) && state.vis[trace.name] !== false);
     return shown ? null : `${paneName(state.panes, paneId)} has no traces to export`;
   }, []);
@@ -130,7 +143,7 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
       const reason = unavailable(paneId, mode === 'latex' ? 'latex' : 'image');
       const pane = state.panes.find(item => item.id === paneId);
       const kind = pane && paneTypeOfMode(pane.renderMode);
-      if (reason || (kind !== 'chart' && kind !== 'smith' && kind !== 'table' && kind !== 'polar')) { reject(new Error(reason ?? 'The pane no longer exists')); return; }
+      if (reason || (kind !== 'chart' && kind !== 'smith' && kind !== 'table' && kind !== 'polar' && kind !== 'results')) { reject(new Error(reason ?? 'The pane no longer exists')); return; }
       const element = document.querySelector(`[data-testid="chart-pane-${CSS.escape(paneId)}"]`);
       const box = element?.getBoundingClientRect() ?? { width: 800, height: 500 };
       // LaTeX takes its ranges and labels from a print render; its look is set in the .tex itself.
@@ -216,6 +229,38 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
 
   const copyImage = useCallback((paneId: string) => copy(paneId, 'png'), [copy]);
   const copyLatex = useCallback((paneId: string) => copy(paneId, 'latex'), [copy]);
+  const copyResults = useCallback((paneId: string) => {
+    const state = latest.current;
+    const pane = state.panes.find(item => item.id === paneId);
+    const instance = pane?.resultsSource ? state.analyses.find(item => item.id === pane.resultsSource) : undefined;
+    if (!instance) {
+      toast?.show({ message: `${paneName(state.panes, paneId)} has no results to copy`, kind: 'error' });
+      return;
+    }
+    const ctx = state.analysisCtx;
+    const line = instance.source.lineId != null ? ctx.refLines.find(item => item.id === instance.source.lineId) : undefined;
+    const sourceTrace = instance.source.traceId ? ctx.traceById.get(instance.source.traceId) : undefined;
+    const units: CardUnits = {
+      x: sourceTrace?.units.x ?? ctx.targetTrace?.units.x ?? 'Hz',
+      y: sourceTrace?.units.y ?? ctx.targetTrace?.units.y,
+    };
+    const result = computeInstance(instance, ctx.inputs);
+    const firstPaneId = sourceTrace ? ctx.tracePaneMap[sourceTrace.name]?.[0] : undefined;
+    const title = analysisCardTitle(instance, line);
+    const paneBadge = (id: string) => `P${ctx.panes.findIndex(item => item.id === id) + 1}`;
+    const view = buildResultsPaneView(instance, result, units, {
+      paneOrder: ctx.panes.map(item => item.id),
+      paneId: firstPaneId,
+      traceName: sourceTrace ? (sourceTrace.dn || sourceTrace.name) : undefined,
+      lineType: line?.type,
+      paneLabel: paneBadge,
+    });
+    const text = formatResultsMenuCopy(title, view, paneBadge);
+    void navigator.clipboard?.writeText(text).then(
+      () => toast?.show({ message: 'Copied results', kind: 'info' }),
+      () => toast?.show({ message: 'Could not copy to clipboard', kind: 'error' }),
+    );
+  }, [toast]);
 
   const targetPane = (): string | null => {
     const { panes: current, activePaneId: active } = latest.current;
@@ -226,8 +271,8 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
   const openDialog = useCallback((paneId?: string, format?: 'csv' | 'latex') => setDialog({ paneId, format }), []);
 
   const value = useMemo<PaneImageExport>(() => ({
-    copyImage, downloadImage, downloadSvg, copyLatex, downloadLatex, unavailable, openOptions, openDialog, notice, dismissNotice: () => setNotice(null),
-  }), [copyImage, downloadImage, downloadSvg, copyLatex, downloadLatex, unavailable, openOptions, openDialog, notice]);
+    copyImage, copyResults, downloadImage, downloadSvg, copyLatex, downloadLatex, unavailable, openOptions, openDialog, notice, dismissNotice: () => setNotice(null),
+  }), [copyImage, copyResults, downloadImage, downloadSvg, copyLatex, downloadLatex, unavailable, openOptions, openDialog, notice]);
 
   return (
     <PaneImageExportContext.Provider value={value}>
@@ -308,12 +353,12 @@ function ExportStage({ job, onDone }: { job: Job; onDone: (id: number) => void }
     if (started.current) return;
     started.current = true;
     const run = async (): Promise<ExportedPane> => {
-      if (traceCount === 0) throw new Error('the pane has no visible traces');
+      if (job.kind !== 'results' && traceCount === 0) throw new Error('the pane has no visible traces');
       let chart: SVGSVGElement | null = null;
       for (let frame = 0; frame < 90 && !chart; frame += 1) {
         await nextFrame();
         const host = hostRef.current;
-        const selector = { chart: '[data-export-chart] svg.recharts-surface', smith: 'svg.smith-svg', table: 'svg[data-export-table]', polar: 'svg.polar-svg' }[job.kind];
+        const selector = { chart: '[data-export-chart] svg.recharts-surface', smith: 'svg.smith-svg', table: 'svg[data-export-table]', polar: 'svg.polar-svg', results: 'svg[data-export-table]' }[job.kind];
         const candidate = host?.querySelector<SVGSVGElement>(selector) ?? null;
         const box = candidate?.getBoundingClientRect();
         const drawn = job.kind !== 'chart' || ((host?.querySelectorAll('[data-export-chart] .recharts-line').length ?? 0) >= traceCount && (job.mode !== 'latex' || plotInfo.current !== null));
@@ -360,6 +405,7 @@ function ExportStage({ job, onDone }: { job: Job; onDone: (id: number) => void }
         {job.kind === 'smith' && <SmithPaneContainer paneId={job.paneId} exportView={view} />}
         {job.kind === 'polar' && <PolarPane paneId={job.paneId} exportView={view} />}
         {job.kind === 'table' && <ExportTableSvg paneId={job.paneId} view={view} fontPx={fontPx} />}
+        {job.kind === 'results' && <ExportResultsSvg paneId={job.paneId} view={view} fontPx={fontPx} />}
       </div>
       {legend.height > 0 && <svg data-export-legend={job.paneId} width={geometry.cssWidth} height={legend.height} viewBox={`0 0 ${geometry.cssWidth} ${legend.height}`} style={{ display: 'block', flex: 'none' }}>
         {legend.traces.map((trace, index) => {

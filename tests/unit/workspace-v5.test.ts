@@ -854,11 +854,89 @@ it('round-trips WizardConfig.network in v5 workspaces and rejects invalid networ
   }))).toBeNull();
 });
 
-it('round-trips a user-entered title that matches the generated title pattern', () => {
+it('round-trips a loaded customTitle that matches the generated title pattern', () => {
   let state = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } });
-  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Pane 10' } } });
+  state = {
+    ...state,
+    panes: {
+      ...state.panes,
+      panes: state.panes.panes.map(pane => pane.id === 'pane-1' ? { ...pane, title: 'Pane 10', customTitle: true } : pane),
+    },
+  };
   state = workspaceReducer(state, { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: 'pane-1', targetPaneId: 'pane-2' } });
   const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(state))));
   expect(saved?.panes.map(pane => pane.title)).toEqual(['Pane 1', 'Pane 10']);
   expect(saved?.panes[1]?.customTitle).toBe(true);
+});
+
+describe('workspace v5 Results panes', () => {
+  it('round-trips a Results pane with resultsSource without bumping version', () => {
+    let state = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 1, maxGrid: 4 } });
+    state = {
+      ...state,
+      panes: {
+        ...state.panes,
+        panes: state.panes.panes.map((pane, index) => index === 1
+          ? { ...pane, renderMode: 'results' as const, typed: true, resultsSource: 'analysis-ip3-1' }
+          : pane),
+      },
+    };
+    const saved = snapshotFromWorkspace(state);
+    expect(saved?.version).toBe(5);
+    expect(saved?.panes[1]?.renderMode).toBe('results');
+    expect(saved?.panes[1]?.resultsSource).toBe('analysis-ip3-1');
+    const reloaded = migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)));
+    expect(reloaded?.version).toBe(5);
+    expect(reloaded?.panes[1]?.renderMode).toBe('results');
+    expect(reloaded?.panes[1]?.resultsSource).toBe('analysis-ip3-1');
+    const restored = reloaded ? workspaceFromSnapshot(initialWorkspaceState(), reloaded) : null;
+    expect(restored?.panes.panes[1]?.renderMode).toBe('results');
+    expect(restored?.panes.panes[1]?.resultsSource).toBe('analysis-ip3-1');
+  });
+
+  it('opens an older v5 file without resultsSource unchanged', () => {
+    const valid = migrateWorkspaceV5(fixture('workspace-v4-eight-pane-extension'));
+    if (!valid) throw Error('fixture');
+    expect(valid.panes.every(pane => pane.resultsSource === undefined)).toBe(true);
+    const reloaded = migrateWorkspaceV5(JSON.parse(JSON.stringify(valid)));
+    expect(reloaded).not.toBeNull();
+    expect(reloaded?.panes.every(pane => pane.resultsSource === undefined)).toBe(true);
+  });
+
+  it('rejects a non-string resultsSource on strict v5 load', () => {
+    const valid = migrateWorkspaceV5(fixture('workspace-v4-eight-pane-extension'));
+    if (!valid) throw Error('fixture');
+    for (const bad of [null, 42, true, {}, []]) {
+      const broken = {
+        ...valid,
+        panes: valid.panes.map((pane, index) => index === 0 ? { ...pane, resultsSource: bad } : pane),
+      };
+      expect(migrateWorkspaceV5(broken)).toBeNull();
+    }
+  });
+
+  it('accepts a Results pane whose resultsSource names no saved analysis instance', () => {
+    const valid = migrateWorkspaceV5(fixture('workspace-v4-eight-pane-extension'));
+    if (!valid) throw Error('fixture');
+    const targetId = valid.panes[0]?.id;
+    if (!targetId) throw Error('fixture pane');
+    const cleanedAssignments = Object.fromEntries(
+      Object.entries(valid.traceAssignments).map(([name, ids]) => [name, ids.filter(id => id !== targetId)]),
+    );
+    const withUnknown = {
+      ...valid,
+      traceAssignments: cleanedAssignments,
+      paneActiveTraceMap: { ...valid.paneActiveTraceMap, [targetId]: null },
+      panes: valid.panes.map((pane, index) => index === 0
+        ? { ...pane, renderMode: 'results' as const, typed: true, resultsSource: 'removed-card-id' }
+        : pane),
+    };
+    const loaded = migrateWorkspaceV5(JSON.parse(JSON.stringify(withUnknown)));
+    expect(loaded).not.toBeNull();
+    expect(loaded?.panes[0]?.renderMode).toBe('results');
+    expect(loaded?.panes[0]?.resultsSource).toBe('removed-card-id');
+    const restored = loaded ? workspaceFromSnapshot(initialWorkspaceState(), loaded) : null;
+    expect(restored?.panes.panes[0]?.renderMode).toBe('results');
+    expect(restored?.panes.panes[0]?.resultsSource).toBe('removed-card-id');
+  });
 });

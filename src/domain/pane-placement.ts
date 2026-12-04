@@ -43,6 +43,7 @@ export function smithParameterCapability(family: string, row: number, col: numbe
 }
 /** Smith requires an explicitly complex diagonal S network projection. */
 export function canRenderInPane(entry: PlacementTrace, pane: PlacementPane): PlacementResult {
+  if (pane.renderMode === 'results') return { allowed: false, reason: 'Results panes show an analysis card, not traces.' };
   if (pane.renderMode === 'cartesian' || pane.renderMode === 'table') return { allowed: true };
   if (pane.renderMode === 'polar') return polarCapability(entry.trace);
   const display = entry.displayTrace;

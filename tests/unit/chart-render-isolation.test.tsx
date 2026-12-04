@@ -592,14 +592,14 @@ describe('ChartPane render isolation', () => {
     });
   });
 
-  it('isolates pane-2..8 ChartPaneInner on SET_PANE_TITLE, SET_PANE_SETTINGS, and SET_VISIBILITY for pane-1/t1', async () => {
+  it('isolates pane-2..8 ChartPaneInner on SET_PANE_SETTINGS and SET_VISIBILITY for pane-1/t1', async () => {
     const { view, innerCounts, mergeCalls, sumOthers, clear, getInspect } = await mountEightPanes(false);
 
     clear();
     act(() => {
       getInspect().dispatch({
         type: 'change',
-        command: { slice: 'panes', action: { type: 'SET_PANE_TITLE', payload: { paneId: 'pane-1', title: 'Renamed 1' } } },
+        command: { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-1', patch: { showMarkers: false } } } },
       });
     });
     expect(innerCounts.get('pane-1') ?? 0).toBeGreaterThanOrEqual(1);

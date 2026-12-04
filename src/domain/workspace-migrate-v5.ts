@@ -629,8 +629,9 @@ function validCurrent(body: Record<string, unknown>): boolean {
         || paneIds.has(pane.id)
         || typeof pane.title !== 'string'
         || (pane.customTitle !== undefined && typeof pane.customTitle !== 'boolean')
-        || !['cartesian','smith','smith-inverted','table','polar'].includes(String(pane.renderMode))
+        || !['cartesian','smith','smith-inverted','table','polar','results'].includes(String(pane.renderMode))
         || !(pane.xLinkGroup === null || typeof pane.xLinkGroup === 'string')
+        || (pane.resultsSource !== undefined && typeof pane.resultsSource !== 'string')
         || !object(pane.settings)
     ) return false;
     if (pane.typed !== undefined && typeof pane.typed !== 'boolean') return false;
@@ -1107,9 +1108,10 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       return {
         id: String(p.id), title: typeof p.title === 'string' ? p.title : '',
         ...(p.customTitle === true ? { customTitle: true } : {}),
-        renderMode: p.renderMode === 'smith-inverted' ? 'smith' : p.renderMode === 'smith' || p.renderMode === 'table' || p.renderMode === 'polar' ? p.renderMode : 'cartesian',
-        typed: typeof p.typed === 'boolean' ? p.typed : p.renderMode === 'smith' || p.renderMode === 'smith-inverted' || p.renderMode === 'table' || p.renderMode === 'polar',
+        renderMode: p.renderMode === 'smith-inverted' ? 'smith' : p.renderMode === 'smith' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'results' ? p.renderMode : 'cartesian',
+        typed: typeof p.typed === 'boolean' ? p.typed : p.renderMode === 'smith' || p.renderMode === 'smith-inverted' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'results',
         xLinkGroup: typeof p.xLinkGroup === 'string' ? p.xLinkGroup : null,
+        ...(typeof p.resultsSource === 'string' ? { resultsSource: p.resultsSource } : {}),
         settings: {
           axes: object(s.axes) ? {
             x: s.axes.x === 'log' ? 'log' : 'linear',
