@@ -90,11 +90,13 @@ export function TraceRow(props: {
   ];
   const interpControl = <span className="lp-trace__interp" onClick={event => event.stopPropagation()}><Popover label={labels[interpolation]}><KitMenu label="Interpolation" title="Interpolation" checklist entries={choices.map(choice => ({ label: choice.label, note: choice.note, noteBelow: true, checked: interpolation === choice.value || (interpolation === 'snap' && choice.value === 'exact'), disabledReason: choice.value === 'sinc' ? sincDisabledReason || undefined : undefined, onSelect: () => onInterpolationChange(choice.value) }))} footer={<button type="button" className="lp-link" onClick={() => onApplyInterpolation(interpolation)}>Apply to all traces from this file</button>} /></Popover></span>;
   const analyses = useContext(AnalysisStateContext)?.analyses;
-  const eyeBadges = panes.flatMap((pane, index) => pane.type === 'eye' && analyses?.some(item => item.ownedPaneId === pane.id && item.source.traceId === trace.id)
-    ? [<span key={pane.id} className="lp-pane lp-pane--eye" title={`Pane ${index + 1} is the Eye pane of the Eye diagram card on ${displayName}. Close it from the card.`}>
+  const eyeBadges = panes.map((pane, index) => {
+    if (pane.type !== 'eye' || !analyses?.some(item => item.ownedPaneId === pane.id && item.source.traceId === trace.id)) return null;
+    const description = `Pane ${index + 1} is the Eye pane of the Eye diagram card on ${displayName}. Close it from the card.`;
+    return <span key={pane.id} className="lp-pane lp-pane--eye" role="img" aria-label={description} title={description}>
       <PaneTypeIcon name="eye" size={12} />P{index + 1}
-    </span>]
-    : []);
+    </span>;
+  });
   const paneLabels = panes.filter(pane => paneIds.includes(pane.id)).map(pane => ({ id: pane.id, label: `P${panes.findIndex(item => item.id === pane.id) + 1}` }));
   const panesControl = <span className="lp-pane-badges">{eyeBadges}<span className="lp-pane-trigger" style={{ width: `max(20px, calc(${paneIds.length} * (var(--font-caption) * 1.2 + 11px) - 3px))` }} title="Show in panes" onClick={event => event.stopPropagation()}><Popover label={paneLabels.length ? paneLabels.map(item => item.label).join(' ') : '—'}><KitMenu label="Show in" title="Show in" style={{ width: 220 }} checklist entries={[...panes.map(pane => ({ id: pane.id, label: `${pane.title} · ${{ cartesian: 'Chart', smith: 'Smith', 'smith-inverted': 'Smith', table: 'Table', polar: 'Polar', eye: 'Eye' }[pane.type]}`, note: pane.disabledReason, checked: paneIds.includes(pane.id), disabledReason: pane.disabledReason, noteBelow: true, onSelect: () => onTogglePane(pane.id) })), { id: 'new-pane', label: 'New pane', command: true, disabledReason: newPaneDisabledReason, onSelect: onNewPane }]} /></Popover><span className="lp-pane-trigger__face" aria-hidden="true">{paneLabels.length ? paneLabels.map(item => <span className="lp-pane" key={item.id}>{item.label}</span>) : <span className="lp-pane lp-pane--none">&#8212;</span>}</span></span></span>;
   return <div {...props.dropTarget} data-testid={`trace-row-${trace.name}`} className={dragging ? 'is-trace-dragging' : undefined} tabIndex={0} onKeyDown={event => { if (event.key === 'F2' && !editing) { event.preventDefault(); event.stopPropagation(); setEditing(true); } }} draggable={!editing} onDragStart={startDrag} onDragEnd={() => { dragBlocked.current = false; setDragging(false); props.onDragEnd(); }}

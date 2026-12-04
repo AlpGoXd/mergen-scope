@@ -7,7 +7,7 @@ import type { RippleResult } from '../domain/analysis/ripple';
 import type { AnalysisOpenState } from '../types/analysis';
 import { setAnalysisOpenState, clearAllAnalysisOpenState, getDefaultAnalysisOpenState } from '../domain/analysis/registry';
 import { createInstance, moveInstance, setCollapsed, updateParams } from '../domain/analysis/instances';
-import type { AnalysisInstance } from '../types/analysis-instance';
+import type { AnalysisInstance, EyeResultGroupId } from '../types/analysis-instance';
 import type { ParameterValue } from '../types/registry-contract';
 
 export interface AnalysisState {
@@ -31,6 +31,7 @@ export type AnalysisAction =
   | { type: 'SET_ANALYSIS_PARAMS'; payload: { id: string; params: Record<string, ParameterValue> } }
   | { type: 'SET_ANALYSIS_SOURCE'; payload: { id: string; source: AnalysisInstance['source'] } }
   | { type: 'SET_ANALYSIS_COLLAPSED'; payload: { id: string; collapsed: boolean } }
+  | { type: 'SET_CLOSED_EYE_GROUPS'; payload: { id: string; groups: readonly EyeResultGroupId[] } }
   | { type: 'SET_ANALYSIS_OVERLAY'; payload: { id: string; overlay: boolean } }
   | { type: 'MOVE_ANALYSIS'; payload: { id: string; index: number } }
   /** `paneLimit` bounds a new pane, when the output needs one (an FFT of a time trace goes to a frequency pane). */
@@ -98,6 +99,16 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
     }
     case 'SET_ANALYSIS_COLLAPSED': {
       const analyses = state.analyses.map(instance => instance.id === action.payload.id ? setCollapsed(instance, action.payload.collapsed) : instance);
+      return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
+    }
+    case 'SET_CLOSED_EYE_GROUPS': {
+      const { id, groups } = action.payload;
+      const analyses = state.analyses.map(instance => {
+        if (instance.id !== id || instance.toolId !== 'eye-diagram') return instance;
+        const current = instance.closedEyeGroups ?? [];
+        return current.length === groups.length && groups.every(group => current.includes(group))
+          ? instance : { ...instance, closedEyeGroups: [...groups] };
+      });
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
     case 'SET_ANALYSIS_OVERLAY': {

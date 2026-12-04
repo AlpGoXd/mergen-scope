@@ -106,7 +106,10 @@
   font-family: var(--font-mono); font-size: var(--font-caption);
 }
 .an-input[aria-invalid='true'] { border-color: var(--danger-line); background: var(--danger-tint); }
+.an-input:disabled { opacity: 0.45; }
 .an-input__unit { flex: none; font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); }
+.an-params__suffix { flex: none; font-size: var(--font-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.an-params__note { grid-column: 2; font-size: var(--font-caption); color: var(--text-muted); line-height: var(--lh-caption); }
 .an-select {
   height: var(--control-sm-height); display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; max-width: 100%;
   border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--raised); color: var(--text);
@@ -121,10 +124,6 @@
   font: inherit; font-size: var(--font-caption); white-space: nowrap; cursor: pointer;
 }
 .an-seg__item:first-of-type { margin-left: 0; border-radius: var(--radius-badge) 0 0 var(--radius-badge); }
-.an-seg__item:has(.an-seg__swatch) { display: grid; grid-template-columns: auto 10px; gap: 2px; height: auto; padding-block: 3px; }
-.an-seg__swatch { grid-column: 1 / -1; width: 48px; height: 10px; border-radius: 2px; }
-.an-seg__check { visibility: hidden; }
-.an-seg__item[aria-pressed='true'] .an-seg__check { visibility: visible; }
 .an-seg__item:last-of-type { border-radius: 0 var(--radius-badge) var(--radius-badge) 0; }
 .an-seg__item[aria-pressed='true'] { position: relative; z-index: 1; background: var(--on-fill); color: var(--on-ink); border-color: var(--on-line); font-weight: var(--fw-semibold); }
 
@@ -135,6 +134,7 @@
   font-size: var(--font-caption); color: var(--text);
 }
 .an-msg__icon { flex: none; color: var(--msg-ink, var(--text-muted)); line-height: var(--lh-caption); }
+.an-msg__body { flex: 1; min-width: 0; }
 .an-msg--warning { --msg-line: var(--warning-line); --msg-ink: var(--warning-ink); }
 .an-msg--danger { --msg-line: var(--danger-line); --msg-ink: var(--danger-ink); }
 .an-msg--info { --msg-line: var(--info-line); --msg-ink: var(--info-ink); }
@@ -151,6 +151,39 @@
   flex: none; height: 15px; display: inline-flex; align-items: center; padding: 0 4px; border-radius: 3px;
   background: var(--pane-fill); color: var(--pane-ink); font-family: var(--font-mono); font-size: var(--font-caption);
 }
+
+.an-eye-group { min-width: 0; }
+.an-eye-group__head {
+  display: flex; align-items: center; gap: 5px; width: 100%; height: 26px; padding: 0 4px;
+  border: 0; border-radius: var(--radius-input); background: transparent; color: var(--text);
+  font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer;
+}
+.an-eye-group__head:hover { background: var(--analysis-tint); }
+.an-eye-group__head:focus-visible { outline: 1px solid var(--analysis-ink); }
+.an-eye-group__caret { flex: 0 0 9px; color: var(--text-muted); }
+.an-eye-group__summary {
+  min-width: 0; margin-left: auto; color: var(--text-muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.an-eye-group__summary, .an-eye-group__values dd {
+  font-family: var(--font-sans); font-size: var(--font-body); font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.an-eye-group__values { padding: 2px 4px 5px 18px; }
+.an-eye-group__values dt { white-space: normal; }
+.an-eye-group__detail { color: var(--text-muted); }
+.an-eye-chip {
+  display: inline-block; padding: 0 4px; border: 1px solid var(--eye-chip-line); border-radius: var(--radius-badge);
+  color: var(--eye-chip-ink);
+}
+.an-eye-chip--warning { --eye-chip-line: var(--warning-line); --eye-chip-ink: var(--warning-ink); }
+.an-eye-chip--success { --eye-chip-line: var(--success-line); --eye-chip-ink: var(--success-ink); }
+.an-eye-chip--danger { --eye-chip-line: var(--danger-line); --eye-chip-ink: var(--danger-ink); }
+.an-eye-placement { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.an-eye-placement > span, .an-eye-placement > button { flex: none; }
+.an-eye-placement select { flex: 1; min-width: 0; }
+.an-eye-output { flex-wrap: wrap; }
+.an-eye-output__copy { margin-left: auto; }
 
 /* ---------- crossings list (Threshold crossings; "V1 crossings" from a line's List…) ---------- */
 .an-cross { display: flex; flex-direction: column; gap: 4px; }

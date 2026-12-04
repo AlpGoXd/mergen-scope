@@ -10,6 +10,7 @@ import type { EyePaneSettings, PolarSettings } from '../types/pane';
 import type { WorkspacePaneV5, WorkspaceSnapshotV5 } from '../types/workspace-v5';
 import type { RefLine } from '../types/ref-line';
 import type { AnalysisInstance } from '../types/analysis-instance';
+import { EYE_RESULT_GROUPS } from '../types/analysis-instance';
 import type { ParameterSchema } from '../types/registry-contract';
 import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance } from './analysis/instances';
@@ -83,6 +84,12 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
     if (
       (item.overlay !== undefined && typeof item.overlay !== 'boolean')
         || (item.ownedPaneId !== undefined && item.ownedPaneId !== null && typeof item.ownedPaneId !== 'string')
+        || (item.closedEyeGroups !== undefined && (
+          item.toolId !== 'eye-diagram' || !Array.isArray(item.closedEyeGroups)
+          || item.closedEyeGroups.length > EYE_RESULT_GROUPS.length
+          || item.closedEyeGroups.some(group => !EYE_RESULT_GROUPS.some(id => id === group))
+          || new Set(item.closedEyeGroups).size !== item.closedEyeGroups.length
+        ))
         || !(item.source.traceId === null || typeof item.source.traceId === 'string')
         || !(item.source.secondTraceId === undefined
           || item.source.secondTraceId === null
@@ -924,9 +931,10 @@ function repairEyeOwnership(snapshot: WorkspaceSnapshotV5): WorkspaceSnapshotV5 
       return instance;
     }
     const id = item.ownedPaneId;
-    if (!id || !eyeIds.has(id) || owned.has(id)) return { ...item, ownedPaneId: null };
+    const closedEyeGroups = item.closedEyeGroups ?? [];
+    if (!id || !eyeIds.has(id) || owned.has(id)) return { ...item, ownedPaneId: null, closedEyeGroups };
     owned.add(id);
-    return item;
+    return { ...item, closedEyeGroups };
   });
   const panes = snapshot.panes.map(pane => {
     if (!eyeIds.has(pane.id)) return pane;

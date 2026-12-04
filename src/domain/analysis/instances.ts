@@ -21,7 +21,7 @@ export function createInstance(id: string, toolId: string, source: AnalysisInsta
   if (!validated.valid) return null;
   return {
     id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null,
-    ...(toolId === 'eye-diagram' ? { ownedPaneId: null } : {}),
+    ...(toolId === 'eye-diagram' ? { ownedPaneId: null, closedEyeGroups: [] } : {}),
   };
 }
 

@@ -6,7 +6,7 @@ import type {
   AddAnalysisMenuProps, AddMenuItem, AnalysisCardProps, AnalysisKind, CardMessage, CreateRowProps, CrossingsListProps,
   KeyValue, MathOutput, ParamField, ResultValue,
 } from './types';
-import { Fx, IconEye, IconEyeOff, IconRuler, IconSearch, IconWarn } from './icons';
+import { Fx, IconEye, IconEyeOff, IconInfo, IconRuler, IconSearch, IconWarn } from './icons';
 import { CaretDownIcon, CheckIcon, CloseIcon } from '../../shared/Icons';
 
 const hueStyle = (hue: number): CSSProperties => ({ '--h': hue } as CSSProperties);
@@ -114,47 +114,57 @@ export function Params({ cardId, fields }: { cardId: string; fields: ParamField[
       {fields.map((f) => {
         const id = `an-param-${cardId}-${f.id}`;
         const c = f.control;
+        const noteId = f.note ? `${id}-note` : undefined;
         return [
           <label key={`${f.id}-l`} className="an-params__label" htmlFor={id}>{f.label}</label>,
           <div key={`${f.id}-c`} className="an-params__control">
             {c.type === 'number' ? (
               <>
-                <input id={id} className="an-input" defaultValue={c.value} placeholder={c.placeholder} aria-invalid={c.invalid ? true : undefined}
-                  onKeyDown={(e) => { if (e.key === 'Enter') c.onCommit(e.currentTarget.value); }}
-                  onBlur={(e) => c.onCommit(e.currentTarget.value)} />
+                <input key={c.syncValue ? c.value : undefined} id={id} className="an-input" defaultValue={c.value} placeholder={c.placeholder}
+                  disabled={c.disabled} aria-invalid={c.invalid && !c.disabled ? true : undefined} aria-describedby={noteId}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    if (c.syncValue) e.currentTarget.blur();
+                    else c.onCommit(e.currentTarget.value);
+                  }}
+                  onBlur={(e) => {
+                    const input = e.currentTarget;
+                    const formatted = c.onCommit(input.value);
+                    if (formatted !== undefined) input.value = formatted;
+                  }} />
                 {c.unit ? <span className="an-input__unit">{c.unit}</span> : null}
+                {c.suffix ? <span className="an-params__suffix">{c.suffix}</span> : null}
               </>
             ) : c.type === 'select' ? (
-              <button id={id} type="button" className="an-select" aria-haspopup="listbox" title={c.title ?? c.value}
+              <button id={id} type="button" className="an-select" aria-haspopup="menu" aria-describedby={noteId} title={c.title ?? c.value}
                 onClick={(e) => c.onOpen(e.currentTarget)}>
                 {c.hue !== undefined ? <span className="an-swatch" style={hueStyle(c.hue)} aria-hidden="true" /> : null}
                 <span className="an-select__text">{c.value}</span><span className="an-select__arrow"><CaretDownIcon /></span>
               </button>
             ) : (
-              <span className="an-seg" role="group" aria-labelledby={id}>
+              <span className="an-seg" role="group" aria-labelledby={id} aria-describedby={noteId}>
                 <span id={id} hidden>{f.label}</span>
                 {c.options.map((o) => (
                   <button key={o.value} type="button" className="an-seg__item" aria-pressed={o.value === c.value}
-                    disabled={Boolean(o.disabledReason)} title={o.disabledReason ?? o.hint} onClick={() => c.onChange(o.value)}>
-                    {o.swatch && <span className="an-seg__swatch" style={{ background: o.swatch }} aria-hidden="true" />}
+                    disabled={Boolean(o.disabledReason)} title={o.disabledReason} onClick={() => c.onChange(o.value)}>
                     {o.label}
-                    {o.swatch && <CheckIcon size={10} className="an-seg__check" />}
                   </button>
                 ))}
               </span>
             )}
           </div>,
+          f.note ? <div key={`${f.id}-n`} className="an-params__note" id={noteId}>{f.note}</div> : null,
         ];
       })}
     </div>
   );
 }
 
-export function CardMsg({ tone, text, action }: CardMessage): ReactElement {
+export function CardMsg({ tone, text, action, children }: CardMessage): ReactElement {
   return (
     <div className={`an-msg an-msg--${tone}`} role={tone === 'danger' ? 'alert' : 'status'}>
-      <span className="an-msg__icon"><IconWarn size={12} /></span>
-      <span style={{ flex: 1 }}>{text}</span>
+      <span className="an-msg__icon">{tone === 'info' ? <IconInfo size={12} /> : <IconWarn size={12} />}</span>
+      <div className="an-msg__body">{text}{children}</div>
       {action ? <button type="button" className="an-link" onClick={action.onClick}>{action.label}</button> : null}
     </div>
   );

@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
+import { eyeSignal } from '../unit/eye-signal';
 
-test('Eye diagram owns a locked pane through drops, close, undo and workspace reload', async ({ page }) => {
+test('Eye diagram owns a locked pane through drops, close, undo and workspace reload', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/app.html');
   const sourcePane = page.getByTestId('chart-pane-pane-1');
   await expect(sourcePane.locator('.ptp-tile')).toHaveCount(6);
@@ -32,11 +34,14 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   const goToCard = typeMenu.getByRole('button', { name: 'Go to the card', exact: true });
   const closeEye = typeMenu.getByRole('button', { name: 'Close eye', exact: true });
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');
-  await expect(card).toContainText('Shown in Pane 2');
+  await expect(card.locator('.an-eye-output')).toHaveText(/Shown in\s*P2\s*Eye pane · 2 UI/);
   await expect(pane.getByTestId('samples-toggle')).toHaveCount(0);
   await expect(locked).toBeVisible();
 
   const row = page.locator('[data-testid^="trace-row-"]').first();
+  const badge = row.getByTitle('Pane 2 is the Eye pane of the Eye diagram card on eye-prbs7-nrz.csv. Close it from the card.', { exact: true });
+  await expect(badge).toHaveText('P2');
+  await expect(badge.locator('svg')).toBeVisible();
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   await row.dispatchEvent('dragstart', { dataTransfer: transfer });
   await pane.dispatchEvent('dragover', { dataTransfer: transfer });
@@ -54,8 +59,10 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await locked.click();
   await closeEye.click();
   await expect(eye).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Show in a pane', exact: true }).click();
+  await page.getByRole('menu', { name: 'Show in a pane' }).getByRole('menuitemcheckbox', { name: 'New Eye pane' }).click();
   await expect(eye).toBeVisible();
 
   await card.getByRole('button', { name: 'Remove Eye diagram', exact: true }).click();
@@ -67,6 +74,13 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await locked.click();
   await goToCard.click();
   await expect(card).toBeFocused();
+
+  const amplitude = card.getByRole('button', { name: /^Amplitude/ });
+  await amplitude.click();
+  await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
+  await expect(card.getByText('Eye height', { exact: true })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Copy results', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Amplitude\tEye height\t');
 
   const saved = page.waitForEvent('download');
   await page.getByTitle('Save Workspace JSON', { exact: true }).click();
@@ -80,6 +94,10 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await locked.click();
   await goToCard.click();
   await expect(card).toBeFocused();
+  await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
+  await card.getByRole('button', { name: 'Eye diagram actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Expand all groups', exact: true }).click();
+  await expect(amplitude).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('Eye pane paints density, shares shading with the card, fits and exports', async ({ page }) => {
@@ -102,9 +120,13 @@ test('Eye pane paints density, shares shading with the card, fits and exports', 
   await settingsButton.click();
   await expect(settings.getByText('Pane 2 · Eye', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: 'Grey', exact: true }).click();
-  await expect(card.getByRole('button', { name: 'Grey', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
-  await card.getByRole('button', { name: 'Trace hue', exact: true }).click();
+  const shading = card.getByRole('button', { name: 'Shading', exact: true });
+  await expect(shading).toHaveText('Grey');
+  await shading.click();
+  const shadingMenu = page.getByRole('menu', { name: 'Shading', exact: true });
+  await expect(shadingMenu.getByRole('menuitemcheckbox', { name: /^Grey/ })).toHaveAttribute('aria-checked', 'true');
+  await shadingMenu.getByRole('menuitemcheckbox', { name: /^Trace hue/ }).click();
   await settingsButton.click();
   await expect(settings.getByRole('button', { name: 'Trace hue', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
@@ -152,4 +174,37 @@ test('Eye pane paints density, shares shading with the card, fits and exports', 
   const path = await download.path();
   if (!path) throw new Error('Eye image download unavailable');
   expect(readFileSync(path).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+});
+
+test('Eye card updates measurements and display when Clock, Levels and UI shown change', async ({ page }) => {
+  const signal = eyeSignal({ symbols: 1536, samplesPerUI: 12, wanderUI: 0.12, wanderPeriodUI: 1024 });
+  const csv = ['Time (s),CH1 (V)', ...Array.from(signal.time, (time, index) => `${time},${signal.value[index]}`)].join('\n');
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles({ name: 'eye-wander.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await acceptImport(page);
+  const card = await addAnalysis(page, 'Eye diagram');
+  const eye = page.getByTestId('eye-pane');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await expect(card.getByText('Found 2 levels → NRZ')).toBeVisible();
+
+  const jitter = card.getByText('RMS jitter', { exact: true }).locator('xpath=following-sibling::dd[1]');
+  await expect(jitter).toContainText('ps');
+  const pllJitter = await jitter.innerText();
+  await card.getByRole('button', { name: 'Constant', exact: true }).click();
+  await expect(card.getByRole('textbox', { name: 'Loop bandwidth' })).toHaveCount(0);
+  await expect(jitter).not.toHaveText(pllJitter);
+  await expect(jitter).toContainText('ps');
+
+  const uiShown = card.getByRole('textbox', { name: 'UI shown', exact: true });
+  await uiShown.fill('4');
+  await uiShown.press('Enter');
+  await expect(card.locator('.an-eye-output')).toContainText('Eye pane · 4 UI');
+  await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,3.5');
+
+  await card.getByRole('button', { name: 'Levels', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^PAM4/ }).click();
+  await expect(card.getByRole('button', { name: /^Eyes/ })).toBeVisible();
+  await expect(card.getByText('Eye 3', { exact: true })).toBeVisible();
+  await expect(card.getByText('RLM', { exact: true })).toBeVisible();
+  await expect(card.getByText('Eye width', { exact: true })).toHaveCount(0);
 });

@@ -1,16 +1,19 @@
 // One analysis instance rendered with the Analysis kit (AC-3): generic over the registry tool.
 // The tool's params become the generated form, its outputs become key/value rows, a headline result,
 // crossings, or a created trace row. All formatting comes from domain/analysis/card-view.ts.
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useState } from 'react';
 import type { CSSProperties } from 'react';
 import './kit/analysis.css';
 import './peak-rows.css';
 import { AnalysisCard, CardMsg, CreateRow, CrossingsList, KeyValues, Params, Result, Results } from './kit/Analysis';
 import type { AnalysisCardProps } from './kit/types';
 import type { ParamField } from './kit/types';
+import { EyeDiagramSettings } from './EyeDiagramSettings';
+import type { CardOption } from './EyeDiagramSettings';
+import { EyeDiagramResults } from './EyeDiagramResults';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
-import { CheckIcon } from '../shared/Icons';
+import { CaretDownIcon, CheckIcon } from '../shared/Icons';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { eyeResultOf, useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { autoPickIp3 } from '../../domain/analysis/ip3-auto';
@@ -28,14 +31,16 @@ import { crossingsCsv, describeInstance, resultsText, traceMathAdvice } from '..
 import type { CardUnits } from '../../domain/analysis/card-view';
 import { formatCrossingValue, significantStep } from '../../domain/analysis/crossing-rows';
 import { oklchHue } from '../../domain/color-hue';
-import { eyeRamp, eyeRampCss } from '../../domain/analysis/eye/colour-maps';
+import { describeEyeCard, eyeResultsText } from '../../domain/analysis/eye/card-view';
+import { sourceVisiblePaneId } from '../../domain/analysis/tools/shared';
+import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import { parseEngInput } from '../../domain/units';
 import { paneName } from '../../domain/line-view';
 import { paneTypeOfMode } from '../../domain/pane-type-registry';
 import { planEyePaneReplacement, planNewEyePane } from '../../domain/workspace/workspace-pane-removal';
 import { Select } from '../shared/Controls';
 import { Btn } from '../shared/Btn';
-import type { AnalysisInstance } from '../../types/analysis-instance';
+import type { AnalysisInstance, EyeResultGroupId } from '../../types/analysis-instance';
 import type { AnalysisTool, ParameterField, ParameterSchema, ParameterValue } from '../../types/registry-contract';
 import type { Trace } from '../../types/trace';
 import type { TraceMathOp } from '../../domain/trace-math-units';
@@ -82,7 +87,7 @@ const labelOf = (value: string): string => ({
   ?? value;
 const traceLabel = (trace: Trace): string => trace.dn || trace.name;
 
-interface SelectState { anchor: HTMLElement; title: string; options: { value: string; label: string; disabledReason?: string }[]; value: string; onPick: (value: string) => void }
+interface SelectState { anchor: HTMLElement; title: string; options: CardOption[]; value: string; onPick: (value: string) => void }
 
 export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { instance: AnalysisInstance } & Pick<AnalysisCardProps, 'dropTarget' | 'dragHandle'>) {
   const ctx = useAnalysisContext();
@@ -109,14 +114,6 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const { theme } = useUiState();
   const isEye = instance.toolId === 'eye-diagram';
   const eyeHue = isEye && source ? oklchHue(ctx.resolveTraceColor(source, 'palette-a')) ?? 0 : 0;
-  const eyeShading = useMemo(() => {
-    if (!isEye) return undefined;
-    const colourTheme = theme === 'light' ? 'light' : 'dark';
-    return {
-      'trace-hue': { swatch: eyeRampCss(eyeRamp('trace-hue', colourTheme, eyeHue)), hint: 'Uses the trace colour' },
-      grey: { swatch: eyeRampCss(eyeRamp('grey', colourTheme, eyeHue)), hint: 'For print and reports' },
-    };
-  }, [eyeHue, isEye, theme]);
   const second = instance.source.secondTraceId ? ctx.traceById.get(instance.source.secondTraceId) : undefined;
   const line = instance.source.lineId != null ? ctx.refLines.find(item => item.id === instance.source.lineId) : undefined;
   // A Math tool that also reads values (FFT) keeps computing after it has made its trace.
@@ -133,11 +130,14 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
 
   if (!tool) return null;
   const isLine = instance.toolId === 'line-crossings';
-  const hasOverlay = tool.outputs.some(item => item.type === 'overlay' || item.type === 'shapes');
+  const hasOverlay = !isEye && tool.outputs.some(item => item.type === 'overlay' || item.type === 'shapes');
   const title = isLine ? `${line?.label ?? (line?.type === 'h' ? 'H' : 'V')} crossings` : instance.toolId === 'crossings' ? 'Threshold crossings' : tool.meta.title;
   const lineValue = line ? formatCrossingValue(line.value, line.type === 'v' ? units.x : units.y, significantStep(line.value, 6)) : '';
   const firstPane = source ? ctx.tracePaneMap[source.name]?.[0] : undefined;
+  const eyeSourcePaneId = isEye && source ? sourceVisiblePaneId(ctx.inputs, source) ?? firstPane : undefined;
+  const eyeSourcePane = eyeSourcePaneId ? `Pane ${ctx.panes.findIndex(pane => pane.id === eyeSourcePaneId) + 1}` : undefined;
   const eyeResult = isEye ? eyeResultOf(result) : undefined;
+  const eyeGroups = isEye ? describeEyeCard(eyeResult, source?.units.y ?? 'V', String(instance.params['levels'] ?? 'auto')) : [];
   const newEyePlan = isEye && aggregate && !instance.ownedPaneId ? planNewEyePane(aggregate.state, paneLimits?.maxGrid ?? 4) : null;
   const eyeChoices = aggregate && newEyePlan && !newEyePlan.ok
     ? ctx.panes.filter(pane => pane.renderMode !== 'eye').map(pane => {
@@ -153,7 +153,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const sourceText = isLine
     ? `${line?.label ?? ''} · ${lineValue}`
     : source
-      ? [traceLabel(source), source.file, firstPane ? paneTitle(firstPane) : null].filter(Boolean).join(' · ')
+      ? isEye ? traceLabel(source) : [traceLabel(source), source.file, firstPane ? paneTitle(firstPane) : null].filter(Boolean).join(' · ')
       : ctx.target.trace && NO_SOURCE_PICKER.has(instance.toolId)
         ? [ctx.target.traceLabel, ctx.target.trace.file].filter(Boolean).join(' · ')
         : 'No trace selected';
@@ -170,7 +170,21 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     onPick: (value: string) => void
   ) => setSelect({ anchor, title: label, options, value, onPick });
   const setSource = (patch: Partial<AnalysisInstance['source']>) => analysisDispatch({ type: 'SET_ANALYSIS_SOURCE', payload: { id: instance.id, source: { ...instance.source, ...patch } } });
-  const setParam = (key: string, value: ParameterValue) => analysisDispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id: instance.id, params: { ...instance.params, [key]: value } } });
+  const setParams = (patch: AnalysisInstance['params']) => analysisDispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id: instance.id, params: { ...instance.params, ...patch } } });
+  const setParam = (key: string, value: ParameterValue) => setParams({ [key]: value });
+  const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
+  const pickEyePane = (anchor: HTMLElement) => {
+    if (newEyePlan?.ok) {
+      openSelect(anchor, 'Show in a pane', [{ value: 'new', label: 'New Eye pane' }], '', () => showEye());
+      return;
+    }
+    openSelect(anchor, 'Show in a pane', eyeChoices.map(item => ({
+      value: item.id, label: item.label, disabledReason: item.allowed ? undefined : 'This pane cannot be replaced.',
+    })), replacementId ?? '', paneId => {
+      setEyePaneChoice(paneId);
+      if (instance.collapsed) analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: false } });
+    });
+  };
 
   const unitFor = (key: string): string | undefined => {
     if (key === 'level' || key === 'offset') return units.y ?? undefined;
@@ -179,9 +193,8 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const commitNumber = (key: string, field: ParameterField & { kind: 'number' }, text: string) => {
     const unit = unitFor(key);
     const plain = Number(text.trim().replace('−', '-'));
-    const eyeScale = isEye && unit === 'ps' ? 1e12 : isEye && unit === 'MHz' ? 1e-6 : null;
-    const parsed = unit ? parseEngInput(text, { baseUnit: eyeScale === null ? unit : unit === 'ps' ? 's' : 'Hz' }) : null;
-    const value = eyeScale !== null && Number.isFinite(plain) ? plain : parsed?.ok ? parsed.value * (eyeScale ?? 1) : plain;
+    const parsed = unit ? parseEngInput(text, { baseUnit: unit }) : null;
+    const value = parsed?.ok ? parsed.value : plain;
     const inRange = Number.isFinite(value) && (!field.integer || Number.isInteger(value))
       && (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max);
     if (!inRange) { setInvalidKey(key); return; }
@@ -191,19 +204,18 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
 
   const fields: ParamField[] = [];
   const stimulus = instance.toolId === 'trace-math' && source && second ? describeStimulus(source, second) : null;
+  const traceField: ParamField = {
+    id: 'source',
+    label: instance.toolId === 'trace-math' ? 'Trace A' : 'Trace',
+    control: {
+      type: 'select',
+      value: source ? traceLabel(source) : 'Pick a trace',
+      ...(source ? { hue: hueOf(source.name) } : {}),
+      onOpen: anchor => openSelect(anchor, 'Trace', traceOptions, source?.id ?? '', value => setSource({ traceId: value })),
+    },
+  };
   if (!NO_SOURCE_PICKER.has(instance.toolId)) {
-    fields.push(
-      {
-        id: 'source',
-        label: instance.toolId === 'trace-math' ? 'Trace A' : 'Trace',
-        control: {
-          type: 'select',
-          value: source ? traceLabel(source) : 'Pick a trace',
-          ...(source ? { hue: hueOf(source.name) } : {}),
-          onOpen: anchor => openSelect(anchor, 'Trace', traceOptions, source?.id ?? '', value => setSource({ traceId: value }))
-        }
-      }
-    );
+    fields.push(traceField);
   }
   if (instance.toolId === 'trace-math') {
     fields.push(
@@ -219,7 +231,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
       }
     );
   }
-  for (const [key, field] of Object.entries(tool.params)) {
+  for (const [key, field] of Object.entries(isEye ? {} : tool.params)) {
     // A setting of one choice only (Kaiser β, Impedance for dBm …) shows while that choice is picked.
     if (field.shownWhen) {
       const owner = tool.params[field.shownWhen.key];
@@ -267,15 +279,6 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
       );
     } else if (field.kind === 'choice') {
       const value = String(current ?? field.defaultValue);
-      const choiceLabel = (option: string) => {
-        if (!isEye) return labelOf(option);
-        if (key === 'range') return option === 'all' ? 'Whole trace' : firstPane ? `${paneTitle(firstPane)} view` : 'Pane view';
-        const labels: Record<string, string> = {
-          nrz: 'NRZ', pam4: 'PAM4', manual: 'Manual', pll: 'PLL', constant: 'Constant',
-          '20-80': '20–80 %', '10-90': '10–90 %', 'trace-hue': 'Trace hue', grey: 'Grey',
-        };
-        return labels[option] ?? labelOf(option);
-      };
       const pointsUsed = key === 'points' ? result.outputs?.find(item => item.type === 'numbers') : undefined;
       if (pointsUsed?.type === 'numbers' && value === 'auto' && Number.isFinite(pointsUsed.values['points'])) {
         fields.push(
@@ -298,7 +301,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         );
         continue;
       }
-      if (field.options.length <= 4 && field.options.every(option => choiceLabel(option).length <= 9)) {
+      if (field.options.length <= 4 && field.options.every(option => labelOf(option).length <= 9)) {
         fields.push(
           {
             id: key,
@@ -306,10 +309,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             control: {
               type: 'segmented',
               value,
-              options: field.options.map(option => ({
-                value: option, label: choiceLabel(option),
-                ...(key === 'shading' && (option === 'trace-hue' || option === 'grey') ? eyeShading?.[option] : undefined),
-              })),
+              options: field.options.map(option => ({ value: option, label: labelOf(option) })),
               onChange: next => setParam(key, next)
             }
           }
@@ -321,11 +321,11 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             label: field.title,
             control: {
               type: 'select',
-              value: choiceLabel(value),
+              value: labelOf(value),
               onOpen: anchor => openSelect(
                 anchor,
                 field.title,
-                field.options.map(option => ({ value: option, label: choiceLabel(option) })),
+                field.options.map(option => ({ value: option, label: labelOf(option) })),
                 value,
                 next => setParam(key, next)
               )
@@ -336,7 +336,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     }
   }
 
-  const view = tool.kind === 'measure' || hasNumbers
+  const view = !isEye && (tool.kind === 'measure' || hasNumbers)
     ? describeInstance(
       instance,
       result,
@@ -367,7 +367,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const mathWarning = instance.toolId === 'trace-math' && source && second ? traceMathAdvice((instance.params['operation'] ?? 'add') as TraceMathOp, source, second) : undefined;
   // FFT names its trace before it exists and makes it in a frequency pane; its refusal reads once, on the Create row.
   const createNote = instance.toolId === 'fft' ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'FFT', note: 'Adds the spectrum in a frequency pane.' } : undefined;
-  const summary = numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
+  const summary = eyeGroups.find(group => group.summary !== '—')?.summary ?? numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
 
   const peakTable = instance.toolId === 'peak-table' ? result.outputs?.find(item => item.type === 'table') : undefined;
   const peakRows = peakTable?.type === 'table'
@@ -432,30 +432,40 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         {...(summary ? { summary } : {})} menuOpen={menu !== null}
         onToggle={() => analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: !instance.collapsed } })}
         onMenu={anchor => setMenu(anchor)} onRemove={remove}>
-        {fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
+        {isEye ? <EyeDiagramSettings key={source?.id} instance={instance} result={eyeResult} source={source} sourcePane={eyeSourcePane}
+          traceField={traceField} hue={eyeHue} theme={theme === 'light' ? 'light' : 'dark'} openSelect={openSelect} onParams={setParams} />
+          : fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
         <Results>
-        {isEye && instance.ownedPaneId && <div className="an-result__note">Shown in {paneTitle(instance.ownedPaneId)} · Eye pane</div>}
-        {newEyePlan && source && (newEyePlan.ok
-          ? <Btn small onClick={() => showEye()}>Show in a pane</Btn>
-          : <div data-message-code={newEyePlan.code}>
-            <CardMsg tone="info" text="No pane is free. Choose a pane to show the eye." />
-            <Select aria-label="Show eye in a pane" value={replacementId ?? ''} onChange={event => setEyePaneChoice(event.target.value)}>
-              {!replacementId && <option value="">No compatible pane</option>}
-              {eyeChoices.map(choice => <option key={choice.id} value={choice.id} disabled={!choice.allowed}>{choice.label}</option>)}
-            </Select>
-            <Btn small disabled={!replacementId} onClick={() => { if (replacementId) showEye(replacementId); }}>Show eye</Btn>
-          </div>)}
-        {eyeResult?.messages.map(message => {
-          const text = {
-            'too-little-data': 'An eye needs at least 100 UI. Try Whole trace or open a longer capture.',
-            'rough-statistics': 'Below 10,000 UI, these measurements are rough.',
-            'no-edges': 'No usable edges were found.',
-            'timing-not-found': 'Bit timing could not be found. Check the timing and clock settings.',
-            'time-not-increasing': 'Sample times must increase.',
-            'closed-eye': 'No opening was found in one or more eyes.',
-          }[message.code];
-          return <CardMsg key={message.code} tone={message.code === 'rough-statistics' ? 'info' : 'warning'} text={text} />;
-        })}
+        {isEye && <>
+          <EyeDiagramResults instance={instance} groups={eyeGroups} result={eyeResult} sourcePane={eyeSourcePane}
+            reason={result.reason} onGroups={setClosedEyeGroups} />
+          {newEyePlan && !newEyePlan.ok && source && <div data-message-code={newEyePlan.code}>
+            <CardMsg tone="info" text="No pane is free.">
+              <div className="an-eye-placement">
+                <span>Show in</span>
+                <Select aria-label="Show eye in a pane" value={replacementId ?? ''} onChange={event => setEyePaneChoice(event.target.value)}>
+                  {!replacementId && <option value="">No compatible pane</option>}
+                  {eyeChoices.map(choice => <option key={choice.id} value={choice.id} disabled={!choice.allowed}>{choice.label}</option>)}
+                </Select>
+                <Btn small disabled={!replacementId} onClick={() => { if (replacementId) showEye(replacementId); }}>Show eye</Btn>
+              </div>
+            </CardMsg>
+          </div>}
+          <div className="an-output an-eye-output">
+            <span className="an-output__arrow" aria-hidden="true">→</span>
+            {instance.ownedPaneId ? <>
+              <span>Shown in</span>
+              <span className="an-pane-badge" title={paneTitle(instance.ownedPaneId)}>{paneBadge(instance.ownedPaneId)}</span>
+              <span>Eye pane · {instance.params['uiShown'] ?? eyeDiagramTool.params.uiShown.defaultValue} UI</span>
+            </> : <>
+              <span>Not shown ·</span>
+              <Btn small aria-haspopup="menu" disabled={!newEyePlan || !source} onClick={event => pickEyePane(event.currentTarget)}>
+                Show in a pane <CaretDownIcon />
+              </Btn>
+            </>}
+            <button type="button" className="an-link an-eye-output__copy" onClick={() => copy(eyeResultsText(eyeGroups))}>Copy results</button>
+          </div>
+        </>}
         {numbers?.facts ? <div className="an-result__note" data-testid="analysis-facts">{numbers.facts}</div> : null}
         {instance.toolId === 'fft' && result.reason === UNEVEN_SAMPLES && source
           ? <CardMsg
@@ -483,7 +493,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           : null}
         {mathWarning ? <CardMsg tone="warning" text={mathWarning} /> : null}
         {ip3Note ? <CardMsg tone="warning" text={ip3Note} /> : null}
-        {(view?.message ?? result.reason) && !(createNote && !output)
+        {!isEye && (view?.message ?? result.reason) && !(createNote && !output)
           ? <CardMsg
             tone="warning"
             text={view?.message ?? result.reason ?? ''}
@@ -569,6 +579,9 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                 option => ({
                   id: option.value,
                   label: option.label,
+                  note: option.note ?? option.disabledReason,
+                  noteBelow: true,
+                  swatch: option.swatch,
                   checked: option.value === select.value,
                   disabledReason: option.disabledReason,
                   onSelect: () => { select.onPick(option.value); setSelect(null); }
@@ -586,6 +599,17 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                 if (!targetPaneId) return;
                 setMenu(null);
                 aggregate.dispatch({ slice: 'remove-pane', targetPaneId, expectedRevision: aggregate.state.revision, confirmed: true });
+              },
+            }] : []),
+            ...(isEye && !instance.ownedPaneId ? [{
+              label: 'Show eye', disabledReason: !newEyePlan || !source ? 'Pick a trace first.' : undefined,
+              onSelect: () => { setMenu(null); if (newEyePlan?.ok) showEye(); else pickEyePane(menu); },
+            }] : []),
+            ...(isEye ? [{
+              label: 'Expand all groups', onSelect: () => {
+                setMenu(null);
+                setClosedEyeGroups([]);
+                if (instance.collapsed) analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: false } });
               },
             }] : []),
             ...(instance.toolId === 'ip3' ? [{ label: 'Auto-place markers', ...(!source ? { disabledReason: 'Pick a trace first' } : {}), onSelect: autoPlaceIp3 }] : []),
@@ -616,13 +640,13 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                   label: 'Copy results',
                   onSelect: () => {
                     setMenu(null);
-                    copy(crossings ? crossingsCsv(crossings.groups, paneBadge, valueLabel) : resultsText(title, numbers));
+                    copy(isEye ? eyeResultsText(eyeGroups) : crossings ? crossingsCsv(crossings.groups, paneBadge, valueLabel) : resultsText(title, numbers));
                   }
                 },
-                'separator' as const
+                ...(!isEye ? ['separator' as const] : []),
               ]
               : []),
-            { label: 'Remove', danger: true, onSelect: () => { setMenu(null); remove(); } },
+            ...(!isEye ? [{ label: 'Remove', danger: true, onSelect: () => { setMenu(null); remove(); } }] : []),
           ]} />
         </PopoverAt>
       ) : null}

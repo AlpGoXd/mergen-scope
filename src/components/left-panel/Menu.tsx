@@ -11,6 +11,8 @@ export interface MenuItem {
   /** Small muted text after the label (e.g. "(2 traces)") or under it when `noteBelow`. */
   note?: string;
   noteBelow?: boolean;
+  /** CSS gradient for a colour map preview. */
+  swatch?: string;
   /** Right-aligned text (shortcut, "Hz ≠ s"). */
   aside?: string;
   checked?: boolean;
@@ -54,12 +56,13 @@ export function Menu({ title, entries, checklist, footer, style, label }: MenuPr
             aria-checked={checklist && !e.command ? Boolean(e.checked) : undefined}
             aria-disabled={e.disabledReason ? true : undefined}
             title={e.disabledReason}
-            className={`lp-menu__item${e.danger ? ' lp-menu__item--danger' : ''}`}
+            className={`lp-menu__item${e.danger ? ' lp-menu__item--danger' : ''}${e.swatch && e.checked ? ' lp-menu__item--selected' : ''}`}
             onClick={e.disabledReason ? undefined : e.onSelect}
           >
             {checklist ? <span className="lp-menu__check">{e.checked ? <CheckIcon /> : null}</span> : null}
             <span className="lp-menu__body">
-              <span>
+              <span className={e.swatch ? 'lp-menu__swatch-label' : undefined}>
+                {e.swatch ? <span className="lp-menu__ramp" style={{ background: e.swatch }} aria-hidden="true" /> : null}
                 {e.label}
                 {e.note && !e.noteBelow ? <span className="lp-menu__note"> {e.note}</span> : null}
               </span>

@@ -67,6 +67,25 @@ describe('Eye workspace ownership', () => {
     } : pane);
     expect(migrateWorkspaceV5({ ...snapshot, panes: invalid })).toBeNull();
   });
+
+  it('round trips collapsed Eye groups and defaults older cards to open', () => {
+    const snapshot = savedEyeWorkspace();
+    const oldAnalyses = snapshot.analyses?.map(({ closedEyeGroups: _groups, ...instance }) => instance);
+    const migrated = migrateWorkspaceV5({ ...snapshot, analyses: oldAnalyses });
+    expect(migrated?.analyses?.[0]?.closedEyeGroups).toEqual([]);
+    if (!migrated) throw new Error('Missing migrated workspace');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    if (!restored) throw new Error('Missing restored workspace');
+    const collapsed = workspaceReducer(restored, { slice: 'analysis', action: {
+      type: 'SET_CLOSED_EYE_GROUPS', payload: { id: 'analysis-1', groups: ['timing', 'eyes'] },
+    } });
+    const saved = snapshotFromWorkspace(collapsed);
+    const roundTrip = migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)));
+    expect(roundTrip?.analyses?.[0]?.closedEyeGroups).toEqual(['timing', 'eyes']);
+    expect(migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(instance => ({
+      ...instance, closedEyeGroups: ['unknown'],
+    })) })).toBeNull();
+  });
 });
 
 it('accepts optional trace math alignment choices and rejects unknown choices', () => {

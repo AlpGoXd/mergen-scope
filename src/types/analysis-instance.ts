@@ -1,5 +1,8 @@
 import type { ParameterValue } from './registry-contract';
 
+export const EYE_RESULT_GROUPS = ['amplitude', 'timing', 'equalization', 'eyes', 'pam4'] as const;
+export type EyeResultGroupId = typeof EYE_RESULT_GROUPS[number];
+
 export interface AnalysisInstance {
   id: string;
   toolId: string;
@@ -10,4 +13,6 @@ export interface AnalysisInstance {
   overlay?: boolean;
   outputTraceId: string | null;
   ownedPaneId?: string | null;
+  /** Groups start open. Retain collapsed groups even while their modulation is inactive. */
+  closedEyeGroups?: readonly EyeResultGroupId[];
 }
