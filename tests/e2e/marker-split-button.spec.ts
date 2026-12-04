@@ -46,9 +46,9 @@ test('"+ Marker ▾" is one flat split button: main part, divider, ▾ part', as
   })).toEqual({ height: 22, radius: '6px', border: 'rgba(0, 0, 0, 0)', dividerWidth: 1 });
   // The old separate controls are gone.
   await expect(page.getByRole('button', { name: 'Choose a delta marker reference' })).toHaveCount(0);
-  // Hover shows the border around the whole button; an open menu paints the ▾ part with the Slate fill.
+  // Hover tints the whole button (flat tools show no border); an open menu paints the ▾ part with the Slate fill.
   await split.hover();
-  await expect.poll(() => split.evaluate(el => getComputedStyle(el).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => split.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
   await more(page).click();
   await expect(more(page)).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => more(page).evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await colourOf(page, 'backgroundColor', 'var(--on-fill)'));
