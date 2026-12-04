@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ExperienceBar } from './components/experience/ExperienceBar';
+import { GuidedWorkspace } from './components/experience/GuidedWorkspace';
+import { useExperienceMode } from './components/experience/experience-mode';
+import { canReadNanoVna, readNanoVnaSweep } from './device/nanovna';
+import { makeExampleFile } from './demo/vna-example';
 import { TopBar } from './components/layout/TopBar';
 import { Sidebar } from './components/layout/Sidebar';
 import { ChartWorkspace } from './components/chart/ChartWorkspace';
@@ -32,9 +37,13 @@ function clampRightPanelWidth(width: number, viewportWidth: number) {
  * Main application shell.
  * Store providers are mounted in main.tsx.
  */
-export function App() {
-  // Activate global keyboard shortcuts
+function ExpertKeyboard() {
   useKeyboard();
+  return null;
+}
+
+export function App() {
+  const { mode, chooseMode } = useExperienceMode();
 
   // Activate theme and color tokens
   useTheme();
@@ -49,6 +58,30 @@ export function App() {
   const { analyses } = useAnalysisState();
   const importFiles = useFileImport();
   const { dispatch: workspaceDispatch } = useAggregateWorkspace();
+  const [readingVna, setReadingVna] = useState(false);
+  const serialBusy = useRef(false);
+  async function readVna() {
+    if (serialBusy.current) return;
+    serialBusy.current = true;
+    setReadingVna(true);
+    try {
+      const snapshot = await readNanoVnaSweep();
+      await importFiles([snapshot]);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+        workspaceDispatch({ slice: 'files', action: { type: 'REPORT_IMPORT_ERROR', payload: {
+          fileName: 'NanoVNA', message: error instanceof Error ? error.message : 'Could not read the current sweep.',
+        } } });
+      }
+    } finally {
+      serialBusy.current = false;
+      setReadingVna(false);
+    }
+  }
+  const readerButton = canReadNanoVna() ? <button className="vna-read-button" type="button" disabled={readingVna}
+    onClick={() => void readVna()} title="Import the NanoVNA-H's current S11 sweep over USB">
+    {readingVna ? 'Reading NanoVNA…' : 'Read NanoVNA'}
+  </button> : null;
   const loadDemo = useCallback(async () => {
     try {
       const text = await loadDemoWorkspace();
@@ -71,6 +104,7 @@ export function App() {
     window.history.replaceState(window.history.state, '', url.href);
     void loadDemo();
   }, [loadDemo]);
+  const expert = embed || mode === 'expert';
   const workspaceRef = useRef<HTMLDivElement>(null);
   const sidebarFileInput = useRef<HTMLInputElement>(null);
   const { downloadWorkspace } = useWorkspace();
@@ -240,22 +274,29 @@ export function App() {
         </div>
       )}
 
-      <ExportImageProvider shortcutsOff={embed}>
-      <TopBar embed={embed} />
+      {!embed && (!expert || !showSidebar) && <ExperienceBar mode={mode} onChange={chooseMode} reader={expert ? readerButton : null} />}
+      <ExportImageProvider shortcutsOff={embed || !expert}>
+      {expert && <ExpertKeyboard />}
+      {expert && <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()} />}
 
       <LineCrossingsContext.Provider value={{ listCrossings }}>
       <div ref={workspaceRef} style={{ position: 'relative', flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
         {/* Always mounted (renders nothing when hidden): it owns the Touchstone trace reconciliation. */}
-        <input data-testid="app-open-input" ref={sidebarFileInput} type="file" accept={DATA_FILE_ACCEPT} multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = ''; }} />
-        <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => void loadDemo()} onOpenFiles={() => sidebarFileInput.current?.click()} onThresholdCrossings={listCrossings} />
-        {showSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
-        <ChartWorkspace />
-        {showRightPanel && !embed && <PanelResizeHandle side="right" onMouseDown={startResize('right')} />}
-        {!embed && <RightPanelStack width={rightPanelWidth} />}
+        <input data-testid="app-open-input" ref={sidebarFileInput} type="file" accept={DATA_FILE_ACCEPT + ',.json'} multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = ''; }} />
+        <div className="experience-sidebar">
+          <Sidebar hidden={embed || !expert} width={leftPanelWidth} onLoadDemo={() => void loadDemo()} onOpenFiles={() => sidebarFileInput.current?.click()} onThresholdCrossings={listCrossings} />
+          {expert && !embed && showSidebar && <ExperienceBar mode={mode} onChange={chooseMode} reader={readerButton} compact />}
+        </div>
+        {expert && showSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
+        {expert && <ChartWorkspace />}
+        {!embed && <GuidedWorkspace mode={mode} reader={readerButton} onOpen={() => sidebarFileInput.current?.click()}
+          onExample={() => void importFiles([makeExampleFile()])} onExpert={() => chooseMode('expert')} />}
+        {expert && showRightPanel && !embed && <PanelResizeHandle side="right" onMouseDown={startResize('right')} />}
+        {expert && !embed && <RightPanelStack width={rightPanelWidth} />}
       </div>
       </LineCrossingsContext.Provider>
 
-      <FooterBar workspaceRef={workspaceRef} />
+      {expert && <FooterBar workspaceRef={workspaceRef} />}
       </ExportImageProvider>
 
       <ImportWizardModal />
