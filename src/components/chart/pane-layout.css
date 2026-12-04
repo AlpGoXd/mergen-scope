@@ -93,7 +93,19 @@
   outline: 1px solid var(--pane-line); outline-offset: -1px;
 }
 .layout-pane-control[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--sel-line); background: color-mix(in oklch, var(--sel-bg) 30%, transparent);
+  box-shadow: inset 0 0 0 2px var(--sel-line); background: color-mix(in oklch, var(--sel-bg) 65%, transparent);
+}
+/* Panes that join a merge without being tapped: the whole pane is hatched in the selection colour under a dashed
+   border, so it reads as "part of the selection, but not picked". The header stays opaque on top of the hatch. */
+.is-editing .layout-pane-control.joins-merge,
+.layout-pane-control.joins-merge {
+  background:
+    repeating-linear-gradient(135deg, color-mix(in oklch, var(--sel-line) 70%, transparent) 0 2px, transparent 2px 8px),
+    color-mix(in oklch, var(--sel-bg) 35%, transparent);
+  outline: 0;
+}
+.layout-pane-control.joins-merge .layout-pane-header {
+  color: var(--sel-ink); background: color-mix(in oklch, var(--sel-bg) 60%, var(--raised)); border-color: var(--sel-line);
 }
 .layout-pane-control.joins-merge::after {
   content: ''; position: absolute; inset: 0; border: 2px dashed var(--sel-line); pointer-events: none;
