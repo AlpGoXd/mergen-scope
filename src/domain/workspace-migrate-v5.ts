@@ -1,7 +1,8 @@
 ﻿import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from './dataset-builders';
 import { adaptDisplayTraceToLegacyTrace, adaptDisplayTracesToLegacyTraces } from './display-trace-adapter';
 import { autoLinkByUnit, paneXUnits } from './x-link';
-import { fromLegacyPreset, MAX_GRID_PANES, normaliseGrid, paneCount } from './pane-grid';
+import { MAX_GRID_PANES, normaliseGrid, paneCount } from './pane-grid';
+import { fromLegacyPreset } from './pane-grid-legacy';
 import type { PaneGrid } from '../types/pane-grid';
 import type { RawFileRecord } from '../types/file';
 import { migrateWorkspaceSnapshot } from './workspace-migrate-v4';

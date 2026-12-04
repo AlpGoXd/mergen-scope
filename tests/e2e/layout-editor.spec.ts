@@ -10,6 +10,9 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/app.html');
 });
 
+test.describe('layout checks', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 test('layout session finishes, undo restores it, and Escape cancels changes', async ({ page }) => {
   await setGrid(page, 2, 2);
   await page.getByTestId('layout-mode-button').click();
@@ -43,8 +46,7 @@ test('split and swap preserve the grid and move the pane content', async ({ page
   await overlay(page, 3).click();
   const before = await overlay(page, 1).boundingBox();
   await page.getByTestId('layout-swap').click();
-  const after = await overlay(page, 1).boundingBox();
-  expect(after?.y).not.toBe(before?.y);
+  await expect.poll(async () => (await overlay(page, 1).boundingBox())?.y).not.toBe(before?.y);
 });
 
 test('inserts from a gap and dashed edge, and grid size in chart view can be undone', async ({ page }) => {
@@ -135,6 +137,21 @@ test('arming either tool leaves the Pane zone and Analysis chip in place', async
   }
 });
 
+test('merging keeps the selected Smith pane, not the empty Chart pane to its left', async ({ page }) => {
+  await setGrid(page, 2, 1);
+  await page.getByTestId('chart-pane-pane-2').locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
+  await expect(page.getByTestId('chart-pane-header-pane-2').getByRole('button', { name: /^Chart type: Smith/ })).toBeVisible();
+  await page.getByTestId('layout-mode-button').click();
+  await overlay(page, 2).click();
+  await overlay(page, 1).click();
+  await expect(page.getByTestId('layout-merge')).toHaveAttribute('title', 'Keeps Pane 2 (Smith)');
+  await page.getByTestId('layout-merge').click();
+  await page.getByTestId('layout-mode-button').click();
+  await expect(page.locator('[data-testid^="chart-pane-header-"]')).toHaveCount(1);
+  await expect(page.getByTestId('chart-pane-header-pane-2').getByRole('button', { name: /^Chart type: Smith/ })).toBeVisible();
+});
+});
+
 test('layout motion runs normally and stops entirely under reduced motion', async ({ page }) => {
   const durations = () => page.evaluate(() => {
     const read = (selector: string, pseudo?: string) => Array.from(document.querySelectorAll(selector))
@@ -168,18 +185,4 @@ test('layout motion runs normally and stops entirely under reduced motion', asyn
     for (const item of group) expect(item).toMatch(/^0s\|none$/);
   }
   expect(reduced.animations).toBe(0);
-});
-
-test('merging keeps the selected Smith pane, not the empty Chart pane to its left', async ({ page }) => {
-  await setGrid(page, 2, 1);
-  await page.getByTestId('chart-pane-pane-2').locator('.ptp-tile').filter({ hasText: 'Smith' }).click();
-  await expect(page.getByTestId('chart-pane-header-pane-2').getByRole('button', { name: /^Chart type: Smith/ })).toBeVisible();
-  await page.getByTestId('layout-mode-button').click();
-  await overlay(page, 2).click();
-  await overlay(page, 1).click();
-  await expect(page.getByTestId('layout-merge')).toHaveAttribute('title', 'Keeps Pane 2 (Smith)');
-  await page.getByTestId('layout-merge').click();
-  await page.getByTestId('layout-mode-button').click();
-  await expect(page.locator('[data-testid^="chart-pane-header-"]')).toHaveCount(1);
-  await expect(page.getByTestId('chart-pane-header-pane-2').getByRole('button', { name: /^Chart type: Smith/ })).toBeVisible();
 });

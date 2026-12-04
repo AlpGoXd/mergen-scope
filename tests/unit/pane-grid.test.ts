@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendPaneSlot, closePane, deleteColumns, deleteRows, equalWeights, evenPair, expandOverMerges,
-  fromLegacyPreset, gapSegments, gridSizeTier, insertColumn, insertRow, mergeRect, mergeSurvivor, moveBoundary, normaliseGrid,
-  paneCount, paneRects, resizeGrid, splitPanes, toLegacyPreset, xTickHidden,
+  gapSegments, insertColumn, insertRow, mergeRect, mergeSurvivor, moveBoundary, normaliseGrid,
+  paneCount, paneRects, resizeGrid, splitPanes, xTickHidden,
 } from '../../src/domain/pane-grid';
 import type { PaneChange } from '../../src/domain/pane-grid';
+import { fromLegacyPreset, toLegacyPreset } from '../../src/domain/pane-grid-legacy';
+import { gridSizeTier } from '../../src/domain/pane-grid-size';
 import type { GridRect, PaneGrid } from '../../src/types/pane-grid';
 
 const rect = (c0: number, r0: number, c1 = c0, r1 = r0): GridRect => ({ c0, r0, c1, r1 });

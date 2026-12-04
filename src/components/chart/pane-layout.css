@@ -100,17 +100,29 @@
    The header stays opaque on top. */
 .is-editing .layout-pane-control.joins-merge,
 .layout-pane-control.joins-merge {
-  background:
-    repeating-linear-gradient(135deg, color-mix(in oklch, var(--sel-line) 45%, transparent) 0 1px, transparent 1px 7px),
-    color-mix(in oklch, var(--sel-bg) 40%, transparent);
+  background-color: color-mix(in oklch, var(--sel-bg) 40%, transparent);
   box-shadow: inset 0 0 0 1px var(--sel-line);
   outline: 0;
+}
+.layout-pane-control.joins-merge::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background-image: repeating-linear-gradient(135deg, color-mix(in oklch, var(--sel-line) 45%, transparent) 0 1px, transparent 1px 7px);
+  opacity: 1;
+  transition: opacity 120ms ease-out;
 }
 .layout-pane-control.joins-merge .layout-pane-header {
   color: var(--sel-ink); background: color-mix(in oklch, var(--sel-bg) 55%, var(--raised)); border-color: var(--sel-line);
 }
+.is-editing.is-merge-preview .layout-pane-control.joins-merge,
+.is-merge-preview .layout-pane-control.joins-merge {
+  background-color: color-mix(in oklch, var(--sel-bg) 65%, transparent);
+  box-shadow: inset 0 0 0 2px var(--sel-line);
+}
+.is-merge-preview .layout-pane-control.joins-merge::after { opacity: 0; }
+.is-merge-preview .layout-pane-control.joins-merge .layout-pane-header { background: var(--sel-bg); }
 .layout-pane-control:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .layout-pane-header {
+  position: relative; z-index: 1;
   display: flex; align-items: center; gap: var(--gap); width: 100%; min-width: 0; white-space: nowrap;
   box-sizing: border-box; height: var(--pane-header-height); overflow: hidden;
   padding: 0 var(--space-2); border-bottom: 1px solid var(--border); background: var(--raised);
@@ -132,6 +144,11 @@
 }
 .layout-pane-link:not(.x-link-tinted) { color: var(--text); background: var(--raised); border-color: var(--border); }
 
+.layout-merge-outline {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  box-sizing: border-box; border: 2px solid var(--sel-line); border-radius: 0;
+  animation: layout-fade-in 120ms ease-out;
+}
 .layout-selection-area { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .layout-selection-header-offset { display: block; height: var(--pane-header-height); }
 .layout-selection-bar {
@@ -180,5 +197,5 @@
 /* No motion at all: cell moves (use-pane-flip) check the same media query, and every transition and animation above stops. */
 @media (prefers-reduced-motion: reduce) {
   .pane-layout-content > *, .layout-divider::after, .grid-size-cell, .layout-pane-control, .layout-pane-control.joins-merge::after,
-  .layout-pane-header, .layout-selection-bar, .layout-gap-menu { transition: none; animation: none; }
+  .layout-pane-header, .layout-selection-bar, .layout-gap-menu, .layout-merge-outline { transition: none; animation: none; }
 }

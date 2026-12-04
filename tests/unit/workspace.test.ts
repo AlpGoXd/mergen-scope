@@ -8,7 +8,7 @@ import { StoreRoot } from "../../src/stores/StoreRoot";
 import type { WorkspaceSnapshotV5 } from "../../src/types/workspace-v5";
 import { makeTestTrace } from "./helpers";
 import { initialWorkspaceState, snapshotFromWorkspace, traceView, useAggregateWorkspace, workspaceFromSnapshot, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
-import { fromLegacyPreset } from '../../src/domain/pane-grid';
+import { fromLegacyPreset } from '../../src/domain/pane-grid-legacy';
 import { migrateWorkspaceV5 } from '../../src/domain/workspace-migrate-v5';
 
 it('round trips the active grid projection and defaults old layouts', () => {
@@ -228,8 +228,8 @@ describe('table pane settings', () => {
   const twoPanes = () => {
     let state = initialWorkspaceState();
     state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } });
-    state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-2', mode: 'table', traces: [] } } });
-    return workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { table: { range: 'visible' } } } } });
+    state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-2', mode: 'table', traces: [] } } });
+    return workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { table: { range: 'visible' } } } } });
   };
   it('saves Range and restores it', () => {
     const snapshot = snapshotFromWorkspace(twoPanes());

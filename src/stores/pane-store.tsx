@@ -8,7 +8,6 @@ import { canPlaceMembership, normalizeMemberships, planPaneTypeChange } from '..
 import type { PlacementTrace } from '../domain/pane-placement';
 import { linkedPeers, linkXPanes, setXLinkGroup, unlinkXPaneList } from '../domain/x-link';
 import type { PaneXUnits } from '../domain/x-link';
-import { maxPanes } from '../domain/pane-grid';
 import type { MaxGrid } from '../domain/pane-grid';
 
 export interface PaneState {
@@ -56,8 +55,6 @@ export const defaultPaneState: PaneState = {
 interface PaneLimit {
   maxGrid: MaxGrid;
   setMaxGrid: (maxGrid: MaxGrid) => void;
-  /** Kept for chart and analysis callers that pass the maximum pane count. */
-  limit: number;
 }
 
 const gridKey = 'mergen-experimental-grid-max';
@@ -86,7 +83,7 @@ export function usePaneLimitPreference(): PaneLimit {
       else localStorage.setItem(gridKey, String(value));
     } catch { /* Preference storage may be unavailable. */ }
   }, []);
-  return { maxGrid, setMaxGrid, limit: maxPanes(maxGrid) };
+  return { maxGrid, setMaxGrid };
 }
 
 export const PaneLimitContext = createContext<PaneLimit | null>(null);

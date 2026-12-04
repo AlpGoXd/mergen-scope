@@ -29,12 +29,19 @@
 .footer-row .footer-action { color: var(--text); }
 
 .footer-actions { display: flex; align-items: center; gap: 0; }
+.footer-session-actions { display: inline-flex; align-items: center; gap: var(--space-1); }
 .footer-bar button.footer-btn {
   display: inline-flex; align-items: center; gap: var(--gap); height: calc(var(--footer-height) - 6px); padding: 0 var(--gap);
   font: inherit; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer;
 }
 .footer-bar button.footer-btn:hover, .footer-bar button.footer-btn[aria-expanded="true"] { background: var(--raised); border-color: var(--border); color: var(--text); }
 .footer-bar button.footer-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.footer-bar button.footer-btn.ui-btn--solid {
+  min-height: 0; color: var(--solid-ink); background: var(--solid); border-color: var(--solid); font-weight: var(--fw-semibold);
+}
+.footer-bar button.footer-btn.ui-btn--solid:hover {
+  background: var(--solid-hover); border-color: var(--solid-hover); color: var(--solid-ink);
+}
 .footer-icon { flex: none; }
 
 /* Popovers (portalled to the body): the menu above Feedback and the Local only note. */

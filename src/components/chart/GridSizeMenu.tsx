@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { gridAboveLimit, gridGrowthBlocked, gridLimitMessage, gridSizeTier, paneCount, resizeGrid } from '../../domain/pane-grid';
+import { gridAboveLimit, gridGrowthBlocked, gridLimitMessage, paneCount, resizeGrid } from '../../domain/pane-grid';
+import { gridSizeTier } from '../../domain/pane-grid-size';
 import { paneName } from '../../domain/line-view';
 import { useGridEdit } from '../../hooks/use-grid-edit';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';

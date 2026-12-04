@@ -6,7 +6,7 @@ describe('pane type persistence', () => {
   it('starts panes untyped and restores a chosen type through undo and redo', () => {
     let engine = initialWorkspaceEngine();
     expect(engine.present.panes.panes[0]?.typed).toBe(false);
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'cartesian' } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'cartesian' } } } });
     expect(engine.present.panes.panes[0]?.typed).toBe(true);
     engine = workspaceEngineReducer(engine, { type: 'undo' });
     expect(engine.present.panes.panes[0]?.typed).toBe(false);
@@ -20,9 +20,9 @@ describe('pane type persistence', () => {
     const trace = makeTestTrace({ name: 'one', id: 'one' });
     let engine = initialWorkspaceEngine();
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: { id: 'f', fileName: 'f.dat', text: 'source', parsed: { format: 'rs-dat', meta: {}, traces: [trace] } } } } });
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } } } });
     expect(engine.present.panes.panes[0]?.typed).toBe(true);
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'REMOVE_MEMBERSHIP', payload: { traceName: 'one', paneId: 'pane-1' } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'REMOVE_MEMBERSHIP', payload: { traceName: 'one', paneId: 'pane-1' } } } });
     expect(engine.present.panes.panes[0]?.typed).toBe(true);
     engine = workspaceEngineReducer(engine, { type: 'undo' });
     expect(engine.present.panes.tracePaneMap.one).toContain('pane-1');

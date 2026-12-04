@@ -1,6 +1,6 @@
 import { initialWorkspaceState, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import { describe, expect, it } from 'vitest';
-import { autoLinkByUnit, canLinkX, fittedXBounds, linkGroupLetter, linkXPanes, linkedPeers, normalizeXLinks, paneXUnits, planXLinkSelection, setXLinkGroup, unlinkXPane } from '../../src/domain/x-link';
+import { autoLinkByUnit, canLinkX, fittedXBounds, linkGroupLetter, linkXPanes, linkedPeers, normalizeXLinks, paneXUnits, planXLinkSelection, setXLinkGroup, unlinkXPane, xLinkPaneHint } from '../../src/domain/x-link';
 import type { LinkPane } from '../../src/domain/x-link';
 import { defaultPaneState, paneReducer } from '../../src/stores/pane-store';
 import type { PaneState } from '../../src/stores/pane-store';
@@ -208,5 +208,24 @@ describe('linked zoom in the pane store', () => {
     const linked = paneReducer(state(), { type: 'LINK_X_PANES', payload: { paneId: 'pane-1', otherId: 'pane-2', units: hz } });
     const closed = workspaceReducer({ ...workspace, panes: linked }, { slice: 'remove-pane', targetPaneId: 'pane-2', expectedRevision: workspace.revision, confirmed: true }).panes;
     expect(closed.panes.map(item => item.xLinkGroup ?? null)).toEqual([null, null]);
+  });
+
+  it('formats full and narrow Link X pane hints for every state', () => {
+    expect(xLinkPaneHint({ picked: false, mismatch: false, blocked: false, unit: 'Hz', linkUnit: null, hasTraces: true, narrow: true }))
+      .toEqual({ full: 'Tap to select', text: 'Tap' });
+    expect(xLinkPaneHint({ picked: true, mismatch: false, blocked: false, unit: 'Hz', linkUnit: 'Hz', hasTraces: true, narrow: true }))
+      .toEqual({ full: '✓ Selected · tap to drop', text: '✓' });
+    expect(xLinkPaneHint({ picked: false, mismatch: true, blocked: true, unit: 's', linkUnit: 'Hz', hasTraces: true, narrow: true }))
+      .toEqual({ full: 'Shows time (s)', text: 's ≠ Hz' });
+    expect(xLinkPaneHint({ picked: false, mismatch: true, blocked: true, unit: 's', linkUnit: 'Hz', hasTraces: true, narrow: false }))
+      .toEqual({ full: 'Shows time (s)', text: 'Shows time (s)' });
+    expect(xLinkPaneHint({ picked: false, mismatch: false, blocked: true, unit: null, linkUnit: null, hasTraces: false, narrow: true }))
+      .toEqual({ full: 'No data', text: 'No data' });
+    expect(xLinkPaneHint({ picked: false, mismatch: false, blocked: true, unit: null, linkUnit: null, hasTraces: true, narrow: true }))
+      .toEqual({ full: 'No known X unit', text: 'No X unit' });
+    expect(xLinkPaneHint({ picked: true, mismatch: false, blocked: false, unit: null, linkUnit: null, hasTraces: true, narrow: true }))
+      .toEqual({ full: 'No known X unit · tap to drop', text: 'No X unit · drop' });
+    expect(xLinkPaneHint({ picked: false, mismatch: false, blocked: true, unit: 'Hz', linkUnit: null, hasTraces: true, narrow: true }))
+      .toEqual({ full: 'Clear the selection to link', text: 'Clear' });
   });
 });

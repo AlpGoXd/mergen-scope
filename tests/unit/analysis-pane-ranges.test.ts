@@ -129,13 +129,11 @@ describe('useAnalysisContext X-only and Touchstone stability', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } },
     });
     state = workspaceReducer(state, {
-      slice: 'panes',
-      limit: 4,
-      action: { type: 'CREATE_PANE', limit: 4 },
+      slice: 'layout',
+      action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 },
     });
     const secondPaneId = state.panes.panes[1]?.id ?? 'pane-2';
     state = workspaceReducer(state, {
@@ -164,7 +162,6 @@ describe('useAnalysisContext X-only and Touchstone stability', () => {
       });
       workspace.dispatch({
         slice: 'panes',
-        limit: 4,
         action: { type: 'SET_PANE_Y_ZOOM', payload: { paneId: 'pane-1', zoom: { min: -20, max: 5 } } },
       });
     });
@@ -178,7 +175,6 @@ describe('useAnalysisContext X-only and Touchstone stability', () => {
     act(() => {
       workspace.dispatch({
         slice: 'panes',
-        limit: 4,
         action: { type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-1', zoom: { left: 1.1e9, right: 1.9e9 } } },
       });
       workspace.dispatch({
