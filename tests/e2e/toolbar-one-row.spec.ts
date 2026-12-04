@@ -80,22 +80,27 @@ test('each open group is a rounded tint zone with one hairline around its text-l
   }
 });
 
-test('wrapped, the zones sit 6 px apart vertically and never touch, one control-high line each', async ({ page }) => {
+test('wrapped, every line is one row tall (8 px between groups), lines after the first use the full bar width, and nothing runs under Analysis', async ({ page }) => {
   await openApp(page, 1024);
-  const { zone, inset, content, zones } = await page.evaluate(() => {
+  const { zone, row, inset, content, padLeft, analysis, zones } = await page.evaluate(() => {
     const root = getComputedStyle(document.documentElement);
-    const zone = parseFloat(root.getPropertyValue('--control-height'));
-    const bar = document.querySelector('.tool-groups')!.parentElement!;
+    const zone = parseFloat(root.getPropertyValue('--control-height')), row = parseFloat(root.getPropertyValue('--top-row-height'));
+    const bar = document.querySelector('.topbar')!;
     const barBox = bar.getBoundingClientRect(), borderBottom = parseFloat(getComputedStyle(bar).borderBottomWidth);
-    const zones = Array.from(document.querySelectorAll('.tool-zone')).map(el => { const rect = el.getBoundingClientRect(); return { top: rect.top - barBox.top, height: rect.height, left: rect.left, right: rect.right }; });
-    return { zone, inset: (parseFloat(root.getPropertyValue('--top-row-height')) - zone) / 2, content: barBox.height - borderBottom, zones };
+    const analysis = document.querySelector('.topbar-analysis')!.getBoundingClientRect();
+    const zones = Array.from(document.querySelectorAll('.tool-zone')).map(el => { const rect = el.getBoundingClientRect(); return { top: rect.top - barBox.top, bottom: rect.bottom - barBox.top, height: rect.height, left: rect.left - barBox.left, right: rect.right - barBox.left }; });
+    return { zone, row, inset: (row - zone) / 2, content: barBox.height - borderBottom, padLeft: parseFloat(getComputedStyle(bar).paddingLeft), analysis: { left: analysis.left - barBox.left, bottom: analysis.bottom - barBox.top }, zones };
   });
   const tops = [...new Set(zones.map(item => item.top))].sort((a, b) => a - b);
   expect(tops.length).toBeGreaterThan(1);
-  // The first line is centred in the row; the next lines follow 6 px below the one before.
-  expect(tops).toEqual(tops.map((_, line) => inset + line * (zone + 6)));
-  expect(content).toBe(inset + tops.length * zone + (tops.length - 1) * 6 + inset);
+  // The first line is centred in the row; every next line is exactly one row lower (8 px between groups).
+  expect(tops).toEqual(tops.map((_, line) => inset + line * row));
+  expect(content).toBe(tops.length * row);
   for (const item of zones) expect(item.height).toBe(zone);
+  // Lines after the first start at the bar's left edge (under the brand): an open zone's chip sits on the bar padding.
+  for (const top of tops.slice(1)) expect(Math.min(...zones.filter(item => item.top === top).map(item => item.left))).toBe(padLeft - 6);
+  // No group overlaps Analysis.
+  for (const item of zones) expect(item.top >= analysis.bottom || item.right <= analysis.left, JSON.stringify(item)).toBe(true);
   // Side by side the open zones are 6 px apart (12 px between the groups, less the 6 px of zone before each chip).
   for (const top of tops) {
     const line = zones.filter(item => item.top === top).sort((a, b) => a.left - b.left);
@@ -103,6 +108,16 @@ test('wrapped, the zones sit 6 px apart vertically and never touch, one control-
   }
 });
 
+test('a group never runs past the bar: in a window narrower than a group, it is capped and its tools scroll inside it', async ({ page }) => {
+  await openApp(page, 480);
+  const report = await page.evaluate(() => {
+    const bar = document.querySelector('.topbar')!.getBoundingClientRect();
+    return Array.from(document.querySelectorAll('.tool-zone.is-open')).map(zone => { const rect = zone.getBoundingClientRect(); const clip = zone.querySelector('.tool-zone__clip')!; return { inside: rect.left >= bar.left && rect.right <= bar.right, scrolls: clip.scrollWidth > clip.clientWidth, overflow: getComputedStyle(clip).overflowX }; });
+  });
+  expect(report.every(zone => zone.inside), JSON.stringify(report)).toBe(true);
+  expect(report.some(zone => zone.scrolls)).toBe(true);
+  expect(report.every(zone => zone.overflow === 'auto')).toBe(true);
+});
 test('only the groups wrap: Analysis stands alone at the right end and Clear All is gone from the top bar', async ({ page }) => {
   await openApp(page, 1024);
   expect(await rows(page)).toBeGreaterThan(1);
@@ -246,40 +261,26 @@ test('every control in an open zone shares one shape (6 px corners, flat); only 
   for (const zone of alignment) expect(zone).toEqual({ chip: zone.tool, tool: zone.chip, size: true });
 });
 
-test('the divider before the groups grows with the row; the fixed clusters stay on the first line', async ({ page }) => {
+test('the divider before the groups stays 20 px; the fixed clusters stay on the first line when the groups wrap', async ({ page }) => {
   const measure = () => page.evaluate(() => {
-    const box = (el: Element) => { const rect = el.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom, mid: rect.top + rect.height / 2, height: rect.height }; };
-    const bar = document.querySelector('.tool-groups')!.parentElement!;
-    const barBox = bar.getBoundingClientRect();
-    const dividers = Array.from(bar.querySelectorAll('[aria-hidden="true"]')).filter(el => getComputedStyle(el).borderLeftWidth === '1px');
+    const box = (el: Element) => { const rect = el.getBoundingClientRect(); return { top: rect.top, mid: rect.top + rect.height / 2, height: rect.height }; };
+    const bar = document.querySelector('.topbar')!;
     const named = (label: string) => Array.from(bar.querySelectorAll('button')).find(button => button.getAttribute('aria-label') === label || button.textContent!.trim() === label)!;
     return {
-      contentHeight: barBox.height - 1,
       lines: new Set(Array.from(document.querySelectorAll('.tool-zone')).map(zone => Math.round(zone.getBoundingClientRect().top))).size,
-      leftDivider: box(dividers[0]!), groupsDivider: box(document.querySelector('[data-testid="topbar-groups-divider"]')!),
+      divider: box(document.querySelector('[data-testid="topbar-groups-divider"]')!),
       mids: { brand: box(document.querySelector('svg[viewBox="0 0 24 24"]')!.parentElement!).mid, left: box(named('Left')).mid, open: box(named('Open')).mid, analysis: box(named('Analysis')).mid, firstZone: box(document.querySelector('.tool-zone')!).mid },
     };
   });
-
-  // One line: the divider keeps its normal height, the same as the Left | Open divider, centred in the row.
   await openApp(page, 2048);
   const one = await measure();
   expect(one.lines).toBe(1);
-  expect(one.groupsDivider.height).toBe(20);
-  expect(one.groupsDivider.height).toBe(one.leftDivider.height);
-  expect(one.groupsDivider.mid).toBe(one.leftDivider.mid);
-
-  // Wrapped: it spans every line, with the same inset above and below, and the Left | Open divider stays short.
+  expect(one.divider.height).toBe(20);
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect.poll(async () => (await measure()).lines).toBeGreaterThan(1);
   const wrapped = await measure();
-  expect(wrapped.leftDivider.height).toBe(20);
-  expect(wrapped.groupsDivider.top).toBe(one.groupsDivider.top);
-  expect(wrapped.contentHeight - wrapped.groupsDivider.bottom).toBe(one.groupsDivider.top);
-  expect(wrapped.groupsDivider.height).toBe(wrapped.contentHeight - 2 * one.groupsDivider.top);
-  expect(wrapped.groupsDivider.height).toBeGreaterThan(2 * one.groupsDivider.height);
-
-  // On both, brand, Left, Open, Analysis and the first line of groups share one centre line (the first line).
+  expect(wrapped.divider).toEqual(one.divider);
+  // Brand, Left, Open, Analysis and the first line of groups share one centre line (the first row), wrapped or not.
   for (const result of [one, wrapped]) {
     const mids = Object.values(result.mids);
     expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(0.5);
@@ -287,7 +288,6 @@ test('the divider before the groups grows with the row; the fixed clusters stay 
   expect(wrapped.mids.brand).toBe(one.mids.brand);
   expect(wrapped.mids.analysis).toBe(one.mids.analysis);
 });
-
 test('top-bar buttons and the open zone use 8 px, controls in an open zone 6 px, selects the control radius; text inputs keep the input radius', async ({ page }) => {
   await openApp(page, 2048);
   const token = (name: string) => page.evaluate(variable => getComputedStyle(document.documentElement).getPropertyValue(variable).trim(), name);
@@ -406,7 +406,7 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   const zone = page.locator('.tool-zone--lines');
   const tools = zone.locator('.tool-zone__tools > :not(.tool-zone__gap)');
   await expect(tools).toHaveCount(2);
-  expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'hidden', open: '0.22s' });
+  expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'auto hidden', open: '0.22s' });
 
   // Closing: .is-open goes at once, the tools stay (inert) for the 160 ms close, then the track unmounts.
   const closing = await clickAndRead(page, 'Lines');

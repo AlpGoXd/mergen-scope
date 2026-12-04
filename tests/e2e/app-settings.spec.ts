@@ -160,7 +160,7 @@ test('App settings slides over the right panel and updates the visible chart liv
   await expect(sheet).not.toHaveAttribute('aria-modal', 'true');
   await expect.poll(async () => (await sheet.boundingBox())!.x).toBeCloseTo(1080, 0);
   const box = (await sheet.boundingBox())!;
-  const topBar = (await page.getByTestId('topbar-groups-divider').locator('..').boundingBox())!;
+  const topBar = (await page.locator('.topbar').boundingBox())!;
   const footer = (await page.locator('.footer-bar').boundingBox())!;
   expect(box.width).toBeCloseTo(360, 0);
   expect(box.y).toBeCloseTo(topBar.y + topBar.height, 0);
