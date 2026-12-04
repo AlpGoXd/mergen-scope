@@ -8,7 +8,7 @@ test('file card controls and typography reflect the reference', async ({ page })
   await expect(filesHead.getByRole('button', { name: 'Open\u2026', exact: true })).toHaveCount(0);
   const open = page.locator('.lp-drop').getByRole('button', { name: 'Open\u2026', exact: true });
   await expect(open).toBeEnabled();
-  await expect(page.locator('.lp-drop').getByRole('button', { name: 'Load demo' })).toBeVisible();
+  await expect(page.locator('.lp-drop').getByRole('button', { name: 'Try a demo' })).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
   await open.click();
   await (await chooser).setFiles(resolve('test files/cascaded chain.s2p'));

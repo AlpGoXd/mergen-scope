@@ -1,72 +1,75 @@
 // ============================================================================
-// Mergen Scope — Demo Loader
+// Mergen Scope — Demo Recipe Loader
 // ============================================================================
-// Fetch-based preset loader for demo data files.
+// Fetches (or reads bundled ?raw assets on file://), parses with the app's own
+// parsers, and builds a WorkspaceSnapshotV5 through the real workspace reducers.
 // ============================================================================
 
-import { parseMeasurementFile } from "../domain/parsers/parse-file.ts";
-import type { ParsedFile } from "../types/file.ts";
-import bundledDemoWorkspace from "../../demo-assets/demo.json?raw";
+import { parseMeasurementFile } from '../domain/parsers/parse-file';
+import type { WorkspaceSnapshotV5 } from '../types/workspace-v5';
+import { buildDemoSnapshot, type ParsedDemoFileInput } from './build-demo';
+import { getDemoRecipe, type DemoId, type DemoRecipe } from './recipes';
 
-// ---------------------------------------------------------------------------
-// Preset metadata
-// ---------------------------------------------------------------------------
+import vnaCascadedChainRaw from '../../demo-assets/vna/cascaded chain.s2p?raw';
+import sMatrixHybridCouplerRaw from '../../demo-assets/s-matrix/hybrid_coupler.s4p?raw';
+import spectrumIp3Raw from '../../demo-assets/spectrum/demo_cascade_ip3_-15dBm.DAT?raw';
+import scopeSineRaw from '../../demo-assets/scope/scope_1khz_sine_100ksps.csv?raw';
+import antennaHornRaw from '../../demo-assets/antenna/antenna_horn.s1p?raw';
+import antennaAzimuthRaw from '../../demo-assets/antenna/antenna-far-field-azimuth.csv?raw';
 
-/** A demo data preset. */
-export interface DemoPreset {
-  /** Unique preset identifier. */
-  readonly id: string;
+const BUNDLED_DEMO_FILES: Readonly<Record<string, string>> = {
+  'vna/cascaded chain.s2p': vnaCascadedChainRaw,
+  's-matrix/hybrid_coupler.s4p': sMatrixHybridCouplerRaw,
+  'spectrum/demo_cascade_ip3_-15dBm.DAT': spectrumIp3Raw,
+  'scope/scope_1khz_sine_100ksps.csv': scopeSineRaw,
+  'antenna/antenna_horn.s1p': antennaHornRaw,
+  'antenna/antenna-far-field-azimuth.csv': antennaAzimuthRaw,
+};
 
-  /** Display title. */
-  readonly title: string;
-
-  /** Description of what the file demonstrates. */
-  readonly description: string;
-
-  /** Relative URL to the data file (from public/). */
-  readonly url: string;
-
-  /** Expected file format hint. */
-  readonly format: string;
+function demoAssetUrl(relativePath: string): string {
+  const encoded = relativePath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  return `./demo-assets/${encoded}`;
 }
 
-// ---------------------------------------------------------------------------
-// Fetch + parse
-// ---------------------------------------------------------------------------
+async function readDemoAssetText(relativePath: string): Promise<string> {
+  // The built single-file app also runs from file://, where fetch cannot read local files.
+  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    const bundled = BUNDLED_DEMO_FILES[relativePath];
+    if (bundled === undefined) {
+      throw new Error(`Bundled demo asset not found: ${relativePath}`);
+    }
+    return bundled;
+  }
 
-/** Fetch a demo file from a URL and parse it. */
-export async function loadDemoPreset(preset: DemoPreset): Promise<ParsedFile> {
-  const response = await fetch(preset.url);
+  const response = await fetch(demoAssetUrl(relativePath));
   if (!response.ok) {
-    throw new Error(`Failed to load demo file "${preset.title}": ${response.status} ${response.statusText}`);
+    throw new Error(`Demo file request failed (${response.status}): ${relativePath}`);
   }
-
-  const text = await response.text();
-  const fileName = preset.url.split("/").pop() ?? preset.id;
-
-  return parseMeasurementFile(text, fileName);
-}
-
-/** Fetch and parse multiple demo presets. */
-export async function loadDemoPresets(
-  presets: readonly DemoPreset[],
-): Promise<ParsedFile[]> {
-  const results: ParsedFile[] = [];
-  for (const preset of presets) {
-    const parsed = await loadDemoPreset(preset);
-    results.push(parsed);
-  }
-  return results;
-}
-
-/** Fetch the saved demo workspace for the normal workspace import path. */
-export async function loadDemoWorkspace(): Promise<string> {
-  // The built app is also supported from file://, where fetch cannot read local files.
-  if (typeof window !== "undefined" && window.location.protocol === "file:") {
-    return bundledDemoWorkspace;
-  }
-
-  const response = await fetch('./demo-assets/demo.json');
-  if (!response.ok) throw new Error(`Demo request failed: ${response.status}`);
   return response.text();
+}
+
+/** Fetch, parse, and build a WorkspaceSnapshotV5 for the given demo recipe. */
+export async function loadDemoRecipeSnapshot(recipeOrId: DemoRecipe | DemoId): Promise<WorkspaceSnapshotV5> {
+  const recipe = typeof recipeOrId === 'string' ? getDemoRecipe(recipeOrId) : recipeOrId;
+  if (!recipe) {
+    throw new Error(`Unknown demo id: ${String(recipeOrId)}`);
+  }
+
+  const parsedFiles = new Map<string, ParsedDemoFileInput>();
+  for (const spec of recipe.files) {
+    const text = await readDemoAssetText(spec.path);
+    const parsed = parseMeasurementFile(text, spec.fileName);
+    parsedFiles.set(spec.path, { text, parsed });
+  }
+
+  return buildDemoSnapshot(recipe, parsedFiles);
+}
+
+/** Build a demo workspace and serialize it as JSON for the existing workspace import path. */
+export async function loadDemoRecipeJson(recipeOrId: DemoRecipe | DemoId): Promise<string> {
+  const snapshot = await loadDemoRecipeSnapshot(recipeOrId);
+  return JSON.stringify(snapshot);
 }

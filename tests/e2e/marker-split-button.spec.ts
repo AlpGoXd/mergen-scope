@@ -145,9 +145,10 @@ test('Clear workspace… is in the Files ⋯ menu after a separator, in the dang
   await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
   await page.getByRole('button', { name: 'Files actions' }).click();
   const entries = await page.locator('.lp-menu > *').evaluateAll(items => items.map(item => ({ role: item.getAttribute('role'), text: item.textContent, danger: item.classList.contains('lp-menu__item--danger'), colour: getComputedStyle(item).color })));
-  expect(entries.map(entry => entry.role)).toEqual(['menuitem', 'separator', 'menuitem']);
-  expect(entries[2]).toMatchObject({ text: 'Clear workspace…', danger: true });
-  expect(entries[2]?.colour).toBe(await colourOf(page, 'color', 'var(--danger-ink)'));
+  expect(entries.map(entry => entry.role)).toEqual(['menuitem', 'separator', 'menuitem', 'separator', 'menuitem']);
+  expect(entries[2]).toMatchObject({ text: 'Try a demo…', danger: false });
+  expect(entries[4]).toMatchObject({ text: 'Clear workspace…', danger: true });
+  expect(entries[4]?.colour).toBe(await colourOf(page, 'color', 'var(--danger-ink)'));
   await page.getByRole('menuitem', { name: 'Clear workspace…' }).click();
   await expect(page.getByTestId('empty-chart-dropzone')).toBeVisible();
   await expect(page.getByText('Cleared workspace')).toBeVisible();

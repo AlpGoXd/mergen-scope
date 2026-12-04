@@ -231,8 +231,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
             files.forEach(file => fileDispatch({ type: 'REMOVE_FILE', payload: { fileId: String(file.id) } }));
             if (childIds.size > 0) traceDispatch({ type: 'REMOVE_MULTIPLE_DERIVED', payload: [...childIds] });
           }
-        } }, { label: 'Clear workspace…', danger: true, separatorBefore: true, disabled: !canClear, reason: 'Nothing to clear', run: clearWorkspace }]} rightElement={
-          // With no file open the drop area below offers Open… and Load demo; the header button joins once a file is open.
+        } }, { label: 'Try a demo…', separatorBefore: true, run: () => onLoadDemo?.() }, { label: 'Clear workspace…', danger: true, separatorBefore: true, disabled: !canClear, reason: 'Nothing to clear', run: clearWorkspace }]} rightElement={
+          // With no file open the drop area below offers Open… and Try a demo; the header button joins once a file is open.
           files.length > 0 ? <OpenButton onOpen={() => onOpenFiles?.()} /> : undefined
         }>
           {files.map((file) => {

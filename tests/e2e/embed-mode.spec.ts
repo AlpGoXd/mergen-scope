@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { openLegacyDemo } from './legacy-demo-helper';
 
 // ?embed=1 is the app framed on the landing page: top bar, panes and footer only.
 test('embed=1 shows the demo without side panels, toasts or Help, and the crosshair still reads', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html?demo=1&embed=1');
-  for (const n of [1, 3, 4]) await expect(page.getByTestId(`chart-pane-pane-${n}`).locator('.recharts-line').first()).toBeVisible();
-  await expect(page.getByTestId('chart-pane-pane-2').getByTestId('smith-pane')).toBeVisible();
+  for (const n of [1, 3]) await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(n - 1).locator('.recharts-line').first()).toBeVisible();
+  await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(1).getByTestId('smith-pane')).toBeVisible();
 
   // Kept: the top bar (brand linking out of the frame, the toolbar) and the footer.
   const brand = page.getByTestId('topbar-brand-link');
@@ -49,12 +50,12 @@ test('embed=1 shows the demo without side panels, toasts or Help, and the crossh
   await expect(page.getByRole('menu', { name: 'Export' })).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: /^Export/ })).toHaveCount(0);
 
-  // The Markers group works: + Marker, then a click in pane 1 places M7 (the demo has six).
+  // The Markers group works: + Marker, then a click in pane 1 places M3 (the vna demo has two).
   await page.getByRole('button', { name: 'New Marker', exact: true }).click();
   const markerPlot = page.getByTestId('chart-plot-pane-1');
   const markerBox = await markerPlot.boundingBox();
   await markerPlot.click({ position: { x: (markerBox?.width ?? 600) * 0.7, y: (markerBox?.height ?? 300) * 0.5 } });
-  await expect(page.getByTestId('chart-pane-pane-1')).toContainText('M7');
+  await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(0)).toContainText('M3');
 
   // The crosshair works: pointing at pane 1 fills the footer readout.
   const plot = page.getByTestId('chart-plot-pane-1');
@@ -67,8 +68,7 @@ test('embed=1 shows the demo without side panels, toasts or Help, and the crossh
 
 test('without embed=1 the app keeps its left panel and plain brand', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/app.html?demo=1');
-  await expect(page.getByTestId('chart-pane-pane-3').locator('.recharts-line').first()).toBeVisible();
+  await openLegacyDemo(page);
   await expect(page.locator('aside.lp')).toBeVisible();
   await expect(page.getByTestId('topbar-brand-link')).toHaveCount(0);
   for (const name of ['Open', 'Save', 'Export', 'Analysis']) await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
