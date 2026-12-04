@@ -124,8 +124,10 @@ export interface ClockAnchor {
 export function trackClock(edges: readonly number[], fit: ClockFit, bandwidthHz: number): ClockAnchor[] {
   const anchors: ClockAnchor[] = [];
   const damping = Math.SQRT1_2;
-  // Set the natural frequency using the second-order noise bandwidth relation.
-  const omega = bandwidthHz * fit.period / (damping / 2 + 1 / (8 * damping));
+  // Convert the type-II jitter-transfer −3 dB corner to radians per UI.
+  const cornerTerm = 1 + 2 * damping ** 2;
+  const cornerRatio = Math.sqrt(cornerTerm + Math.sqrt(cornerTerm ** 2 + 1));
+  const omega = (bandwidthHz * fit.period) * (2 * Math.PI / cornerRatio);
   let period = fit.period;
   let ui = 0;
   let time = fit.offset;

@@ -12,10 +12,12 @@ export interface Capture {
   readonly value: Float64Array;
   readonly min: number;
   readonly max: number;
+  readonly start: number;
   readonly duration: number;
+  readonly skippedSamples: number;
 }
 
-export function readCapture(samples: EyeSamples): Capture | null {
+export function readCapture(samples: EyeSamples): Capture | { readonly decreasingIndex: number } | null {
   const size = samples.time.length;
   if (!Number.isSafeInteger(size) || size < 2 || size > MAX_SAMPLES || size !== samples.value.length) return null;
   const time = new Float64Array(size);
@@ -25,22 +27,26 @@ export function readCapture(samples: EyeSamples): Capture | null {
   let max = -Infinity;
   let start = 0;
   let last = -Infinity;
+  let duration = -Infinity;
   for (let i = 0; i < size; i++) {
     const t = samples.time[i];
     const v = samples.value[i];
     if (t === undefined || v === undefined || !Number.isFinite(t) || !Number.isFinite(v)) continue;
+    if (t < last) return { decreasingIndex: i };
+    if (t === last) continue;
     if (count === 0) start = t;
     const elapsed = t - start;
-    if (!Number.isFinite(elapsed) || elapsed <= last) return null;
+    if (!Number.isFinite(elapsed) || elapsed <= duration) return null;
     time[count] = elapsed;
     value[count] = v;
     count++;
-    last = elapsed;
+    last = t;
+    duration = elapsed;
     min = Math.min(min, v);
     max = Math.max(max, v);
   }
   if (count < 2 || !(max > min) || !Number.isFinite((max - min) ** 2)) return null;
-  return { time: time.subarray(0, count), value: value.subarray(0, count), min, max, duration: last };
+  return { time: time.subarray(0, count), value: value.subarray(0, count), min, max, start, duration, skippedSamples: size - count };
 }
 
 interface LevelBin {

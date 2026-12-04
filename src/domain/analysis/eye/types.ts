@@ -6,7 +6,7 @@ export interface EyeSamples {
 export interface EyeSettings {
   readonly levels?: 'auto' | 'nrz' | 'pam4';
   readonly timing?: 'auto' | 'manual';
-  /** Seconds from the first valid sample. */
+  /** A bit boundary in trace time, in seconds. */
   readonly offsetS?: number;
   readonly bitLengthS?: number;
   readonly clock?: 'constant' | 'pll';
@@ -17,12 +17,15 @@ export interface EyeSettings {
 
 export interface EyeTiming {
   readonly source: 'auto' | 'manual';
+  /** The first boundary at or after the first valid sample in Auto, in trace seconds. */
   readonly offsetS: number;
   readonly bitLengthS: number;
   /** For PAM4 the bit timing controls still refer to one symbol per UI. */
   readonly bitRate: number;
   readonly edgeCount: number;
   readonly uiCount: number;
+  /** Rows skipped because a value was non-finite or the timestamp was a duplicate. */
+  readonly skippedSamples: number;
 }
 
 export interface EyeLevels {
@@ -97,6 +100,7 @@ export interface EyeOverlay {
 export type EyeMessage =
   | { readonly code: 'too-little-data' | 'rough-statistics'; readonly uiCount: number; readonly edgeCount: number }
   | { readonly code: 'no-edges' | 'timing-not-found'; readonly edgeCount: number }
+  | { readonly code: 'time-not-increasing'; readonly sampleIndex: number }
   | { readonly code: 'closed-eye'; readonly closedEyeCount: number };
 
 export interface EyeResult {

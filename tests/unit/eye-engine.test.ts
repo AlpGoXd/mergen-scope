@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
+import { findClockEdges, trackClock } from '../../src/domain/analysis/eye/clock';
 import { eyeSignal, gaussianNoise } from './eye-signal';
 
 const cleanSignal = eyeSignal();
@@ -88,6 +89,50 @@ describe('computeEye', () => {
     expect(pll.messages.map(({ code }) => code)).not.toContain('rough-statistics');
   });
 
+  it.each([0.1, 1, 10])('measures PLL jitter transfer at %s times the corner frequency', (frequencyRatio) => {
+    const bandwidthPeriodUI = 800;
+    const jitterPeriodUI = bandwidthPeriodUI / frequencyRatio;
+    const settlingUI = 8 * bandwidthPeriodUI;
+    const amplitudeUI = 0.2;
+    const signal = eyeSignal({
+      symbols: settlingUI + Math.max(8 * jitterPeriodUI, 2048),
+      samplesPerUI: 16,
+      wanderUI: amplitudeUI,
+      wanderPeriodUI: jitterPeriodUI,
+    });
+    const edges = findClockEdges(signal.time, signal.value, 0, 0.12);
+    const fit = { period: signal.uiS, offset: signal.offsetS };
+    const anchors = trackClock(edges, fit, 1 / (bandwidthPeriodUI * signal.uiS));
+    expect(anchors).toHaveLength(edges.length);
+
+    // Compare the recovered and injected phase at the same PRBS transitions.
+    // Discard startup so its transient does not affect the RMS ratios.
+    let injectedPower = 0;
+    let recoveredPower = 0;
+    let residualPower = 0;
+    for (const { time, ui } of anchors) {
+      if (ui < settlingUI) continue;
+      const injected = amplitudeUI * Math.sin(2 * Math.PI * ui / jitterPeriodUI);
+      const recovered = (time - fit.offset) / fit.period - ui;
+      injectedPower += injected ** 2;
+      recoveredPower += recovered ** 2;
+      residualPower += (injected - recovered) ** 2;
+    }
+    const transfer = Math.sqrt(recoveredPower / injectedPower);
+    const transferDb = 20 * Math.log10(transfer);
+    const residual = Math.sqrt(residualPower / injectedPower);
+    console.info(`PLL at ${frequencyRatio} × corner: ${(100 * transfer).toFixed(2)}% transfer (${transferDb.toFixed(2)} dB), ${(100 * residual).toFixed(2)}% residual`);
+    if (frequencyRatio < 1) {
+      expect(transfer).toBeGreaterThanOrEqual(0.9);
+      expect(residual).toBeLessThanOrEqual(0.15);
+    } else if (frequencyRatio > 1) {
+      expect(transfer).toBeLessThanOrEqual(0.15);
+      expect(residual).toBeGreaterThanOrEqual(0.85);
+    } else {
+      expect(Math.abs(transferDb + 3)).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('reports short captures and a closed eye without producing opening measurements', () => {
     const signal = eyeSignal({ symbols: 80 });
     const short = computeEye(signal, manual);
@@ -115,14 +160,65 @@ describe('computeEye', () => {
     expect(computeEye({ time: cleanSignal.time, value }, manual).timing?.uiCount).toBe(1024);
   });
 
-  it('honours forced levels and uses offsets relative to the start of the selected range', () => {
-    const signal = eyeSignal({ pam4: true });
-    const time = signal.time.map((t) => t + 2e-3);
-    const result = computeEye({ time, value: signal.value }, { ...manual, levels: 'pam4' });
-    expect(result.levels).toMatchObject({ source: 'forced', count: 4, modulation: 'pam4' });
-    expect(result.measurements?.rlm).toBeCloseTo(1, 6);
-    expect(result.measurements?.eyes.every((eye) => (eye.heightV ?? 0) > 0.32)).toBe(true);
+  it('keeps auto and manual offsets on the trace time axis', () => {
+    const signal = eyeSignal({ pam4: true, irregular: true });
+    const shift = 2e-3;
+    const shifted = { time: signal.time.map((t) => t + shift), value: signal.value };
+    const settings = { ...manual, levels: 'pam4' } as const;
+    const auto = computeEye(signal, { levels: 'pam4' }).timing;
+    const shiftedAuto = computeEye(shifted, { levels: 'pam4' }).timing;
+    expect(auto?.offsetS).toBeGreaterThanOrEqual(0);
+    expect(auto?.offsetS).toBeLessThan(signal.uiS);
+    expect(shiftedAuto?.offsetS).toBeGreaterThanOrEqual(shift);
+    expect(shiftedAuto?.offsetS).toBeLessThan(shift + signal.uiS);
+    expect((shiftedAuto?.offsetS ?? 0) - shift).toBeCloseTo(auto?.offsetS ?? 0, 16);
+
+    const baseline = computeEye(signal, settings);
+    expect(baseline.levels).toMatchObject({ source: 'forced', count: 4, modulation: 'pam4' });
+    expect(baseline.measurements?.rlm).toBeCloseTo(1, 6);
+    expect(baseline.measurements?.eyes.every((eye) => (eye.heightV ?? 0) > 0.32)).toBe(true);
+    const reference = baseline.histogram;
+    assert(reference);
+    for (const cycles of [-2, 0, 1026]) {
+      const offsetS = shift + signal.offsetS + cycles * signal.uiS;
+      const result = computeEye(shifted, { ...settings, offsetS });
+      expect(result.timing).toMatchObject({ offsetS, uiCount: baseline.timing?.uiCount });
+      const histogram = result.histogram;
+      assert(histogram);
+      const binDifference = reference.counts.reduce((sum, count, i) => sum + Math.abs(count - (histogram.counts[i] ?? 0)), 0);
+      expect(binDifference).toBeLessThan(0.02 * reference.pointCount);
+    }
     expect(computeEye(signal, { ...manual, levels: 'nrz' }).levels?.count).toBe(2);
+  });
+
+  it('skips invalid rows and keeps the first sample at each duplicate timestamp', () => {
+    const time: number[] = [];
+    const value: number[] = [];
+    let duplicates = 0;
+    for (const [i, t] of cleanSignal.time.entries()) {
+      time.push(t);
+      value.push(cleanSignal.value[i] ?? NaN);
+      if (i % 10 === 0) {
+        // Invalid rows do not replace the previous valid timestamp.
+        time.push(NaN, t);
+        value.push(0, 42);
+        duplicates++;
+      }
+    }
+    const clean = computeEye(cleanSignal);
+    const result = computeEye({ time, value });
+    expect(result.timing).toEqual({ ...clean.timing, skippedSamples: 2 * duplicates });
+    expect(result.measurements).toEqual(clean.measurements);
+    expect(result.histogram).toEqual(clean.histogram);
+  });
+
+  it('reports the original sample index when time decreases', () => {
+    const time = cleanSignal.time.slice();
+    time[99] = NaN;
+    time[100] = -cleanSignal.uiS;
+    const result = computeEye({ time, value: cleanSignal.value });
+    expect(result.messages).toEqual([{ code: 'time-not-increasing', sampleIndex: 100 }]);
+    expect(result.histogram).toBeNull();
   });
 
   it('folds and interpolates sparse samples into the requested spans', () => {
@@ -139,10 +235,13 @@ describe('computeEye', () => {
   it('preserves differences between consecutive UIs in a multi-UI fold', () => {
     const time = Float64Array.from({ length: 256 }, (_, i) => i / 8 * cleanSignal.uiS);
     const value = time.map((_, i) => Math.floor(i / 8) % 2 === 0 ? -0.5 : 0.5);
-    const histogram = computeEye({ time, value }, { ...manual, offsetS: 0 }).histogram;
-    const lowRail = 11 * (histogram?.xBins ?? 0);
-    expect(histogram?.counts[lowRail + 125]).toBeGreaterThan(0);
-    expect(histogram?.counts[lowRail + 253]).toBe(0);
+    // Start the visible range one UI later and keep the same manual offset.
+    for (const start of [0, 8]) {
+      const histogram = computeEye({ time: time.subarray(start), value: value.subarray(start) }, { ...manual, offsetS: 0 }).histogram;
+      const lowRail = 11 * (histogram?.xBins ?? 0);
+      expect(histogram?.counts[lowRail + 125]).toBeGreaterThan(0);
+      expect(histogram?.counts[lowRail + 253]).toBe(0);
+    }
   });
 
   it('folds one million samples in under two seconds', () => {
