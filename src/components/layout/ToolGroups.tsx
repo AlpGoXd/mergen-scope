@@ -38,6 +38,9 @@ const CLOSE_FALLBACK_MS = 250;
  * the zone is not yet `.is-open`, flushes style, then sets `.is-open` before paint, so the transition runs from 0fr.
  * A group that is open at first paint renders open with no animation.
  */
+/** A 1 px line between two sets of tools in an open zone (where the job changes); decoration only. */
+const ToolSep = () => <span className="tool-zone__sep" aria-hidden="true" />;
+
 function ToolZone({ tone, label, open, onToggle, children }: { tone: ZoneTone; label: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   const [mounted, setMounted] = React.useState(open);
   const [shown, setShown] = React.useState(open);
@@ -73,7 +76,7 @@ function ToolZone({ tone, label, open, onToggle, children }: { tone: ZoneTone; l
   return <div className={`tool-zone tool-zone--${tone}${isOpen ? ' is-open' : ''}`} data-testid={tone === 'pane' ? 'pane-tool-group' : undefined}>
     <Btn variant="chip" tone={tone} active={open} aria-expanded={open} className="tool-zone__chip" onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
     {present && <div ref={track} className="tool-zone__track" inert={!open} onTransitionEnd={event => { if (event.target === event.currentTarget && event.propertyName === 'grid-template-columns') finishClose(); }}>
-      <div className="tool-zone__clip"><div className="tool-zone__tools">{children}</div></div>
+      <div className="tool-zone__clip"><div className="tool-zone__tools"><span className="tool-zone__sep tool-zone__sep--head" aria-hidden="true" />{children}</div></div>
     </div>}
   </div>;
 }
@@ -181,13 +184,16 @@ export function ToolGroups() {
           <option value="__auto__">Auto</option>{visiblePaneTraces.map(trace => <option key={trace.name} value={trace.name}>{trace.dn || trace.name}</option>)}
         </select>
       </span>
+      <ToolSep />
       <MarkerSplitButton />
     </ToolZone>
     <ToolZone tone="search" label="Search" open={showSearchTools} onToggle={() => toggle('showSearchTools', showSearchTools)}>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find peak' : 'Select a trace with data'} onClick={handlePeak}>Peak</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next peak' : 'Select a trace with data'} onClick={handleNextPeak}>Next peak</Btn>
+      <ToolSep />
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find minimum' : 'Select a trace with data'} onClick={handleMin}>Min</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next minimum' : 'Select a trace with data'} onClick={handleNextMin}>Next min</Btn>
+      <ToolSep />
       <Btn small className="zone-tool" title="Change search direction" onClick={() => uiDispatch({ type: 'SET', payload: { key: 'searchDirection', value: searchDirection === 'right' ? 'left' : 'right' } })}>{searchDirection === 'right' ? 'Dir L → R' : 'Dir L ← R'}</Btn>
     </ToolZone>
     <ToolZone tone="lines" label="Lines" open={showLineTools} onToggle={() => toggle('showLineTools', showLineTools)}>
@@ -202,6 +208,7 @@ export function ToolGroups() {
           <EditLayoutIcon grid={aggregate.state.layout.grid} />Edit layout
         </Btn>
         <GridSizeMenu />
+        <ToolSep />
         <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}
           disabled={layoutArmed} data-testid="pane-focus-button" title="Focus the target pane" onClick={() => {
             if (linkArmed) finishPaneSession();
@@ -212,8 +219,11 @@ export function ToolGroups() {
         paneDispatch({ type: 'CLEAR_ALL_ZOOMS' });
         window.dispatchEvent(new CustomEvent('mergen-fit-pane', { detail: { paneId: null } }));
       }}>Fit all</Btn>
-      {aggregate && <Btn small className="zone-tool" variant="armed" tone="pane" active={linkArmed} aria-pressed={linkArmed}
-        data-testid="link-x-mode-button" onClick={toggleLinkX}><ChainIcon />Link X</Btn>}
+      {aggregate && <>
+        <ToolSep />
+        <Btn small className="zone-tool" variant="armed" tone="pane" active={linkArmed} aria-pressed={linkArmed}
+          data-testid="link-x-mode-button" onClick={toggleLinkX}><ChainIcon />Link X</Btn>
+      </>}
     </ToolZone>
   </div>;
 }

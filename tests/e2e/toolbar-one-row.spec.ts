@@ -38,7 +38,7 @@ test('each open group is a rounded tint zone with one hairline around its text-l
     const tone = /tool-zone--(\w+)/.exec(zone.className)![1]!;
     const root = getComputedStyle(document.documentElement);
     const zoneBox = box(zone), name = zone.querySelector('.tool-zone__chip')!, nameBox = box(name), nameStyle = getComputedStyle(name);
-    const tools = Array.from(zone.querySelectorAll('.tool-zone__tools > *')).map(box);
+    const tools = Array.from(zone.querySelectorAll('.tool-zone__tools > :not(.tool-zone__sep)')).map(box);
     const style = getComputedStyle(zone), next = zones[index + 1], bar = zone.parentElement!.parentElement!;
     const barBox = box(bar), content = barBox.height - parseFloat(getComputedStyle(bar).borderBottomWidth);
     const mid = (rect: DOMRect) => rect.top + rect.height / 2;
@@ -64,13 +64,14 @@ test('each open group is a rounded tint zone with one hairline around its text-l
   }));
   expect(report).toHaveLength(4);
   for (const zone of report) {
-    expect(zone, zone.tone).toMatchObject({ height: zone.control + 4, radius: '8px8px', border: '0px', padding: '2px 7px 2px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 2, lastToEdge: 7, firstToEdge: 6 });
+    expect(zone, zone.tone).toMatchObject({ height: zone.control + 4, radius: '8px8px', border: '0px', padding: '2px 7px 2px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 9, lastToEdge: 7, firstToEdge: 6 });
     // 2 px above and below, and it fits inside the row.
     expect(zone.above, zone.tone).toBe(2);
     expect(zone.below, zone.tone).toBe(2);
     expect(zone.height, zone.tone).toBeLessThanOrEqual(zone.row);
     expect(zone.above + zone.height + zone.below, zone.tone).toBe(zone.content);
-    expect(zone.toolGaps.every(gap => gap === 4), zone.tone).toBe(true);
+    // 4 px between tools; 7 px across a set separator (4 - 1 + 1 - 1 + 4). The label line puts the first tool 9 px after the chip (2 + 1 + 2 + 4).
+    expect(zone.toolGaps.every(gap => gap === 4 || gap === 7), zone.tone).toBe(true);
     // The tools inside stay small.
     expect(zone.toolHeights.every(height => height === zone.small), zone.tone).toBe(true);
     // Its 6 px on the left come out of the 12 px before the group (the chip does not move), so two open zones are 6 px apart.
@@ -396,14 +397,14 @@ const clickAndRead = (page: Page, label: string) => page.evaluate(async name => 
   const track = zone.querySelector('.tool-zone__track');
   return {
     isOpen: zone.classList.contains('is-open'), expanded: chip.getAttribute('aria-expanded'), track: track !== null, inert: track?.hasAttribute('inert') ?? null,
-    tools: zone.querySelectorAll('.tool-zone__tools > *').length, trackTransition: track ? getComputedStyle(track).transitionDuration : null, toolsTransition: track ? getComputedStyle(zone.querySelector('.tool-zone__tools')!).transitionDuration : null,
+    tools: zone.querySelectorAll('.tool-zone__tools > :not(.tool-zone__sep)').length, trackTransition: track ? getComputedStyle(track).transitionDuration : null, toolsTransition: track ? getComputedStyle(zone.querySelector('.tool-zone__tools')!).transitionDuration : null,
   };
 }, label);
 
 test('Glide: tools stay mounted and inert while a group closes, then unmount; opening mounts them closed and the zone is .is-open at once', async ({ page }) => {
   await openApp(page, 2048);
   const zone = page.locator('.tool-zone--lines');
-  const tools = zone.locator('.tool-zone__tools > *');
+  const tools = zone.locator('.tool-zone__tools > :not(.tool-zone__sep)');
   await expect(tools).toHaveCount(2);
   expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'hidden', open: '0.22s' });
 
@@ -486,3 +487,35 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
     expect((await measure()).chip).toEqual(open.chip);
   });
 }
+
+test('separators: one line after the label in every open zone, lines only between sets of tools, all one size', async ({ page }) => {
+  await openApp(page, 2048);
+  const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => {
+    const kids = Array.from(zone.querySelector('.tool-zone__tools')!.children);
+    const seps = kids.filter(kid => kid.classList.contains('tool-zone__sep'));
+    const probe = document.createElement('span');
+    probe.style.backgroundColor = 'color-mix(in oklch, var(--zone-ink) 24%, transparent)';
+    zone.appendChild(probe);
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    // Tools per set, counted between the separators after the label line.
+    const sets = kids.slice(1).reduce<number[]>((counts, kid) => {
+      if (kid.classList.contains('tool-zone__sep')) counts.push(0);
+      else counts[counts.length - 1]! += kid.matches('.zone-tool') ? 1 : kid.querySelectorAll('.zone-tool').length;
+      return counts;
+    }, [0]);
+    return {
+      tone: /tool-zone--(\w+)/.exec(zone.className)![1]!,
+      head: kids[0]?.classList.contains('tool-zone__sep--head') ?? false,
+      sets,
+      looks: [...new Set(seps.map(sep => { const box = sep.getBoundingClientRect(); return `${box.width}x${box.height} ${getComputedStyle(sep).backgroundColor === colour}`; }))],
+      hidden: seps.every(sep => sep.getAttribute('aria-hidden') === 'true'),
+    };
+  }));
+  expect(report).toEqual([
+    { tone: 'marker', head: true, sets: [1, 1], looks: ['1x14 true'], hidden: true },
+    { tone: 'search', head: true, sets: [2, 2, 1], looks: ['1x14 true'], hidden: true },
+    { tone: 'lines', head: true, sets: [2], looks: ['1x14 true'], hidden: true },
+    { tone: 'pane', head: true, sets: [2, 2, 1], looks: ['1x14 true'], hidden: true },
+  ]);
+});
