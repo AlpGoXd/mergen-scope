@@ -1,7 +1,6 @@
 ﻿import type { InterpolationStrategy } from '../../types/interpolation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
-import type { ListDropTarget } from '../../hooks/use-list-reorder';
+import type { DragEvent, ReactNode } from 'react';
 import type { Trace } from '../../types/trace';
 import type { PaneRenderMode } from '../../types/pane';
 import { PaneBadgeFace, TraceRow as KitTrace } from '../left-panel/Rows';
@@ -9,6 +8,7 @@ import { Popover } from '../shared/Controls';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import { TraceSymbol } from '../shared/TraceSymbol';
 import { useTraceSymbols } from '../../hooks/use-trace-symbols';
+import type { ListDropTarget } from '../../hooks/use-list-reorder';
 import { useTraceState } from '../../stores/trace-store';
 import { useUiState } from '../../stores/ui-store';
 import { forcesHollowTraceSymbol } from '../../domain/trace-colors';
@@ -17,11 +17,15 @@ import { cssColorToHex } from '../../domain/color-hue';
 
 export function TraceRow(props: {
   trace: Trace;
+  rowKey: string;
+  tabIndex: number;
+  highlighted: boolean;
   dropTarget?: ListDropTarget;
   onReorderStart?: (event: DragEvent<HTMLDivElement>) => void;
   onDragEnd: () => void;
   displayName: string;
   subtitle?: string;
+  secondaryOutputLink?: ReactNode;
   child: boolean;
   outputs?: { count: number; folded: boolean; onToggle: () => void };
   isVisible: boolean;
@@ -116,7 +120,10 @@ export function TraceRow(props: {
     </Popover>
     <PaneBadgeFace numbers={paneNumbers} />
   </span>;
-  return <div {...props.dropTarget} data-testid={`trace-row-${trace.name}`} className={dragging ? 'is-trace-dragging' : undefined} tabIndex={0} onKeyDown={event => { if (event.key === 'F2' && !editing) { event.preventDefault(); event.stopPropagation(); setEditing(true); } }} draggable={!editing} onDragStart={startDrag} onDragEnd={() => { clearDragBlock(); setDragging(false); props.onDragEnd(); }}
+  return <div {...props.dropTarget} data-trace-list-row={props.rowKey} data-testid={`trace-row-${trace.name}`}
+    className={[dragging && 'is-trace-dragging', props.highlighted && 'lp-output-highlight'].filter(Boolean).join(' ')}
+    tabIndex={props.tabIndex} aria-level={props.child ? 2 : 1} aria-expanded={props.outputs ? !props.outputs.folded : undefined}
+    onKeyDown={event => { if (event.key === 'F2' && !editing) { event.preventDefault(); event.stopPropagation(); setEditing(true); } }} draggable={!editing} onDragStart={startDrag} onDragEnd={() => { clearDragBlock(); setDragging(false); props.onDragEnd(); }}
     onPointerDown={event => {
       clearDragBlock();
       if (event.target instanceof Element && event.target.closest('input, button')) {
@@ -125,7 +132,7 @@ export function TraceRow(props: {
         window.addEventListener('pointercancel', clearDragBlock, { capture: true, once: true });
       }
     }} title={removeLabel}>
-    <KitTrace hue={270} color={traceColor} name={displayName} subline={subtitle} interp={labels[interpolation] as 'Auto' | 'Exact' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc'} panes={paneNumbers} visible={isVisible} selected={isSelected} created={trace.kind === 'derived'} child={props.child} outputs={props.outputs} onVisible={onToggle} onSelect={onSelect} onInterp={() => {}} onPanes={() => {}} onRename={() => setEditing(true)} editingName={editing} onCommitName={value => { setEditing(false); onRename(value); }} onCancelName={() => setEditing(false)} onRemove={onRemove} interpControl={interpControl} panesControl={panesControl}
+    <KitTrace hue={270} color={traceColor} name={displayName} subline={subtitle} secondaryOutputLink={props.secondaryOutputLink} interp={labels[interpolation] as 'Auto' | 'Exact' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc'} panes={paneNumbers} visible={isVisible} selected={isSelected} created={trace.kind === 'derived'} child={props.child} outputs={props.outputs} onVisible={onToggle} onSelect={onSelect} onInterp={() => {}} onPanes={() => {}} onRename={() => setEditing(true)} editingName={editing} onCommitName={value => { setEditing(false); onRename(value); }} onCancelName={() => setEditing(false)} onRemove={onRemove} interpControl={interpControl} panesControl={panesControl}
       swatch={<span className={`lp-swatch lp-color-control${symbol !== null ? ' lp-swatch--symbol' : ''}`} style={symbol === null ? { background: isVisible ? traceColor : 'transparent', border: isVisible ? undefined : `1.5px solid ${traceColor}` } : undefined}>{symbol !== null && <svg width="16" height="12" viewBox="-8 -6 16 12" style={{ overflow: 'visible' }}><line x1="-8" y1="0" x2="8" y2="0" stroke={traceColor} strokeWidth={assignment ? traceWidth(assignment) : 1.5} opacity={isVisible ? 1 : 0.4} /><TraceSymbol kind={symbol} color={traceColor} background="var(--panel)" hollow={forcesHollowTraceSymbol(trace.kind, huePalette)} /></svg>}<input type="color" value={cssColorToHex(traceColor) ?? '#000000'} title="Trace color" onClick={event => event.stopPropagation()} onChange={event => onColorChange(event.target.value)} /></span>} />
   </div>;
 }

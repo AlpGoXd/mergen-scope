@@ -88,6 +88,7 @@ export interface TraceRowProps {
   name: string;
   /** "S21 · dB" for network traces, the column name for CSV; omitted for single-trace files. */
   subline?: string;
+  secondaryOutputLink?: ReactNode;
   interp: Interp;
   /** One-based pane numbers in layout order; empty = not in a pane. */
   panes: readonly number[];

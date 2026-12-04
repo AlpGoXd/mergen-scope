@@ -7,6 +7,7 @@ import { CaretDownIcon, ChevronRightIcon } from '../shared/Icons';
 export interface SectionProps {
   title: string;
   count: number;
+  countDetail?: string;
   collapsed: boolean;
   onToggle: () => void;
   /** Only Files has a header button (Open…). */
@@ -39,7 +40,7 @@ export function Section(p: SectionProps): ReactElement {
         <button type="button" className="lp-head__toggle" aria-expanded={!p.collapsed} onClick={p.onToggle}>
           <span className="lp-head__chev" aria-hidden="true">{p.collapsed ? <ChevronRightIcon size={10} /> : <CaretDownIcon size={10} />}</span>
           <span className="lp-head__title">{p.title}</span>
-          <span className="lp-head__count">{p.count}</span>
+          {' '}<span className="lp-head__count">{p.count}{p.countDetail && ` ${p.countDetail}`}</span>
         </button>
         {p.action}
         {p.menu ?? <button type="button" className="lp-icon-btn lp-icon-btn--more" aria-label={`${p.title}: all actions`} aria-haspopup="menu"

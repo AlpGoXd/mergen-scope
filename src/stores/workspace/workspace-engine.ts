@@ -1,6 +1,7 @@
 import { closePane, gridAboveLimit } from '../../domain/pane-grid';
 import type { MaxGrid } from '../../domain/pane-grid';
 import { allocateColourBlindCreated } from '../../domain/trace-colors';
+import { newOutputsInFoldedGroups, traceListGroups } from '../../domain/trace-order';
 import {
   createTransactionHistory,
   recordTransaction,
@@ -15,6 +16,7 @@ import { traceView } from '../../domain/workspace/workspace-trace-view';
 import { captureWorkspace, restoreWorkspaceMemento, sameValue } from './workspace-memento';
 import type { WorkspaceMemento } from './workspace-memento';
 import { workspaceReducer } from './workspace-reducer';
+import { traceReducer } from '../trace-store';
 
 export interface WorkspaceEngine {
   readonly present: WorkspaceState;
@@ -78,6 +80,23 @@ function workspaceLoadLimit(state: WorkspaceState, command: WorkspaceAction): Ma
   if ((action.type === 'RESOLVE_WIZARD' || action.type === 'RESOLVE_BINARY_WIZARD')
     && state.files.wizardQueue.some(entry => entry.id === action.payload.id && entry.pendingBatch?.workspace)) return command.maxGrid ?? 4;
   return undefined;
+}
+
+function revealNewOutputs(previous: WorkspaceState, next: WorkspaceState): WorkspaceState {
+  const folded = next.traces.foldedTraceIds;
+  if (!folded?.length || (previous.traces.derivedTraces === next.traces.derivedTraces
+    && previous.analysis.analyses === next.analysis.analyses)) return next;
+  const groups = traceListGroups(traceView(next.files, next.traces).allTraces, next.analysis.analyses, next.traces.listOrder, folded);
+  const revealed = newOutputsInFoldedGroups(groups, previous.traces.derivedTraces, previous.analysis.analyses);
+  if (!revealed.length) return next;
+  return {
+    ...next,
+    traces: traceReducer(next.traces, {
+      type: 'SET_TRACE_OUTPUTS_FOLDED',
+      payload: { traceIds: revealed.map(group => group.parentId), folded: false },
+    }),
+    ui: { ...next.ui, outputHighlights: revealed.flatMap(group => group.keys) },
+  };
 }
 
 export function workspaceEngineReducer(engine: WorkspaceEngine, action: WorkspaceEngineAction): WorkspaceEngine {
@@ -179,7 +198,9 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const armsTool = (command.slice === 'markers' && command.action.type === 'ARM' && command.action.payload !== null)
     || (command.slice === 'lines' && command.action.type === 'SET_MODE' && command.action.payload !== null);
   if (engine.paneSession && armsTool) engine = finishPaneSession(engine);
-  const reduced = workspaceReducer(engine.present, action.command);
+  const maxGrid = workspaceLoadLimit(engine.present, command);
+  const changed = workspaceReducer(engine.present, command);
+  const reduced = maxGrid || command.slice === 'restore' ? changed : revealNewOutputs(engine.present, changed);
   const slots = Object.fromEntries(allocateColourBlindCreated(
     traceView(reduced.files, reduced.traces).allKnownTraces,
     new Map(Object.entries(reduced.ui.traceHueSlots))
@@ -214,7 +235,6 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
       toastMessage = `Pane ${index + 1} was cleared, not closed: no neighbour fits its space. Use Edit layout to merge or delete it.`;
     }
   }
-  const maxGrid = workspaceLoadLimit(engine.present, command);
   const grid = next.layout.grid;
   if (maxGrid && next.layout !== engine.present.layout && gridAboveLimit(grid, maxGrid)) {
     toastMessage = `This workspace uses a ${grid.cols} × ${grid.rows} grid, above your ${maxGrid} × ${maxGrid} limit. It opens as saved; raise the limit in Settings › Experimental to grow it.`;

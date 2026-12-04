@@ -7,12 +7,22 @@ import { EyePaneChoice, useEyePanePlacement } from '../analysis/EyePaneChoice';
 import { TraceNameCell } from '../left-panel/Rows';
 import { PaneTypeIcon } from '../panes/pane-type-icons';
 
-export function EyeViewRow({ card, name, paneNumber, active, sourceName }: {
+function viewRowTooltip(name: string, paneTypeName: string): string {
+  const article = /^[aeiou]/i.test(paneTypeName) ? 'An' : 'A';
+  return `${name} · ${article} ${paneTypeName} pane is shown while it is open. Close it from the card or the pane.`;
+}
+
+const paneTypeName = 'Eye';
+
+export function EyeViewRow({ card, name, paneNumber, active, sourceName, rowKey, tabIndex, highlighted }: {
   card: AnalysisInstance;
   name: string;
   paneNumber?: number;
   active: boolean;
   sourceName?: string;
+  rowKey: string;
+  tabIndex: number;
+  highlighted: boolean;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const paneDispatch = usePaneDispatch();
@@ -23,27 +33,32 @@ export function EyeViewRow({ card, name, paneNumber, active, sourceName }: {
   const clock = card.params['clock'] === 'constant' ? 'Constant' : 'PLL';
   const source = sourceName ? ` · from ƒ ${sourceName}` : '';
   const subtitle = (paneId
-    ? `Eye pane · ${ui} UI · ${clock}`
+    ? `${paneTypeName} pane · ${ui} UI · ${clock}`
     : placement.newEyePlan?.ok === false ? 'Not shown · all panes in use' : 'Not shown · closed') + source;
-  const badgeTitle = `Pane ${paneNumber} is the Eye pane of this card. Close it from the card.`;
-  const activate = () => { if (paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); };
+  const badgeTitle = `Pane ${paneNumber} is the ${paneTypeName} pane of this card. Close it from the card.`;
+  const activate = () => {
+    if (!paneId) return;
+    paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
+    uiDispatch({ type: 'SET', payload: { key: 'paneHighlight', value: { paneId } } });
+  };
   const goToCard = () => {
     uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
     uiDispatch({ type: 'SET', payload: { key: 'focusAnalysisId', value: card.id } });
   };
-  return <div className="lp-trace-view-row" data-testid={`view-output-${card.id}`}
-    tabIndex={paneId ? 0 : undefined}
+  return <div className={`lp-trace-view-row${highlighted ? ' lp-output-highlight' : ''}`} data-testid={`view-output-${card.id}`}
+    tabIndex={tabIndex} aria-level={2} data-trace-list-row={rowKey}
     onClick={activate} onKeyDown={event => {
       if (paneId && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
         activate();
       }
     }}>
-    <div className={`lp-trace lp-trace--view${paneId ? ' is-targetable' : ''}${active ? ' is-active' : ''}`}>
+    <div className={`lp-trace lp-trace--view${active ? ' is-active' : ''}`}>
       <div className="lp-trace-grid">
-        <TraceNameCell name={name} child span icon={<PaneTypeIcon name="eye" size={14} />} subtitle={subtitle} />
+        <TraceNameCell name={name} child span icon={<PaneTypeIcon name="eye" size={14} />} subtitle={subtitle} tooltip={viewRowTooltip(name, paneTypeName)} />
         <span />
-        {paneId ? <span className="lp-pane lp-pane--eye" role="img" aria-label={badgeTitle} title={badgeTitle}>P{paneNumber}</span>
+        {paneId ? <span className="lp-pane lp-pane--eye" role="img" aria-label={badgeTitle} title={badgeTitle}
+          onClick={event => event.stopPropagation()}>P{paneNumber}</span>
           : <button className="lp-pane lp-pane--none" type="button" aria-label="Show in a pane" aria-haspopup="menu"
             aria-expanded={anchor !== null} disabled={!placement.newEyePlan}
             onClick={event => { event.stopPropagation(); setAnchor(event.currentTarget); }}>—</button>}

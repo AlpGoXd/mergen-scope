@@ -32,6 +32,7 @@ export type TraceAction =
   | { type: 'SET_ALL_VISIBILITY'; visible: boolean }
   | { type: 'SET_LIST_ORDER'; payload: readonly string[] }
   | { type: 'TOGGLE_TRACE_OUTPUTS'; payload: string }
+  | { type: 'SET_TRACE_OUTPUTS_FOLDED'; payload: { traceIds: readonly string[]; folded: boolean } }
   | { type: 'RESTORE'; payload: { derivedTraces: Trace[]; vis: Record<string, boolean> } };
 
 export const defaultTraceState: TraceState = {
@@ -50,6 +51,14 @@ export function traceReducer(state: TraceState, action: TraceAction): TraceState
       const ids = new Set(state.foldedTraceIds);
       if (!ids.delete(action.payload)) ids.add(action.payload);
       return { ...state, foldedTraceIds: [...ids] };
+    }
+    case 'SET_TRACE_OUTPUTS_FOLDED': {
+      const { traceIds, folded } = action.payload;
+      const ids = new Set(state.foldedTraceIds);
+      for (const id of traceIds) {
+        if (folded) ids.add(id); else ids.delete(id);
+      }
+      return ids.size === (state.foldedTraceIds?.length ?? 0) ? state : { ...state, foldedTraceIds: [...ids] };
     }
     case 'ADD_DERIVED': {
       return { ...state, derivedTraces: [...state.derivedTraces, action.payload] };

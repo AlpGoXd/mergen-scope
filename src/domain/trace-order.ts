@@ -62,13 +62,20 @@ export type TraceListRow =
   | TraceOutputRow
   | { kind: 'view'; depth: 1; analysis: AnalysisInstance };
 
+type OutputRow = Extract<TraceListRow, { depth: 1 }>;
+type OutputGroup = TraceListGroup & { rows: TraceListRow[]; outputs: OutputRow[] };
+
+export function traceListRowKey(row: TraceListRow): string {
+  return row.kind === 'view' ? `view:${row.analysis.id}` : `trace:${row.trace.id}`;
+}
+
 /** Use the existing first-source groups, then arrange their visible rows in card order. */
 export function traceListGroups(
   traces: readonly Trace[],
   analyses: readonly AnalysisInstance[],
   preferred?: readonly string[],
   foldedIds: readonly string[] = [],
-) {
+): OutputGroup[] {
   const groups = groupTracesForList(traces, preferred);
   const rootByTrace = new Map(groups.flatMap(group => group.traces.map(trace => [trace.id, group.root.id] as const)));
   const folded = new Set(foldedIds);
@@ -83,9 +90,9 @@ export function traceListGroups(
     byCard.set(owner, outputs);
   }
 
-  const liveByRoot = new Map<string, TraceListRow[]>();
+  const liveByRoot = new Map<string, OutputRow[]>();
   const liveIds = new Set<string>();
-  const append = (rootId: string, row: TraceListRow) => {
+  const append = (rootId: string, row: OutputRow) => {
     const rows = liveByRoot.get(rootId) ?? [];
     rows.push(row);
     liveByRoot.set(rootId, rows);
@@ -104,18 +111,84 @@ export function traceListGroups(
     }
   }
   return groups.map(group => {
-    const frozen = group.traces.slice(1).filter(trace => !liveIds.has(trace.id));
-    const live = liveByRoot.get(group.root.id) ?? [];
+    const outputs: OutputRow[] = [...(liveByRoot.get(group.root.id) ?? [])];
+    for (const trace of group.traces.slice(1)) {
+      if (!liveIds.has(trace.id)) outputs.push({ kind: 'trace-output', depth: 1, trace });
+    }
     const isFolded = folded.has(group.root.id);
     const rows: TraceListRow[] = [{
       kind: 'trace', depth: 0, trace: group.root,
-      outputCount: live.length + frozen.length, folded: isFolded,
+      outputCount: outputs.length, folded: isFolded,
     }];
-    if (!isFolded) {
-      for (const row of live) rows.push(row);
-      for (const trace of frozen) rows.push({ kind: 'trace-output', depth: 1, trace });
+    if (!isFolded) for (const row of outputs) rows.push(row);
+    return { ...group, rows, outputs };
+  });
+}
+
+export function frozenSiblingsById(groups: readonly OutputGroup[]): Map<string, readonly string[]> {
+  const byId = new Map<string, readonly string[]>();
+  for (const group of groups) {
+    const byParent = new Map<string, string[]>();
+    for (const row of group.outputs) {
+      if (row.kind !== 'trace-output' || row.analysis || row.trace.kind !== 'derived') continue;
+      const parent = row.trace.sourceTraceIds[0];
+      if (!parent) continue;
+      const siblings = byParent.get(parent) ?? [];
+      siblings.push(row.trace.id);
+      byParent.set(parent, siblings);
     }
-    return { ...group, rows, frozen };
+    for (const siblings of byParent.values()) {
+      if (siblings.length > 1) for (const id of siblings) byId.set(id, siblings);
+    }
+  }
+  return byId;
+}
+
+export function countTraceListRows(groups: readonly OutputGroup[]): { traces: number; views: number } {
+  let traces = 0;
+  let views = 0;
+  for (const group of groups) {
+    traces += group.traces.length;
+    for (const output of group.outputs) if (output.kind === 'view') views++;
+  }
+  return { traces, views };
+}
+
+export function visibleTraceListRows(groups: readonly OutputGroup[]) {
+  return groups.flatMap(group => group.rows.map(row => ({
+    key: traceListRowKey(row),
+    parentKey: `trace:${group.root.id}`,
+    row,
+  })));
+}
+
+export function secondarySourceOutputs(groups: readonly OutputGroup[]) {
+  const bySource = new Map<string, { trace: Trace; parent: Trace; key: string }[]>();
+  for (const group of groups) for (const row of group.outputs) {
+    if (row.kind !== 'trace-output' || row.trace.kind !== 'derived') continue;
+    const [first, ...others] = row.trace.sourceTraceIds;
+    for (const id of new Set(others)) {
+      if (id === first || id === row.trace.id) continue;
+      const entries = bySource.get(id) ?? [];
+      entries.push({ trace: row.trace, parent: group.root, key: traceListRowKey(row) });
+      bySource.set(id, entries);
+    }
+  }
+  return bySource;
+}
+
+export function newOutputsInFoldedGroups(
+  groups: readonly OutputGroup[], previousTraces: readonly Trace[], previousAnalyses: readonly AnalysisInstance[],
+) {
+  const traceIds = new Set(previousTraces.map(trace => trace.id));
+  const analysisIds = new Set(previousAnalyses.map(analysis => analysis.id));
+  return groups.flatMap(group => {
+    const root = group.rows[0];
+    if (root?.kind !== 'trace' || !root.folded) return [];
+    const keys = group.outputs
+      .filter(row => row.kind === 'view' ? !analysisIds.has(row.analysis.id) : !traceIds.has(row.trace.id))
+      .map(traceListRowKey);
+    return keys.length ? [{ parentId: group.root.id, keys }] : [];
   });
 }
 

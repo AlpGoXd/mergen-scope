@@ -38,7 +38,27 @@ function TraceNameLabel({ name, onDoubleClick, onRename }: {
   </span>;
 }
 
-export function TraceNameCell({ name, child, span, icon, label, subtitle, outputs }: {
+export function TraceSecondaryOutputLink({ outputName, count, title, onSelect }: {
+  outputName?: string;
+  count: number;
+  title: string;
+  onSelect: () => void;
+}): ReactElement {
+  const label = outputName === undefined ? `↳ ${count} outputs` : `↳ ƒ ${outputName}`;
+  const [ref, shown] = useMiddleEllipsis(outputName ?? '');
+  return <button type="button" className="lp-trace__secondary-link" title={title} aria-label={label}
+    onClick={event => { event.stopPropagation(); onSelect(); }}>
+    {outputName === undefined ? label : <>
+      <span className="lp-trace__secondary-full" aria-hidden="true">{label}</span>
+      <span className="lp-trace__secondary-label">
+        <span>↳ ƒ&nbsp;</span>
+        <span className="lp-trace__secondary-name" ref={ref}>{shown}</span>
+      </span>
+    </>}
+  </button>;
+}
+
+export function TraceNameCell({ name, child, span, icon, label, subtitle, outputs, tooltip, secondaryOutputLink }: {
   name: string;
   child?: boolean;
   span?: boolean;
@@ -46,17 +66,20 @@ export function TraceNameCell({ name, child, span, icon, label, subtitle, output
   label?: ReactNode;
   subtitle?: string;
   outputs?: TraceRowProps['outputs'];
+  tooltip?: string;
+  secondaryOutputLink?: ReactNode;
 }): ReactElement {
-  return <div className={`lp-trace__name${child ? ' lp-trace__name--child' : ''}${span ? ' lp-trace__name--span' : ''}`}>
-    <div className="lp-trace__title" title={name}>
+  return <div className={`lp-trace__name${child ? ' lp-trace__name--child' : ''}${span ? ' lp-trace__name--span' : ''}`} title={tooltip}>
+    <div className="lp-trace__title" title={tooltip ? undefined : name}>
       {child && <span className="lp-trace__child" aria-hidden="true">└</span>}
       {icon}
       {label ?? <TraceNameLabel name={name} />}
     </div>
-    {(subtitle || outputs) && <div className="lp-sub">
-      <span className="lp-sub__text" title={subtitle}>{subtitle}</span>
+    {(subtitle || outputs || secondaryOutputLink) && <div className="lp-sub">
+      <span className="lp-sub__text" title={tooltip ? undefined : subtitle}>{subtitle}</span>
+      {secondaryOutputLink}
       {outputs && <button type="button" className="lp-trace__fold" aria-expanded={!outputs.folded}
-        aria-label={`${outputs.folded ? 'Expand' : 'Fold'} outputs for ${name}`}
+        aria-label={`${outputs.folded ? 'Unfold' : 'Fold'} ${outputs.count} output${outputs.count === 1 ? '' : 's'}`}
         onClick={event => { event.stopPropagation(); outputs.onToggle(); }}>
         {outputs.folded ? '▸' : '▾'} {outputs.count}
       </button>}
@@ -88,7 +111,7 @@ export function TraceRow(p: TraceRowProps): ReactElement {
             onClick={(e) => e.stopPropagation()} onChange={(e) => p.onVisible(e.currentTarget.checked)} />
         </span>
         {p.swatch ?? <span className="lp-swatch" aria-hidden="true" />}
-        <TraceNameCell name={p.name} child={p.child} subtitle={subtitle} outputs={p.outputs}
+        <TraceNameCell name={p.name} child={p.child} subtitle={subtitle} outputs={p.outputs} secondaryOutputLink={p.secondaryOutputLink}
           icon={p.created ? <span className="lp-trace__fx" aria-hidden="true">ƒ</span> : undefined}
           label={p.editingName ? <input className="lp-name" aria-label="Trace name" data-testid="trace-name-input" defaultValue={p.name} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : p.selected
             ? <TraceNameLabel name={p.name} onRename={p.onRename} />

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { TraceNameCell, TraceRow } from '../../src/components/left-panel/Rows';
+import { TraceNameCell, TraceRow, TraceSecondaryOutputLink } from '../../src/components/left-panel/Rows';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -64,4 +64,15 @@ it('measures the available name slot after shortening and only remeasures when i
     expect(label).toHaveTextContent(name);
     unmount();
   }
+
+  const title = `Select ƒ ${name} (under CH1)`;
+  const { getByRole } = render(<TraceSecondaryOutputLink outputName={name} count={1} title={title} onSelect={vi.fn()} />);
+  const link = getByRole('button', { name: `↳ ƒ ${name}` });
+  const label = link.querySelector('.lp-trace__secondary-name');
+  const resize = label && observers.get(label);
+  if (!resize) throw new Error('Expected the observer to watch the output name slot');
+  act(() => resize(92));
+  expect(label).toHaveTextContent(/^eye-prbs…me\.csv$/);
+  expect(link).toHaveAttribute('title', title);
+  expect(link).toHaveAccessibleName(`↳ ƒ ${name}`);
 });

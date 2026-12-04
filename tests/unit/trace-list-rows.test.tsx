@@ -9,7 +9,7 @@ import { StoreRoot } from '../../src/stores/StoreRoot';
 import { useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
 import { makeTestTrace } from './helpers';
 
-function mountTraces(fullGrid = false) {
+function mountTraces(fullGrid = false, secondSource = false) {
   let current: ReturnType<typeof useAggregateWorkspace> | undefined;
   function Harness() {
     current = useAggregateWorkspace();
@@ -25,7 +25,8 @@ function mountTraces(fullGrid = false) {
   });
   act(() => {
     workspace().dispatch({ slice: 'files', action: {
-      type: 'ADD_PARSED_FILE', payload: { id: 'source', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] } },
+      type: 'ADD_PARSED_FILE', payload: { id: 'source', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: secondSource
+        ? [trace, { ...trace, id: 'ch2', name: 'CH2', dn: 'CH2' }] : [trace] } },
     } });
     workspace().dispatch({ slice: 'panes', action: {
       type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] },
@@ -61,10 +62,19 @@ it('aligns the heading, source and view cells on the shared grid and keeps the E
   }
 
   expect(viewGrid?.firstElementChild).toHaveClass('lp-trace__name--span');
+  expect(within(view).getByTitle('Eye diagram · An Eye pane is shown while it is open. Close it from the card or the pane.')).toBe(viewGrid?.firstElementChild);
+  const compact = css.split(/@container trace-list \(width <= \d+px\) \{/)[1]?.split('\n}')[0];
+  expect(compact).toContain('--lp-child-mark-width: 6px');
+  expect(compact).toContain('--lp-child-gap: 2px');
+  expect(compact).toContain('--lp-view-icon-width: 11px');
+  expect(compact).toContain('.lp-trace__child { font-size: 9px; }');
+  expect(compact).toContain('.lp-trace__fx { font-size: 11px; }');
   expect(within(view).queryByRole('checkbox')).toBeNull();
   expect(view.querySelector('.lp-swatch, .lp-trace__interp, .lp-trace__handle')).toBeNull();
   expect(view).not.toHaveAttribute('draggable');
   expect(within(view).getByRole('img', { name: 'Pane 2 is the Eye pane of this card. Close it from the card.' })).toHaveTextContent('P2');
+  const traces = screen.getByRole('region', { name: 'Traces' });
+  expect(within(traces).getByRole('button', { name: 'Traces 1 · 1 view' })).toBeVisible();
   expect(view).toHaveTextContent('Eye pane · 2 UI · PLL');
   expect(source.querySelector('.lp-pane--eye')).toBeNull();
   expect(within(source).getByTitle('Shown in Pane 1')).toBeInTheDocument();
@@ -74,23 +84,33 @@ it('aligns the heading, source and view cells on the shared grid and keeps the E
   expect(eyeOption).toHaveTextContent('Eye pane of the Eye diagram card on CH1');
   fireEvent.keyDown(within(source).getByTitle('Shown in Pane 1'), { key: 'Escape' });
   const selectedTrace = workspace().state.ui.selectedTraceName;
+  fireEvent.click(within(view).getByRole('img'));
+  expect(workspace().state.ui.paneHighlight).toBeNull();
   fireEvent.click(view);
   expect(workspace().state.panes.activePaneId).toBe('pane-2');
+  expect(workspace().state.ui.paneHighlight).toEqual({ paneId: 'pane-2' });
   expect(workspace().state.ui.selectedTraceName).toBe(selectedTrace);
   fireEvent.click(within(view).getByRole('button', { name: 'Go to the Eye diagram card' }));
   expect(workspace().state.ui.focusAnalysisId).toBe(workspace().state.analysis.analyses[0]?.id);
   expect(workspace().state.ui.showRightPanel).toBe(true);
-  fireEvent.click(within(source).getByRole('button', { name: 'Fold outputs for CH1' }));
+  const fold = within(source).getByRole('button', { name: 'Fold 1 output' });
+  expect(fold).toHaveClass('lp-trace__fold');
+  expect(css).toMatch(/\.lp-trace__fold\s*\{[^}]*min-width: 32px; height: 20px;/);
+  expect(fold).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(fold);
   expect(screen.queryByTestId(/^view-output-/)).toBeNull();
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+  expect(fold).toHaveAccessibleName('Unfold 1 output');
+  expect(within(traces).getByRole('button', { name: 'Traces 1 · 1 view' })).toBeVisible();
   expect(workspace().state.panes.panes[1]?.renderMode).toBe('eye');
-  fireEvent.click(within(source).getByRole('button', { name: 'Expand outputs for CH1' }));
+  fireEvent.click(fold);
   expect(screen.getByTestId(/^view-output-/)).toBeVisible();
 });
 
 it.each(['pointerUp', 'pointerCancel'] as const)('unblocks trace dragging after %s outside the row', release => {
   mountTraces();
   const source = screen.getByTestId('trace-row-CH1');
-  const fold = within(source).getByRole('button', { name: 'Fold outputs for CH1' });
+  const fold = within(source).getByRole('button', { name: 'Fold 1 output' });
   const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
   const startDrag = () => {
     const event = createEvent.dragStart(source, { dataTransfer });
@@ -139,7 +159,7 @@ it('keeps both Eye views under a hidden source and reflects a renamed card', () 
   fireEvent.click(within(source).getByRole('checkbox', { name: 'Hide CH1' }));
   expect(screen.getAllByTestId(/^view-output-/)).toEqual(views);
   const view = screen.getByTestId(`view-output-${second.id}`);
-  expect(within(view).getByTitle(renamedCard)).toHaveTextContent(renamedCard);
+  expect(within(view).getByTitle(`${renamedCard} · An Eye pane is shown while it is open. Close it from the card or the pane.`)).toHaveTextContent(renamedCard);
   expect(within(view).getByRole('button', { name: `Go to the ${renamedCard} card` })).toBeVisible();
   expect(workspace().state.panes.panes.filter(pane => pane.renderMode === 'eye')).toHaveLength(2);
 });
@@ -162,4 +182,219 @@ it('removes a card’s view, keeps its trace outputs frozen and restores ownersh
   act(() => workspace().historyDispatch({ type: 'undo' }));
   expect(row.previousElementSibling).toBe(screen.getByTestId(`view-output-${card.id}`));
   expect(workspace().state.traces.derivedTraces[0]).toMatchObject({ analysisId: card.id });
+});
+
+function addMath(workspace: ReturnType<typeof mountTraces>, operation = 'subtract') {
+  act(() => workspace().dispatch({ slice: 'analysis', action: {
+    type: 'ADD_ANALYSIS', payload: { toolId: 'trace-math', source: { traceId: 'ch1', secondTraceId: 'ch2' }, params: { operation } },
+  } }));
+  const card = workspace().state.analysis.analyses.at(-1);
+  if (!card) throw new Error('Missing trace math card');
+  return () => {
+    act(() => workspace().dispatch({ slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: card.id } } }));
+    const output = workspace().state.traces.derivedTraces.at(-1);
+    if (!output) throw new Error('Missing math output');
+    return output;
+  };
+}
+
+it('moves row focus in visible order, folds with Left, and leaves rename fields alone', () => {
+  const workspace = mountTraces(false, true);
+  const output = addMath(workspace)();
+  const source = screen.getByTestId('trace-row-CH1');
+  const second = screen.getByTestId('trace-row-CH2');
+  const view = screen.getByTestId(/^view-output-/);
+  const child = screen.getByTestId(`trace-row-${output.name}`);
+  expect(source).toHaveAttribute('aria-level', '1');
+  expect(source).toHaveAttribute('aria-expanded', 'true');
+  expect(view).toHaveAttribute('aria-level', '2');
+  expect(child).toHaveAttribute('aria-level', '2');
+  expect(second).not.toHaveAttribute('aria-expanded');
+  expect([source, view, child, second].map(row => row.tabIndex)).toEqual([0, -1, -1, -1]);
+  act(() => source.focus());
+  fireEvent.keyDown(source, { key: 'ArrowDown' });
+  expect(view).toHaveFocus();
+  expect([source, view, child, second].map(row => row.tabIndex)).toEqual([-1, 0, -1, -1]);
+  fireEvent.keyDown(view, { key: 'ArrowDown' });
+  expect(child).toHaveFocus();
+  fireEvent.keyDown(child, { key: 'ArrowLeft' });
+  expect(source).toHaveFocus();
+  fireEvent.keyDown(source, { key: 'ArrowLeft' });
+  expect(source).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.keyDown(source, { key: 'ArrowDown' });
+  expect(second).toHaveFocus();
+  fireEvent.keyDown(second, { key: 'ArrowUp' });
+  expect(source).toHaveFocus();
+  fireEvent.keyDown(source, { key: 'ArrowRight' });
+  expect(source).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.keyDown(source, { key: 'F2' });
+  const field = within(source).getByRole('textbox', { name: 'Trace name' });
+  fireEvent.keyDown(field, { key: 'ArrowLeft' });
+  expect(field).toHaveFocus();
+  expect(source).toHaveAttribute('aria-expanded', 'true');
+  expect(within(source).getByRole('checkbox')).toHaveProperty('tabIndex', 0);
+});
+
+it('drags outputs to panes with the trace payload and keeps reordering at group boundaries', () => {
+  const workspace = mountTraces(false, true);
+  const output = addMath(workspace)();
+  const source = screen.getByTestId('trace-row-CH1');
+  const child = screen.getByTestId(`trace-row-${output.name}`);
+  const second = screen.getByTestId('trace-row-CH2');
+  const listMime = 'application/x-mergen-trace-reorder';
+  const payload = new Map<string, string>();
+  const dataTransfer = {
+    setData: (key: string, value: string) => payload.set(key, value),
+    getData: (key: string) => payload.get(key),
+    get types() { return [...payload.keys()]; },
+    setDragImage: vi.fn(),
+  };
+  fireEvent.dragStart(child, { dataTransfer });
+  expect(payload.get('application/x-mergen-trace')).toBe(output.name);
+  expect(payload.has(listMime)).toBe(false);
+  fireEvent.drop(second, { dataTransfer });
+  expect(workspace().state.traces.listOrder).toBeUndefined();
+  fireEvent.dragEnd(child);
+  payload.clear();
+  fireEvent.dragStart(second, { dataTransfer });
+  const drop = createEvent.drop(child, { dataTransfer });
+  Object.defineProperty(drop, 'clientY', { value: -1 });
+  fireEvent(child, drop);
+  fireEvent.dragEnd(second);
+  expect(workspace().state.traces.listOrder).toEqual(['ch2', 'ch1', output.id]);
+  expect(second.parentElement?.nextElementSibling).toBe(source.parentElement);
+  expect(child.parentElement).toBe(source.parentElement);
+});
+
+it('reorders frozen siblings below live outputs and undoes the move', () => {
+  const workspace = mountTraces(false, true);
+  const live = addMath(workspace)();
+  const { files, traces } = workspace().state;
+  const source = traceView(files, traces).allTraces.find(trace => trace.id === 'ch1');
+  if (!source) throw new Error('Missing source trace');
+  const frozen = createDerivedTrace(source, 'smooth', { analysisFrozen: true }, source.data);
+  const unowned = createDerivedTrace(source, 'offset-scale', {}, source.data);
+  for (const trace of [frozen, unowned]) {
+    act(() => workspace().dispatch({ slice: 'traces', action: { type: 'ADD_DERIVED', payload: trace } }));
+  }
+  const first = screen.getByTestId(`trace-row-${frozen.name}`);
+  const second = screen.getByTestId(`trace-row-${unowned.name}`);
+  const liveRow = screen.getByTestId(`trace-row-${live.name}`);
+  const view = screen.getByTestId(/^view-output-/);
+  const other = screen.getByTestId('trace-row-CH2');
+  const payload = new Map<string, string>();
+  const dataTransfer = {
+    setData: (key: string, value: string) => payload.set(key, value),
+    getData: (key: string) => payload.get(key),
+    get types() { return [...payload.keys()]; },
+    setDragImage: vi.fn(),
+  };
+  const before = (type: 'dragOver' | 'drop', target: HTMLElement) => {
+    const event = createEvent[type](target, { dataTransfer });
+    Object.defineProperty(event, 'clientY', { value: -1 });
+    fireEvent(target, event);
+    return event;
+  };
+
+  fireEvent.dragStart(second, { dataTransfer });
+  for (const target of [liveRow, view, other]) {
+    expect(before('dragOver', target).defaultPrevented).toBe(false);
+    before('drop', target);
+  }
+  expect(workspace().state.traces.listOrder).toBeUndefined();
+  expect(before('dragOver', first).defaultPrevented).toBe(true);
+  expect(first).toHaveAttribute('data-reorder-edge', 'before');
+  before('drop', first);
+  fireEvent.dragEnd(second);
+  expect(view.nextElementSibling).toBe(liveRow);
+  expect(liveRow.nextElementSibling).toBe(second);
+  expect(second.nextElementSibling).toBe(first);
+  act(() => workspace().historyDispatch({ type: 'undo' }));
+  expect(liveRow.nextElementSibling).toBe(first);
+  expect(first.nextElementSibling).toBe(second);
+});
+
+it('selects a secondary source’s output, unfolds the first source and scrolls to the row', () => {
+  const workspace = mountTraces(false, true);
+  const output = addMath(workspace)();
+  const first = screen.getByTestId('trace-row-CH1');
+  const second = screen.getByTestId('trace-row-CH2');
+  fireEvent.click(within(first).getByRole('button', { name: 'Fold 2 outputs' }));
+  const name = output.dn || output.name;
+  const link = within(second).getByRole('button', { name: `↳ ƒ ${name}` });
+  expect(link.querySelector('.lp-trace__secondary-name')).toHaveTextContent(name);
+  expect(link).toHaveAttribute('title', `Select ƒ ${name} (under CH1)`);
+  const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+  try {
+    fireEvent.click(link);
+    const row = screen.getByTestId(`trace-row-${output.name}`);
+    expect(row).toBeVisible();
+    expect(scroll.mock.contexts[0]).toBe(row);
+    expect(workspace().state.ui.selectedTraceName).toBe(output.name);
+    expect(first).toHaveAttribute('aria-expanded', 'true');
+  } finally {
+    if (previous) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', previous);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
+  const extra = addMath(workspace, 'add')();
+  fireEvent.click(within(first).getByRole('button', { name: 'Fold 3 outputs' }));
+  const multiple = within(second).getByRole('button', { name: '↳ 2 outputs' });
+  expect(multiple).toHaveAttribute('title', `${name}\n${extra.dn || extra.name}`);
+  fireEvent.click(multiple);
+  expect(first).toHaveAttribute('aria-expanded', 'true');
+  expect(workspace().state.ui.selectedTraceName).toBe(output.name);
+});
+
+it('folds and unfolds all outputs, records one undo step per action and disables no-ops', () => {
+  const workspace = mountTraces(false, true);
+  act(() => workspace().dispatch({ slice: 'analysis', action: {
+    type: 'ADD_ANALYSIS', payload: { toolId: 'eye-diagram', source: { traceId: 'ch2' } },
+  } }));
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Traces actions' }));
+  const item = (name: string) => screen.getByRole('menuitem', { name });
+  open();
+  expect(item('Unfold all outputs')).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(item('Fold all outputs'));
+  expect(screen.queryAllByTestId(/^view-output-/)).toHaveLength(0);
+  expect(workspace().state.traces.foldedTraceIds).toEqual(['ch1', 'ch2']);
+  open();
+  expect(item('Fold all outputs')).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(item('Unfold all outputs'));
+  expect(screen.getAllByTestId(/^view-output-/)).toHaveLength(2);
+  act(() => workspace().historyDispatch({ type: 'undo' }));
+  expect(screen.queryAllByTestId(/^view-output-/)).toHaveLength(0);
+  act(() => workspace().historyDispatch({ type: 'undo' }));
+  expect(screen.getAllByTestId(/^view-output-/)).toHaveLength(2);
+});
+
+it.each(['trace', 'view'])('unfolds the parent and briefly highlights the new %s row', (kind) => {
+  vi.useFakeTimers();
+  try {
+    const workspace = mountTraces(false, true);
+    const makeOutput = kind === 'trace' ? addMath(workspace) : undefined;
+    const source = screen.getByTestId('trace-row-CH1');
+    fireEvent.click(within(source).getByRole('button', { name: 'Fold 1 output' }));
+    let row: HTMLElement;
+    if (makeOutput) {
+      row = screen.getByTestId(`trace-row-${makeOutput().name}`);
+    } else {
+      act(() => workspace().dispatch({ slice: 'analysis', action: {
+        type: 'ADD_ANALYSIS', payload: { toolId: 'eye-diagram', source: { traceId: 'ch1' } },
+      } }));
+      const card = workspace().state.analysis.analyses.at(-1);
+      row = screen.getByTestId(`view-output-${card?.id}`);
+    }
+    expect(source).toHaveAttribute('aria-expanded', 'true');
+    expect(row).toHaveClass('lp-output-highlight');
+    expect(screen.getAllByTestId(/^view-output-/)[0]).not.toHaveClass('lp-output-highlight');
+    act(() => vi.advanceTimersByTime(600));
+    expect(row).not.toHaveClass('lp-output-highlight');
+    act(() => workspace().historyDispatch({ type: 'undo' }));
+    expect(source).toHaveAttribute('aria-expanded', 'false');
+    expect(row).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

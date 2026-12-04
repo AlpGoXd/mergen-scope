@@ -81,6 +81,8 @@ export function restoreWorkspaceMemento(state: WorkspaceState, memento: Workspac
       ...state.ui,
       ...memento.ui,
       paneAssignmentWarning: null,
+      paneHighlight: null,
+      outputHighlights: null,
       activeWizard: null,
     },
     layout: memento.layout,

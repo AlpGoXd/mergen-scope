@@ -213,15 +213,42 @@
 }
 .lp-trace-grid > :nth-child(4), .lp-trace-grid > :nth-child(5) { justify-self: center; }
 .lp-trace-grid .lp-trace-narrow { display: none; }
-/* Keep enough name room at the default 300px panel width, including its 8px insets. */
-@container trace-list (width <= 284px) {
-  .lp-trace-grid { --lp-interp-width: 32px; --lp-pane-width: 41px; column-gap: 2px; }
+/* The panel has 8px insets. Keep the compact grid through 324px of panel width. */
+@container trace-list (width <= 308px) {
+  .lp-trace-grid {
+    --lp-interp-width: 32px;
+    --lp-pane-width: 41px;
+    --lp-child-mark-width: 6px;
+    --lp-fx-width: 8px;
+    --lp-view-icon-width: 11px;
+    --lp-child-indent: 4px;
+    --lp-child-gap: 2px;
+    column-gap: 2px;
+  }
+  .lp-trace__child { font-size: 9px; }
+  .lp-trace__fx { font-size: 11px; }
+}
+/* The wide columns and gaps use 44px more. Spread that growth and the indent
+   over 64px so every name gains room as the panel widens. */
+@container trace-list (308px < width < 372px) {
+  .lp-trace-grid {
+    --lp-grid-growth: calc((100cqw - 308px) / 64);
+    --lp-interp-width: calc(32px + var(--lp-grid-growth) * 8);
+    --lp-pane-width: calc(41px + var(--lp-grid-growth) * 21);
+    --lp-child-mark-width: calc(6px + var(--lp-grid-growth) * 3);
+    --lp-fx-width: calc(8px + var(--lp-grid-growth) * 2);
+    --lp-view-icon-width: calc(11px + var(--lp-grid-growth) * 3);
+    --lp-child-indent: calc(4px + var(--lp-grid-growth) * 2);
+    --lp-child-gap: calc(2px + var(--lp-grid-growth));
+    column-gap: calc(2px + var(--lp-grid-growth) * 3);
+  }
+}
+@container trace-list (width < 372px) {
   .lp-trace-grid .lp-trace-wide { display: none; }
   .lp-trace-grid .lp-trace-narrow { display: inline; }
   .lp-trace-grid .lp-pane.lp-trace-narrow { display: inline-flex; }
   .lp-trace .lp-trace__interp .ui-menu-root > button,
   .lp-trace-grid > .lp-chip { padding-inline: 1px; }
-  .lp-trace__name--child:not(.lp-trace__name--span) { padding-left: 4px; }
 }
 .lp-traces-list > .lp-colhead { margin-bottom: 2px; }
 .lp-colhead { min-height: 14px; padding: 0 7px; font-size: var(--font-caption); color: var(--text-muted); }
@@ -242,27 +269,49 @@
 .lp-trace__check { flex: none; width: 12px; height: 12px; margin: 0; accent-color: var(--accent); }
 .lp-swatch { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--trace); }
 .lp-trace.is-hidden .lp-swatch { background: none; border: 1.5px solid var(--trace); }
-.lp-trace__fx { flex: none; font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: var(--fw-bold); color: var(--analysis-ink); }
+.lp-trace__fx { flex: none; width: var(--lp-fx-width, 10px); font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: var(--fw-bold); color: var(--analysis-ink); }
 .lp-trace__name { min-width: 0; padding: 3px 0; }
-.lp-trace__name--child { padding-left: 6px; }
-.lp-trace__title { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.lp-trace__name--child { padding-left: var(--lp-child-indent, 6px); }
+.lp-trace__title { display: flex; align-items: center; gap: var(--lp-child-gap, 3px); min-width: 0; }
 .lp-trace__title > .lp-name { flex: 1 1 0; min-width: 0; }
-.lp-trace__title > svg { flex: none; color: var(--analysis-ink); }
-.lp-trace__child { flex: none; color: var(--text-muted); }
+.lp-trace__title > svg { flex: none; width: var(--lp-view-icon-width, 14px); height: var(--lp-view-icon-width, 14px); color: var(--analysis-ink); }
+.lp-trace__child { flex: none; width: var(--lp-child-mark-width, 9px); color: var(--text-muted); }
 .lp-trace__name > .lp-sub { margin: 0; padding: 0; }
 .lp-trace__name--child > .lp-sub { padding-left: 10px; }
-.lp-trace__name--span { grid-column: 1 / 4; display: grid; grid-template-columns: max-content 14px minmax(0, 1fr); column-gap: 3px; }
+.lp-trace__name--span { grid-column: 1 / 4; display: grid; grid-template-columns: var(--lp-child-mark-width, 9px) var(--lp-view-icon-width, 14px) minmax(0, 1fr); column-gap: var(--lp-child-gap, 3px); }
 .lp-trace__name--span > .lp-trace__title { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .lp-trace__name--span > .lp-sub { grid-column: 3; padding-left: 0; }
-.lp-trace__fold { flex: none; white-space: nowrap; color: var(--text-muted); border: 0; background: transparent; padding: 0 2px; font: inherit; cursor: pointer; }
+.lp-trace__fold { flex: none; min-width: 32px; height: 20px; white-space: nowrap; color: var(--text-muted); border: 0; border-radius: 3px; background: transparent; padding: 0 4px; font: inherit; cursor: pointer; }
 .lp-trace__fold:hover { color: var(--text); }
+.lp-trace__fold:hover, .lp-trace__fold:focus-visible { outline: 1px solid var(--border-strong); outline-offset: 0; }
+.lp-trace__secondary-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--analysis-ink); border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; text-align: left; }
+.lp-trace__secondary-link:hover { text-decoration: underline; }
+.lp-trace__secondary-link:has(.lp-trace__secondary-name) { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* Use the full name for intrinsic sizing so shortening cannot shrink the measured slot again. */
+.lp-trace__secondary-full, .lp-trace__secondary-label { grid-area: 1 / 1; }
+.lp-trace__secondary-full { visibility: hidden; }
+.lp-trace__secondary-label { display: flex; min-width: 0; }
+.lp-trace__secondary-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lp-trace__actions { display: flex; align-items: center; }
-.lp-trace--view.is-targetable { cursor: pointer; }
+.lp-trace--view { cursor: default; }
 .lp-trace--view.is-active { border-color: var(--analysis-line); background: var(--analysis-tint); }
+.lp-output-highlight > .lp-trace { animation: lp-output-pulse 600ms ease-out; }
+@keyframes lp-output-pulse { from { background-color: var(--analysis-tint); } }
+@media (prefers-reduced-motion: reduce) {
+  .lp-output-highlight > .lp-trace { animation: none; background-color: var(--analysis-tint); }
+}
 .lp-trace--view .lp-trace-grid > .lp-pane { justify-self: center; }
 button.lp-pane--none { cursor: pointer; }
 .lp-sub { display: flex; align-items: center; gap: 6px; margin-top: 1px; padding: 0 0 6px 22px; font-size: var(--font-caption); color: var(--text-muted); }
 .lp-sub__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Give secondary links their own line so they can borrow room below the controls. */
+.lp-trace-grid:has(.lp-trace__secondary-link) { row-gap: 0; }
+.lp-trace__name:has(.lp-trace__secondary-link) { display: contents; }
+.lp-trace__name:has(.lp-trace__secondary-link) > .lp-trace__title { padding-top: 3px; }
+.lp-trace__name:has(.lp-trace__secondary-link) > .lp-sub { grid-area: 2 / 3 / 3 / -1; min-width: 0; padding-bottom: 3px; }
+.lp-sub:has(> .lp-trace__secondary-link) > .lp-sub__text { flex: 1 0 40%; max-width: max-content; }
+.lp-sub:has(> .lp-trace__secondary-link) > .lp-sub__text:empty { display: none; }
+.lp-trace__name--child:has(.lp-trace__secondary-link) > .lp-trace__title { padding-left: var(--lp-child-indent, 6px); }
 
 /* ---------- marker item (C01) ---------- */
 .lp-marker { border: 1.5px solid var(--border); border-radius: 5px; background: var(--raised); padding: 0 6px; }

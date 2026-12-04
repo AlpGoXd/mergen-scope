@@ -171,8 +171,10 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
 
 /** One reducer owns every workspace slice. Reconciliation runs inside the same transition. */
 export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
-  if (command.slice === 'traces' && (command.action.type === 'TOGGLE_TRACE_OUTPUTS' || command.action.type === 'SET_LIST_ORDER')) {
-    return { ...state, traces: traceReducer(state.traces, command.action), revision: state.revision + 1 };
+  if (command.slice === 'traces' && (command.action.type === 'TOGGLE_TRACE_OUTPUTS'
+    || command.action.type === 'SET_TRACE_OUTPUTS_FOLDED' || command.action.type === 'SET_LIST_ORDER')) {
+    const traces = traceReducer(state.traces, command.action);
+    return traces === state.traces ? state : { ...state, traces, revision: state.revision + 1 };
   }
   if (command.slice === 'layout') return finishChange(state, editLayout(state, command.action), command);
   if (command.slice === 'remove-pane') {
@@ -372,7 +374,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     panes: paneReducer(state.panes, { type: 'RESTORE', payload: command.state.panes }),
     markers: markerReducer(state.markers, { type: 'RESTORE', payload: command.state.markers }),
     analysis: analysisReducer(state.analysis, { type: 'RESTORE', payload: command.state.analysis }),
-    ui: { ...command.state.ui, theme: state.ui.theme },
+    ui: { ...command.state.ui, theme: state.ui.theme, paneHighlight: null, outputHighlights: null },
     revision: state.revision + 1,
   };
   if (command.slice === 'analysis'
