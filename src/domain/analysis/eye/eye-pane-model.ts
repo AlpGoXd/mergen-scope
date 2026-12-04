@@ -10,6 +10,66 @@ export interface EyeViewport {
   readonly y: AxisRange;
 }
 
+export const EYE_OPENING_TICK_HALF = 4;
+
+interface EyePlotBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+export interface EyeOpeningPixels {
+  readonly height: { readonly x: number; readonly top: number; readonly bottom: number };
+  readonly width: { readonly left: number; readonly right: number; readonly y: number };
+}
+
+interface EyeTagSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export function eyeOpeningTagPositions(
+  openings: readonly EyeOpeningPixels[],
+  sizes: readonly { readonly height: EyeTagSize; readonly width: EyeTagSize }[],
+  plot: EyePlotBox,
+) {
+  // The clearance covers both the 2.25 px bar stroke radius and the 1.5 px text halo.
+  const gap = 4;
+  const widthTagInset = 6;
+  const tick = EYE_OPENING_TICK_HALF;
+  const occupied: EyePlotBox[] = openings.flatMap(({ height, width }) => [
+    { left: height.x, right: height.x, top: height.top, bottom: height.bottom },
+    { left: height.x - tick, right: height.x + tick, top: height.top, bottom: height.top },
+    { left: height.x - tick, right: height.x + tick, top: height.bottom, bottom: height.bottom },
+    { left: width.left, right: width.right, top: width.y - tick, bottom: width.y + tick },
+  ]);
+  const overlaps = (a: EyePlotBox, b: EyePlotBox) =>
+    a.left < b.right + gap && a.right > b.left - gap && a.top < b.bottom + gap && a.bottom > b.top - gap;
+
+  function place(left: number, top: number, size: EyeTagSize) {
+    const box = { left, top, right: left + size.width, bottom: top + size.height };
+    const halo = 1.5;
+    if (!(left >= plot.left + halo && top >= plot.top + halo && box.right <= plot.right - halo && box.bottom <= plot.bottom - halo)
+        || occupied.some(other => overlaps(box, other))) return null;
+    occupied.push(box);
+    return { x: left, y: top };
+  }
+
+  return openings.map(({ height, width }, index) => {
+    const size = sizes[index];
+    if (!size) return { height: null, width: null };
+    const heightTag = height.bottom - height.top >= size.height.height + gap
+      ? place(height.x + tick + gap, height.top + gap, size.height) : null;
+    const top = width.y + tick + gap;
+    const left = height.x - widthTagInset - size.width.width;
+    const right = height.x + widthTagInset;
+    const leftTag = left >= width.left ? place(left, top, size.width) : null;
+    const widthTag = leftTag ?? (right + size.width.width <= width.right ? place(right, top, size.width) : null);
+    return { height: heightTag, width: widthTag };
+  });
+}
+
 export function validEyeRange(range: AxisRange): boolean {
   const span = range.max - range.min;
   return span > 0 && Number.isFinite(span);

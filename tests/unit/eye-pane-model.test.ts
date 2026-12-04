@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { eyeRamp, eyeRampColour } from '../../src/domain/analysis/eye/colour-maps';
-import { eyeCountAt, eyeDensity, eyeXTicks, paintEyeDensity } from '../../src/domain/analysis/eye/eye-pane-model';
+import { eyeCountAt, eyeDensity, eyeOpeningTagPositions, eyeXTicks, paintEyeDensity } from '../../src/domain/analysis/eye/eye-pane-model';
 import type { EyeHistogram } from '../../src/domain/analysis/eye/types';
 import { oklchHue } from '../../src/domain/color-hue';
 import { makeTraceColorResolver } from '../../src/domain/trace-colors';
@@ -105,5 +105,44 @@ describe('Eye plot', () => {
   it('adds subdivisions when zoomed and rejects a non-finite range', () => {
     expect(eyeXTicks({ min: 0.24, max: 0.42 }, 'ui', 100e-12).ticks.map(tick => tick.value)).toEqual([0.25, 0.3125, 0.375]);
     expect(eyeXTicks({ min: -Infinity, max: 1 }, 'ui', 0).ticks).toEqual([]);
+  });
+});
+
+describe('Eye opening tags', () => {
+  const plot = { left: 0, top: 0, right: 240, bottom: 160 };
+  const sizes = [{ height: { width: 44, height: 13 }, width: { width: 52, height: 13 } }];
+
+  it('places W below the left half of a clean NRZ opening with a rail-to-rail height bar', () => {
+    const nrzPlot = { left: 0, top: 0, right: 1000, bottom: 250 };
+    const opening = { height: { x: 500, top: 10, bottom: 240 }, width: { left: 250, right: 750, y: 125 } };
+    expect(eyeOpeningTagPositions([opening], sizes, nrzPlot)).toEqual([
+      { height: { x: 508, y: 14 }, width: { x: 442, y: 133 } },
+    ]);
+  });
+
+  it('places W below the right half when the left half is too narrow', () => {
+    const opening = { height: { x: 50, top: 20, bottom: 100 }, width: { left: 30, right: 170, y: 60 } };
+    expect(eyeOpeningTagPositions([opening], sizes, plot)).toEqual([
+      { height: { x: 58, y: 24 }, width: { x: 56, y: 68 } },
+    ]);
+  });
+
+  it('drops each tag when its opening is smaller than the text plus clearance', () => {
+    const opening = { height: { x: 105, top: 20, bottom: 36 }, width: { left: 75, right: 130, y: 30 } };
+    expect(eyeOpeningTagPositions([opening], sizes, plot)).toEqual([{ height: null, width: null }]);
+  });
+
+  it('drops W when neither half fits even though the full width would', () => {
+    const opening = { height: { x: 100, top: 20, bottom: 100 }, width: { left: 45, right: 155, y: 60 } };
+    expect(eyeOpeningTagPositions([opening], sizes, plot)).toEqual([
+      { height: { x: 108, y: 24 }, width: null },
+    ]);
+  });
+
+  it('drops W when placing it below the width bar would clip its halo', () => {
+    const opening = { height: { x: 105, top: 20, bottom: 155 }, width: { left: 30, right: 170, y: 138 } };
+    expect(eyeOpeningTagPositions([opening], sizes, plot)).toEqual([
+      { height: { x: 113, y: 24 }, width: null },
+    ]);
   });
 });

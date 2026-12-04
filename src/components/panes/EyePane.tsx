@@ -15,7 +15,7 @@ import { formatCount, formatScalarWithUnit, makeYAxisTickFormatter } from '../..
 import { makeNiceTicks } from '../../domain/trace-math';
 import { eyeRamp, eyeRampCss, eyeRampStops } from '../../domain/analysis/eye/colour-maps';
 import type { EyeShading } from '../../domain/analysis/eye/colour-maps';
-import { eyeCountAt, eyeXTicks, paintEyeDensity, validEyeRange } from '../../domain/analysis/eye/eye-pane-model';
+import { EYE_OPENING_TICK_HALF, eyeCountAt, eyeOpeningTagPositions, eyeXTicks, paintEyeDensity, validEyeRange } from '../../domain/analysis/eye/eye-pane-model';
 import type { EyeViewport } from '../../domain/analysis/eye/eye-pane-model';
 import type { EyeHistogram, EyeOverlay } from '../../domain/analysis/eye/types';
 import type { AnalysisInstance } from '../../types/analysis-instance';
@@ -242,7 +242,6 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
   const legendScale = Math.min(1, (plotWidth - 10) / legendWidth);
   const showLegend = settings.overlays.legend && exportLegend && legendScale > 0.5 && plotHeight >= 24;
   const showGrid = exportView?.appearance?.grid ?? pane.settings.gridMajor;
-  const labelSize = exportView?.labelPx ?? 11;
   return (
     <div ref={root} className="eye-pane" data-testid={exportView ? undefined : 'eye-pane'} data-eye-ready="true"
       data-eye-x-range={`${view.x.min},${view.x.max}`} data-eye-density={settings.density}
@@ -276,7 +275,7 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
       {draw && !exportView && <canvas ref={canvas} data-testid="eye-density" aria-hidden="true"
         style={{ left, top, width: plotWidth, height: plotHeight }} />}
       {draw && <svg className="eye-svg" width={width} height={height} role="img" aria-label={`Eye diagram for ${traceName}`}
-        data-eye-export-ready={image ? '' : undefined} fontSize={labelSize}>
+        data-eye-export-ready={image ? '' : undefined} style={{ fontSize: exportView?.labelPx }}>
         <defs>
           <clipPath id={clip}><rect x={left} y={top} width={plotWidth} height={plotHeight} /></clipPath>
           {showLegend && <linearGradient id={gradient}>
@@ -291,18 +290,17 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
             {xTicks.ticks.map(tick => <line key={tick.value} x1={plotX(tick.value)} x2={plotX(tick.value)} y1={top} y2={bottom} />)}
             {yTicks.map((value, index) => <line key={index} x1={left} x2={right} y1={plotY(value)} y2={plotY(value)} />)}
           </g>}
-          {overlay?.openings.map((eye, index) => eye && (
-            <g key={index}>
-              {settings.overlays.opening && <EyeOpeningBars eye={eye} plotX={plotX} plotY={plotY} unit={unit} colour={traceColor} />}
-              {settings.overlays.crossings && eye.crossings.map((dot, i) =>
-                <circle key={i} data-testid="eye-crossing" cx={plotX(dot.x)} cy={plotY(dot.y)} r={3.5} fill="none" stroke={traceColor} strokeWidth={1.5} />)}
-            </g>
-          ))}
+          {overlay && settings.overlays.opening && <EyeOpeningOverlay openings={overlay.openings}
+            plotX={plotX} plotY={plotY} plot={{ left, top, right, bottom }} unit={unit} colour={traceColor} />}
+          {settings.overlays.crossings && overlay?.openings.map((eye, index) => eye && <g key={index}>
+            {eye.crossings.map((dot, i) =>
+              <circle key={i} data-testid="eye-crossing" cx={plotX(dot.x)} cy={plotY(dot.y)} r={3.5} fill="none" stroke={traceColor} strokeWidth={1.5} />)}
+          </g>)}
           {cursor && <path d={`M${left} ${cursor.y} H${right} M${cursor.x} ${top} V${bottom}`} fill="none"
             stroke="var(--text-muted)" strokeWidth={1} />}
         </g>
         <path d={`M${left} ${top} V${bottom} H${right}`} fill="none" stroke="var(--border-strong)" />
-        <g fill="var(--text-muted)">
+        <g fill="var(--muted)">
           <text x={left - 7} y={top - 8} textAnchor="end">{unit}</text>
           {yTicks.map((value, index) => plotY(value) >= top && plotY(value) <= bottom &&
             <text key={index} x={left - 7} y={plotY(value)} textAnchor="end" dominantBaseline="middle">{formatYTick(value).replace(/^-/, '−')}</text>)}
@@ -312,7 +310,7 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
           })}
           <text data-testid="eye-x-unit" x={width - 5} y={bottom + 17} textAnchor="end">{xTicks.unit}</text>
         </g>
-        {showLegend && <g transform={`translate(${right - legendWidth * legendScale - 5},${bottom - 18 * legendScale - 5}) scale(${legendScale})`} fill="var(--text-muted)" fontSize={11}>
+        {showLegend && <g transform={`translate(${right - legendWidth * legendScale - 5},${bottom - 18 * legendScale - 5}) scale(${legendScale})`} fill="var(--text-muted)" fontSize={11} fontFamily="var(--font-mono)">
           <rect width={legendWidth} height={18} rx={3} fill="var(--plot)" stroke="var(--border)" />
           <text x={5} y={12}>rare</text><rect x={34} y={5} width={40} height={8} fill={`url(#${gradient})`} />
           <text x={77} y={12}>often</text>
@@ -337,23 +335,64 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
   );
 }
 
-function EyeOpeningBars({ eye, plotX, plotY, unit, colour }: {
-  eye: NonNullable<EyeOverlay['openings'][number]>;
+function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, colour }: {
+  openings: EyeOverlay['openings'];
   plotX: (ui: number) => number;
   plotY: (y: number) => number;
+  plot: { left: number; top: number; right: number; bottom: number };
   unit: string;
   colour: string;
 }) {
-  const { height, width } = eye;
-  const x = plotX(height.x), y1 = plotY(height.y1), y2 = plotY(height.y2);
-  const x1 = plotX(width.x1), x2 = plotX(width.x2), y = plotY(width.y);
-  const bars = `M${x} ${y1} V${y2} M${x - 4} ${y1} h8 M${x - 4} ${y2} h8 M${x1} ${y} H${x2} M${x1} ${y - 4} v8 M${x2} ${y - 4} v8`;
-  return <g data-testid="eye-opening">
-    <path d={bars} fill="none" stroke="var(--plot)" strokeWidth={4.5} />
-    <path d={bars} fill="none" stroke={colour} strokeWidth={1.5} />
-    <g fill={colour} stroke="var(--plot)" strokeWidth={3} paintOrder="stroke">
-      <text x={x + 7} y={(y1 + y2) / 2 - 5}>H {formatScalarWithUnit(height.y2 - height.y1, unit, { digits: 2 })}</text>
-      <text x={(x1 + x2) / 2 - 7} y={y + 14} textAnchor="end">W {formatScalarWithUnit(width.x2 - width.x1, 'UI', { digits: 2 })}</text>
-    </g>
+  const root = useRef<SVGGElement>(null);
+  const [tagBoxes, setTagBoxes] = useState<{ height: DOMRect; width: DOMRect }[]>([]);
+  useLayoutEffect(() => {
+    const elements = root.current?.querySelectorAll<SVGGElement>('.eye-opening-tags');
+    if (!elements) return;
+    const tags = Array.from(elements).flatMap(group => {
+      const [height, width] = group.querySelectorAll('text');
+      return height && width ? [{ height, width }] : [];
+    });
+    // The text stays at the origin in its own coordinate system. Measuring its
+    // box also accounts for the baseline and any font change after first paint.
+    const measure = () => setTagBoxes(tags.map(({ height, width }) => ({ height: height.getBBox(), width: width.getBBox() })));
+    const observer = new ResizeObserver(measure);
+    for (const { height, width } of tags) {
+      observer.observe(height);
+      observer.observe(width);
+    }
+    measure();
+    return () => observer.disconnect();
+  }, [openings, unit]);
+
+  const eyes = openings.filter(eye => eye !== null);
+  const pixels = eyes.map(({ height, width }) => ({
+    height: { x: plotX(height.x), top: plotY(height.y2), bottom: plotY(height.y1) },
+    width: { left: plotX(width.x1), right: plotX(width.x2), y: plotY(width.y) },
+  }));
+  const positions = eyeOpeningTagPositions(pixels, tagBoxes, plot);
+  const tick = EYE_OPENING_TICK_HALF;
+  return <g ref={root}>
+    {pixels.map(({ height: { x, top, bottom }, width: { left, right, y } }, index) => {
+      const eye = eyes[index];
+      if (!eye) return null;
+      const bars = `M${x} ${top} V${bottom} M${x - tick} ${top} h${2 * tick} M${x - tick} ${bottom} h${2 * tick}`
+        + ` M${left} ${y} H${right} M${left} ${y - tick} v${2 * tick} M${right} ${y - tick} v${2 * tick}`;
+      const position = positions[index];
+      const boxes = tagBoxes[index];
+      return <g key={index} data-testid="eye-opening">
+        <path d={bars} fill="none" stroke="var(--plot)" strokeWidth={4.5} />
+        <path d={bars} fill="none" stroke={colour} strokeWidth={1.5} />
+        <g className="eye-opening-tags" fill="var(--muted)" stroke="var(--plot)" strokeWidth={3} paintOrder="stroke">
+          <text visibility={position?.height ? undefined : 'hidden'} transform={position?.height && boxes
+            ? `translate(${position.height.x - boxes.height.x} ${position.height.y - boxes.height.y})` : undefined}>
+            H {formatScalarWithUnit(eye.height.y2 - eye.height.y1, unit, { digits: 2 })}
+          </text>
+          <text visibility={position?.width ? undefined : 'hidden'} transform={position?.width && boxes
+            ? `translate(${position.width.x - boxes.width.x} ${position.width.y - boxes.width.y})` : undefined}>
+            W {formatScalarWithUnit(eye.width.x2 - eye.width.x1, 'UI', { digits: 2 })}
+          </text>
+        </g>
+      </g>;
+    })}
   </g>;
 }
