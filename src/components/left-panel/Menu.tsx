@@ -8,6 +8,8 @@ export interface MenuItem {
   id?: string;
   testId?: string;
   label: string;
+  /** Tooltip shown on hover. */
+  hint?: string;
   /** Small muted text after the label (e.g. "(2 traces)") or under it when `noteBelow`. */
   note?: string;
   noteBelow?: boolean;
@@ -53,7 +55,7 @@ export function Menu({ title, entries, checklist, footer, style, label }: MenuPr
             role={checklist && !e.command ? 'menuitemcheckbox' : 'menuitem'}
             aria-checked={checklist && !e.command ? Boolean(e.checked) : undefined}
             aria-disabled={e.disabledReason ? true : undefined}
-            title={e.disabledReason}
+            title={e.disabledReason ?? e.hint}
             className={`lp-menu__item${e.danger ? ' lp-menu__item--danger' : ''}`}
             onClick={e.disabledReason ? undefined : e.onSelect}
           >
@@ -91,14 +93,3 @@ export function fileMenuEntries(opts: {
   entries.push('separator', { label: 'Remove file…', danger: true, onSelect: opts.onRemove });
   return entries;
 }
-
-/** Interpolation menu (C02): one-line explanations, ✓ on the current one, apply-to-file at the end. */
-export const INTERP_ENTRIES: { value: string; label: string; note: string }[] = [
-  { value: 'Auto', label: 'Auto', note: 'Exact where samples exist, linear between' },
-  { value: 'Exact', label: 'Exact only', note: 'No in-between values; markers always snap' },
-  { value: 'Lin', label: 'Linear', note: 'Straight line between samples' },
-  { value: 'Near', label: 'Nearest', note: 'Value of the closest sample' },
-  { value: 'Prev', label: 'Previous', note: 'Holds the sample to the left (steps)' },
-  { value: 'Next', label: 'Next', note: 'Holds the sample to the right (steps)' },
-  { value: 'Cub', label: 'Cubic spline', note: 'Smooth curve through samples' },
-];

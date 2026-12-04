@@ -67,7 +67,7 @@ Up to four panes (an experimental eight-pane layout too). Drag traces onto panes
 
 - Normal and delta markers, peak and minimum search, next peak in either direction, and tone roles for IP3. Markers interpolate between samples and snap to sparse ones.
 - Vertical and horizontal reference lines that list their intersections with traces. Dragging a marker or a line is one undo step.
-- **Interpolation per trace:** choose how values between samples are read (auto, exact, linear, cubic, nearest, previous, next or sinc, where the sampling allows it) from the trace row. Markers and the pointer readouts use it, and **Apply to all traces from this file** sets a whole file in one undo step.
+- **Interpolation per trace:** choose Snap to samples, Linear, Cubic spline, Sinc (where the sampling allows it), Nearest, Previous, or Next from the trace row. Markers and the pointer readouts use it, and **Apply to all traces from this file** sets a whole file in one undo step.
 
 ### Analysis
 

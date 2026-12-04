@@ -5,8 +5,10 @@ import type { ListDropTarget } from '../../hooks/use-list-reorder';
 import type { Trace } from '../../types/trace';
 import type { PaneRenderMode } from '../../types/pane';
 import { TraceRow as KitTrace } from '../left-panel/Rows';
+import type { Interp } from '../left-panel/types';
 import { Popover } from '../shared/Controls';
 import { Menu as KitMenu } from '../left-panel/Menu';
+import type { MenuHeading } from '../left-panel/Menu';
 import { TraceSymbol } from '../shared/TraceSymbol';
 import { useTraceSymbols } from '../../hooks/use-trace-symbols';
 import { useTraceState } from '../../stores/trace-store';
@@ -75,23 +77,46 @@ export function TraceRow(props: {
   const { allKnownTraces } = useTraceState();
   const { traceHueSlots, huePalette } = useUiState();
   const assignment = allocateTraceColors(allKnownTraces, new Map(Object.entries(traceHueSlots))).get(trace.id);
-  const labels: Record<InterpolationStrategy, string> = { auto: 'Auto', exact: 'Exact', snap: 'Exact', linear: 'Lin', nearest: 'Near', previous: 'Prev', next: 'Next', cubic: 'Cub', sinc: 'Sinc' };
-  const choices: { value: InterpolationStrategy; label: string; note: string }[] = [
-    { value: 'auto', label: 'Auto', note: 'Exact where samples exist, linear between' },
-    { value: 'exact', label: 'Exact only', note: 'No in-between values; markers always snap' },
-    { value: 'linear', label: 'Linear', note: 'Straight line between samples' },
-    { value: 'nearest', label: 'Nearest', note: 'Value of the closest sample' },
-    { value: 'previous', label: 'Previous', note: 'Holds the sample to the left' },
-    { value: 'next', label: 'Next', note: 'Holds the sample to the right' },
-    { value: 'cubic', label: 'Cubic spline', note: 'Smooth curve through samples' },
-    { value: 'sinc', label: 'Sinc', note: 'Band-limited interpolation on uniform samples' },
+  const labels: Record<InterpolationStrategy, Interp> = { auto: 'Lin', exact: 'Snap', snap: 'Snap', linear: 'Lin', nearest: 'Near', previous: 'Prev', next: 'Next', cubic: 'Cub', sinc: 'Sinc' };
+  const choices: ({ value: InterpolationStrategy; label: string; hint: string } | MenuHeading | 'separator')[] = [
+    { value: 'exact', label: 'Snap to samples', hint: 'Only real samples; markers always snap' },
+    { value: 'linear', label: 'Linear', hint: 'Straight line between samples' },
+    { value: 'cubic', label: 'Cubic spline', hint: 'Smooth curve through samples' },
+    { value: 'sinc', label: 'Sinc', hint: 'Band-limited interpolation on uniform samples' },
+    'separator',
+    { heading: 'Step / nearest' },
+    { value: 'nearest', label: 'Nearest', hint: 'Value of the closest sample' },
+    { value: 'previous', label: 'Previous', hint: 'Holds the sample to the left' },
+    { value: 'next', label: 'Next', hint: 'Holds the sample to the right' },
   ];
-  const interpControl = <span className="lp-trace__interp" onClick={event => event.stopPropagation()}><Popover label={labels[interpolation]}><KitMenu label="Interpolation" title="Interpolation" checklist entries={choices.map(choice => ({ label: choice.label, note: choice.note, noteBelow: true, checked: interpolation === choice.value || (interpolation === 'snap' && choice.value === 'exact'), disabledReason: choice.value === 'sinc' ? sincDisabledReason || undefined : undefined, onSelect: () => onInterpolationChange(choice.value) }))} footer={<button type="button" className="lp-link" onClick={() => onApplyInterpolation(interpolation)}>Apply to all traces from this file</button>} /></Popover></span>;
+  const selectedInterpolation = interpolation === 'snap' ? 'exact' : interpolation === 'auto' ? 'linear' : interpolation;
+  const interpControl = (
+    <span className="lp-trace__interp" onClick={event => event.stopPropagation()}>
+      <Popover label={labels[interpolation]}>
+        <KitMenu
+          label="Interpolation"
+          title="Interpolation"
+          checklist
+          entries={choices.map(choice => {
+            if (choice === 'separator' || 'heading' in choice) return choice;
+            return {
+              label: choice.label,
+              hint: choice.hint,
+              checked: selectedInterpolation === choice.value,
+              disabledReason: choice.value === 'sinc' ? sincDisabledReason || undefined : undefined,
+              onSelect: () => onInterpolationChange(choice.value),
+            };
+          })}
+          footer={<button type="button" className="lp-link" onClick={() => onApplyInterpolation(interpolation)}>Apply to all traces from this file</button>}
+        />
+      </Popover>
+    </span>
+  );
   const paneLabels = panes.filter(pane => paneIds.includes(pane.id)).map(pane => ({ id: pane.id, label: `P${panes.findIndex(item => item.id === pane.id) + 1}` }));
   const panesControl = <span className="lp-pane-trigger" style={{ width: `max(20px, calc(${paneIds.length} * (var(--font-caption) * 1.2 + 11px) - 3px))` }} title="Show in panes" onClick={event => event.stopPropagation()}><Popover label={paneLabels.length ? paneLabels.map(item => item.label).join(' ') : '—'}><KitMenu label="Show in" title="Show in" style={{ width: 220 }} checklist entries={[...panes.map(pane => ({ id: pane.id, label: `${pane.title} · ${{ cartesian: 'Chart', smith: 'Smith', 'smith-inverted': 'Smith', table: 'Table', polar: 'Polar' }[pane.type]}`, note: pane.disabledReason, checked: paneIds.includes(pane.id), disabledReason: pane.disabledReason, noteBelow: true, onSelect: () => onTogglePane(pane.id) })), { id: 'new-pane', label: 'New pane', command: true, disabledReason: newPaneDisabledReason, onSelect: onNewPane }]} /></Popover><span className="lp-pane-trigger__face" aria-hidden="true">{paneLabels.length ? paneLabels.map(item => <span className="lp-pane" key={item.id}>{item.label}</span>) : <span className="lp-pane lp-pane--none">&#8212;</span>}</span></span>;
   return <div {...props.dropTarget} data-testid={`trace-row-${trace.name}`} className={dragging ? 'is-trace-dragging' : undefined} tabIndex={0} onKeyDown={event => { if (event.key === 'F2' && !editing) { event.preventDefault(); event.stopPropagation(); setEditing(true); } }} draggable={!editing} onDragStart={startDrag} onDragEnd={() => { dragBlocked.current = false; setDragging(false); props.onDragEnd(); }}
     onPointerDown={event => { dragBlocked.current = event.target instanceof Element && !!event.target.closest('input, .lp-trace__interp, .lp-icon-btn'); }} title={removeLabel}>
-    <KitTrace hue={270} color={traceColor} name={displayName} subline={subtitle} interp={labels[interpolation] as 'Auto' | 'Exact' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc'} panes={paneLabels.map(item => item.label)} visible={isVisible} selected={isSelected} created={trace.kind === 'derived'} child={trace.kind === 'derived'} onVisible={onToggle} onSelect={onSelect} onInterp={() => {}} onPanes={() => {}} onRename={() => setEditing(true)} editingName={editing} onCommitName={value => { setEditing(false); onRename(value); }} onCancelName={() => setEditing(false)} onRemove={onRemove} interpControl={interpControl} panesControl={panesControl}
+    <KitTrace hue={270} color={traceColor} name={displayName} subline={subtitle} interp={labels[interpolation]} panes={paneLabels.map(item => item.label)} visible={isVisible} selected={isSelected} created={trace.kind === 'derived'} child={trace.kind === 'derived'} onVisible={onToggle} onSelect={onSelect} onInterp={() => {}} onPanes={() => {}} onRename={() => setEditing(true)} editingName={editing} onCommitName={value => { setEditing(false); onRename(value); }} onCancelName={() => setEditing(false)} onRemove={onRemove} interpControl={interpControl} panesControl={panesControl}
       swatch={<span className={`lp-swatch lp-color-control${symbol !== null ? ' lp-swatch--symbol' : ''}`} style={symbol === null ? { background: isVisible ? traceColor : 'transparent', border: isVisible ? undefined : `1.5px solid ${traceColor}` } : undefined}>{symbol !== null && <svg width="16" height="12" viewBox="-8 -6 16 12" style={{ overflow: 'visible' }}><line x1="-8" y1="0" x2="8" y2="0" stroke={traceColor} strokeWidth={assignment ? traceWidth(assignment) : 1.5} opacity={isVisible ? 1 : 0.4} /><TraceSymbol kind={symbol} color={traceColor} background="var(--panel)" hollow={forcesHollowTraceSymbol(trace.kind, huePalette)} /></svg>}<input type="color" value={cssColorToHex(traceColor) ?? '#000000'} title="Trace color" onClick={event => event.stopPropagation()} onChange={event => onColorChange(event.target.value)} /></span>} />
   </div>;
 }
