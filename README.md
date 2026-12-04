@@ -12,6 +12,20 @@
 
 ![Mergen Scope workspace with a four-pane layout showing gain, Smith chart, waveforms, and two-tone IP3 analysis](docs/images/mergen-scope-workspace.png)
 
+## VNA experience modes
+
+Open the built `app.html` and drop a Touchstone sweep, or select **Try example** for a synthetic 10 m antenna. The three buttons at the top switch views over the same imported files. The browser remembers your last selection when storage is available.
+
+| Mode | What it shows |
+| --- | --- |
+| Beginner | An SWR plot, the lowest measured SWR and its frequency. Click the plot or enter a frequency in MHz to read the nearest sample. |
+| Intermediate | One-click views for SWR, return loss, S11 phase and S21 transmission when the file contains the corresponding measurements. |
+| Expert | The full workspace with Smith charts, multiple panes, markers, trace math, and exports. **Open** accepts both measurement files and saved workspace JSON. |
+
+In desktop Chrome or Edge, **Read NanoVNA** reads the current S11 buffer from a classic NanoVNA-H over USB. Select the analyzer in the browser’s port chooser. Check the measured span shown above the chart. The USB reader leaves the physical sweep settings and calibration under the operator’s control. Other models and browsers can use Touchstone files.
+
+A frequency outside the sweep produces a range message. A missing S-parameter stays unavailable. The guided views analyze exported measurements locally.
+
 ## Try it in 30 seconds
 
 1. Download a file from [`test files/`](test%20files/), for example `cascaded chain.s2p` or `scope_1khz_sine_100ksps.csv`.

@@ -12,6 +12,8 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report-static" }]],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
+    // The pre-existing workspace suites exercise Expert tools. Guided specs start with a clean profile.
+    storageState: { cookies: [], origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: 'mergen-experience-mode', value: 'expert' }] }] },
     trace: "on-first-retry",
   },
   projects: [
