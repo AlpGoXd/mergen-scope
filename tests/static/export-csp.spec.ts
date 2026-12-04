@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { openLegacyDemo } from '../e2e/legacy-demo-helper';
 
 const policy = readFileSync('dist/_headers', 'utf8').match(/Content-Security-Policy: (.+)/)?.[1];
 
@@ -12,9 +13,8 @@ test('Download image works in the built app under the Pages CSP', async ({ page 
     const response = await route.fetch();
     await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy ?? '' } });
   });
-  await page.goto('/app.html?demo=1');
+  await openLegacyDemo(page);
   const pane = page.getByTestId('chart-pane-pane-3');
-  await expect(pane.locator('.recharts-line').first()).toBeVisible();
   await pane.getByTitle('Pane settings').click();
   const download = page.waitForEvent('download');
   await page.locator('.ui-popover').getByRole('button', { name: 'Download image' }).click();
@@ -34,13 +34,12 @@ test('PDF libraries load on save only and the built app exports PDF under the Pa
     const path = new URL(request.url()).pathname;
     if (path.includes('/lazy/')) lazy.push(path);
   });
-  await page.route('**/app.html?demo=1', async route => {
+  await page.route('**/app.html', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy ?? '' } });
   });
-  await page.goto('/app.html?demo=1');
+  await openLegacyDemo(page);
   const pane = page.getByTestId('chart-pane-pane-3');
-  await expect(pane.locator('.recharts-line').first()).toBeVisible();
   await pane.getByTitle('Pane settings').click();
   await page.locator('.ui-popover').getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: /^Export/ });

@@ -64,7 +64,7 @@ export function DropZone({ over, onOpen, onDemo }: { over?: boolean; onOpen: () 
       <span className="lp-drop__formats">.s1p … .sNp · .dat · .csv · .txt</span>
       <span style={{ display: 'flex', gap: 6 }}>
         <OpenButton onOpen={onOpen} />
-        <button type="button" className="lp-btn" onClick={onDemo}>Load demo</button>
+        <button type="button" className="lp-btn" onClick={onDemo}>Try a demo</button>
       </span>
       <span className="lp-drop__note">Files are read in this browser; nothing is uploaded.</span>
     </div>

@@ -21,7 +21,7 @@ test('at 1440 wide the landing frames the live demo, with no request to another 
   await expect(frame).toHaveAttribute('src', 'app.html?demo=1&embed=1');
   await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
   const app = page.frameLocator('[data-live-frame] iframe');
-  await expect(app.getByTestId('chart-pane-pane-3').locator('.recharts-line').first()).toBeVisible();
+  await expect(app.locator('[data-testid^="chart-pane-pane-"]').nth(2).locator('.recharts-line').first()).toBeVisible();
   await expect(app.locator('aside')).toHaveCount(0);
   const tikz = page.locator('.tex');
   await expect(tikz).toContainText('\\begin{tikzpicture}');

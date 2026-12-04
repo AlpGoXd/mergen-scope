@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { openLegacyDemo } from './legacy-demo-helper';
 
 // One-column TikZ preview of the 2 × 2 demo: titles and legend names must be whole, not cut at a pane edge.
 test('the one-column TikZ preview keeps axis titles and legend names whole', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/app.html');
-  await page.getByRole('button', { name: 'Load demo' }).click();
+  await openLegacyDemo(page);
   await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
   await page.keyboard.press('Control+Shift+E');
   const dialog = page.locator('dialog[open]').last();

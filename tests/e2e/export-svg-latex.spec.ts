@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openLegacyDemo } from './legacy-demo-helper';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -87,9 +88,8 @@ test('Copy as LaTeX puts a pgfplots figure of the pane on the clipboard', async 
 });
 
 test('This pane uses the active pane and the dialog shows its custom name', async ({ page }) => {
-  await page.goto('/app.html?demo=1');
+  await openLegacyDemo(page);
   const target = page.getByTestId('chart-pane-pane-3');
-  await expect(target.locator('.recharts-line').first()).toBeVisible();
   await target.getByTestId('chart-plot-pane-3').click({ position: { x: 4, y: 4 } });
   const title = await target.locator('.ph-title').innerText();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
