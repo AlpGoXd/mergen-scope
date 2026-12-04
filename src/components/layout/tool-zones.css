@@ -110,7 +110,7 @@
 .split-btn { color: var(--text); }
 .tool-zone__tools .zone-tool.split-btn { align-items: stretch; justify-content: flex-start; gap: 0; padding: 0; overflow: hidden; }
 .tool-zone__tools .split-btn > .split-btn__main.ui-btn,
-.tool-zone__tools .split-btn > .split-btn__main.ui-btn:hover:not(:disabled) { height: 100%; min-height: 0; padding: 0 7px; border: 0; border-radius: 0; background: transparent; font: inherit; }
+.tool-zone__tools .split-btn > .split-btn__main.ui-btn:hover:not(:disabled) { height: 100%; min-height: 0; padding: 0 7px; border: 0; border-radius: 0; background: transparent; font: inherit; color: inherit; }
 .split-btn__divider { flex: none; width: 1px; margin: 4px 0; background: color-mix(in oklch, var(--zone-ink, var(--text)) 25%, transparent); }
 .split-btn__more { appearance: none; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; padding: 0 7px; cursor: pointer; }
 .split-btn > .split-btn__main:focus-visible, .split-btn > .split-btn__more:focus-visible { outline-offset: -2px; }

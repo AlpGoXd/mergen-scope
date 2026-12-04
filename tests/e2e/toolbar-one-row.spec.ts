@@ -500,7 +500,8 @@ test('ink tools: the open name is neutral text, tools are the group ink, and spa
     return {
       tone: /tool-zone--(\w+)/.exec(zone.className)![1]!,
       name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--text)'),
-      ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--zone-ink)')),
+      // Every tool's text, the split button's "+ Marker" part included, is the group ink.
+      ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--zone-ink)')) && Array.from(zone.querySelectorAll('.split-btn__main')).every(part => getComputedStyle(part).color === colour('var(--zone-ink)')),
       sets, gaps,
       lines: zone.querySelectorAll('.tool-zone__sep').length,
     };
