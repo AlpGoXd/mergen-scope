@@ -13,7 +13,9 @@ import { removeFileText, removeTraceText } from '../../domain/confirm-text';
 import { useTraceColors } from '../../hooks/use-trace-colors';
 import { planMatrixAdd } from '../../domain/matrix-add';
 import type { MatrixTrace } from '../../domain/matrix-add';
-import { groupTracesForList } from '../../domain/trace-order';
+import { traceListGroups } from '../../domain/trace-order';
+import { eyeCardNames } from '../../domain/analysis/instances';
+import { getAnalysisTool } from '../../domain/analysis/tool-registry';
 import { useListReorder } from '../../hooks/use-list-reorder';
 import { defaultTraceForPane } from '../../domain/default-trace';
 import { paneName } from '../../domain/line-view';
@@ -43,6 +45,7 @@ import type { Trace } from '../../types/trace';
 import type { InterpolationStrategy } from '../../types/interpolation';
 import { TouchstoneMatrixPicker } from '../sidebar/TouchstoneMatrixPicker';
 import { TraceRow } from '../sidebar/LiveTraceRow';
+import { EyeViewRow } from '../sidebar/EyeViewRow';
 import { MarkerItem } from '../sidebar/LiveMarkerItem';
 import { CaretDownIcon } from '../shared/Icons';
 import { LiveLineRow } from '../sidebar/LiveLineRow';
@@ -62,7 +65,7 @@ export interface SidebarProps {
 }
 export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles, onLoadDemo, onReplaceFile, onEditColumns, onThresholdCrossings }: SidebarProps) {
   const { files, rawFileData, rawBinaryData } = useFileState();
-  const { allTraces, allKnownTraces, allDisplayTraces, derivedTraces, vis, listOrder } = useTraceState();
+  const { allTraces, allKnownTraces, allDisplayTraces, derivedTraces, vis, listOrder, foldedTraceIds } = useTraceState();
   const { analyses } = useAnalysisState();
   const { markers, selectedMkrIdx } = useMarkerState();
   const { refLines, selectedRefLineId, hoveredRefLineId, paneViews: reducerPaneViews } = useRefLineState();
@@ -85,11 +88,22 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
   const markerDispatch = useMarkerDispatch();
   const refLineDispatch = useRefLineDispatch();
   const traceDispatch = useTraceDispatch();
+  const namesByCard = useMemo(() => eyeCardNames(analyses), [analyses]);
+  const knownById = useMemo(() => new Map(allKnownTraces.map(trace => [trace.id, trace])), [allKnownTraces]);
+  const eyeSourcesByPane = useMemo(() => new Map(analyses.flatMap(card => {
+    const source = card.source.traceId ? knownById.get(card.source.traceId) : undefined;
+    return card.ownedPaneId && source ? [[card.ownedPaneId, source.dn || source.name] as const] : [];
+  })), [analyses, knownById]);
+  const placementEntries = useMemo(() => {
+    const displays = new Map(allDisplayTraces.map(display => [display.id, display]));
+    return allKnownTraces.map(trace => ({ trace, paneIds: tracePaneMap[trace.name] ?? [], displayTrace: displays.get(trace.id) }));
+  }, [allKnownTraces, allDisplayTraces, tracePaneMap]);
+  const placementByTrace = useMemo(() => new Map(placementEntries.map(entry => [entry.trace.id, entry])), [placementEntries]);
   const { traceGroups, traceIds, groupIds, siblingsById } = useMemo(() => {
-    const traceGroups = groupTracesForList(allTraces, listOrder);
+    const traceGroups = traceListGroups(allTraces, analyses, listOrder, foldedTraceIds);
     const childrenByParent = new Map<string, string[]>();
-    for (const group of traceGroups) for (const trace of group.traces) {
-      const parent = trace.id !== group.root.id && trace.kind === 'derived' ? trace.sourceTraceIds[0] : undefined;
+    for (const group of traceGroups) for (const trace of group.frozen) {
+      const parent = trace.kind === 'derived' ? trace.sourceTraceIds[0] : undefined;
       if (!parent) continue;
       const siblings = childrenByParent.get(parent) ?? [];
       siblings.push(trace.id);
@@ -101,7 +115,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
       traceIds: traceGroups.flatMap(group => group.traces.map(trace => trace.id)),
       siblingsById: new Map([...childrenByParent.values()].flatMap(siblings => siblings.map(id => [id, siblings] as const))),
     };
-  }, [allTraces, listOrder]);
+  }, [allTraces, analyses, listOrder, foldedTraceIds]);
   // A crossing scans the whole trace: recompute when the lines, traces or panes change, not on every render.
   const lineCrossings = useMemo(
     () => new Map(refLines.map(line => [line.id, computeLineIntersections(line, refLines, allTraces, tracePaneMap, vis)] as const)),
@@ -612,8 +626,18 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
         ]}>
           <div className="lp-traces-list">
             {allTraces.length > 0 && <TraceColumnsHeader />}
-            {traceGroups.map(group => <div key={group.root.id} className="lp-trace-group" {...traceReorder.target(group.root.id)}>{group.traces.map((trace, index) => {
-              const reorder = trace.kind !== 'derived' ? traceReorder : childReorder;
+            {traceGroups.map(group => <div key={group.root.id} className="lp-trace-group" {...traceReorder.target(group.root.id)}>{group.rows.map((row, index) => {
+              if (row.kind === 'view') {
+                const card = row.analysis;
+                const paneIndex = panes.findIndex(pane => pane.id === card.ownedPaneId && pane.renderMode === 'eye');
+                const source = card.source.traceId ? knownById.get(card.source.traceId) : undefined;
+                return <EyeViewRow key={`view-${card.id}`} card={card} name={namesByCard.get(card.id) ?? 'Eye diagram'}
+                  paneNumber={paneIndex >= 0 ? paneIndex + 1 : undefined}
+                  active={paneIndex >= 0 && card.ownedPaneId === activePaneId}
+                  sourceName={source?.kind === 'derived' ? source.dn || source.name : undefined} />;
+              }
+              const { trace } = row;
+              const reorder = row.depth === 0 ? traceReorder : childReorder;
               const siblingTarget = (siblingsById.get(trace.id)?.length ?? 0) > 1;
               const traceColor = resolveTraceColor(trace, index);
               const isBackedByDisplayTrace = visibleDisplayTraces.some(
@@ -691,12 +715,28 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   key={trace.id || trace.name}
                   trace={trace}
                   dropTarget={siblingTarget ? childReorder.target(trace.id) : undefined}
-                  onReorderStart={trace.kind !== 'derived' || siblingTarget ? event => reorder.start(event, trace.id) : undefined}
+                  onReorderStart={row.depth === 0 || siblingTarget ? event => reorder.start(event, trace.id) : undefined}
                   onDragEnd={reorder.clear}
-                  displayName={rowName.length > 28 ? `${rowName.slice(0, 14)}\u2026${rowName.slice(-11)}` : rowName}
+                  displayName={rowName}
+                  child={row.depth === 1}
+                  outputs={row.kind === 'trace' && row.outputCount > 0 ? {
+                    count: row.outputCount, folded: row.folded,
+                    onToggle: () => traceDispatch({ type: 'TOGGLE_TRACE_OUTPUTS', payload: trace.id }),
+                  } : undefined}
                   subtitle={(() => {
-                    const display = allDisplayTraces.find(item => (item.compat?.legacyTraceName ?? item.id) === trace.name);
-                    const source = display?.source;
+                    if (trace.kind === 'derived') {
+                      const tool = row.kind === 'trace-output' ? row.analysis?.toolId : undefined;
+                      const sourceIds = trace.sourceTraceIds;
+                      const title = getAnalysisTool(tool ?? trace.operationType)?.meta.title
+                        ?? (sourceIds.length > 1 ? 'Trace math' : 'Created trace');
+                      const from = sourceIds.map(id => {
+                        const input = knownById.get(id);
+                        return input ? `${input.kind === 'derived' ? 'ƒ ' : ''}${input.dn || input.name}` : 'Missing trace';
+                      }).join(' and ');
+                      const axes = trace.units.y ? `${trace.units.y} vs ${trace.units.x}` : trace.units.x;
+                      return [title, axes, from && `from ${from}`, trace.parameters?.['analysisFrozen'] === true && 'Frozen copy'].filter(Boolean).join(' · ');
+                    }
+                    const source = displayForName?.source;
                     return source?.sourceType === 'network-parameter'
                       ? `${source.parameterFamily}${source.row + 1}${source.col + 1} · ${({
                         'magnitude-db': 'dB',
@@ -719,14 +759,16 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   isSelected={selectedTraceName === trace.name}
                   paneIds={tracePaneMap[trace.name] ?? []}
                   panes={panes.map(pane => {
-                    const entries = allKnownTraces.map(item => ({ trace: item, paneIds: tracePaneMap[item.name] ?? [], displayTrace: allDisplayTraces.find(display => display.id === item.id) }));
-                    const entry = entries.find(item => item.trace.name === trace.name);
-                    const result = entry && canPlaceMembership(entry, pane.id, panes, entries);
+                    const entry = placementByTrace.get(trace.id);
+                    const result = entry && canPlaceMembership(entry, pane.id, panes, placementEntries);
+                    const eyeSourceName = eyeSourcesByPane.get(pane.id);
                     return {
                       id: pane.id,
                       title: paneName(panes, pane.id),
                       type: pane.renderMode,
-                      disabledReason: !(tracePaneMap[trace.name] ?? []).includes(pane.id) && result && !result.allowed ? result.reason : undefined
+                      disabledReason: pane.renderMode === 'eye'
+                        ? eyeSourceName ? `Eye pane of the Eye diagram card on ${eyeSourceName}` : 'Eye panes belong to Eye diagram cards.'
+                        : !(tracePaneMap[trace.name] ?? []).includes(pane.id) && result && !result.allowed ? result.reason : undefined
                     };
                   })}
                   newPaneDisabledReason={aggregate && !appendPaneSlot(aggregate.state.layout.grid, maxGrid).added.length ? gridLimitMessage(maxGrid) : undefined}

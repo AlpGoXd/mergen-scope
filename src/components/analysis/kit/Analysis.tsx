@@ -60,7 +60,7 @@ export function AnalysisCard(p: AnalysisCardProps): ReactElement {
         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onToggle?.(); } }}>
         {p.dragHandle}
         <span className="an-card__kind" title={p.kind === 'math' ? 'Math: makes a trace' : 'Measure: reads values'}><KindIcon kind={p.kind} /></span>
-        <span className="an-card__title" title={p.title}>{p.title}</span>
+        {p.titleControl ?? <span className="an-card__title" title={p.title}>{p.title}</span>}
         <span className="an-card__source" title={p.source}>
           {p.sourceHue !== undefined ? <span className="an-swatch" style={hueStyle(p.sourceHue)} aria-hidden="true" /> : null}{showSummary ? null : p.source}
         </span>

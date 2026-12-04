@@ -9,6 +9,7 @@ export interface AnalysisInstance {
   params: Record<string, ParameterValue>;
   source: { traceId: string | null; secondTraceId?: string | null; lineId?: number | null };
   collapsed: boolean;
+  name?: string;
   autoName?: string;
   overlay?: boolean;
   outputTraceId: string | null;

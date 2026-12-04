@@ -39,9 +39,19 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await expect(locked).toBeVisible();
 
   const row = page.locator('[data-testid^="trace-row-"]').first();
-  const badge = row.getByTitle('Pane 2 is the Eye pane of the Eye diagram card on eye-prbs7-nrz.csv. Close it from the card.', { exact: true });
+  const viewRow = row.locator('xpath=following-sibling::*[1]').and(page.getByTestId(/^view-output-/));
+  await expect(viewRow).toContainText('Eye pane · 2 UI · PLL');
+  const badge = viewRow.getByTitle('Pane 2 is the Eye pane of this card. Close it from the card.', { exact: true });
   await expect(badge).toHaveText('P2');
-  await expect(badge.locator('svg')).toBeVisible();
+  await expect(viewRow.locator('.lp-trace__title svg')).toBeVisible();
+  await expect(row.locator('.lp-pane--eye')).toHaveCount(0);
+  await viewRow.getByRole('button', { name: 'Go to the Eye diagram card' }).click();
+  await expect(card).toBeFocused();
+  await row.getByRole('button', { name: /^Fold outputs for / }).click();
+  await expect(viewRow).toHaveCount(0);
+  await expect(eye).toBeVisible();
+  await row.getByRole('button', { name: /^Expand outputs for / }).click();
+  await expect(viewRow).toBeVisible();
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   await row.dispatchEvent('dragstart', { dataTransfer: transfer });
   await pane.dispatchEvent('dragover', { dataTransfer: transfer });
@@ -60,17 +70,22 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await closeEye.click();
   await expect(eye).toHaveCount(0);
   await expect(badge).toHaveCount(0);
+  await expect(viewRow).toContainText('Not shown · closed');
   await expect(card).toBeVisible();
-  await card.getByRole('button', { name: 'Show in a pane', exact: true }).click();
+  const showView = viewRow.getByRole('button', { name: 'Show in a pane', exact: true });
+  await expect(showView).toHaveText('—');
+  await showView.click();
   await page.getByRole('menu', { name: 'Show in a pane' }).getByRole('menuitemcheckbox', { name: 'New Eye pane' }).click();
   await expect(eye).toBeVisible();
 
   await card.getByRole('button', { name: 'Remove Eye diagram', exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect(eye).toHaveCount(0);
+  await expect(viewRow).toHaveCount(0);
   const removalToast = page.locator('.ui-toast').filter({ has: page.getByText('Removed Eye diagram', { exact: true }) });
   await removalToast.getByTestId('toast-undo').click();
   await expect(eye).toBeVisible();
+  await expect(viewRow).toBeVisible();
   await locked.click();
   await goToCard.click();
   await expect(card).toBeFocused();

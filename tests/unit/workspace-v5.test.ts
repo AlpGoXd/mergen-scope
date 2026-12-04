@@ -32,6 +32,20 @@ function savedEyeWorkspace(): WorkspaceSnapshotV5 {
 }
 
 describe('Eye workspace ownership', () => {
+  it('round trips a renamed Eye card and accepts older cards without a name', () => {
+    const snapshot = savedEyeWorkspace();
+    const state = workspaceFromSnapshot(initialWorkspaceState(), snapshot);
+    if (!state) throw new Error('Missing workspace');
+    expect(state.analysis.analyses[0]?.name).toBeUndefined();
+    const renamed = workspaceReducer(state, { slice: 'analysis', action: {
+      type: 'SET_EYE_CARD_NAME', payload: { id: 'analysis-1', name: 'Reference capture' },
+    } });
+    const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(renamed))));
+    if (!saved) throw new Error('Missing saved workspace');
+    expect(workspaceFromSnapshot(initialWorkspaceState(), saved)?.analysis.analyses[0]?.name).toBe('Reference capture');
+    expect(migrateWorkspaceV5({ ...saved, analyses: saved.analyses?.map(card => ({ ...card, name: 42 })) })).toBeNull();
+  });
+
   it('round trips a card and its Eye pane, with display settings and shared shading', () => {
     const snapshot = savedEyeWorkspace();
     const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify({ kind: 'mergen-scope-workspace', version: 5, snapshot })));
@@ -282,6 +296,30 @@ it('round-trips a manual trace list order and keeps it optional for older worksp
   expect(migrateWorkspaceV5({ ...base, traceListOrder: ['trace', 42] })).toBeNull();
   expect(migrateWorkspaceV5({ ...base, traceListOrder: ['trace', 'trace'] })).toBeNull();
 });
+it('round-trips folded trace IDs and unfolds traces in older workspaces', () => {
+  const base = migrateWorkspaceV5(fixture('workspace-v4-eight-pane-extension'));
+  if (!base) throw new Error('fixture');
+  const state = workspaceFromSnapshot(initialWorkspaceState(), base, true);
+  if (!state) throw new Error('workspace');
+  expect(state.traces.foldedTraceIds ?? []).toEqual([]);
+  expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(base)))?.foldedTraceIds ?? []).toEqual([]);
+  const trace = traceView(state.files, state.traces).allTraces[0];
+  if (!trace) throw new Error('Missing source trace');
+  const command = { slice: 'traces', action: { type: 'TOGGLE_TRACE_OUTPUTS', payload: trace.id } } as const;
+  const folded = workspaceReducer(state, command);
+  expect(folded.panes).toBe(state.panes);
+  expect(folded.analysis).toBe(state.analysis);
+  expect(folded.traces.derivedTraces).toBe(state.traces.derivedTraces);
+  expect(folded.traces.vis).toBe(state.traces.vis);
+  const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(folded))));
+  if (!saved) throw new Error('saved workspace');
+  expect(saved.foldedTraceIds).toEqual([trace.id]);
+  expect(workspaceFromSnapshot(initialWorkspaceState(), saved, true)?.traces.foldedTraceIds).toEqual([trace.id]);
+  expect(snapshotFromWorkspace(workspaceReducer(folded, command))?.foldedTraceIds).toEqual([]);
+  expect(migrateWorkspaceV5({ ...base, foldedTraceIds: [trace.id, 42] })).toBeNull();
+  expect(migrateWorkspaceV5({ ...base, foldedTraceIds: [trace.id, trace.id] })).toBeNull();
+});
+
 it('validates per-preset layout size keys', () => {
   const base = migrateWorkspaceV5(fixture('workspace-v4-eight-pane-extension'));
   if (!base) throw new Error('fixture');

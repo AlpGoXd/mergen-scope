@@ -171,6 +171,9 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
 
 /** One reducer owns every workspace slice. Reconciliation runs inside the same transition. */
 export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
+  if (command.slice === 'traces' && (command.action.type === 'TOGGLE_TRACE_OUTPUTS' || command.action.type === 'SET_LIST_ORDER')) {
+    return { ...state, traces: traceReducer(state.traces, command.action), revision: state.revision + 1 };
+  }
   if (command.slice === 'layout') return finishChange(state, editLayout(state, command.action), command);
   if (command.slice === 'remove-pane') {
     if (state.revision !== command.expectedRevision) return state;
@@ -628,17 +631,16 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
   if (command.slice === 'analysis' && command.action.type === 'REMOVE_ANALYSIS') {
     const removedId = command.action.payload.id;
     const removed = state.analysis.analyses.find(item => item.id === removedId);
-    if (removed?.outputTraceId) next = {
-      ...next,
-      traces: {
-        ...next.traces,
-        derivedTraces: next.traces.derivedTraces.map(trace => {
-          if (trace.kind !== 'derived' || trace.id !== removed.outputTraceId) return trace;
-          const { analysisId: _analysisId, ...frozen } = trace;
-          return { ...frozen, parameters: { ...trace.parameters, analysisFrozen: true } };
-        }),
-      },
-    };
+    if (removed) {
+      const derivedTraces = next.traces.derivedTraces.map(trace => {
+        if (trace.kind !== 'derived' || (trace.analysisId !== removedId && trace.id !== removed.outputTraceId)) return trace;
+        const { analysisId: _analysisId, ...frozen } = trace;
+        return { ...frozen, parameters: { ...trace.parameters, analysisFrozen: true } };
+      });
+      if (derivedTraces.some((trace, index) => trace !== next.traces.derivedTraces[index])) {
+        next = { ...next, traces: { ...next.traces, derivedTraces } };
+      }
+    }
   }
   const analysisInputsChanged = next.analysis.analyses.length !== state.analysis.analyses.length || next.analysis.analyses.some(item => {
     const previous = state.analysis.analyses.find(old => old.id === item.id);

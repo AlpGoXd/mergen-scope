@@ -267,7 +267,7 @@ export function SplitButton({ label, onClick, items }: { label: string; onClick:
     <Menu label={`More ${label} options`} items={items} iconOnly />
   </div>;
 }
-export function Popover({ label, children }: { label: string; children: React.ReactNode }) {
+export function Popover({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false); const ref = useRef<HTMLButtonElement>(null); const root = useRef<HTMLDivElement>(null); const popup = useRef<HTMLDivElement>(null);
   useEffect(
     () => {
@@ -306,6 +306,7 @@ export function Popover({ label, children }: { label: string; children: React.Re
       type="button"
       ref={ref}
       className="ui-btn ui-btn--neutral"
+      title={title}
       aria-expanded={open}
       onClick={() => setOpen(!open)}
     >

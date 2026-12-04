@@ -42,6 +42,7 @@ export interface AnalysisCardProps {
   dragHandle?: ReactNode;
   kind: AnalysisKind;
   title: string;                 // "Bandwidth"
+  titleControl?: ReactNode;
   source?: string;               // "S21 · lna_board_rev3.s2p · Pane 1"
   /** Colour of the target trace: a swatch before the source text (R1). */
   sourceHue?: number;

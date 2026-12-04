@@ -84,6 +84,7 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
     if (
       (item.overlay !== undefined && typeof item.overlay !== 'boolean')
         || (item.ownedPaneId !== undefined && item.ownedPaneId !== null && typeof item.ownedPaneId !== 'string')
+        || (item.name !== undefined && (typeof item.name !== 'string' || !item.name.trim()))
         || (item.closedEyeGroups !== undefined && (
           item.toolId !== 'eye-diagram' || !Array.isArray(item.closedEyeGroups)
           || item.closedEyeGroups.length > EYE_RESULT_GROUPS.length
@@ -981,6 +982,8 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
   if (body.traceAssignments !== undefined && !object(body.traceAssignments)) return null;
   const traceListOrder = body.traceListOrder;
   if (traceListOrder !== undefined && (!strings(traceListOrder) || new Set(traceListOrder).size !== traceListOrder.length)) return null;
+  const foldedTraceIds = body.foldedTraceIds;
+  if (foldedTraceIds !== undefined && (!strings(foldedTraceIds) || new Set(foldedTraceIds).size !== foldedTraceIds.length)) return null;
   if (object(body.ui) && hueSlots(body.ui.traceHueSlots) === null) return null;
   if (body.version === 5) {
     const rawLayout = object(body.layout) ? body.layout : {};
@@ -1242,6 +1245,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       })),
       traceAssignments,
       ...(traceListOrder === undefined ? {} : { traceListOrder }),
+      ...(foldedTraceIds === undefined ? {} : { foldedTraceIds }),
       paneActiveTraceMap,
       refLines,
       analysisResults: {

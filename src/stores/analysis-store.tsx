@@ -31,6 +31,7 @@ export type AnalysisAction =
   | { type: 'SET_ANALYSIS_PARAMS'; payload: { id: string; params: Record<string, ParameterValue> } }
   | { type: 'SET_ANALYSIS_SOURCE'; payload: { id: string; source: AnalysisInstance['source'] } }
   | { type: 'SET_ANALYSIS_COLLAPSED'; payload: { id: string; collapsed: boolean } }
+  | { type: 'SET_EYE_CARD_NAME'; payload: { id: string; name: string } }
   | { type: 'SET_CLOSED_EYE_GROUPS'; payload: { id: string; groups: readonly EyeResultGroupId[] } }
   | { type: 'SET_ANALYSIS_OVERLAY'; payload: { id: string; overlay: boolean } }
   | { type: 'MOVE_ANALYSIS'; payload: { id: string; index: number } }
@@ -110,6 +111,15 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
           ? instance : { ...instance, closedEyeGroups: [...groups] };
       });
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
+    }
+    case 'SET_EYE_CARD_NAME': {
+      const name = action.payload.name.trim() || undefined;
+      const index = state.analyses.findIndex(item => item.id === action.payload.id && item.toolId === 'eye-diagram');
+      const instance = state.analyses[index];
+      if (!instance || instance.name === name) return state;
+      const analyses = [...state.analyses];
+      analyses[index] = { ...instance, name };
+      return { ...state, analyses };
     }
     case 'SET_ANALYSIS_OVERLAY': {
       const analyses = state.analyses.map(instance => instance.id === action.payload.id && (instance.overlay !== false) !== action.payload.overlay ? { ...instance, overlay: action.payload.overlay } : instance);

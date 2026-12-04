@@ -1,7 +1,7 @@
 // One analysis instance rendered with the Analysis kit (AC-3): generic over the registry tool.
 // The tool's params become the generated form, its outputs become key/value rows, a headline result,
 // crossings, or a created trace row. All formatting comes from domain/analysis/card-view.ts.
-import { useContext, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import './kit/analysis.css';
 import './peak-rows.css';
@@ -11,6 +11,7 @@ import type { ParamField } from './kit/types';
 import { EyeDiagramSettings } from './EyeDiagramSettings';
 import type { CardOption } from './EyeDiagramSettings';
 import { EyeDiagramResults } from './EyeDiagramResults';
+import { EyePaneChoice, useEyePanePlacement } from './EyePaneChoice';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
 import { CaretDownIcon, CheckIcon } from '../shared/Icons';
@@ -24,7 +25,7 @@ import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { useMarkerDispatch } from '../../stores/marker-store';
 import { PaneLimitContext } from '../../stores/pane-store';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
-import { autoOutputName } from '../../domain/analysis/instances';
+import { autoOutputName, eyeCardNames } from '../../domain/analysis/instances';
 import { describeStimulus } from '../../domain/analysis/trace-math-align';
 import { UNEVEN_SAMPLES } from '../../domain/analysis/fft';
 import { crossingsCsv, describeInstance, resultsText, traceMathAdvice } from '../../domain/analysis/card-view';
@@ -36,8 +37,6 @@ import { sourceVisiblePaneId } from '../../domain/analysis/tools/shared';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import { parseEngInput } from '../../domain/units';
 import { paneName } from '../../domain/line-view';
-import { paneTypeOfMode } from '../../domain/pane-type-registry';
-import { planEyePaneReplacement, planNewEyePane } from '../../domain/workspace/workspace-pane-removal';
 import { Select } from '../shared/Controls';
 import { Btn } from '../shared/Btn';
 import type { AnalysisInstance, EyeResultGroupId } from '../../types/analysis-instance';
@@ -100,12 +99,14 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const { derivedTraces } = useTraceState();
   const traceDispatch = useTraceDispatch();
   const [editingOutput, setEditingOutput] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
   const [select, setSelect] = useState<SelectState | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [ip3Note, setIp3Note] = useState<string | null>(null);
   const [invalidKey, setInvalidKey] = useState<string | null>(null);
   const [currentRow, setCurrentRow] = useState<string | null>(null);
   const [eyePaneChoice, setEyePaneChoice] = useState<string | null>(null);
+  const [eyePaneAnchor, setEyePaneAnchor] = useState<HTMLElement | null>(null);
   const paneLimits = useContext(PaneLimitContext);
   const paneLimit = paneLimits?.limit ?? 4;
 
@@ -113,6 +114,8 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const source = instance.source.traceId ? ctx.traceById.get(instance.source.traceId) : undefined;
   const { theme } = useUiState();
   const isEye = instance.toolId === 'eye-diagram';
+  const eyeNames = useMemo(() => eyeCardNames(analyses), [analyses]);
+  const eyePlacement = useEyePanePlacement(instance.id, isEye && !instance.ownedPaneId);
   const eyeHue = isEye && source ? oklchHue(ctx.resolveTraceColor(source, 'palette-a')) ?? 0 : 0;
   const second = instance.source.secondTraceId ? ctx.traceById.get(instance.source.secondTraceId) : undefined;
   const line = instance.source.lineId != null ? ctx.refLines.find(item => item.id === instance.source.lineId) : undefined;
@@ -131,25 +134,16 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   if (!tool) return null;
   const isLine = instance.toolId === 'line-crossings';
   const hasOverlay = !isEye && tool.outputs.some(item => item.type === 'overlay' || item.type === 'shapes');
-  const title = isLine ? `${line?.label ?? (line?.type === 'h' ? 'H' : 'V')} crossings` : instance.toolId === 'crossings' ? 'Threshold crossings' : tool.meta.title;
+  const title = isLine ? `${line?.label ?? (line?.type === 'h' ? 'H' : 'V')} crossings` : instance.toolId === 'crossings' ? 'Threshold crossings' : eyeNames.get(instance.id) ?? tool.meta.title;
   const lineValue = line ? formatCrossingValue(line.value, line.type === 'v' ? units.x : units.y, significantStep(line.value, 6)) : '';
   const firstPane = source ? ctx.tracePaneMap[source.name]?.[0] : undefined;
   const eyeSourcePaneId = isEye && source ? sourceVisiblePaneId(ctx.inputs, source) ?? firstPane : undefined;
   const eyeSourcePane = eyeSourcePaneId ? `Pane ${ctx.panes.findIndex(pane => pane.id === eyeSourcePaneId) + 1}` : undefined;
   const eyeResult = isEye ? eyeResultOf(result) : undefined;
   const eyeGroups = isEye ? describeEyeCard(eyeResult, source?.units.y ?? 'V', String(instance.params['levels'] ?? 'auto')) : [];
-  const newEyePlan = isEye && aggregate && !instance.ownedPaneId ? planNewEyePane(aggregate.state, paneLimits?.maxGrid ?? 4) : null;
-  const eyeChoices = aggregate && newEyePlan && !newEyePlan.ok
-    ? ctx.panes.filter(pane => pane.renderMode !== 'eye').map(pane => {
-      const plan = planEyePaneReplacement(aggregate.state, pane.id);
-      const destinations = plan.ok ? [...new Set(plan.plan?.moved.map(move => paneBadge(move.to)))] : [];
-      const count = Object.values(ctx.tracePaneMap).filter(ids => ids.includes(pane.id)).length;
-      const type = paneTypeOfMode(pane.renderMode);
-      return { id: pane.id, label: `${paneTitle(pane.id)} · ${type[0]?.toUpperCase()}${type.slice(1)} · ${count} ${count === 1 ? 'trace' : 'traces'}${destinations.length ? ` → ${destinations.join(', ')}` : ''}${plan.ok ? '' : ` · ${plan.reason}`}`, allowed: plan.ok };
-    }) : [];
+  const { newEyePlan, choices: eyeChoices, showEye } = eyePlacement;
   const replacementId = eyeChoices.find(choice => choice.allowed && choice.id === eyePaneChoice)?.id
     ?? eyeChoices.find(choice => choice.allowed)?.id;
-  const showEye = (paneId?: string) => analysisDispatch({ type: 'SHOW_EYE_PANE', payload: { id: instance.id, paneId } });
   const sourceText = isLine
     ? `${line?.label ?? ''} · ${lineValue}`
     : source
@@ -173,18 +167,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const setParams = (patch: AnalysisInstance['params']) => analysisDispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id: instance.id, params: { ...instance.params, ...patch } } });
   const setParam = (key: string, value: ParameterValue) => setParams({ [key]: value });
   const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
-  const pickEyePane = (anchor: HTMLElement) => {
-    if (newEyePlan?.ok) {
-      openSelect(anchor, 'Show in a pane', [{ value: 'new', label: 'New Eye pane' }], '', () => showEye());
-      return;
-    }
-    openSelect(anchor, 'Show in a pane', eyeChoices.map(item => ({
-      value: item.id, label: item.label, disabledReason: item.allowed ? undefined : 'This pane cannot be replaced.',
-    })), replacementId ?? '', paneId => {
-      setEyePaneChoice(paneId);
-      if (instance.collapsed) analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: false } });
-    });
-  };
+  const renameEye = (name: string) => analysisDispatch({ type: 'SET_EYE_CARD_NAME', payload: { id: instance.id, name } });
 
   const unitFor = (key: string): string | undefined => {
     if (key === 'level' || key === 'offset') return units.y ?? undefined;
@@ -417,6 +400,19 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         dragHandle={dragHandle}
         kind={tool.kind === 'math' ? 'math' : 'measure'}
         title={title}
+        titleControl={editingTitle ? <input className="an-card__title an-input" aria-label="Eye card name"
+          defaultValue={title} ref={element => { if (element) { element.focus(); element.select(); } }}
+          onClick={event => event.stopPropagation()}
+          onKeyDown={event => {
+            event.stopPropagation();
+            if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Escape') { event.preventDefault(); setEditingTitle(false); }
+          }}
+          onBlur={event => {
+            const name = event.currentTarget.value.trim();
+            setEditingTitle(false);
+            if (name !== title) renameEye(name);
+          }} /> : undefined}
         source={sourceText}
         {...(source ? { sourceHue: hueOf(source.name) } : {})}
         collapsed={instance.collapsed}
@@ -445,7 +441,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                 <span>Show in</span>
                 <Select aria-label="Show eye in a pane" value={replacementId ?? ''} onChange={event => setEyePaneChoice(event.target.value)}>
                   {!replacementId && <option value="">No compatible pane</option>}
-                  {eyeChoices.map(choice => <option key={choice.id} value={choice.id} disabled={!choice.allowed}>{choice.label}</option>)}
+                  {eyeChoices.map(choice => <option key={choice.id} value={choice.id} disabled={!choice.allowed}>{choice.label}{choice.reason ? ` · ${choice.reason}` : ''}</option>)}
                 </Select>
                 <Btn small disabled={!replacementId} onClick={() => { if (replacementId) showEye(replacementId); }}>Show eye</Btn>
               </div>
@@ -459,7 +455,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
               <span>Eye pane · {instance.params['uiShown'] ?? eyeDiagramTool.params.uiShown.defaultValue} UI</span>
             </> : <>
               <span>Not shown ·</span>
-              <Btn small aria-haspopup="menu" disabled={!newEyePlan || !source} onClick={event => pickEyePane(event.currentTarget)}>
+              <Btn small aria-haspopup="menu" aria-expanded={eyePaneAnchor !== null} disabled={!newEyePlan || !source} onClick={event => setEyePaneAnchor(event.currentTarget)}>
                 Show in a pane <CaretDownIcon />
               </Btn>
             </>}
@@ -571,6 +567,11 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         ) : null}
         </Results>
       </AnalysisCard>
+      {eyePaneAnchor && !instance.ownedPaneId && <EyePaneChoice anchor={eyePaneAnchor} placement={eyePlacement}
+        replacementId={replacementId} onClose={() => setEyePaneAnchor(null)} onChooseReplacement={paneId => {
+          setEyePaneChoice(paneId);
+          if (instance.collapsed) analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: false } });
+        }} />}
       {select ? (
         <PopoverAt label={select.title} at={select.anchor} onClose={() => setSelect(null)}>
           <KitMenu label={select.title} title={select.title} checklist style={{ width: 220 }}
@@ -603,9 +604,15 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             }] : []),
             ...(isEye && !instance.ownedPaneId ? [{
               label: 'Show eye', disabledReason: !newEyePlan || !source ? 'Pick a trace first.' : undefined,
-              onSelect: () => { setMenu(null); if (newEyePlan?.ok) showEye(); else pickEyePane(menu); },
+              onSelect: () => {
+                setMenu(null);
+                if (newEyePlan?.ok) showEye();
+                else setEyePaneAnchor(menu);
+              },
             }] : []),
             ...(isEye ? [{
+              label: 'Rename', onSelect: () => { setMenu(null); setEditingTitle(true); },
+            }, {
               label: 'Expand all groups', onSelect: () => {
                 setMenu(null);
                 setClosedEyeGroups([]);

@@ -51,7 +51,7 @@ test('a parent and its child reorder as one block and cannot be split', async ({
   expect(order[order.indexOf(parentId) + 1]).toBe(childId);
 });
 
-test('sibling traces can swap under their parent but cannot leave the group', async ({ page }) => {
+test('frozen sibling traces can swap under their parent but cannot leave the group', async ({ page }) => {
   await page.goto('/app.html');
   const input = page.getByTestId('app-open-input');
   await input.setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
@@ -65,6 +65,7 @@ test('sibling traces can swap under their parent but cannot leave the group', as
     await card.locator('.an-select').first().click();
     await page.getByRole('menu', { name: 'Trace', exact: true }).getByRole('menuitemcheckbox').first().click();
     await card.getByRole('button', { name: 'Create trace' }).click();
+    await card.getByRole('button', { name: `Remove ${title}`, exact: true }).click();
   }
   const parent = rows.first();
   const child = rows.nth(1);

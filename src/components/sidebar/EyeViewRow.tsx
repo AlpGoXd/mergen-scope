@@ -1,0 +1,56 @@
+import { useState } from 'react';
+import type { AnalysisInstance } from '../../types/analysis-instance';
+import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
+import { usePaneDispatch } from '../../stores/pane-store';
+import { useUiDispatch } from '../../stores/ui-store';
+import { EyePaneChoice, useEyePanePlacement } from '../analysis/EyePaneChoice';
+import { TraceNameCell } from '../left-panel/Rows';
+import { PaneTypeIcon } from '../panes/pane-type-icons';
+
+export function EyeViewRow({ card, name, paneNumber, active, sourceName }: {
+  card: AnalysisInstance;
+  name: string;
+  paneNumber?: number;
+  active: boolean;
+  sourceName?: string;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const paneDispatch = usePaneDispatch();
+  const uiDispatch = useUiDispatch();
+  const placement = useEyePanePlacement(card.id, paneNumber === undefined);
+  const paneId = paneNumber === undefined ? null : card.ownedPaneId;
+  const ui = card.params['uiShown'] ?? eyeDiagramTool.params.uiShown.defaultValue;
+  const clock = card.params['clock'] === 'constant' ? 'Constant' : 'PLL';
+  const source = sourceName ? ` · from ƒ ${sourceName}` : '';
+  const subtitle = (paneId
+    ? `Eye pane · ${ui} UI · ${clock}`
+    : placement.newEyePlan?.ok === false ? 'Not shown · all panes in use' : 'Not shown · closed') + source;
+  const badgeTitle = `Pane ${paneNumber} is the Eye pane of this card. Close it from the card.`;
+  const activate = () => { if (paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); };
+  const goToCard = () => {
+    uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
+    uiDispatch({ type: 'SET', payload: { key: 'focusAnalysisId', value: card.id } });
+  };
+  return <div className="lp-trace-view-row" data-testid={`view-output-${card.id}`}
+    tabIndex={paneId ? 0 : undefined}
+    onClick={activate} onKeyDown={event => {
+      if (paneId && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        activate();
+      }
+    }}>
+    <div className={`lp-trace lp-trace--view${paneId ? ' is-targetable' : ''}${active ? ' is-active' : ''}`}>
+      <div className="lp-trace-grid">
+        <TraceNameCell name={name} child span icon={<PaneTypeIcon name="eye" size={14} />} subtitle={subtitle} />
+        <span />
+        {paneId ? <span className="lp-pane lp-pane--eye" role="img" aria-label={badgeTitle} title={badgeTitle}>P{paneNumber}</span>
+          : <button className="lp-pane lp-pane--none" type="button" aria-label="Show in a pane" aria-haspopup="menu"
+            aria-expanded={anchor !== null} disabled={!placement.newEyePlan}
+            onClick={event => { event.stopPropagation(); setAnchor(event.currentTarget); }}>—</button>}
+        <button type="button" className="lp-icon-btn" aria-label={`Go to the ${name} card`} title="Go to the card"
+          onClick={event => { event.stopPropagation(); goToCard(); }}>↗</button>
+      </div>
+      {anchor && !paneId && <EyePaneChoice anchor={anchor} placement={placement} onClose={() => setAnchor(null)} />}
+    </div>
+  </div>;
+}

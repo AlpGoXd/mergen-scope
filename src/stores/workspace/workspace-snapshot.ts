@@ -26,6 +26,7 @@ export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV
     displayTraces: files.files.flatMap(file => file.displayTraces ?? []),
     derivedTraces: traces.derivedTraces,
     traceListOrder: traces.listOrder,
+    foldedTraceIds: traces.foldedTraceIds,
     vis: traces.vis,
     panes: panes.panes,
     paneMode: panes.panes.length,
@@ -78,6 +79,7 @@ export function workspaceFromSnapshot(
     derivedTraces: [...snapshot.derivedTraces],
     vis: { ...snapshot.vis },
     ...(snapshot.traceListOrder ? { listOrder: snapshot.traceListOrder } : {}),
+    ...(snapshot.foldedTraceIds ? { foldedTraceIds: snapshot.foldedTraceIds } : {}),
   };
   const view = traceView(fileState, traceState);
   const entries: PlacementTrace[] = view.allKnownTraces.map(trace => ({

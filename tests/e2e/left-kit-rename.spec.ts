@@ -51,10 +51,11 @@ test('derived trace rename is undoable and keeps its identity', async ({ page })
   if (!(await row.getByTestId('trace-name-input').isVisible())) await row.locator('.lp-name').click();
   await row.getByTestId('trace-name-input').fill('Custom derived');
   await row.getByTestId('trace-name-input').press('Enter');
-  await expect(row.locator('.lp-name')).toHaveText('Custom derived');
+  const trace = row.locator('.lp-trace');
+  await expect(trace).toHaveAttribute('title', 'Custom derived');
   await expect(row).toHaveAttribute('data-testid', id!);
   await page.keyboard.press('Control+z');
-  await expect(row.locator('.lp-name')).not.toHaveText('Custom derived');
+  await expect(trace).not.toHaveAttribute('title', 'Custom derived');
   await page.keyboard.press('Control+Shift+z');
-  await expect(row.locator('.lp-name')).toHaveText('Custom derived');
+  await expect(trace).toHaveAttribute('title', 'Custom derived');
 });

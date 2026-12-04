@@ -37,6 +37,21 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
 }
 
 describe('Eye diagram card', () => {
+  it('renames the card in place and restores its default name when cleared', () => {
+    mountEyeCard(256);
+    const rename = (current: string, next: string) => {
+      fireEvent.click(screen.getByRole('button', { name: `${current} actions`, exact: true }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename', exact: true }));
+      const input = screen.getByRole('textbox', { name: 'Eye card name' });
+      fireEvent.change(input, { target: { value: next } });
+      fireEvent.blur(input);
+    };
+    rename('Eye diagram', 'Reference capture');
+    expect(screen.getByRole('article', { name: 'Reference capture' })).toBeVisible();
+    rename('Reference capture', '');
+    expect(screen.getByRole('article', { name: 'Eye diagram' })).toBeVisible();
+  });
+
   it('prefills the found trace-time timing in one undo step and enables editing in Manual', () => {
     const { workspace, timing } = mountEyeCard(256);
     if (!timing) throw new Error('Fixture timing was unavailable');

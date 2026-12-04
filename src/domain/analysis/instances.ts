@@ -139,6 +139,19 @@ export function shortTraceLabel(trace: Trace): string {
   return short.replace(/\s*\([^()]*\)\s*$/, '').trim() || label;
 }
 
+export function eyeCardNames(analyses: readonly AnalysisInstance[]): Map<string, string> {
+  const names = new Map<string, string>();
+  const counts = new Map<string | null, number>();
+  for (const card of analyses) {
+    if (card.toolId !== 'eye-diagram') continue;
+    const sourceId = card.source.traceId;
+    const count = (counts.get(sourceId) ?? 0) + 1;
+    counts.set(sourceId, count);
+    names.set(card.id, card.name ?? (count === 1 ? 'Eye diagram' : `Eye diagram ${count}`));
+  }
+  return names;
+}
+
 export function autoOutputName(instance: AnalysisInstance, traces: readonly Trace[]): string {
   const source = traces.find(trace => trace.id === instance.source.traceId);
   const a = source?.dn || source?.name || 'Trace';
