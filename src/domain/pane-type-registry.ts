@@ -44,9 +44,9 @@ export function createPaneTypeRegistry(
       appliesTo: polarCapability,
     },
     eye: {
-      id: 'eye', source: 'analysis', title: 'Eye', description: 'Eye: planned, added when a data kind needs it',
-      status: 'later', laterReason: 'Planned, not built yet', iconKey: 'eye', settings: [], renderMode: null,
-      appliesTo: () => ({ allowed: false, reason: 'Planned, not built yet' }),
+      id: 'eye', source: 'analysis', title: 'Eye', description: 'An eye diagram owned by an analysis card.',
+      status: 'available', iconKey: 'eye', settings: [], renderMode: 'eye',
+      appliesTo: () => ({ allowed: false, reason: "Traces can't be dropped on an Eye pane." }),
     },
     spectrogram: {
       id: 'spectrogram', title: 'Spectrogram', description: 'Spectrogram: planned, added when a data kind needs it',
@@ -60,6 +60,7 @@ export function paneTypeOfMode(mode: PaneRenderMode): PaneTypeId {
   if (mode === 'cartesian') return 'chart';
   if (mode === 'table') return 'table';
   if (mode === 'polar') return 'polar';
+  if (mode === 'eye') return 'eye';
   return 'smith';
 }
 

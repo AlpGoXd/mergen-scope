@@ -54,10 +54,9 @@ describe('declarative fail-closed envelope gating', () => {
     });
   });
 
-  it('allows only ripple and peak-table on envelope traces and denies all other 18 tools', () => {
+  it('allows only ripple and peak-table on envelope traces and denies all other tools', () => {
     const allowedIds = new Set(['ripple', 'peak-table']);
-    expect(ANALYSIS_TOOLS).toHaveLength(20);
-    expect(ANALYSIS_TOOL_IDS).toHaveLength(20);
+    expect(ANALYSIS_TOOLS.filter(tool => tool.acceptsEnvelope).map(tool => tool.meta.id).sort()).toEqual([...allowedIds].sort());
 
     for (const envelope of [makeEnvelopeTimeTrace(), makeEnvelopeSpectrumTrace()]) {
       for (const id of ANALYSIS_TOOL_IDS) {

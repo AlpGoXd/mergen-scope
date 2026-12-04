@@ -16,14 +16,18 @@ export const PaneTypeChip = forwardRef<HTMLButtonElement, {
   label: string;
   open: boolean;
   fit?: ChartTypeChipFit;
+  locked?: boolean;
   onClick: () => void;
-}>(function PaneTypeChip({ icon, label, open, fit = 'full', onClick }, ref) {
+}>(function PaneTypeChip({ icon, label, open, fit = 'full', locked = false, onClick }, ref) {
   return (
     <button ref={ref} type="button" className="ptc" data-compact={fit === 'icon' || undefined}
-      aria-label={`Chart type: ${label}. Change chart type`} aria-haspopup="dialog" aria-expanded={open} onClick={onClick}>
-      {fit === 'full' && <span className="ptc-prefix">Chart type</span>}
+      aria-label={locked ? `${label}. Locked chart type` : `Chart type: ${label}. Change chart type`} aria-haspopup="dialog" aria-expanded={open} onClick={onClick}>
+      {fit === 'full' && !locked && <span className="ptc-prefix">Chart type</span>}
       <PaneTypeIcon name={icon} size={14} />
       {fit !== 'icon' && <span className="ptc-label">{label}</span>}
+      {locked && <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor">
+        <rect x="2.5" y="5" width="7" height="5" rx="1" /><path d="M4 5V3.5a2 2 0 0 1 4 0V5" />
+      </svg>}
     </button>
   );
 });

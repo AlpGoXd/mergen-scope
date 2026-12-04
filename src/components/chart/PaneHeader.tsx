@@ -48,7 +48,7 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
   /** The Chart type control, drawn at the fit the header can afford. */
   readonly chip: (fit: ChartTypeChipFit) => ReactNode;
   /** "1 trace", or null when the pane has none. */
-  readonly count: string | null;
+  readonly count: ReactNode;
   /** "X 200 k/div · Y 50/div", or null. */
   readonly scale: string | null;
   /** Click handler for the scale readout (opens the X/Y axis range popover). */
@@ -71,7 +71,7 @@ export function PaneHeader({ name, target, chip, count, scale, onScaleClick = nu
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [fit, setFit] = useState<{ key: string; level: number }>({ key: '', level: 0 });
-  const key = `${width}|${name}|${count ?? ''}|${scale ?? ''}|${samples ? 1 : 0}|${link ? 1 : 0}`;
+  const key = `${width}|${name}|${typeof count === 'string' ? count : Boolean(count)}|${scale ?? ''}|${samples ? 1 : 0}|${link ? 1 : 0}`;
   const level = fit.key === key ? fit.level : 0;
 
   useLayoutEffect(() => {

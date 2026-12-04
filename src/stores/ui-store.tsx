@@ -8,6 +8,7 @@ export interface UiState extends WorkspaceUiState {
   huePalette: 'standard' | 'colour-blind';
   vis: Record<string, boolean>;
   selectedTraceName: string | null;
+  focusAnalysisId: string | null;
   paneAssignmentWarning: {
     message: string;
     source?: 'drop';
@@ -71,6 +72,7 @@ export const defaultUiState: UiState = {
   traceInterpolations: {},
   vis: {},
   selectedTraceName: null,
+  focusAnalysisId: null,
   paneAssignmentWarning: null,
   activeWizard: null,
 };

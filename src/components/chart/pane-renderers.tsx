@@ -3,10 +3,11 @@ import type { ComponentType } from 'react';
 import { SmithPaneContainer } from '../smith/SmithPaneContainer';
 import { TablePaneContainer } from '../panes/TablePaneContainer';
 import { PolarPane } from '../panes/PolarPane';
+import { EyePane } from '../panes/EyePane';
 
 // ChartPane owns the existing chart body; Smith and Table render through here.
 const renderers: Readonly<Record<PaneTypeId, ComponentType<{ paneId: string; fitRequest?: number }> | null>> = {
-  chart: null, table: TablePaneContainer, smith: SmithPaneContainer, polar: PolarPane, eye: null, spectrogram: null,
+  chart: null, table: TablePaneContainer, smith: SmithPaneContainer, polar: PolarPane, eye: EyePane, spectrogram: null,
 };
 
 export function rendererFor(typeId: PaneTypeId): ComponentType<{ paneId: string; fitRequest?: number }> | null {

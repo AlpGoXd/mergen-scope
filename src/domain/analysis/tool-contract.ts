@@ -15,6 +15,7 @@ function defaultFor(field: ParameterField): ParameterValue {
 function isParameterValueValid(field: ParameterField, value: unknown): value is ParameterValue {
   if (field.kind === 'number') {
     return typeof value === 'number' && Number.isFinite(value)
+      && (!field.integer || Number.isInteger(value))
       && (field.min === undefined || value >= field.min)
       && (field.max === undefined || value <= field.max);
   }

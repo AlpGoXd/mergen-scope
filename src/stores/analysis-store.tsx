@@ -27,6 +27,7 @@ export type AnalysisAction =
   | { type: 'SET_HIGHLIGHTED_PEAK'; payload: AnalysisState['highlightedPeak'] }
   | { type: 'ADD_ANALYSIS'; payload: { toolId: string; source: AnalysisInstance['source']; params?: Record<string, ParameterValue> } }
   | { type: 'REMOVE_ANALYSIS'; payload: { id: string } }
+  | { type: 'SHOW_EYE_PANE'; payload: { id: string; paneId?: string } }
   | { type: 'SET_ANALYSIS_PARAMS'; payload: { id: string; params: Record<string, ParameterValue> } }
   | { type: 'SET_ANALYSIS_SOURCE'; payload: { id: string; source: AnalysisInstance['source'] } }
   | { type: 'SET_ANALYSIS_COLLAPSED'; payload: { id: string; collapsed: boolean } }
@@ -107,6 +108,7 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       const analyses = moveInstance(state.analyses, action.payload.id, action.payload.index);
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
+    case 'SHOW_EYE_PANE':
     case 'CREATE_ANALYSIS_OUTPUT':
     case 'FREEZE_ANALYSIS_COPY': return state; // Aggregate workspace owns trace and pane changes.
     case 'TOGGLE_PANEL': {

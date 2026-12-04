@@ -119,6 +119,8 @@
   flex: none; height: 15px; display: inline-flex; align-items: center; padding: 0 4px; border-radius: 3px;
   background: var(--pane-fill); color: var(--pane-ink); font-family: var(--font-mono); font-size: var(--font-caption);
 }
+.lp-pane-badges, .lp-pane--eye { display: inline-flex; align-items: center; gap: 3px; }
+.lp-pane--eye { background: var(--analysis-tint); color: var(--analysis-ink); border: 1px solid var(--analysis-line); }
 .lp-pane--none { background: transparent; border: 1px dashed var(--warn-line); color: var(--warn-ink); }
 .lp-panes { display: inline-flex; gap: 2px; flex: none; padding: 0; border: 0; background: none; cursor: pointer; }
 .lp-chip {

@@ -3,6 +3,7 @@ import type { Marker } from './marker';
 import type { RefLine } from './ref-line';
 import type { TouchstoneContext } from './analysis';
 import type { PaneRenderMode } from './pane';
+import type { EyeResult } from '../domain/analysis/eye/types';
 
 /** A capability check either succeeds or explains why the operation is unavailable. */
 export type Capability =
@@ -41,6 +42,7 @@ export interface AnalysisToolMetadata {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  readonly aliases?: readonly string[];
 }
 
 export type ParameterValue = number | string | boolean;
@@ -52,6 +54,7 @@ export type ParameterField = (
       readonly defaultValue: number;
       readonly min?: number;
       readonly max?: number;
+      readonly integer?: boolean;
     }
   | {
       readonly kind: 'text';
@@ -120,6 +123,7 @@ export type OverlayShape =
 
 export type AnalysisOutput =
   | { readonly type: 'numbers'; readonly values: Readonly<Record<string, number>> }
+  | { readonly type: 'eye'; readonly result: EyeResult }
   | {
       readonly type: 'table';
       readonly columns: readonly { readonly id: string; readonly title: string }[];
@@ -131,6 +135,7 @@ export type AnalysisOutput =
 
 export type AnalysisOutputDeclaration =
   | { readonly type: 'numbers'; readonly units?: Readonly<Record<string, string>> }
+  | { readonly type: 'eye' }
   | { readonly type: 'table' }
   | { readonly type: 'overlay' }
   | { readonly type: 'shapes' }

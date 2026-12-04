@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AxisScale, ChartAxesSettings, PaneSettings, TableSettings } from '../../types/pane';
-import { DEFAULT_POLAR_SETTINGS } from '../../types/pane';
+import { DEFAULT_EYE_SETTINGS, DEFAULT_POLAR_SETTINGS } from '../../types/pane';
 import type { PolarSettings } from '../../types/pane';
 import type { PolarRadius } from '../../domain/polar';
 import type { TableVisibleRange } from '../../domain/table-view';
@@ -141,7 +141,7 @@ export interface PaneActions {
  * then a row of actions: Copy image · Download image · Download SVG · Copy as LaTeX · Export data (CSV)… · Export… · Close pane. Changes apply at once; there is no OK.
  */
 export function PaneSettingsPopover({
-  paneId, settings, sections, paneName, current, tiles, pending, anchor, onAnchorChange, onChoose, onConfirm, onCancel, contentRef, axes, onFit, actions, table = null, resolvedPolarRadius = 'linear', samplesDisabledReason,
+  paneId, settings, sections, paneName, current, tiles, pending, anchor, onAnchorChange, onChoose, onConfirm, onCancel, contentRef, axes, onFit, actions, table = null, resolvedPolarRadius = 'linear', samplesDisabledReason, eyeShading,
 }: {
   paneId: string;
   settings: PaneSettings;
@@ -164,12 +164,14 @@ export function PaneSettingsPopover({
   table?: PaneTableOptions | null;
   resolvedPolarRadius?: PolarRadius;
   samplesDisabledReason?: string;
+  eyeShading?: { value: 'trace-hue' | 'grey'; onChange: (value: 'trace-hue' | 'grey') => void };
 }) {
   const paneDispatch = usePaneDispatch();
   const patch = (p: Partial<PaneSettings>) => paneDispatch({ type: 'SET_PANE_SETTINGS', payload: { paneId, patch: p } });
   const [symbols, setSymbols] = useTraceSymbolSetting();
   const smith = current === 'smith';
   const polar = current === 'polar';
+  const eye = settings.eye ?? DEFAULT_EYE_SETTINGS;
   const polarSettings = settings.polar ?? DEFAULT_POLAR_SETTINGS;
   const setPolar = (next: Partial<PolarSettings>) => patch({ polar: { ...polarSettings, ...next } });
   const manual = polarSettings.manual ?? { linearMax: 1, dbTop: 0, dbRange: 40 };
@@ -186,11 +188,41 @@ export function PaneSettingsPopover({
       {anchor && <PopoverAt label={`${paneName} settings`} at={anchor} onClose={close} keepAnchorVisible>
         <div ref={contentRef} className="pset" onClick={e => e.stopPropagation()}>
           {pending ? <PaneTypeMenu paneName={paneName} current={current} tiles={tiles} pending={pending} onChoose={onChoose} onConfirm={onConfirm} onCancel={onCancel} /> : <>
-            <div className="pset-title t-title">{paneName} settings</div>
+            <div className="pset-title t-title">{paneName}{current === 'eye' ? ' · Eye' : ' settings'}</div>
 
-            <Section title="Chart type">
-              {current === 'eye' ? <span className="t-label">This pane belongs to the Eye diagram card on CH1.</span> : <ChartTypeTiles paneName={paneName} current={current} tiles={tiles} onChoose={onChoose} />}
-            </Section>
+            {current !== 'eye' && <Section title="Chart type">
+              <ChartTypeTiles paneName={paneName} current={current} tiles={tiles} onChoose={onChoose} />
+            </Section>}
+
+            {current === 'eye' && <>
+              <Section title="Display">
+                {eyeShading && <>
+                  <Row label="Shading">
+                    {([['trace-hue', 'Trace hue'], ['grey', 'Grey']] as const).map(([value, label]) =>
+                      <Btn key={value} small variant="slate" active={eyeShading.value === value} aria-pressed={eyeShading.value === value}
+                        onClick={() => eyeShading.onChange(value)}>{label}</Btn>)}
+                  </Row>
+                  <div className="pset-note t-caption">Same as the Eye diagram card.</div>
+                </>}
+                <Row label="Density">
+                  {([['log', 'Log'], ['linear', 'Linear']] as const).map(([density, label]) =>
+                    <Btn key={density} small variant="slate" active={eye.density === density} aria-pressed={eye.density === density}
+                      onClick={() => patch({ eye: { ...eye, density } })}>{label}</Btn>)}
+                </Row>
+                <Row label="X axis">
+                  {([['ui', 'UI'], ['time', 'Time']] as const).map(([xAxis, label]) =>
+                    <Btn key={xAxis} small variant="slate" active={eye.xAxis === xAxis} aria-pressed={eye.xAxis === xAxis}
+                      onClick={() => patch({ eye: { ...eye, xAxis } })}>{label}</Btn>)}
+                </Row>
+              </Section>
+              <Section title="Overlay">
+                <Row label="Show">
+                  {([['opening', 'Opening'], ['crossings', 'Crossings'], ['legend', 'Legend']] as const).map(([key, label]) =>
+                    <Chip key={key} label={label} on={eye.overlays[key]}
+                      onToggle={() => patch({ eye: { ...eye, overlays: { ...eye.overlays, [key]: !eye.overlays[key] } } })} />)}
+                </Row>
+              </Section>
+            </>}
 
             {table && <Section title="Table">
               <Row label="Range">
@@ -336,12 +368,12 @@ export function PaneSettingsPopover({
                 ['Copy as LaTeX', 'Copy a pgfplots figure of this pane', actions.onCopyLatex],
                 ['Export data (CSV)…', 'Choose panes and export their traces as CSV', actions.onExportData],
                 ['Export…', 'Export… (Ctrl+Shift+E)', actions.onExportOptions],
-              ] as const).map(([label, title, run]) => run
+              ] as const).filter(() => current !== 'eye').map(([label, title, run]) => run
                 ? <Btn key={label} small title={title} onClick={() => { close(); run(); }}>{label}</Btn>
                 : <Tooltip key={label} text={label === 'Copy as LaTeX' && polar ? 'Not available for Polar panes yet' : label === 'Copy as LaTeX' && actions.onCopyImage ? 'Table panes export as an image or CSV' : 'This pane has nothing to export'}><Btn small disabled>{label}</Btn></Tooltip>)}
               <span className="pset-actions__gap" />
               {actions.onClose
-                ? <Btn small className="pset-close" onClick={() => { close(); actions.onClose?.(); }}>Close pane</Btn>
+                ? <Btn small className="pset-close" onClick={() => { close(); actions.onClose?.(); }}>{current === 'eye' ? 'Close eye' : 'Close pane'}</Btn>
                 : <Tooltip text="The last pane stays open"><Btn small className="pset-close" disabled>Close pane</Btn></Tooltip>}
             </div>
           </>}

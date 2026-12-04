@@ -91,8 +91,8 @@ export interface AnalysisCacheStore {
   dispose: () => void;
 }
 
-function stableParamsKey(params: Readonly<Record<string, ParameterValue>>): string {
-  const keys = Object.keys(params).sort();
+function stableParamsKey(params: Readonly<Record<string, ParameterValue>>, displayOnlyKey?: string): string {
+  const keys = Object.keys(params).filter(key => key !== displayOnlyKey).sort();
   return JSON.stringify(
     keys.map(key => {
       const value = params[key];
@@ -153,7 +153,7 @@ export function resolveAnalysisComputePlan(
     collapsed: false,
     outputTraceId: traceMathOutputId,
   };
-  const paramsKey = stableParamsKey(instance.params);
+  const paramsKey = stableParamsKey(instance.params, instance.toolId === 'eye-diagram' ? 'shading' : undefined);
 
   if (instance.toolId === 'line-crossings') {
     const lineId = instance.source.lineId ?? null;
@@ -260,7 +260,8 @@ export function resolveAnalysisComputePlan(
     };
   }
 
-  if ((instance.toolId === 'waveform' || instance.toolId === 'fft') && instance.params['range'] !== 'all') {
+  if (((instance.toolId === 'waveform' || instance.toolId === 'fft') && instance.params['range'] !== 'all')
+    || (instance.toolId === 'eye-diagram' && instance.params['range'] === 'visible')) {
     const isRangeDependent = Boolean(primary);
     let sourcePaneId: string | undefined;
     let sourceRange: { readonly left: number; readonly right: number } | undefined;
@@ -370,7 +371,7 @@ export function createAnalysisCacheStore(): AnalysisCacheStore {
       if (
         !existing ||
         !sameNonRangeDeps(existing.nonRangeDeps, plan.nonRangeDeps) ||
-        (plan.isRangeDependent && (existing.settledRange === null || plan.range === null))
+        (plan.isRangeDependent && ((existing.settledRange === null) !== (plan.range === null)))
       ) {
         if (existing) clearEntryTimer(existing);
         const result = computeInstance(plan.computeTarget, plan.scopedInputs);

@@ -118,6 +118,7 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
     const pane = state.panes.find(item => item.id === paneId);
     if (!pane) return 'The pane no longer exists';
     const type = paneTypeOfMode(pane.renderMode);
+    if (type === 'eye') return 'Eye pane export is unavailable.';
     if (format === 'latex' && type === 'polar') return 'Not available for Polar panes yet';
     if (format === 'latex' && type === 'table') return 'Choose CSV or an image for a Table pane';
     const shown = state.allTraces.some(trace => (state.tracePaneMap[trace.name] ?? []).includes(paneId) && state.vis[trace.name] !== false);

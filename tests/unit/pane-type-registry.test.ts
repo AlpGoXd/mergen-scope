@@ -9,6 +9,9 @@ describe('pane type registry', () => {
   it('lists available and planned types in order', () => {
     expect(Object.keys(registry)).toEqual(['chart', 'table', 'smith', 'polar', 'eye', 'spectrogram']);
     expect(registry.eye.source).toBe('analysis');
+    expect(registry.eye.status).toBe('available');
+    expect(registry.eye.renderMode).toBe('eye');
+    expect(paneTypeOfMode('eye')).toBe('eye');
     expect(Object.values(registry).filter(type => type.source !== 'analysis').map(type => type.id)).toEqual(['chart', 'table', 'smith', 'polar', 'spectrogram']);
     expect(registry.table.status).toBe('available');
     expect(registry.smith.status).toBe('available');

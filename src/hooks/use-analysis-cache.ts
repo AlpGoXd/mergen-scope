@@ -10,6 +10,11 @@ import type { InstanceResult } from '../domain/analysis/instances';
 import type { AnalysisInstance } from '../types/analysis-instance';
 import type { AnalysisInputs } from '../types/registry-contract';
 import type { Trace } from '../types/trace';
+import type { EyeResult } from '../domain/analysis/eye/types';
+
+export function eyeResultOf(result: InstanceResult): EyeResult | undefined {
+  return result.outputs?.find(output => output.type === 'eye')?.result;
+}
 
 export interface AnalysisQueryResult {
   readonly result: InstanceResult;

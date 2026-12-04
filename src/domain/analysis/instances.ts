@@ -19,7 +19,10 @@ export function createInstance(id: string, toolId: string, source: AnalysisInsta
   if (!tool) return null;
   const validated = validateParameters(tool.params as ParameterSchema, params);
   if (!validated.valid) return null;
-  return { id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null };
+  return {
+    id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null,
+    ...(toolId === 'eye-diagram' ? { ownedPaneId: null } : {}),
+  };
 }
 
 export function updateParams(instance: AnalysisInstance, params: Record<string, ParameterValue>): AnalysisInstance {

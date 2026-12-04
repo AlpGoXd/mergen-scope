@@ -21,6 +21,7 @@ export type LinkCheck = { readonly ok: true } | { readonly ok: false; readonly r
 /** A pane's X unit: the one known unit all its traces share (charts, Smith and tables alike). */
 export function paneXUnits(panes: readonly LinkPane[], traces: readonly Trace[], memberships: Readonly<Record<string, readonly string[]>>): Record<string, string | null> {
   return Object.fromEntries(panes.map(pane => {
+    if (pane.renderMode === 'eye') return [pane.id, null];
     let unit: string | null = null;
     for (const trace of traces) {
       if (!(memberships[trace.name] ?? []).includes(pane.id)) continue;
@@ -54,6 +55,7 @@ export function canLinkX(panes: readonly LinkPane[], units: PaneXUnits, paneId: 
   const pane = panes.find(item => item.id === paneId);
   const other = panes.find(item => item.id === otherId);
   if (!pane || !other || pane.id === other.id) return { ok: false, reason: 'Pick another pane' };
+  if (pane.renderMode === 'eye' || other.renderMode === 'eye') return { ok: false, reason: 'Eye panes use their own X axis.' };
   const name = paneName(panes, other.id);
   const unit = units[pane.id] ?? null;
   const otherUnit = units[other.id] ?? null;
@@ -98,7 +100,8 @@ function withGroup<T extends LinkPane>(panes: readonly T[], ids: ReadonlySet<str
  * Returns the same array when nothing changes.
  */
 export function normalizeXLinks<T extends LinkPane>(panes: readonly T[], units?: PaneXUnits): readonly T[] {
-  let next: readonly T[] = panes;
+  const eyes = new Set(panes.filter(pane => pane.renderMode === 'eye' && pane.xLinkGroup).map(pane => pane.id));
+  let next: readonly T[] = eyes.size ? withGroup(panes, eyes, null) : panes;
   if (units) {
     // A group's unit is the one most of its members show (ties: the first in pane order), so the pane that changed
     // leaves, not the ones that did not.
@@ -164,6 +167,7 @@ export function setXLinkGroup<T extends LinkPane>(
   if (first === undefined || ids.size < (existingGroup === undefined ? 2 : 1)) return { ok: false, reason: 'Pick another pane' };
   const present = new Set(panes.map(pane => pane.id));
   if ([...ids].some(id => !present.has(id))) return { ok: false, reason: 'A selected pane is missing' };
+  if (panes.some(pane => ids.has(pane.id) && pane.renderMode === 'eye')) return { ok: false, reason: 'Eye panes use their own X axis.' };
   const unit = units[first];
   if (!unit) return { ok: false, reason: `${paneName(panes, first)} has no X unit yet` };
   for (const id of ids) {

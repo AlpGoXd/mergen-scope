@@ -16,6 +16,8 @@ import type { Trace } from "../types/trace.ts";
 const MIN_PANES = 1;
 const MAX_PANES = 4;
 
+export const eyePaneLimit = (experimental: boolean): number => experimental ? MAX_PANES * 2 : MAX_PANES;
+
 // ---------------------------------------------------------------------------
 // Pane count clamping
 // ---------------------------------------------------------------------------
@@ -41,7 +43,7 @@ export function normalizePaneRenderMode(
   let mode = String(renderMode ?? "cartesian").trim().toLowerCase()
     .replace(/\s+/g, "-").replace(/_/g, "-");
   if (mode === "smithinverted") mode = "smith-inverted";
-  if (mode !== "smith" && mode !== "smith-inverted" && mode !== "cartesian" && mode !== "table" && mode !== "polar") mode = "cartesian";
+  if (mode !== "smith" && mode !== "smith-inverted" && mode !== "cartesian" && mode !== "table" && mode !== "polar" && mode !== "eye") mode = "cartesian";
   return mode as PaneRenderMode;
 }
 
@@ -281,6 +283,6 @@ export function createPane(source: Pane, issued: ReadonlySet<string>): Pane {
   while (issued.has(`pane-${index}`)) index++;
   return {
     ...source, id: `pane-${index}`, title: '', customTitle: undefined, renderMode: 'cartesian', typed: false, xLinkGroup: null,
-    settings: { ...source.settings, table: undefined, smith: { ...source.settings.smith, range: null } },
+    settings: { ...source.settings, eye: undefined, table: undefined, smith: { ...source.settings.smith, range: null } },
   };
 }

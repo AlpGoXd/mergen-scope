@@ -40,7 +40,7 @@ export function usePaneDrag(
     const nextHint = dropHint({ ...getInput(), drag: drag.kind === 'trace' ? { ...drag, add: event.altKey } : drag });
     event.preventDefault();
     event.stopPropagation();
-    event.dataTransfer.dropEffect = drag.kind === 'trace' && nextHint.kind !== 'move' ? 'none'
+    event.dataTransfer.dropEffect = nextHint.kind === 'refused' || (drag.kind === 'trace' && nextHint.kind !== 'move') ? 'none'
       : drag.kind === 'file' || (drag.kind === 'trace' && event.altKey) ? 'copy' : 'move';
     if (timer.current) clearTimeout(timer.current); transient.current = false; setHint(nextHint); return true;
   };

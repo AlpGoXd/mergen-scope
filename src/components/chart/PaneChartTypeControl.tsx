@@ -24,7 +24,7 @@ export function PaneChartTypeControl({
 }: PaneChartTypeControlProps) {
   return (
     <>
-      <PaneTypeChip ref={buttonRef} icon={icon} label={label} open={!!anchor} fit={fit} onClick={onToggle} />
+      <PaneTypeChip ref={buttonRef} icon={icon} label={label} open={!!anchor} fit={fit} locked={!!menu.lockedNote} onClick={onToggle} />
       {anchor && (
         <PopoverAt label="Chart type" at={anchor} onClose={onClose}>
           <div

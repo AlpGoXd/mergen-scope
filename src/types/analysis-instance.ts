@@ -9,4 +9,5 @@ export interface AnalysisInstance {
   autoName?: string;
   overlay?: boolean;
   outputTraceId: string | null;
+  ownedPaneId?: string | null;
 }

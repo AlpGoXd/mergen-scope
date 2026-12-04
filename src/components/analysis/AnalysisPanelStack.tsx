@@ -1,5 +1,5 @@
 // The right panel: only Analysis (spec 5.5). Header with the count and "+ Add analysis"; one kit card per instance.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import './kit/analysis.css';
 import { AddAnalysisMenu, AnalysisEmpty, AnalysisPanel } from './kit/Analysis';
 import type { AddMenuFilter, AddMenuItem } from './kit/types';
@@ -7,7 +7,7 @@ import { AnalysisInstanceCard } from './AnalysisInstanceCard';
 import { PopoverAt } from '../shared/Controls';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
-import { useUiDispatch } from '../../stores/ui-store';
+import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { listAddableTools } from '../../domain/analysis/tool-registry';
 import { useListReorder } from '../../hooks/use-list-reorder';
 
@@ -28,6 +28,14 @@ export function AnalysisPanelStack() {
     if (instance) analysisDispatch({ type: 'MOVE_ANALYSIS', payload: { id: instance.id, index } });
   });
   const uiDispatch = useUiDispatch();
+  const { focusAnalysisId } = useUiState();
+  useEffect(() => {
+    if (!focusAnalysisId) return;
+    const card = document.querySelector<HTMLElement>(`[data-testid="analysis-card-${CSS.escape(focusAnalysisId)}"]`);
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.focus({ preventScroll: true });
+    uiDispatch({ type: 'SET', payload: { key: 'focusAnalysisId', value: null } });
+  }, [focusAnalysisId, uiDispatch]);
   const ctx = useAnalysisContext();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [query, setQuery] = useState('');
@@ -36,10 +44,14 @@ export function AnalysisPanelStack() {
   const [recent, setRecent] = useState<string[]>(readRecent);
 
   const items = useMemo<AddMenuItem[]>(() => listAddableTools({ trace: ctx.targetTrace, inputs: ctx.inputs, analyses }).map(item => ({
-    id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description,
+    id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description, aliases: item.aliases,
     ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.open ? { added: true } : {}),
   })), [ctx.targetTrace, ctx.inputs, analyses]);
-  const visible = useMemo(() => items.filter(item => (filter === 'all' || item.kind === filter) && (!query || `${item.title} ${item.note}`.toLowerCase().includes(query.toLowerCase()))), [items, filter, query]);
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return items.filter(item => (filter === 'all' || item.kind === filter)
+      && [item.title, item.note ?? '', ...(item.aliases ?? [])].some(text => text.toLowerCase().includes(term)));
+  }, [items, filter, query]);
   const recentItems = recent.map(id => items.find(item => item.id === id)).filter((item): item is AddMenuItem => item !== undefined && (filter === 'all' || item.kind === filter));
 
   const close = () => { setAnchor(null); setQuery(''); setActiveId(undefined); };

@@ -9,7 +9,7 @@
 // ---------------------------------------------------------------------------
 
 /** How a chart pane renders its traces. */
-export type PaneRenderMode = "cartesian" | "smith" | "smith-inverted" | "table" | "polar";
+export type PaneRenderMode = "cartesian" | "smith" | "smith-inverted" | "table" | "polar" | "eye";
 export type AxisScale = 'linear' | 'log';
 
 export interface ChartAxesSettings {
@@ -30,6 +30,16 @@ export interface PolarSettings {
 }
 
 export const DEFAULT_POLAR_SETTINGS: PolarSettings = { radius: 'auto', zero: 'right', direction: 'ccw', manual: null, range: null };
+export interface EyePaneSettings {
+  readonly density: 'log' | 'linear';
+  readonly overlays: { readonly opening: boolean; readonly crossings: boolean; readonly legend: boolean };
+  readonly xAxis: 'ui' | 'time';
+  readonly yRange: YDomain | null;
+}
+
+export const DEFAULT_EYE_SETTINGS: EyePaneSettings = {
+  density: 'log', overlays: { opening: true, crossings: true, legend: true }, xAxis: 'ui', yRange: null,
+};
 export interface SmithSettings {
   readonly range?: { readonly startHz: number; readonly stopHz: number } | null;
   readonly outside?: 'hidden' | 'faint';
@@ -57,6 +67,7 @@ export function defaultTableSettings(): TableSettings {
 export interface PaneSettings {
   axes?: ChartAxesSettings;
   polar?: PolarSettings;
+  eye?: EyePaneSettings;
   smith: SmithSettings;
   /** Only read by Table panes; missing means the defaults. */
   table?: TableSettings;

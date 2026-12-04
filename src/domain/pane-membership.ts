@@ -26,7 +26,7 @@ export function addPane(model: MembershipModel, maxPanes: 4 | 8, incoming?: Plac
   const target=model.panes.find(p=>p.id===model.activePaneId); if(!target)return {ok:false,reason:'The target pane no longer exists.'};
   const used=new Set([...model.issuedPaneIds,...model.panes.map(p=>p.id)]); let number=1;while(used.has(`pane-${number}`))number++;
   const id=`pane-${number}`; const settings: PaneSettings={...target.settings};
-  const renderMode = incoming && !canRenderInPane(incoming, target).allowed ? 'cartesian' : target.renderMode;
+  const renderMode = target.renderMode === 'eye' || (incoming && !canRenderInPane(incoming, target).allowed) ? 'cartesian' : target.renderMode;
   return {ok:true,state:{...model,panes:[...model.panes,{...target,id,title:'',renderMode,typed:false,settings}],issuedPaneIds:[...used,id]}};
 }
 
