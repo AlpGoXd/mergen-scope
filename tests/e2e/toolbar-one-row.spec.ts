@@ -46,10 +46,10 @@ test('each open group is a rounded tint zone with one hairline around its text-l
       tone, control: parseFloat(root.getPropertyValue('--control-height')), small: parseFloat(root.getPropertyValue('--control-sm-height')), row: parseFloat(root.getPropertyValue('--top-row-height')), height: zoneBox.height,
       // Centred in the row, with the same space above and below, and it fits.
       above: zoneBox.top - barBox.top, below: barBox.top + content - zoneBox.bottom, content,
-      // ONE outline: a 1 px hairline drawn as an inset shadow (no border), in the group's line colour at 75%.
+      // ONE outline: a solid 1 px line drawn as an inset shadow (no border), in the toolbar-group line colour.
       radius: style.borderTopLeftRadius + style.borderBottomRightRadius, border: style.borderTopWidth, padding: style.padding, marginLeft: style.marginLeft,
-      hairline: style.boxShadow === probe('box-shadow', `inset 0 0 0 1px color-mix(in oklch, var(--${tone}-line) 75%, transparent)`),
-      bg: style.backgroundColor === probe('background-color', `var(--${tone}-zone)`),
+      hairline: style.boxShadow === probe('box-shadow', `inset 0 0 0 1px var(--${tone}-group-line)`),
+      bg: style.backgroundColor === probe('background-color', `var(--${tone}-group-bg)`),
       inside: nameBox.left >= zoneBox.left && tools.every(tool => tool.right <= zoneBox.right + 0.01),
       centred: [nameBox, ...tools].every(rect => Math.abs(mid(rect) - mid(zoneBox)) <= 0.5),
       chipToFirst: Math.round((tools[0]?.left ?? 0) - nameBox.right), toolGaps: tools.slice(1).map((tool, i) => Math.round(tool.left - tools[i]!.right)), toolHeights: tools.map(tool => tool.height),
@@ -442,7 +442,7 @@ test('the open chip is a text label: transparent, neutral text, a faint fill on 
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
   await chip.hover();
-  const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--lines-zone) 85%, var(--lines-ink))');
+  const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--lines-group-bg) 85%, var(--lines-group-ink))');
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(faint);
   // Still no visible border, and still neutral text (the tools carry the group's ink).
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
@@ -517,6 +517,10 @@ test('ink tools: the open name is neutral text, tools are the group ink, and spa
 test('high contrast: the open name stays bold text with no box, and every tool is underlined (icons and the Trace value included) instead of boxed', async ({ page }) => {
   await openApp(page, 2048);
   await page.evaluate(() => { document.documentElement.dataset['contrast'] = 'high'; });
+  // The zone uses the tone's high-contrast set: its tint, and a 1.5 px outline in its line colour.
+  const zone = page.locator('.tool-zone--search');
+  // Polled: switching contrast fades the tint and outline (160 ms).
+  await expect.poll(() => zone.evaluate(el => { const probe = (property: string, value: string) => { const span = document.createElement('span'); span.style.setProperty(property, value); document.body.appendChild(span); const out = getComputedStyle(span).getPropertyValue(property); span.remove(); return out; }; const style = getComputedStyle(el); return { bg: style.backgroundColor === probe('background-color', 'var(--search-zone)'), outline: style.boxShadow === probe('box-shadow', 'inset 0 0 0 1.5px var(--search-line)') }; })).toEqual({ bg: true, outline: true });
   const chip = page.getByRole('button', { name: 'Search', exact: true });
   await page.mouse.move(0, 0);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');

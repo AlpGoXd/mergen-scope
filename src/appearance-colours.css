@@ -408,6 +408,11 @@ a[href] { color: var(--accent); }
   --pane-ink: oklch(0.280 0.0476 200);
   --pane-color: var(--pane-line);
   --pane-zone: var(--pane-tint);
+  /* Open toolbar groups use the high-contrast tone set: tint, line (1.5 px outline) and ink. */
+  --marker-group-bg: var(--marker-zone); --marker-group-line: var(--marker-line); --marker-group-ink: var(--marker-ink);
+  --search-group-bg: var(--search-zone); --search-group-line: var(--search-line); --search-group-ink: var(--search-ink);
+  --lines-group-bg: var(--lines-zone); --lines-group-line: var(--lines-line); --lines-group-ink: var(--lines-ink);
+  --pane-group-bg: var(--pane-zone); --pane-group-line: var(--pane-line); --pane-group-ink: var(--pane-ink);
   --pane-armed: oklch(0.420 0.0714 200);
   --pane-armed-ink: oklch(1 0 0);
   --left-tint: oklch(0.930 0.0420 230);
@@ -496,6 +501,11 @@ a[href] { color: var(--accent); }
   --pane-ink: oklch(0.960 0.0497 200);
   --pane-color: var(--pane-line);
   --pane-zone: var(--pane-tint);
+  /* Open toolbar groups use the high-contrast tone set: tint, line (1.5 px outline) and ink. */
+  --marker-group-bg: var(--marker-zone); --marker-group-line: var(--marker-line); --marker-group-ink: var(--marker-ink);
+  --search-group-bg: var(--search-zone); --search-group-line: var(--search-line); --search-group-ink: var(--search-ink);
+  --lines-group-bg: var(--lines-zone); --lines-group-line: var(--lines-line); --lines-group-ink: var(--lines-ink);
+  --pane-group-bg: var(--pane-zone); --pane-group-line: var(--pane-line); --pane-group-ink: var(--pane-ink);
   --pane-armed: oklch(0.820 0.1394 200);
   --pane-armed-ink: oklch(0.120 0.0100 200);
   --left-tint: oklch(0.220 0.0438 230);
