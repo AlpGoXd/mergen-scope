@@ -254,9 +254,13 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(size.getByRole('button', { name: 'Comfortable', exact: true })).toHaveCSS('text-overflow', 'clip');
     await sheet.getByRole('button', { name: 'Close settings' }).click();
 
+    // An open group's name stays a bold text label with no box in high contrast (its outline would crowd the zone's).
     const markers = page.getByRole('button', { name: 'Markers', exact: true });
-    if (await markers.getAttribute('aria-pressed') !== 'true') await markers.click();
-    await expect(markers).toHaveCSS('background-color', /^oklch\((?:0\.87|0\.32) [\d.]+ 20\)$/);
+    if (await markers.getAttribute('aria-expanded') !== 'true') await markers.click();
+    await expect(markers).toHaveAttribute('aria-expanded', 'true');
+    await page.mouse.move(0, 0);
+    await expect(markers).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(markers).toHaveCSS('font-weight', '700');
 
     // Target pane scale readout (X/div · Y/div) uses inverted on-ink over the high-contrast accent header.
     await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));

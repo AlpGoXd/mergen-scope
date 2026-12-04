@@ -38,7 +38,7 @@ test('each open group is a rounded tint zone with one hairline around its text-l
     const tone = /tool-zone--(\w+)/.exec(zone.className)![1]!;
     const root = getComputedStyle(document.documentElement);
     const zoneBox = box(zone), name = zone.querySelector('.tool-zone__chip')!, nameBox = box(name), nameStyle = getComputedStyle(name);
-    const tools = Array.from(zone.querySelectorAll('.tool-zone__tools > :not(.tool-zone__sep)')).map(box);
+    const tools = Array.from(zone.querySelectorAll('.tool-zone__tools > :not(.tool-zone__gap)')).map(box);
     const style = getComputedStyle(zone), next = zones[index + 1], bar = zone.parentElement!.parentElement!;
     const barBox = box(bar), content = barBox.height - parseFloat(getComputedStyle(bar).borderBottomWidth);
     const mid = (rect: DOMRect) => rect.top + rect.height / 2;
@@ -57,26 +57,26 @@ test('each open group is a rounded tint zone with one hairline around its text-l
       // The chip is a text label on the open zone: no fill, no visible border (its 1 px border keeps its width), the group's ink, semibold, control height, 8 px corners.
       name: {
         height: nameBox.height, radius: nameStyle.borderTopLeftRadius, weight: nameStyle.fontWeight, borderWidth: nameStyle.borderTopWidth,
-        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, ink: nameStyle.color === probe('color', `var(--${tone}-ink)`),
+        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, text: nameStyle.color === probe('color', 'var(--text)'),
         expanded: name.getAttribute('aria-expanded'),
       },
     };
   }));
   expect(report).toHaveLength(4);
   for (const zone of report) {
-    expect(zone, zone.tone).toMatchObject({ height: zone.control + 4, radius: '8px8px', border: '0px', padding: '2px 7px 2px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 9, lastToEdge: 7, firstToEdge: 6 });
+    expect(zone, zone.tone).toMatchObject({ height: zone.control + 4, radius: '8px8px', border: '0px', padding: '2px 7px 2px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 2, lastToEdge: 7, firstToEdge: 6 });
     // 2 px above and below, and it fits inside the row.
     expect(zone.above, zone.tone).toBe(2);
     expect(zone.below, zone.tone).toBe(2);
     expect(zone.height, zone.tone).toBeLessThanOrEqual(zone.row);
     expect(zone.above + zone.height + zone.below, zone.tone).toBe(zone.content);
-    // 4 px between tools; 7 px across a set separator (4 - 1 + 1 - 1 + 4). The label line puts the first tool 9 px after the chip (2 + 1 + 2 + 4).
-    expect(zone.toolGaps.every(gap => gap === 4 || gap === 7), zone.tone).toBe(true);
+    // 4 px between tools inside a set, 10 px between sets (a zero-width spacer with 1 px margins).
+    expect(zone.toolGaps.every(gap => gap === 4 || gap === 10), zone.tone).toBe(true);
     // The tools inside stay small.
     expect(zone.toolHeights.every(height => height === zone.small), zone.tone).toBe(true);
     // Its 6 px on the left come out of the 12 px before the group (the chip does not move), so two open zones are 6 px apart.
     if (zone.toNext !== null) expect(zone.toNext, zone.tone).toBe(6);
-    expect(zone.name, zone.tone).toMatchObject({ height: zone.control, radius: '8px', weight: '600', borderWidth: '1px', background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)', ink: true, expanded: 'true' });
+    expect(zone.name, zone.tone).toMatchObject({ height: zone.control, radius: '8px', weight: '600', borderWidth: '1px', background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)', text: true, expanded: 'true' });
   }
 });
 
@@ -143,14 +143,14 @@ test('Trace is one control with its label inside it, and a group chip keeps the 
   const closed = await read();
   expect(open.box[3]).toBe(control);
   expect(closed).toMatchObject({ box: open.box, label: open.label, chevron: open.chevron, padding: open.padding, fontSize: open.fontSize, borderWidth: open.borderWidth, radius: '8px' });
-  // Open it is a text label: no fill, no visible border, the 8 px top-bar radius, the group's ink.
+  // Open it is a text label: no fill, no visible border, the 8 px top-bar radius, neutral text.
   expect(open).toMatchObject({ flipped: true, expanded: 'true', weight: '600', radius: '8px', background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)' });
   expect(closed).toMatchObject({ flipped: false, expanded: 'false' });
   expect(closed.weight).not.toBe('600');
-  // Only the colours change.
+  // Only the fill, border and weight change; the text stays neutral (the tools carry the group's ink).
   expect(closed.background).not.toBe(open.background);
   expect(closed.border).not.toBe(open.border);
-  expect(closed.color).not.toBe(open.color);
+  expect(closed.color).toBe(open.color);
   // The accessible name is still just the label (the hidden semibold copy is aria-hidden).
   await expect(chip).toHaveAccessibleName('Lines');
 });
@@ -397,14 +397,14 @@ const clickAndRead = (page: Page, label: string) => page.evaluate(async name => 
   const track = zone.querySelector('.tool-zone__track');
   return {
     isOpen: zone.classList.contains('is-open'), expanded: chip.getAttribute('aria-expanded'), track: track !== null, inert: track?.hasAttribute('inert') ?? null,
-    tools: zone.querySelectorAll('.tool-zone__tools > :not(.tool-zone__sep)').length, trackTransition: track ? getComputedStyle(track).transitionDuration : null, toolsTransition: track ? getComputedStyle(zone.querySelector('.tool-zone__tools')!).transitionDuration : null,
+    tools: zone.querySelectorAll('.tool-zone__tools > :not(.tool-zone__gap)').length, trackTransition: track ? getComputedStyle(track).transitionDuration : null, toolsTransition: track ? getComputedStyle(zone.querySelector('.tool-zone__tools')!).transitionDuration : null,
   };
 }, label);
 
 test('Glide: tools stay mounted and inert while a group closes, then unmount; opening mounts them closed and the zone is .is-open at once', async ({ page }) => {
   await openApp(page, 2048);
   const zone = page.locator('.tool-zone--lines');
-  const tools = zone.locator('.tool-zone__tools > :not(.tool-zone__sep)');
+  const tools = zone.locator('.tool-zone__tools > :not(.tool-zone__gap)');
   await expect(tools).toHaveCount(2);
   expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'hidden', open: '0.22s' });
 
@@ -435,7 +435,7 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   await expect(tools).toHaveCount(2);
 });
 
-test('the open chip is a text label: transparent, ink text, a faint fill on hover that reads as clickable', async ({ page }) => {
+test('the open chip is a text label: transparent, neutral text, a faint fill on hover that reads as clickable', async ({ page }) => {
   await openApp(page, 2048);
   const chip = page.getByRole('button', { name: 'Lines', exact: true });
   await page.mouse.move(0, 0);
@@ -444,9 +444,9 @@ test('the open chip is a text label: transparent, ink text, a faint fill on hove
   await chip.hover();
   const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--lines-zone) 85%, var(--lines-ink))');
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(faint);
-  // Still no visible border, and still the group's ink.
+  // Still no visible border, and still neutral text (the tools carry the group's ink).
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--lines-ink)'));
+  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--text)'));
 });
 
 test('reduced motion: no transitions, and a closing group unmounts its tools at once', async ({ page }) => {
@@ -488,34 +488,38 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
   });
 }
 
-test('separators: one line after the label in every open zone, lines only between sets of tools, all one size', async ({ page }) => {
+test('ink tools: the open name is neutral text, tools are the group ink, and space (not lines) splits the sets', async ({ page }) => {
   await openApp(page, 2048);
   const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => {
-    const kids = Array.from(zone.querySelector('.tool-zone__tools')!.children);
-    const seps = kids.filter(kid => kid.classList.contains('tool-zone__sep'));
-    const probe = document.createElement('span');
-    probe.style.backgroundColor = 'color-mix(in oklch, var(--zone-ink) 24%, transparent)';
-    zone.appendChild(probe);
-    const colour = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    // Tools per set, counted between the separators after the label line.
-    const sets = kids.slice(1).reduce<number[]>((counts, kid) => {
-      if (kid.classList.contains('tool-zone__sep')) counts.push(0);
-      else counts[counts.length - 1]! += kid.matches('.zone-tool') ? 1 : kid.querySelectorAll('.zone-tool').length;
-      return counts;
-    }, [0]);
+    const colour = (value: string) => { const span = document.createElement('span'); span.style.color = value; zone.appendChild(span); const out = getComputedStyle(span).color; span.remove(); return out; };
+    const tools = Array.from(zone.querySelectorAll<HTMLElement>('.tool-zone__tools .zone-tool:not(.is-active):not(.is-armed)'));
+    // Tools per set: a gap wider than the 4 px inside a set starts a new set.
+    const boxes = Array.from(zone.querySelectorAll('.tool-zone__tools .zone-tool')).map(el => el.getBoundingClientRect());
+    const sets = boxes.slice(1).reduce<number[]>((counts, box, i) => { if (Math.round(box.left - boxes[i]!.right) > 4) counts.push(1); else counts[counts.length - 1]! += 1; return counts; }, [1]);
+    const gaps = [...new Set(boxes.slice(1).map((box, i) => Math.round(box.left - boxes[i]!.right)))].sort((a, b) => a - b);
     return {
       tone: /tool-zone--(\w+)/.exec(zone.className)![1]!,
-      head: kids[0]?.classList.contains('tool-zone__sep--head') ?? false,
-      sets,
-      looks: [...new Set(seps.map(sep => { const box = sep.getBoundingClientRect(); return `${box.width}x${box.height} ${getComputedStyle(sep).backgroundColor === colour}`; }))],
-      hidden: seps.every(sep => sep.getAttribute('aria-hidden') === 'true'),
+      name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--text)'),
+      ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--zone-ink)')),
+      sets, gaps,
+      lines: zone.querySelectorAll('.tool-zone__sep').length,
     };
   }));
   expect(report).toEqual([
-    { tone: 'marker', head: true, sets: [1, 1], looks: ['1x14 true'], hidden: true },
-    { tone: 'search', head: true, sets: [2, 2, 1], looks: ['1x14 true'], hidden: true },
-    { tone: 'lines', head: true, sets: [2], looks: ['1x14 true'], hidden: true },
-    { tone: 'pane', head: true, sets: [2, 2, 1], looks: ['1x14 true'], hidden: true },
+    { tone: 'marker', name: true, ink: true, sets: [1, 1], gaps: [10], lines: 0 },
+    { tone: 'search', name: true, ink: true, sets: [2, 2, 1], gaps: [4, 10], lines: 0 },
+    { tone: 'lines', name: true, ink: true, sets: [2], gaps: [4], lines: 0 },
+    { tone: 'pane', name: true, ink: true, sets: [2, 2, 1], gaps: [4, 10], lines: 0 },
   ]);
+});
+
+test('high contrast: the open name stays bold text with no box, and the tools are underlined instead of boxed', async ({ page }) => {
+  await openApp(page, 2048);
+  await page.evaluate(() => { document.documentElement.dataset['contrast'] = 'high'; });
+  const chip = page.getByRole('button', { name: 'Search', exact: true });
+  await page.mouse.move(0, 0);
+  await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  expect(await chip.evaluate(el => { const style = getComputedStyle(el); return { border: style.borderTopColor, weight: style.fontWeight }; })).toEqual({ border: 'rgba(0, 0, 0, 0)', weight: '700' });
+  const peak = page.getByRole('button', { name: 'Peak', exact: true });
+  expect(await peak.evaluate(el => { const style = getComputedStyle(el); return { line: style.textDecorationLine, border: style.borderTopColor, bg: style.backgroundColor }; })).toEqual({ line: 'underline', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
 });

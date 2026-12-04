@@ -5,8 +5,9 @@
    (2 px above and below), centred in the row. Open, it leaves 6 px before the chip and 7 px after the tools so the
    outline breathes at both ends; closed, it is just the chip (no side padding, transparent background and hairline).
    The side padding grows with a matching negative margin, so the chip never moves.
-   Tools inside an open zone are flat (no fill or border at rest, a tint on hover), so the zone is the only shape;
-   thin lines mark the end of the label and the breaks between sets of tools.
+   "Ink tools" (4 Dec 2026): inside an open zone the group name is neutral bold text and the tools are text in the
+   group's ink (no fill or border at rest, a tint on hover), so the zone is the only shape; a wider gap, not a line,
+   splits the sets of tools.
    Radii in the top bar: group chips, the other top-bar buttons and the zone 8 px, controls inside an open zone 6 px. Tones come from the --<tone>-zone / -fill / -line / -ink tokens in index.css. */
 
 /* Top-bar radii, scoped here so the rest of the app keeps --radius-control (6 px). */
@@ -41,16 +42,16 @@
 .tool-zone.is-open .tool-zone__chevron { transform: rotate(180deg); }
 
 /* Open: the zone gets the group's tint and ONE 1 px hairline (an inset shadow, so it adds no size). The chip becomes a
-   text label: no fill, no visible border (the 1 px border keeps its width, so the box is unchanged), the group's ink,
-   semibold. Hover shows a faint fill so it reads as clickable (it closes the group). The selectors out-rank the
+   text label: no fill, no visible border (the 1 px border keeps its width, so the box is unchanged), neutral text,
+   semibold (the tools carry the group's ink, so name and tools read apart). Hover shows a faint fill so it reads as clickable (it closes the group). The selectors out-rank the
    .ui-btn--chip.is-active rules and their :hover rule in index.css. Clicking the chip closes the group
    (aria-expanded stays on it). */
 .tool-zone.is-open { padding: 2px 7px 2px 6px; margin-left: -6px; transition: background-color 160ms ease, box-shadow 160ms ease, padding 220ms cubic-bezier(0.2, 0.7, 0.2, 1), margin-left 220ms cubic-bezier(0.2, 0.7, 0.2, 1); background-color: var(--zone-bg); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--zone-line) 75%, transparent); }
-.tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active { background: transparent; border-color: transparent; color: var(--zone-ink); font-weight: var(--fw-semibold); }
-.tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active:hover:not(:disabled) { background: color-mix(in oklch, var(--zone-bg) 85%, var(--zone-ink)); border-color: transparent; color: var(--zone-ink); }
-/* High contrast keeps the pressed chip (the group's fill, line and ink): the open state must not rest on a tint alone. */
-:root[data-contrast="high"] .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active,
-:root[data-contrast="high"] .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active:hover:not(:disabled) { background: var(--chip-fill); border-color: var(--chip-line); color: var(--chip-ink); }
+.tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active { background: transparent; border-color: transparent; color: var(--text); font-weight: var(--fw-semibold); }
+.tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active:hover:not(:disabled) { background: color-mix(in oklch, var(--zone-bg) 85%, var(--zone-ink)); border-color: transparent; color: var(--text); }
+/* High contrast: the open chip stays a text label too (no box, so no outline crowds the zone's outline 2 px away), in
+   bold. Open still shows without colour: bold name, flipped chevron, the zone's outline (1.5 px in high contrast). */
+:root[data-contrast="high"] .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active { font-weight: var(--fw-bold); }
 
 /* Glide: the tools sit in a track that grows from 0fr to 1fr, so the zone widens as they glide out of the chip. Close
    timings are on the base selectors and open timings on the .is-open ones, so each direction uses its own. The track
@@ -65,33 +66,28 @@
 .tool-zone__tools > * { flex: none; }
 .tool-zone.is-open .tool-zone__tools { opacity: 1; transition: opacity 200ms ease-out 40ms; }
 
-/* Separators: ONE line style, a 1 px x 14 px line in the group's ink at 24%. Every open zone starts with one between
-   the group label and its first tool (2 px after the chip, 6 px before the first tool); the others sit only where the
-   job changes: Trace | + Marker; Peak, Next peak | Min, Next min | Dir; Edit layout, Grid | Focus, Fit all | Link X.
-   Lines has none between its two tools. A set line takes 1 px back from each 4 px gap (7 px tool to tool, plus the
-   tools' own 7 px padding), so all four groups open still fit one line at 2048 px in Large size. High contrast draws
-   them in --border-strong. */
-.tool-zone__sep { flex: none; width: 1px; height: 14px; margin: 0 -1px; background: color-mix(in oklch, var(--zone-ink) 24%, transparent); }
-.tool-zone__sep--head { margin: 0 2px 0 0; }
-:root[data-contrast="high"] .tool-zone__sep { background: var(--border-strong); }
+/* Sets of tools are split by space, not lines: a zero-width spacer where the job changes (Trace | + Marker; Peak,
+   Next peak | Min, Next min | Dir; Edit layout, Grid | Focus, Fit all | Link X) makes that gap 10 px against 4 px
+   inside a set (no wider than the old separator lines, so the bar wraps no sooner). Lines has one set. */
+.tool-zone__gap { flex: none; width: 0; margin: 0 1px; }
 
 /* ONE shape for every control in an open zone: plain buttons, the Trace field, the Layout menu button, the
    "+ Marker ▾" split button (its outer box) and Dir (a plain tool with a text label). It is the app's small
    button shape (.ui-btn.is-small: control-sm height; the buttons keep those classes) with a
-   0 7px padding and the 6 px zone-tool radius, so the Trace field and the split button match them. Flat: no fill and a
-   transparent 1 px border at rest; hover lays a darker tint of the zone's own colour (no border), so no rounded box
-   sits inside the rounded zone until you point at it. Same text size for all. Armed and active tools keep their filled
-   look (they are excluded from the fill and border colour only, never from the shape). High contrast keeps a visible
-   border at rest, so each tool still has an edge. */
+   0 7px padding and the 6 px zone-tool radius, so the Trace field and the split button match them. Ink tools: no fill and a
+   transparent 1 px border at rest, text in the group's ink (coloured text reads as clickable); hover lays a darker
+   tint of the zone's own colour (no border), so no rounded box sits inside the rounded zone until you point at it.
+   Same text size for all. Armed and active tools keep their filled look (they are excluded from the fill, border and
+   ink only, never from the shape). High contrast underlines them instead of boxing them. */
 .tool-zone__tools .zone-tool {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   height: var(--control-sm-height); min-height: 0; padding: 0 7px;
   border-width: 1px; border-style: solid; border-radius: var(--zone-tool-radius);
   font-size: var(--font-body); line-height: var(--lh-body);
 }
-.tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { background: transparent; border-color: transparent; }
+.tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { background: transparent; border-color: transparent; color: var(--zone-ink); }
 .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed):hover:not(:disabled) { background: color-mix(in oklch, var(--zone-bg) 84%, var(--zone-ink)); border-color: transparent; }
-:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { border-color: var(--border-strong); }
+:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 
 /* "Trace: Auto ▾" is ONE control: the field is the button face (label, value, arrow); the native select sits
    inside it with no box of its own (no border, radius, height or padding), so it keeps its picker, keyboard use
@@ -106,7 +102,7 @@
 
 /* "+ Marker ▾": ONE split button. Only the outer box has the shared shape (radius, 1 px border, hover tint); the
    inner parts have no radius or border of their own, with a 1 px divider in the zone's ink at 25% between "+ Marker"
-   and "▾", 14 px tall like the zone separators (the only mark it shows at rest). Each part
+   and "▾", 14 px tall (the only line in an open zone). Each part
    carries the shared 0 7px padding, so the outer box has none. The outer box clips its children to its rounded
    corners (so the Slate fill of an open ▾ is cut to them); focus rings are drawn inside the parts to stay visible.
    While the ▾ menu is open the ▾ part shows the Slate selected fill. Armed, the whole button fills in the marker
