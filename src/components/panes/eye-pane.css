@@ -50,15 +50,12 @@
   font: var(--font-caption) / var(--lh-caption) var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.eye-plot-controls {
-  position: absolute;
+.eye-header-toggles {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
   gap: var(--space-1);
 }
-.eye-plot-controls > button {
+.eye-header-toggles > button {
   font-size: var(--font-caption);
 }
 .eye-legend {
@@ -71,4 +68,4 @@
   background: var(--plot);
   color: var(--text-muted);
 }
-.eye-legend > span { width: 44px; height: 8px; }
+.eye-legend > span { width: 40px; height: 8px; }

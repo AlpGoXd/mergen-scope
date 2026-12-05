@@ -4,7 +4,7 @@ import { getAdaptiveDecimalsForSpan } from '../../format';
 import type { EyePaneSettings } from '../../../types/pane';
 import { EYE_RAMP_SIZE } from './colour-maps';
 import { MAX_EYE_DIMENSION, MAX_EYE_PIXELS } from './signal';
-import type { EyeHistogram } from './types';
+import type { EyeHistogram, EyeOverlay } from './types';
 
 export interface EyeViewport {
   readonly x: AxisRange;
@@ -12,6 +12,18 @@ export interface EyeViewport {
 }
 
 export const EYE_OPENING_TICK_HALF = 4;
+export const EYE_CROSSING_RADIUS = 3.5;
+export const EYE_OVERLAY_HALO_WIDTH = 4.5;
+
+export function visibleEyeCrossings(overlay: EyeOverlay, view: EyeViewport, size: { width: number; height: number }) {
+  if (!(size.width > 0 && size.height > 0)) return [];
+  const radius = EYE_CROSSING_RADIUS + EYE_OVERLAY_HALO_WIDTH / 2;
+  const xInset = radius * (view.x.max - view.x.min) / size.width;
+  const yInset = radius * (view.y.max - view.y.min) / size.height;
+  return overlay.openings.flatMap(eye => eye?.crossings.filter(({ x, y }) =>
+    x >= view.x.min + xInset && x <= view.x.max - xInset
+    && y >= view.y.min + yInset && y <= view.y.max - yInset) ?? []);
+}
 
 interface EyePlotBox {
   readonly left: number;

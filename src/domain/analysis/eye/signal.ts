@@ -135,7 +135,14 @@ export interface Centre {
   readonly after: number;
 }
 
-export function prepareEyeFold(capture: Capture, fit: ClockFit, anchors: readonly ClockAnchor[], uiShown: number) {
+export function eyeFoldWindow(requestedUI: unknown): EyeFold['xSpanUI'] {
+  const uiShown = typeof requestedUI === 'number' && Number.isFinite(requestedUI)
+    ? Math.max(1, Math.min(8, Math.round(requestedUI))) : 2;
+  const centre = Math.floor((uiShown - 1) / 2) + 0.5;
+  return [centre - uiShown / 2, centre + uiShown / 2];
+}
+
+export function prepareEyeFold(capture: Capture, fit: ClockFit, anchors: readonly ClockAnchor[], xSpanUI: EyeFold['xSpanUI']) {
   const { time, value, min, max } = capture;
   const padding = (max - min) * 0.05;
   const phaseUI = new Float64Array(time.length);
@@ -163,7 +170,7 @@ export function prepareEyeFold(capture: Capture, fit: ClockFit, anchors: readonl
     previousValue = v;
     previousUI = ui;
   }
-  const fold: EyeFold = { phaseUI, value, xSpanUI: [-0.5, uiShown - 0.5], ySpanV: [min - padding, max + padding] };
+  const fold: EyeFold = { phaseUI, value, xSpanUI, ySpanV: [min - padding, max + padding] };
   return { fold, centres };
 }
 
@@ -197,7 +204,7 @@ export function foldEye(fold: EyeFold, raster: EyeRaster): EyeHistogram | null {
     pointCount++;
   }
 
-  function segment(x0: number, y0: number, x1: number, y1: number, includeStart: boolean) {
+  function segment(x0: number, y0: number, x1: number, y1: number, includeStart: boolean, endsAtSeam = false) {
     if (x1 < 0 || x0 > xBins || Math.max(y0, y1) < 0 || Math.min(y0, y1) > yBins) return;
     const dx = x1 - x0;
     const dy = y1 - y0;
@@ -210,11 +217,20 @@ export function foldEye(fold: EyeFold, raster: EyeRaster): EyeHistogram | null {
     if (y1 > yBins) last = Math.min(last, (yBins - y0) / dy);
     if (first > last) return;
     const steps = Math.max(1, Math.ceil((last - first) * Math.max(dx, Math.abs(dy))));
-    if (first > 0 || includeStart) add(x0 + dx * first, y0 + dy * first);
+    if (first > 0) add(x0 + dx * first, y0 + dy * first);
+    else if (includeStart) {
+      // Add the interpolated seam point only when the next point misses its bin.
+      const next = last / steps;
+      const seamRow = Math.min(yBins - 1, Math.floor(y0));
+      const nextRow = Math.min(yBins - 1, Math.floor(y0 + dy * next));
+      if (last === 0 || dx * next >= 1 || seamRow !== nextRow) add(x0, y0);
+    }
     for (let i = 1; i < steps; i++) {
       const fraction = first + (last - first) * i / steps;
       add(x0 + dx * fraction, y0 + dy * fraction);
     }
+    // The seam sample belongs to the first column of the next window.
+    if (endsAtSeam && last === 1) return;
     if (first < last || (first === 0 && !includeStart)) add(x0 + dx * last, y0 + dy * last);
   }
 
@@ -233,14 +249,15 @@ export function foldEye(fold: EyeFold, raster: EyeRaster): EyeHistogram | null {
     const windowStart = Math.floor((ui - foldMin) / wrap) * wrap;
     const x = ui - windowStart;
     const px = (x - xMin) * xScale;
-    if (delta > 1 || delta < 0 || !Number.isFinite(previousY) || !Number.isFinite(y)) {
+    if (!(delta >= 0 && delta <= 1) || !Number.isFinite(previousY) || !Number.isFinite(y)) {
       // A gap longer than a symbol cannot describe a continuous path.
       if (x >= xMin && x <= xMax && y >= 0 && y <= yBins) add(px, y);
     } else if (previousUI - windowStart < foldMin) {
       const projected = previousUI - windowStart;
-      const atSeam = previousY + (y - previousY) * (foldMin - projected) / delta;
-      segment((previousX - xMin) * xScale, previousY, wrapX, atSeam, false);
-      segment(startX, atSeam, px, y, true);
+      const atSeam = x === foldMin ? y : previousY + (y - previousY) * (foldMin - projected) / delta;
+      segment((previousX - xMin) * xScale, previousY, wrapX, atSeam, false, true);
+      if (x > foldMin) segment(startX, atSeam, px, y, true);
+      else if (x >= xMin && y >= 0 && y <= yBins) add(px, y);
     } else {
       segment((previousX - xMin) * xScale, previousY, px, y, false);
     }

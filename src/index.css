@@ -277,7 +277,7 @@ dialog.ui-dialog::backdrop { background: var(--dialog-scrim); }
 .ui-popover [role=menuitem][aria-disabled=true] { opacity: .45; cursor: not-allowed; }
 
 .ramp-swatch { display: inline-flex; flex: none; padding: 2px; border-radius: 2px; background: var(--plot); }
-.ramp-swatch > span { width: 96px; height: 12px; border-radius: 2px; }
+.ramp-swatch > span { border-radius: 2px; }
 
 /* Pane header and Pane settings: src/components/chart/pane-chrome.css. */
 .pane-type-tile { width: 96px; min-height: 88px; }

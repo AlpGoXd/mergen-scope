@@ -1,6 +1,6 @@
 import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './clock';
 import { measureEye } from './measure';
-import { chooseLevels, levelHistogram, prepareEyeFold, readCapture } from './signal';
+import { chooseLevels, eyeFoldWindow, levelHistogram, prepareEyeFold, readCapture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
 export type * from './types';
@@ -51,12 +51,12 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}): Eye
   if (settings.clock !== 'constant' && (!(bandwidth > 0) || !Number.isFinite(bandwidth) || bandwidth >= bitRate / 2)) {
     return unavailable({ code: 'timing-not-found', edgeCount: edges.length });
   }
-  const requestedUI = settings.uiShown ?? 2;
-  const uiShown = Number.isFinite(requestedUI) ? Math.max(1, Math.min(8, Math.round(requestedUI))) : 2;
+  const xSpanUI = eyeFoldWindow(settings.uiShown);
+  const uiShown = xSpanUI[1] - xSpanUI[0];
   const offset = found?.offset ?? relativeClockOffset(offsetS, capture.start, period, uiShown);
   const fit = { period, offset };
   const anchors = settings.clock === 'constant' ? [] : trackClock(edges, fit, bandwidth);
-  const { fold, centres } = prepareEyeFold(capture, fit, anchors, uiShown);
+  const { fold, centres } = prepareEyeFold(capture, fit, anchors, xSpanUI);
   const uiCount = centres.length;
   const messages: EyeMessage[] = [];
   if (uiCount < 100) messages.push({ code: 'too-little-data', uiCount, edgeCount: edges.length });
@@ -64,7 +64,7 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}): Eye
   const estimates = uiCount > 0
     ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), capture.min, capture.max), mode)
     : initialLevels;
-  const { measurements, levels, openings } = measureEye(capture, centres, estimates, fit, anchors, uiShown, settings.riseFall ?? '20-80');
+  const { measurements, levels, openings } = measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80');
   const count = estimates.length === 4 ? 4 : 2;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
   if (closedEyeCount > 0 && uiCount >= 2) messages.push({ code: 'closed-eye', closedEyeCount });

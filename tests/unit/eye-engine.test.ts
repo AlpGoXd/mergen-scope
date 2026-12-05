@@ -1,7 +1,7 @@
 import { assert, describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
 import type { EyeResult } from '../../src/domain/analysis/eye';
-import { foldEye } from '../../src/domain/analysis/eye/signal';
+import { eyeFoldWindow, foldEye, prepareEyeFold, readCapture } from '../../src/domain/analysis/eye/signal';
 import { findClockEdges, trackClock } from '../../src/domain/analysis/eye/clock';
 import { eyeSignal, gaussianNoise } from './eye-signal';
 
@@ -232,11 +232,42 @@ describe('computeEye', () => {
     const signal = eyeSignal({ symbols: 128, samplesPerUI: 4, irregular: true });
     const one = referenceRaster(computeEye(signal, { ...manual, uiShown: 1 }));
     const histogram = referenceRaster(computeEye(signal, { ...manual, uiShown: 3 }));
-    expect(histogram).toMatchObject({ xBins: 384, yBins: 256, xSpanUI: [-0.5, 2.5], ySpanV: [-0.55, 0.55] });
+    expect(histogram).toMatchObject({ xBins: 384, yBins: 256, xSpanUI: [0, 3], ySpanV: [-0.55, 0.55] });
     expect(histogram?.counts.reduce((sum, count) => sum + count, 0)).toBe(histogram?.pointCount);
     expect(histogram?.counts.reduce((max, count) => Math.max(max, count), 0)).toBe(histogram?.maxCount);
     expect(histogram?.pointCount).toBeGreaterThan(signal.value.length);
     expect(one?.pointCount).toBeGreaterThan(signal.value.length);
+  });
+
+  it.each([
+    [1, 0, 1], [2, -0.5, 1.5], [3, 0, 3], [4, -0.5, 3.5],
+    [5, 0, 5], [6, -0.5, 5.5], [7, 0, 7], [8, -0.5, 7.5],
+  ])('centres the %i-UI fold on an eye', (uiShown, min, max) => {
+    expect(eyeFoldWindow(uiShown)).toEqual([min, max]);
+    const result = computeEye(cleanSignal, { ...manual, uiShown });
+    expect(result.fold?.xSpanUI).toEqual([min, max]);
+    const opening = result.overlay?.openings[0];
+    const centre = (min + max) / 2;
+    expect(opening?.height.x).toBe(centre);
+    expect(opening?.width.x1).toBeCloseTo(centre - 0.5);
+    expect(opening?.width.x2).toBeCloseTo(centre + 0.5);
+  });
+
+  it.each([1, 2, 3])('folds %i UI without missing or doubling edge columns', uiShown => {
+    const xSpanUI = eyeFoldWindow(uiShown);
+    const xBins = 4 * uiShown;
+    for (const offset of [-xSpanUI[0], -xSpanUI[0] - 0.125]) {
+      const time = Float64Array.from({ length: xBins + 1 }, (_, i) => i / 4);
+      const value = time.map((_, i) => i === xBins ? 1 : 0);
+      const capture = readCapture({ time, value });
+      assert(capture && !('decreasingIndex' in capture));
+      const { fold } = prepareEyeFold(capture, { offset, period: 1 }, [], xSpanUI);
+      const histogram = foldEye(fold, { xBins, yBins: 1, xSpanUI, ySpanV: [0, 2] });
+      assert(histogram);
+      const [first, ...rest] = histogram.counts;
+      expect(first).toBe(2);
+      expect(rest).toEqual(Array(xBins - 1).fill(1));
+    }
   });
 
   it('preserves differences between consecutive UIs in a multi-UI fold', () => {

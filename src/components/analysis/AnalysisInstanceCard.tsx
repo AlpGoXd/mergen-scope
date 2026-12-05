@@ -574,8 +574,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         }} />}
       {select ? (
         <PopoverAt label={select.title} at={select.anchor} onClose={() => setSelect(null)}>
-          <KitMenu label={select.title} title={select.title} checklist
-            style={{ width: select.options.some(option => option.swatch) ? 'min(312px, calc(100vw - 20px))' : 220 }}
+          <KitMenu label={select.title} title={select.title} checklist style={{ width: 220 }}
             entries={select.options.length
               ? select.options.map(
                 option => ({

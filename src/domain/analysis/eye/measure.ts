@@ -174,7 +174,7 @@ function equalizationMeans(transition: readonly Moments[], run: readonly Moments
 }
 
 export function measureEye(capture: Capture, centres: readonly Centre[], estimates: readonly number[], fit: ClockFit,
-  anchors: readonly ClockAnchor[], uiShown: number, riseFall: '20-80' | '10-90') {
+  anchors: readonly ClockAnchor[], [foldMin, foldMax]: readonly [number, number], riseFall: '20-80' | '10-90') {
   const rails = estimates.map(moments);
   const labels = centres.map((centre) => {
     const label = nearestLevel(centre.value, estimates);
@@ -261,6 +261,8 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   });
   const openings: EyeOverlay['openings'][number][] = [];
   const eyes: EyeOpening[] = [];
+  const centre = (foldMin + foldMax) / 2;
+  const shift = centre - 0.5;
   for (let i = 0; i < summaries.length; i++) {
     const lower = levels[i];
     const upper = levels[i + 1];
@@ -285,10 +287,12 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
         widthUI = x2 - x1;
         const y = lower + (summary.fraction ?? 0.5) * gap;
         const x = summary.all.mean;
+        const first = Math.ceil(foldMin - x);
+        const last = Math.floor(foldMax - x);
         opening = {
-          height: { x: 0.5, y1, y2 },
-          width: { x1, x2, y },
-          crossings: Array.from({ length: uiShown }, (_, ui) => ({ x: x + ui, y })),
+          height: { x: centre, y1, y2 },
+          width: { x1: x1 + shift, x2: x2 + shift, y },
+          crossings: Array.from({ length: last - first + 1 }, (_, ui) => ({ x: x + first + ui, y })),
         };
       }
     }

@@ -79,6 +79,25 @@ describe('Eye workspace ownership', () => {
     expect(restored?.panes.panes[1]?.settings.eye?.overlays).toEqual(overlays);
   });
 
+  it('clamps an older odd-UI zoom to the new fold window without dropping its span', () => {
+    const snapshot = savedEyeWorkspace();
+    const legacy = {
+      ...snapshot,
+      analyses: snapshot.analyses?.map(card => ({ ...card, params: { ...card.params, uiShown: 3 } })),
+      xZoomState: { ...snapshot.xZoomState, paneXZooms: {
+        'pane-1': { left: -0.5, right: -0.25 }, 'pane-2': { left: -0.5, right: -0.25 },
+      } },
+    };
+    const migrated = migrateWorkspaceV5(legacy);
+    if (!migrated) throw new Error('Missing migrated workspace');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    if (!restored) throw new Error('Missing restored workspace');
+    expect(restored.panes.paneXZooms).toEqual({
+      'pane-1': { left: -0.5, right: -0.25 }, 'pane-2': { left: 0, right: 0.25 },
+    });
+    expect(snapshotFromWorkspace(restored)?.xZoomState.paneXZooms['pane-2']).toEqual({ left: 0, right: 0.25 });
+  });
+
   it('turns an orphan Eye into an empty Chart and clears a card\'s unknown pane ID', () => {
     const snapshot = savedEyeWorkspace();
     expect(migrateWorkspaceV5({ ...snapshot, analyses: [] })?.panes[1]).toMatchObject({ renderMode: 'cartesian', typed: false });

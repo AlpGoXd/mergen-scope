@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { EYE_SHADINGS, eyeRamp, eyeRampColour, eyeRampCss, eyeShadingOptions, eyeUsesDarkPlot } from '../../src/domain/analysis/eye/colour-maps';
-import { eyeCountAt, eyeDensity, eyeOpeningTagPositions, eyeRasterSize, eyeXTicks, paintEyeDensity, zoomEyeRange } from '../../src/domain/analysis/eye/eye-pane-model';
+import { eyeCountAt, eyeDensity, eyeOpeningTagPositions, eyeRasterSize, eyeXTicks, paintEyeDensity, visibleEyeCrossings, zoomEyeRange } from '../../src/domain/analysis/eye/eye-pane-model';
+
+it('keeps only crossing dots whose entire halo fits in the current X and Y view', () => {
+  const size = { width: 300, height: 200 };
+  const overlay = { openings: [{
+    height: { x: 1.5, y1: -0.8, y2: 0.8 }, width: { x1: 1.1, x2: 1.9, y: 0 },
+    crossings: [0, 1, 2, 3].map(x => ({ x, y: 0 })),
+  }] };
+  const y = { min: -1, max: 1 };
+  expect(visibleEyeCrossings(overlay, { x: { min: 0, max: 3 }, y }, size)).toEqual([{ x: 1, y: 0 }, { x: 2, y: 0 }]);
+  const zoom = { x: { min: 0.98, max: 2.5 }, y };
+  expect(visibleEyeCrossings(overlay, zoom, size)).toEqual([{ x: 2, y: 0 }]);
+  expect(visibleEyeCrossings(overlay, { ...zoom, y: { min: -0.01, max: 1 } }, size)).toEqual([]);
+});
 import { footerHints } from '../../src/domain/shortcuts';
 import type { EyeHistogram } from '../../src/domain/analysis/eye/types';
 import { oklchHue } from '../../src/domain/color-hue';
@@ -82,12 +95,12 @@ describe('Eye shading', () => {
   it('supplies each shading option with its accessible name, hint and live swatch', () => {
     const maps = eyeShadingOptions('light', 244);
     expect(maps.map(({ label, note }) => [label, note])).toEqual([
-      ['Trace hue', 'Trace colour'],
-      ['Viridis', 'Even steps · colour-blind safe'],
-      ['Inferno', 'Strongest contrast'],
-      ['Cividis', 'Safest for colour-blind viewers'],
-      ['Grey', 'For print'],
-      ['Scope', 'Rainbow · not colour-blind safe'],
+      ['Trace hue', 'Uses the trace colour.'],
+      ['Viridis', 'Even steps, colour-blind safe.'],
+      ['Inferno', 'High contrast for rare paths.'],
+      ['Cividis', 'Designed for colour-blind viewers.'],
+      ['Grey', 'For print and reports.'],
+      ['Scope', 'Classic rainbow. Not colour-blind safe.'],
     ]);
     for (const { value, swatch } of maps) {
       expect(swatch).toEqual({

@@ -1,5 +1,5 @@
 import type { DataPoint } from '../../../types/trace';
-import type { EyeTiming } from './types';
+import type { EyeFold, EyeTiming } from './types';
 import { eyeTimingParams } from './card-view';
 
 const PS_PER_SECOND = 1e12;
@@ -19,6 +19,7 @@ export interface EyeBitLines {
   name?: string;
   params: EyeBitParams;
   span: readonly [number, number];
+  xSpanUI: EyeFold['xSpanUI'];
 }
 
 type GripSide = 'left' | 'right';
@@ -26,6 +27,7 @@ type EyeBitGrip = { side: GripSide; x: number; timePs: number };
 export interface EyeBitGeometry {
   card: EyeBitLines;
   band: readonly [number, number] | null;
+  foldSpan: readonly [number, number] | null;
   grips: EyeBitGrip[];
   ticks: number[];
 }
@@ -81,7 +83,10 @@ export function eyeBitGeometry(
   const ticks: number[] = [];
   const first = Math.max(min, card.span[0]);
   const last = Math.min(max, card.span[1]);
-  if (first > last) return { card, band, grips, ticks };
+  const foldStart = Math.max(first, start + card.xSpanUI[0] * period);
+  const foldEnd = Math.min(last, start + card.xSpanUI[1] * period);
+  const foldSpan = foldStart < foldEnd ? [project(foldStart), project(foldEnd)] as const : null;
+  if (first > last) return { card, band, foldSpan, grips, ticks };
   // Test the boundary at or immediately before the first visible time. Flooring
   // avoids losing a boundary at the view edge to rounding in the time conversion.
   let index = Math.max(2, Math.floor((first - start) / period));
@@ -101,7 +106,7 @@ export function eyeBitGeometry(
     if (nextPixel > lastPixel + PIXEL_TOLERANCE) break;
     index = Math.max(index + 1, Math.ceil((invert(nextPixel - PIXEL_TOLERANCE) - start) / period));
   }
-  return { card, band, grips, ticks };
+  return { card, band, foldSpan, grips, ticks };
 }
 
 export function hitEyeBitGrip(lines: readonly EyeBitGeometry[], plotTop: number, x: number, y: number) {

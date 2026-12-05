@@ -14,7 +14,7 @@ export interface MenuItem {
   /** Small muted text after the label (e.g. "(2 traces)") or under it when `noteBelow`. */
   note?: string;
   noteBelow?: boolean;
-  /** A ramp replaces the visible label. The label remains the option's accessible name. */
+  /** Colour map preview beside the label. */
   swatch?: RampSwatchStyle;
   /** Right-aligned text (shortcut, "Hz ≠ s"). */
   aside?: string;
@@ -66,16 +66,14 @@ export function Menu({ title, entries, checklist, footer, style, label }: MenuPr
             onClick={e.disabledReason ? undefined : e.onSelect}
           >
             {checklist ? <span className="lp-menu__check">{e.checked ? <CheckIcon /> : null}</span> : null}
-            {e.swatch ? <span className="lp-menu__body lp-menu__swatch-label">
-              <RampSwatch {...e.swatch} />
-              {e.note ? <span className="lp-menu__note" id={`${id}-note-${i}`}>{e.note}</span> : null}
-            </span> : <span className="lp-menu__body">
-              <span>
+            <span className="lp-menu__body">
+              <span className={e.swatch ? 'lp-menu__swatch-label' : undefined}>
+                {e.swatch ? <RampSwatch {...e.swatch} /> : null}
                 {e.label}
-                {e.note && !e.noteBelow ? <span className="lp-menu__note"> {e.note}</span> : null}
+                {e.note && !e.noteBelow ? <span className="lp-menu__note" id={`${id}-note-${i}`}> {e.note}</span> : null}
               </span>
-              {e.note && e.noteBelow ? <span className="lp-menu__note">{e.note}</span> : null}
-            </span>}
+              {e.note && e.noteBelow ? <span className="lp-menu__note" id={`${id}-note-${i}`}>{e.note}</span> : null}
+            </span>
             {e.aside ? <span className="lp-menu__aside">{e.aside}</span> : null}
           </button>
         ),

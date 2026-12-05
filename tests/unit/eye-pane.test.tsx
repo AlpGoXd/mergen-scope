@@ -50,10 +50,14 @@ afterEach(() => {
   Reflect.deleteProperty(SVGElement.prototype, 'getBBox');
 });
 
-it('keeps the pane chips and settings synchronized with one overlay state', () => {
+it('keeps the header toggles and settings synchronized with one overlay state', () => {
   const plot = within(mountEye());
-  const opening = plot.getByRole('button', { name: 'Opening' });
-  const crossings = plot.getByRole('button', { name: 'Crossings' });
+  const header = within(screen.getByTestId('chart-pane-header-pane-2'));
+  const opening = header.getByRole('button', { name: 'Opening' });
+  const crossings = header.getByRole('button', { name: 'Crossings' });
+  expect(header.getByText('rare often')).toBeVisible();
+  expect(plot.queryByText('rare often')).toBeNull();
+  expect(plot.queryByRole('button', { name: 'Opening' })).toBeNull();
   const [halo, bars] = plot.getByTestId('eye-opening').querySelectorAll('path');
   expect(halo).toHaveAttribute('stroke', 'var(--plot)');
   expect(halo).toHaveAttribute('stroke-width', '4.5');
@@ -89,10 +93,14 @@ it('undoes a shading selection from pane settings in one step', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Pane settings', exact: true }));
   const trigger = screen.getByRole('button', { name: 'Shading: Trace hue', exact: true });
   expect(trigger).toHaveTextContent(/^$/);
+  expect(trigger).toHaveAttribute('title', 'Trace hue');
+  expect(trigger.querySelector('.ramp-swatch > span')).toHaveAttribute('style', expect.stringContaining('linear-gradient'));
   fireEvent.click(trigger);
   const shading = within(screen.getByRole('menu', { name: 'Shading' }));
   const inferno = shading.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true });
-  expect(inferno).toHaveTextContent('Strongest contrast');
+  expect(within(inferno).getByText('Inferno')).toBeVisible();
+  expect(within(inferno).getByText('High contrast for rare paths.')).toBeVisible();
+  expect(inferno.querySelector('.ramp-swatch')).toHaveClass('eye-dark-plot');
   expect(inferno).toHaveAttribute('title', 'Inferno');
   fireEvent.click(inferno);
   expect(eye).toHaveAttribute('data-eye-shading', 'inferno');

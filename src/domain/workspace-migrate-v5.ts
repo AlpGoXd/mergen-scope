@@ -15,6 +15,8 @@ import type { ParameterSchema } from '../types/registry-contract';
 import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
+import { eyeFoldWindow } from './analysis/eye/signal';
+import { panXDomain } from './chart/plot-coords';
 import { SOURCE_HUES, CREATED_HUES } from './trace-palette';
 import type { TraceColorAssignment } from './trace-palette';
 
@@ -922,10 +924,11 @@ export function workspaceLayoutGrid(layout: WorkspaceSnapshotV5['layout'], count
     : fallback;
 }
 
-function repairEyeOwnership(snapshot: WorkspaceSnapshotV5): WorkspaceSnapshotV5 {
+function repairEyePanes(snapshot: WorkspaceSnapshotV5): WorkspaceSnapshotV5 {
   const eyeIds = new Set(snapshot.panes.filter(pane => pane.renderMode === 'eye').map(pane => pane.id));
   if (!eyeIds.size && !snapshot.analyses?.some(item => item.toolId === 'eye-diagram' || item.ownedPaneId)) return snapshot;
   const owned = new Set<string>();
+  const paneXZooms = { ...snapshot.xZoomState.paneXZooms };
   const analyses = snapshot.analyses?.map(item => {
     if (item.toolId !== 'eye-diagram') {
       const { ownedPaneId: _ownedPaneId, ...instance } = item;
@@ -935,6 +938,11 @@ function repairEyeOwnership(snapshot: WorkspaceSnapshotV5): WorkspaceSnapshotV5 
     const closedEyeGroups = item.closedEyeGroups ?? [];
     if (!id || !eyeIds.has(id) || owned.has(id)) return { ...item, ownedPaneId: null, closedEyeGroups };
     owned.add(id);
+    const zoom = paneXZooms[id];
+    const [min, max] = eyeFoldWindow(item.params['uiShown']);
+    if (zoom && (zoom.left < min || zoom.right > max)) {
+      paneXZooms[id] = zoom.right - zoom.left < max - min ? panXDomain(zoom, 0, 0, { min, max }) : { left: min, right: max };
+    }
     return { ...item, closedEyeGroups };
   });
   const panes = snapshot.panes.map(pane => {
@@ -947,14 +955,14 @@ function repairEyeOwnership(snapshot: WorkspaceSnapshotV5): WorkspaceSnapshotV5 
   const traceAssignments = Object.fromEntries(Object.entries(snapshot.traceAssignments)
     .map(([name, ids]) => [name, ids.filter(id => !eyeIds.has(id))]));
   const refLines = snapshot.refLines.map(line => ({ ...line, paneIds: line.paneIds.filter(id => !eyeIds.has(id)) }));
-  return { ...snapshot, panes, analyses, traceAssignments, refLines };
+  return { ...snapshot, panes, analyses, traceAssignments, refLines, xZoomState: { ...snapshot.xZoomState, paneXZooms } };
 }
 
 /** Validate the package before using the permissive legacy normalizer. */
 export function migrateWorkspaceV5(raw: unknown): WorkspaceSnapshotV5 | null {
   const body = migrateWorkspaceV5Body(raw);
   if (!body) return null;
-  const snapshot = repairEyeOwnership(body);
+  const snapshot = repairEyePanes(body);
   const files = snapshot.files.map(file => file.wizardConfig?.delimiter === 'tinySA'
     ? { ...file, wizardConfig: { ...file.wizardConfig, delimiter: ',', valueDelimiter: ' ' as const, breakSweepGaps: file.wizardConfig.xCol === 0 } }
     : file);

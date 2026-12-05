@@ -221,7 +221,7 @@ export function PaneSettingsPopover({
                     }} />
                   </Row>
                   {shadingTrigger && <Menu label="Shading" checklist entries={eyeChrome.shadingOptions.map(({ value, ...option }) => ({
-                    ...option, id: value, checked: eyeShading.value === value,
+                    ...option, id: value, noteBelow: true, checked: eyeShading.value === value,
                     onSelect: () => {
                       if (eyeShading.value !== value) eyeShading.onChange(value);
                       closeShading();

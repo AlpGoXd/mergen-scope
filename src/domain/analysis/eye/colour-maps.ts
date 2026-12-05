@@ -3,12 +3,12 @@ import { clampChroma } from '../../trace-palette';
 import type { Theme } from '../../trace-palette';
 
 export const EYE_SHADINGS = [
-  { value: 'trace-hue', label: 'Trace hue', note: 'Trace colour' },
-  { value: 'viridis', label: 'Viridis', note: 'Even steps · colour-blind safe' },
-  { value: 'inferno', label: 'Inferno', note: 'Strongest contrast' },
-  { value: 'cividis', label: 'Cividis', note: 'Safest for colour-blind viewers' },
-  { value: 'grey', label: 'Grey', note: 'For print' },
-  { value: 'scope', label: 'Scope', note: 'Rainbow · not colour-blind safe' },
+  { value: 'trace-hue', label: 'Trace hue', note: 'Uses the trace colour.' },
+  { value: 'viridis', label: 'Viridis', note: 'Even steps, colour-blind safe.' },
+  { value: 'inferno', label: 'Inferno', note: 'High contrast for rare paths.' },
+  { value: 'cividis', label: 'Cividis', note: 'Designed for colour-blind viewers.' },
+  { value: 'grey', label: 'Grey', note: 'For print and reports.' },
+  { value: 'scope', label: 'Scope', note: 'Classic rainbow. Not colour-blind safe.' },
 ] as const;
 export type EyeShading = (typeof EYE_SHADINGS)[number]['value'];
 

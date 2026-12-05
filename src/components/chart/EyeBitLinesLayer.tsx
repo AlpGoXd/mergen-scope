@@ -11,6 +11,7 @@ import {
 } from '../../domain/analysis/eye/bit-lines';
 import type { EyeBitDrag, EyeBitGeometry, EyeBitLines } from '../../domain/analysis/eye/bit-lines';
 import { eyeTimingInput } from '../../domain/analysis/eye/card-view';
+import { eyeFoldWindow } from '../../domain/analysis/eye/signal';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { Trace } from '../../types/trace';
 import { domainOf, firstScale } from './LinesLayer';
@@ -58,7 +59,10 @@ export function EyeBitLinesLayer({ cards, sourceTraces, xAxisMap, offset, hideXT
         if (!found) continue;
         params = found;
       }
-      bitLines.push({ id: card.id, params, span, name: (counts.get(traceId) ?? 0) > 1 ? names.get(card.id) : undefined });
+      bitLines.push({
+        id: card.id, params, span, xSpanUI: eyeFoldWindow(card.params['uiShown']),
+        name: (counts.get(traceId) ?? 0) > 1 ? names.get(card.id) : undefined,
+      });
     }
     return { bitLines, settlePlans };
   }, [cards, inputs, traceById, spans, store, version]);
@@ -129,7 +133,7 @@ function timeTag(ps: number): string {
 }
 
 function BitPair({ lines, top, bottom }: { lines: EyeBitGeometry; top: number; bottom: number }) {
-  const { card, band, grips, ticks } = lines;
+  const { card, band, foldSpan, grips, ticks } = lines;
   const auto = card.params.timing === 'auto';
   return (
     <g data-eye-card={card.id}>
@@ -137,6 +141,8 @@ function BitPair({ lines, top, bottom }: { lines: EyeBitGeometry; top: number; b
         fill="var(--analysis-tint)" fillOpacity={0.45} />}
       {ticks.length > 0 && <path d={ticks.map(x => `M${x},${top}v4 M${x},${bottom}v-4`).join(' ')}
         stroke="var(--analysis-ink)" strokeOpacity={0.5} fill="none" />}
+      {foldSpan && <line data-testid="eye-bit-fold-span" x1={foldSpan[0]} x2={foldSpan[1]} y1={top + 4} y2={top + 4}
+        stroke="var(--analysis-ink)" strokeOpacity={0.5} />}
       {grips.map(({ side, x }) => <line key={side} data-testid={`eye-bit-line-${side}`}
         x1={x} x2={x} y1={top} y2={bottom} stroke="var(--analysis-ink)" strokeWidth={auto ? 1 : 1.5} strokeOpacity={auto ? 0.7 : 1} />)}
     </g>

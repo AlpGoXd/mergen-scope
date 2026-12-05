@@ -49,6 +49,9 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
   readonly chip: (fit: ChartTypeChipFit) => ReactNode;
   /** "1 trace", or null when the pane has none. */
   readonly count: ReactNode;
+  /** Eye density key and overlay controls. Give these up before the standard header items. */
+  readonly legend?: ReactNode;
+  readonly overlayToggles?: ReactNode;
   /** "X 200 k/div · Y 50/div", or null. */
   readonly scale: string | null;
   /** Click handler for the scale readout (opens the X/Y axis range popover). */
@@ -67,26 +70,29 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
  * It never wraps and never overlaps. A measured priority list decides what shows: after each change of
  * width or content the header starts from everything and drops one step at a time until its content fits.
  */
-export function PaneHeader({ name, target, chip, count, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
+export function PaneHeader({ name, target, chip, count, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  const [fit, setFit] = useState<{ key: string; level: number }>({ key: '', level: 0 });
-  const key = `${width}|${name}|${typeof count === 'string' ? count : Boolean(count)}|${scale ?? ''}|${samples ? 1 : 0}|${link ? 1 : 0}`;
-  const level = fit.key === key ? fit.level : 0;
+  const [size, setSize] = useState('');
+  const [fit, setFit] = useState<{ key: string; step: number }>({ key: '', step: 0 });
+  const legendSteps = legend ? 1 : 0;
+  const extraSteps = legendSteps + (overlayToggles ? 1 : 0);
+  const key = `${size}|${name}|${typeof count === 'string' ? count : Boolean(count)}|${scale ?? ''}|${samples ? 1 : 0}|${link ? 1 : 0}|${legendSteps}|${extraSteps}`;
+  const step = fit.key === key ? fit.step : 0;
+  const level = Math.max(0, step - extraSteps);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    const observer = new ResizeObserver(() => setSize(`${el.clientWidth}x${el.clientHeight}`));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  // Runs after every render, before paint: at most five extra passes, and only this header re-renders.
+  // Runs before paint. Only this header re-renders while it finds a fit.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (el.scrollWidth > el.clientWidth && level < MAX_LEVEL) setFit({ key, level: level + 1 });
-    else if (fit.key !== key) setFit({ key, level });
+    if (el.scrollWidth > el.clientWidth && level < MAX_LEVEL) setFit({ key, step: step + 1 });
+    else if (fit.key !== key) setFit({ key, step });
   });
 
   return (
@@ -94,6 +100,8 @@ export function PaneHeader({ name, target, chip, count, scale, onScaleClick = nu
       <span className="ph-title t-card-title" title={name}>{name}</span>
       {chip(chipFitForLevel(level))}
       {count && level < 2 && <span className="ph-count t-caption">{count}</span>}
+      {step === 0 && legend}
+      {step <= legendSteps && overlayToggles}
       <span className="ph-spacer" />
       {scale && level < 1 && (onScaleClick ? (
         <button

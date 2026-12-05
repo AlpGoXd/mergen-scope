@@ -1534,6 +1534,8 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         <PaneHeader data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
           name={paneDisplayTitle} target={isActive}
           count={isEye ? eyeChrome?.count : shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
+          legend={eyeChrome?.legend}
+          overlayToggles={eyeChrome?.overlayToggles}
           scale={isEye ? eyeChrome?.scale ?? null : axes ? `X ${axes.x} · Y ${axes.y}` : null}
           onScaleClick={axes ? anchor => { setTypeAnchor(null); setSettingsAnchor(null); setAxisMenu(null); setScaleAnchor(current => current ? null : anchor); } : null}
           scaleOpen={scaleAnchor !== null}
