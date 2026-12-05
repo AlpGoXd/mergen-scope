@@ -1,12 +1,15 @@
 import { assert, describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
 import type { EyeResult } from '../../src/domain/analysis/eye';
+import { describeEyeCard, eyeCardMessage } from '../../src/domain/analysis/eye/card-view';
 import { eyeFoldWindow, foldEye, prepareEyeFold, readCapture } from '../../src/domain/analysis/eye/signal';
 import { findClockEdges, trackClock } from '../../src/domain/analysis/eye/clock';
 import { eyeSignal, gaussianNoise } from './eye-signal';
 
 const cleanSignal = eyeSignal();
 const manual = { timing: 'manual', bitLengthS: cleanSignal.uiS, offsetS: cleanSignal.offsetS, clock: 'constant' } as const;
+const sparseTime = Float64Array.from({ length: 9 * 32 * 8 }, (_, i) => (i / 8) * cleanSignal.uiS);
+const sparseSignal = { time: sparseTime, value: sparseTime.map((_, i) => Math.floor(i / (32 * 8)) % 2) };
 
 function referenceRaster({ fold }: EyeResult) {
   if (!fold) return null;
@@ -153,15 +156,49 @@ describe('computeEye', () => {
     expect(result.overlay).toBeNull();
   });
 
+  it('folds eight edges with manual constant timing and reports only rail-based measurements', () => {
+    const result = computeEye(sparseSignal, { ...manual, offsetS: 0 });
+    expect(result.timing).toMatchObject({ edgeCount: 8, uiCount: 288 });
+    expect(result.fold?.phaseUI).toHaveLength(sparseTime.length);
+    expect(result.overlay).toBeNull();
+    expect(result.messages).not.toContainEqual({ code: 'closed-eye', closedEyeCount: 1 });
+    const message = result.messages.find(({ code }) => code === 'few-edges');
+    expect(message && eyeCardMessage(message)).toEqual({
+      tone: 'info', text: 'Only 8 edges found. Timing results need at least 16 edges.',
+    });
+    expect(result.measurements?.amplitude).toMatchObject({
+      eyeHeightV: 1, eyeAmplitudeV: 1, oneLevelV: 1, zeroLevelV: 0, railNoiseRmsV: [0, 0],
+      crossingPercent: null, overshootPercent: null, undershootPercent: null, settlingTimeS: null,
+    });
+    expect(result.measurements?.equalization).toEqual({
+      transitionMeanV: null, runMeanV: null, ratioDb: null, verdict: null, ddjS: null,
+    });
+    const [amplitude, timing] = describeEyeCard(result);
+    expect(amplitude?.rows).toContainEqual({ label: 'Eye height', value: '1.00 V' });
+    expect(amplitude?.rows).toContainEqual({ label: 'Crossing', value: '—' });
+    expect(timing?.rows.length).toBeGreaterThan(0);
+    expect(timing?.rows.every(({ value }) => value === '—')).toBe(true);
+  });
+
+  it.each([
+    { timing: 'auto', clock: 'constant' },
+    { ...manual, clock: 'pll' },
+  ] as const)('still requires clock edges with $timing timing and a $clock clock', (settings) => {
+    const result = computeEye(sparseSignal, settings);
+    expect(result.fold).toBeNull();
+    expect(result.messages).toEqual([{ code: 'no-edges', edgeCount: 8 }]);
+  });
+
   it('handles bad rows, empty data, too few edges, and invalid timing without throwing', () => {
     expect(computeEye({ time: [], value: [] }).messages).toEqual([{ code: 'no-edges', edgeCount: 0 }]);
     expect(computeEye({ time: [0, 1], value: [NaN, NaN] }).timing).toBeNull();
     expect(computeEye({ time: [0, 1, 1], value: [0, 1, 0] }).timing).toBeNull();
-    expect(computeEye(eyeSignal({ symbols: 20 }), manual).messages[0]?.code).toBe('no-edges');
+    expect(computeEye({ time: [0, 1], value: [1, 1] }, manual).messages[0]?.code).toBe('no-edges');
+    expect(computeEye({ time: [1, 0], value: [0, 1] }, manual).messages[0]?.code).toBe('time-not-increasing');
     expect(computeEye(cleanSignal, { ...manual, bitLengthS: 0 }).messages[0]?.code).toBe('timing-not-found');
     expect(computeEye(cleanSignal, { ...manual, bitLengthS: 1e-20 }).fold).toBeNull();
     const oversized = { length: 10_000_001 };
-    expect(computeEye({ time: oversized, value: oversized }).timing).toBeNull();
+    expect(computeEye({ time: oversized, value: oversized }).messages).toEqual([{ code: 'too-many-samples' }]);
     const value = cleanSignal.value.slice();
     value[1024] = NaN;
     expect(computeEye({ time: cleanSignal.time, value }, manual).timing?.uiCount).toBe(1024);

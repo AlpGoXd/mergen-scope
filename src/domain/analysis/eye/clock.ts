@@ -1,4 +1,4 @@
-const MIN_EDGES = 16;
+export const MIN_EDGES = 16;
 export const MAX_UI = 2_000_000;
 
 export interface ClockFit {

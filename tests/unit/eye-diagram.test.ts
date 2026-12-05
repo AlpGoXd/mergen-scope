@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { eyeSignal } from './eye-signal';
 import { makeTestTrace } from './helpers';
+import { eyeCardMessage } from '../../src/domain/analysis/eye/card-view';
+import { MAX_EYE_SAMPLES } from '../../src/domain/analysis/eye/signal';
 import { eyeDiagramTool } from '../../src/domain/analysis/tools/eye-diagram';
 import { computeInstance, createInstance } from '../../src/domain/analysis/instances';
 import { validateToolParameters } from '../../src/domain/analysis/tool-contract';
@@ -60,6 +62,51 @@ describe('Eye diagram tool', () => {
       const pane = cache.readResult(resolveAnalysisComputePlan(changedDisplay, context, traces)).result;
       expect(eyeResultOf(card)).toBe(eyeResultOf(pane));
     }
+  });
+
+  it('folds an inclusive pane range from a capture over the sample limit', () => {
+    const left = trace.data[0]?.freq ?? NaN;
+    const right = trace.data.at(-1)?.freq ?? NaN;
+    const outside = { freq: right + signal.uiS, amp: 0 };
+    // Represent the long tail without allocating millions of points.
+    const data = new Proxy(trace.data, {
+      get(points, key) {
+        if (key === 'length') return MAX_EYE_SAMPLES + 1;
+        const index = typeof key === 'string' ? Number(key) : NaN;
+        return Number.isInteger(index) && index >= 0 ? points[index] ?? outside : Reflect.get(points, key);
+      },
+    });
+    const instance = createInstance('analysis-1', 'eye-diagram', { traceId: trace.id }, { range: 'visible' });
+    if (!instance) throw new Error('Missing instance');
+    const inputs = { tracePaneMap: { [trace.name]: ['source'] }, paneRanges: { source: { left, right } } };
+    const visible = eyeResultOf(computeInstance(instance, { ...inputs, traces: [{ ...trace, data }] }));
+    expect(visible?.fold?.phaseUI).toHaveLength(trace.data.length);
+    expect(visible).toEqual(eyeResultOf(computeInstance(instance, { traces: [trace] })));
+
+    const whole = { ...instance, params: { ...instance.params, range: 'all' } };
+    const oversized = eyeResultOf(computeInstance(whole, { ...inputs, traces: [{ ...trace, data }] }));
+    expect(oversized?.fold).toBeNull();
+    expect(oversized?.messages).toEqual([{ code: 'too-many-samples' }]);
+    const message = oversized?.messages[0];
+    expect(message && eyeCardMessage(message)).toMatchObject({
+      tone: 'warning', text: expect.stringContaining('exceeds the eye diagram limit of'),
+    });
+    const zoomedOut = eyeResultOf(computeInstance(instance, {
+      ...inputs, traces: [{ ...trace, data }], paneRanges: { source: { left, right: outside.freq } },
+    }));
+    expect(zoomedOut?.messages).toEqual(oversized?.messages);
+  });
+
+  it('filters unordered time data and preserves the input order inside the pane range', () => {
+    const data = [{ freq: 5, amp: 1 }, { freq: 1, amp: 0 }, { freq: 0, amp: 1 }, { freq: 2, amp: 0 }];
+    const instance = createInstance('analysis-1', 'eye-diagram', { traceId: trace.id }, { range: 'visible' });
+    if (!instance) throw new Error('Missing instance');
+    const eye = eyeResultOf(computeInstance(instance, {
+      traces: [{ ...trace, data }],
+      tracePaneMap: { [trace.name]: ['source'] },
+      paneRanges: { source: { left: 0, right: 2 } },
+    }));
+    expect(eye?.messages).toEqual([{ code: 'time-not-increasing', sampleIndex: 1 }]);
   });
 
   it('finds an eye with the default settings on the browser test capture', () => {

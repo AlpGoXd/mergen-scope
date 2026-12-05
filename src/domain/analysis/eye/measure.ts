@@ -174,7 +174,7 @@ function equalizationMeans(transition: readonly Moments[], run: readonly Moments
 }
 
 export function measureEye(capture: Capture, centres: readonly Centre[], estimates: readonly number[], fit: ClockFit,
-  anchors: readonly ClockAnchor[], [foldMin, foldMax]: readonly [number, number], riseFall: '20-80' | '10-90') {
+  anchors: readonly ClockAnchor[], [foldMin, foldMax]: readonly [number, number], riseFall: '20-80' | '10-90', measureEdges: boolean) {
   const rails = estimates.map(moments);
   const labels = centres.map((centre) => {
     const label = nearestLevel(centre.value, estimates);
@@ -195,7 +195,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   const undershoot = moments();
   const innerFraction = riseFall === '10-90' ? 0.1 : 0.2;
 
-  for (let i = 1; i < centres.length; i++) {
+  for (let i = 1; measureEdges && i < centres.length; i++) {
     const previous = centres[i - 1];
     const current = centres[i];
     const from = labels[i - 1];
@@ -282,8 +282,9 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       const y2 = upper - 3 * upperNoise;
       const x1 = summary.all.max;
       const x2 = summary.all.min + 1;
-      if (y2 > y1 && x2 > x1 && summary.bothDirections) {
-        heightV = y2 - y1;
+      const hasWidth = x2 > x1 && summary.bothDirections;
+      if (y2 > y1 && (!measureEdges || hasWidth)) heightV = y2 - y1;
+      if (heightV !== null && hasWidth) {
         widthUI = x2 - x1;
         const y = lower + (summary.fraction ?? 0.5) * gap;
         const x = summary.all.mean;

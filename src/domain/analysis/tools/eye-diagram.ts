@@ -1,7 +1,41 @@
 import type { AnalysisTool } from '../../../types/registry-contract';
-import { computeEye } from '../eye';
+import type { DataPoint } from '../../../types/trace';
+import { isAscendingX, traceBound } from '../../trace-math';
+import { computeEye, unavailableEye } from '../eye';
+import type { EyeSamples } from '../eye';
 import { EYE_SHADINGS } from '../eye/colour-maps';
+import { MAX_EYE_SAMPLES } from '../eye/signal';
 import { sourceVisibleRange, timeTraceOnly } from './shared';
+
+function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceVisibleRange>): EyeSamples | null {
+  let start = 0;
+  let end = data.length;
+  if (range && isAscendingX(data)) {
+    start = traceBound(data, range.left);
+    end = traceBound(data, range.right, true);
+  } else if (range) {
+    // Preserve the original order so the engine can report decreasing time.
+    const visible: DataPoint[] = [];
+    for (const point of data) {
+      if (point && point.freq >= range.left && point.freq <= range.right) {
+        if (visible.length === MAX_EYE_SAMPLES) return null;
+        visible.push(point);
+      }
+    }
+    data = visible;
+    end = visible.length;
+  }
+  const size = end - start;
+  if (size > MAX_EYE_SAMPLES) return null;
+  const time = new Float64Array(size);
+  const value = new Float64Array(size);
+  for (let i = 0; i < size; i++) {
+    const point = data[start + i];
+    time[i] = point?.freq ?? NaN;
+    value[i] = point?.amp ?? NaN;
+  }
+  return { time, value };
+}
 
 const manual = { key: 'timing', values: ['manual'] };
 const params = {
@@ -34,19 +68,12 @@ export const eyeDiagramTool: AnalysisTool<typeof params, readonly [{ type: 'numb
     const trace = inputs.traces[0];
     if (!trace) return [];
     const range = p.range === 'visible' ? sourceVisibleRange(inputs, trace) : null;
-    // Match the engine's capture limit before allocating paired sample arrays.
-    const bounded = trace.data.length <= 10_000_000;
-    const data = bounded && range
-      ? trace.data.filter(point => point.freq >= range.left && point.freq <= range.right)
-      : trace.data;
-    const result = computeEye({
-      time: bounded ? Float64Array.from(data, point => point.freq) : [],
-      value: bounded ? Float64Array.from(data, point => point.amp) : [],
-    }, {
+    const samples = eyeSamples(trace.data, range);
+    const result = samples ? computeEye(samples, {
       levels: p.levels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
       clock: p.clock, pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
       uiShown: p.uiShown, riseFall: p.riseFall,
-    });
+    }) : unavailableEye({ code: 'too-many-samples' });
     const { timing, measurements } = result;
     const values = {
       bitRate: timing?.bitRate, offset: timing?.offsetS, bitLength: timing?.bitLengthS,

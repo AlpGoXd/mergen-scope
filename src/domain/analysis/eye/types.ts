@@ -108,6 +108,8 @@ export interface EyeOverlay {
 export type EyeMessage =
   | { readonly code: 'too-little-data' | 'rough-statistics'; readonly uiCount: number; readonly edgeCount: number }
   | { readonly code: 'no-edges' | 'timing-not-found'; readonly edgeCount: number }
+  | { readonly code: 'few-edges'; readonly edgeCount: number }
+  | { readonly code: 'too-many-samples' }
   | { readonly code: 'time-not-increasing'; readonly sampleIndex: number }
   | { readonly code: 'closed-eye'; readonly closedEyeCount: number };
 

@@ -2,7 +2,7 @@ import { phaseBetween } from './clock';
 import type { ClockAnchor, ClockFit } from './clock';
 import type { EyeFold, EyeHistogram, EyeSamples } from './types';
 
-const MAX_SAMPLES = 10_000_000;
+export const MAX_EYE_SAMPLES = 10_000_000;
 const LEVEL_BINS = 256;
 export const MAX_EYE_PIXELS = 16_777_216;
 export const MAX_EYE_DIMENSION = 16_384;
@@ -19,7 +19,7 @@ export interface Capture {
 
 export function readCapture(samples: EyeSamples): Capture | { readonly decreasingIndex: number } | null {
   const size = samples.time.length;
-  if (!Number.isSafeInteger(size) || size < 2 || size > MAX_SAMPLES || size !== samples.value.length) return null;
+  if (!Number.isSafeInteger(size) || size < 2 || size > MAX_EYE_SAMPLES || size !== samples.value.length) return null;
   const time = new Float64Array(size);
   const value = new Float64Array(size);
   let count = 0;

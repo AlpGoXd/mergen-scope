@@ -1,5 +1,7 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
+import { MIN_EDGES } from './clock';
+import { MAX_EYE_SAMPLES } from './signal';
 import type { EyeMessage, EyeResult, EyeTiming } from './types';
 
 const DASH = '—';
@@ -93,6 +95,16 @@ export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showSta
         text: `From ${formatCount(message.uiCount)} UI and ${formatCount(message.edgeCount)} edges. Below ${formatCount(10_000)} UI these are rough; open a longer capture for firmer numbers.`,
       } : undefined;
     case 'no-edges': return { tone: 'warning', text: 'No usable edges were found.' };
+    case 'few-edges': return {
+      tone: 'info',
+      text: `Only ${formatCount(message.edgeCount)} ${message.edgeCount === 1 ? 'edge' : 'edges'} found. Timing results need at least ${MIN_EDGES} edges.`,
+    };
+    case 'too-many-samples': return {
+      tone: 'warning',
+      text: sourcePane
+        ? `The eye diagram can use up to ${formatCount(MAX_EYE_SAMPLES)} samples. Zoom ${sourcePane} in to analyse fewer samples.`
+        : `The trace exceeds the eye diagram limit of ${formatCount(MAX_EYE_SAMPLES)} samples. Zoom in on the source pane and select its view under Range.`,
+    };
     case 'timing-not-found': return { tone: 'warning', text: 'Bit timing could not be found. Check the timing and clock settings.' };
     case 'time-not-increasing': return { tone: 'warning', text: 'Sample times must increase.' };
     case 'closed-eye': return undefined; // Shown inline as Opening.
