@@ -131,6 +131,6 @@ test('binary point-budget notice, envelope gating, and Keep all 3M sample flow',
 
   await expect(page.getByTestId('chart-pane-pane-2')).toBeVisible();
   await expect(
-    page.locator('[data-testid^="trace-row-"]').filter({ hasText: 'FFT · CH1' }),
+    page.locator('[data-testid^="trace-row-"]').filter({ has: page.locator('.lp-trace[title="FFT · CH1"]') }),
   ).toBeVisible();
 });
