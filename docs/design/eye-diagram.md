@@ -175,7 +175,8 @@ Placement order: a pane with the same X and Y unit → a new pane → "Not in a 
 - **Level histogram:** 200 equal-width bins over the span of the samples at the eye centre. Each sample contributes one count.
 - **Jitter histogram:** 200 equal-width bins from minus to plus the largest observed crossing error. Use the same crossing errors as the eye width and jitter results. If all errors are zero, show one bin at zero.
 - **Pulse response:** the averaged response to a lone 1 (0 1 0). Resample complete windows from −2 to +5 UI at 16 points per UI, with the high bit's centre at 0 UI. Show the cursors h−1, h0, h+1, h+2 as hollow dots and label the side cursors as a percentage of h0.
-- **TIE:** each edge's time error against the recovered clock, over the capture.
+- **TIE:** measured crossing time minus the nearest recovered clock crossing, plotted at each detected edge. Constant keeps slow wander. The PLL follows wander within its loop bandwidth.
+- **Jitter spectrum:** linearly interpolate TIE between detected edges onto a uniform grid, spaced one bit length apart and aligned to the first ideal crossing. Subtract the mean, apply a Hann window and compute the one-sided FFT through half the bit rate. Each bin is RMS jitter. The sum of the squared bins equals the mean square after windowing, so it includes the Hann window's loss.
 
 ## 8. Chart additions this needs
 

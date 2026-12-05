@@ -5,6 +5,7 @@ import { computeEye, unavailableEye } from '../eye';
 import type { EyeSamples } from '../eye';
 import { eyeCardMessage } from '../eye/card-view';
 import { EYE_SHADINGS } from '../eye/colour-maps';
+import { TOO_FEW_TIE_EDGES } from '../eye/outputs';
 import { MAX_EYE_SAMPLES } from '../eye/signal';
 import { denied, derived, sourceVisibleRange, timeTraceOnly } from './shared';
 
@@ -56,6 +57,8 @@ const traceOutputs = [
   { type: 'trace', key: 'level-histogram', title: 'Level histogram', placement: 'new-pane' },
   { type: 'trace', key: 'jitter-histogram', title: 'Jitter histogram', placement: 'new-pane' },
   { type: 'trace', key: 'pulse-response', title: 'Pulse response', placement: 'matching-units' },
+  { type: 'trace', key: 'tie', title: 'TIE', placement: 'new-linked-pane' },
+  { type: 'trace', key: 'jitter-spectrum', title: 'Jitter spectrum', placement: 'matching-units' },
 ] as const satisfies readonly AnalysisOutputDeclaration[];
 
 const units: Readonly<Record<string, string>> = {
@@ -73,7 +76,8 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
   params,
   parameterUnits: { offsetPs: 'ps', bitLengthPs: 'ps', pllBandwidthMHz: 'MHz' },
   outputs,
-  appliesTo: trace => trace.parameters?.['transform'] === 'jitter-histogram' ? denied('Select a time capture.') : timeTraceOnly(trace),
+  appliesTo: trace => trace.parameters?.['transform'] === 'jitter-histogram' || trace.parameters?.['transform'] === 'tie'
+    ? denied('Select a time capture.') : timeTraceOnly(trace),
   compute: (inputs, p) => {
     const trace = inputs.traces[0];
     if (!trace) return [];
@@ -97,20 +101,27 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
       { type: 'numbers', values: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value ?? NaN])) },
       { type: 'eye', result },
       ...traceOutputs.filter(output => inputs.traceOutputKeys?.includes(output.key)).map(({ key }) => {
+        const isTie = key === 'tie';
+        const isSpectrum = key === 'jitter-spectrum';
         const computed = result.traceData?.[key];
         const reason = computed?.reason ?? (!computed
-          ? result.messages.flatMap(message => eyeCardMessage(message)?.text ?? [])[0] ?? 'Bit timing is unavailable.'
+          ? (isTie || isSpectrum) && result.messages.some(message => message.code === 'no-edges')
+            ? TOO_FEW_TIE_EDGES
+            : result.messages.flatMap(message => eyeCardMessage(message)?.text ?? [])[0] ?? 'Bit timing is unavailable.'
           : undefined);
         const isPulse = key === 'pulse-response';
-        const isJitter = key === 'jitter-histogram';
-        const units = { x: isPulse ? 'UI' : isJitter ? 's' : trace.units.y ?? 'Unitless', y: isPulse ? trace.units.y : 'count' };
+        const isTime = key === 'jitter-histogram' || isTie;
+        const units = {
+          x: isTime ? 's' : isSpectrum ? 'Hz' : isPulse ? 'UI' : trace.units.y ?? 'Unitless',
+          y: isTie || isSpectrum ? 's' : isPulse ? trace.units.y : 'count',
+        };
         const output = derived(trace, computed?.data ?? [], 'derived', {
           transform: key,
           ...(reason ? { outputReason: reason } : {}),
           ...(isPulse && timing ? { bitLengthS: timing.bitLengthS } : {}),
           ...(computed?.cursors ? { pulseCursors: computed.cursors } : {}),
         });
-        return { type: 'trace' as const, key, trace: { ...output, domain: isJitter ? 'time' as const : 'frequency' as const, isUniform: true, units } };
+        return { type: 'trace' as const, key, trace: { ...output, domain: isTime ? 'time' as const : 'frequency' as const, isUniform: !isTie, units } };
       }),
     ];
   },

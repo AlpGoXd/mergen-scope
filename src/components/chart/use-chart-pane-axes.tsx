@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { XAxis, YAxis } from 'recharts';
 import { autoExportAxes, exportAxisTitle, exportTick, fitAxisTitle } from '../../domain/export-plot';
-import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue } from '../../domain/format';
+import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue, jitterYAxisQuantity } from '../../domain/format';
 import type { XAxisFormat } from '../../domain/format';
 import { makeNiceTicks, NICE_TICK_COUNT } from '../../domain/trace-math';
 import type { Trace } from '../../types/trace';
@@ -11,6 +11,11 @@ import type { PlotView } from './LinesLayer';
 import type { AxisScale } from '../../types/pane';
 import { logTickLabel, logTicks } from '../../domain/chart/axis-scale';
 import { isDecibelGain, isLinearGain, isUnitlessAxisUnit, xAxisLabelForUnit } from '../../domain/units';
+
+function niceYTicks({ min, max }: { min: number; max: number }, factor = 1) {
+  const ticks = makeNiceTicks({ min: min / factor, max: max / factor }, NICE_TICK_COUNT);
+  return factor === 1 ? ticks : ticks?.map(tick => tick * factor);
+}
 
 interface ChartPaneAxesOptions {
   paneId: string;
@@ -46,6 +51,8 @@ export function useChartPaneAxes({
 
   const yAxisLabelText = useMemo(() => {
     if (!activePaneTrace) return axisInfo.yLabel;
+    const jitterQuantity = jitterYAxisQuantity(activePaneTrace);
+    if (jitterQuantity) return `${jitterQuantity} (ps)`;
     const yUnit = activePaneTrace.units.y ? String(activePaneTrace.units.y) : '';
     if (yUnit === 'count') return 'Count';
     if (isDecibelGain(activePaneTrace.units.x, yUnit)) return `Gain (${yUnit})`;
@@ -72,19 +79,23 @@ export function useChartPaneAxes({
 
   const xTickValues = useMemo(() => xScale === 'log' && xDomain
     ? logTicks(xDomain).filter(tick => tick.label).map(tick => tick.value) : makeNiceTicks(xDomain, NICE_TICK_COUNT), [xDomain, xScale]);
+  const yPicosecondFactor = jitterYAxisQuantity(activePaneTrace) ? 1e-12 : undefined;
   const yTickValues = useMemo(() => {
     if (Array.isArray(yDomain) && yDomain[0] !== 'auto') {
       const domain = { min: yDomain[0], max: Number(yDomain[1]) };
-      return yScale === 'log' ? logTicks(domain).filter(tick => tick.label).map(tick => tick.value) : makeNiceTicks(domain, NICE_TICK_COUNT);
+      if (yScale === 'log') return logTicks(domain).filter(tick => tick.label).map(tick => tick.value);
+      return niceYTicks(domain, yPicosecondFactor);
     }
     return undefined;
-  }, [yDomain, yScale]);
+  }, [yDomain, yScale, yPicosecondFactor]);
   const xTickLabelMap = useMemo(() => {
     const ticks = xTickValues ?? [];
     const labels = formatAdaptiveXAxisTickLabels(ticks, visibleXSpan, xFormat);
     return new Map(ticks.map((tick, index) => [tick, labels[index] ?? '--']));
   }, [xFormat, visibleXSpan, xTickValues]);
-  const exportYTicks = useMemo(() => yScale === 'log' ? yTickValues : isExport && plotView?.y ? makeNiceTicks({ min: plotView.y[0], max: plotView.y[1] }, NICE_TICK_COUNT) : undefined, [isExport, plotView?.y, yScale, yTickValues]);
+  const exportYTicks = useMemo(() => yScale === 'log' ? yTickValues
+    : isExport && plotView?.y ? niceYTicks({ min: plotView.y[0], max: plotView.y[1] }, yPicosecondFactor) : undefined,
+  [isExport, plotView?.y, yScale, yTickValues, yPicosecondFactor]);
   const axes = useMemo(() => {
     if (!isExport || !plotView?.x || !plotView.y) return null;
     return autoExportAxes(paneTraces[0], plotView.x, plotView.y, xTickValues, exportYTicks, new Set(paneTraces.map(trace => trace.units.y)).size > 1, xFormat.psFactor);

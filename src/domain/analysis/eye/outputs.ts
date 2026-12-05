@@ -1,4 +1,7 @@
 import type { DataPoint, Trace } from '../../../types/trace';
+import { fftInPlace, windowCoefficients } from '../fft';
+import { hasClockEdges, MAX_UI, MIN_EDGES, phaseBetween } from './clock';
+import type { ClockAnchor, ClockFit } from './clock';
 import { nearestLevel } from './signal';
 import type { Centre } from './signal';
 import type { EyeFold } from './types';
@@ -7,6 +10,85 @@ export interface EyeTraceData {
   readonly data: readonly DataPoint[];
   readonly reason?: string;
   readonly cursors?: readonly { readonly x: number; readonly y: number; readonly label: string }[];
+}
+
+export const TOO_FEW_TIE_EDGES = `At least ${MIN_EDGES} edges are needed.`;
+const INVALID_TIE_TIMING = 'The edge times do not fit the recovered clock.';
+
+/** Crossings are relative to the capture start, like the clock anchors. */
+export function tieTrace(edges: readonly number[], start: number, fit: ClockFit, anchors: readonly ClockAnchor[]): EyeTraceData {
+  if (!hasClockEdges(edges)) return { data: [], reason: TOO_FEW_TIE_EDGES };
+  const data: DataPoint[] = [];
+  let rightIndex = 0;
+  let previous = -Infinity;
+  for (const edge of edges) {
+    while ((anchors[rightIndex]?.time ?? Infinity) < edge && rightIndex < anchors.length) rightIndex++;
+    const left = anchors[rightIndex - 1];
+    const right = anchors[rightIndex];
+    const phase = phaseBetween(edge, fit, left, right);
+    const period = left && right ? (right.time - left.time) / (right.ui - left.ui) : fit.period;
+    // Invert the same piecewise clock used to fold the eye, in seconds.
+    const amp = (phase - Math.round(phase)) * period;
+    const freq = start + edge;
+    if (!Number.isFinite(freq) || freq <= previous || !Number.isFinite(amp)) return { data: [], reason: INVALID_TIE_TIMING };
+    data.push({ freq, amp });
+    previous = freq;
+  }
+  return { data };
+}
+
+/** Resample measured TIE onto nominal bit-clock times, aligned to the first
+ * ideal crossing. Use linear interpolation between edges and no extrapolation.
+ * A nominal grid keeps the FFT sample rate uniform for both clock modes.
+ */
+export function jitterSpectrumTrace(tie: EyeTraceData, bitLengthS: number): EyeTraceData {
+  if (tie.reason) return { data: [], reason: tie.reason };
+  const points = tie.data;
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last || points.length < MIN_EDGES) return { data: [], reason: TOO_FEW_TIE_EDGES };
+  const spanUI = (last.freq - first.freq) / bitLengthS;
+  const bitRate = 1 / bitLengthS;
+  if (!(bitLengthS > 0 && spanUI > 0 && spanUI <= MAX_UI) || !Number.isFinite(bitRate)) {
+    return { data: [], reason: INVALID_TIE_TIMING };
+  }
+  // The first ideal crossing is first.freq - first.amp. Advance to the first
+  // grid sample within the measured span, relative to first.freq.
+  const phaseOffset = -first.amp % bitLengthS;
+  const start = phaseOffset < 0 ? phaseOffset + bitLengthS : phaseOffset;
+  const count = Math.floor(spanUI - start / bitLengthS) + 1;
+  if (!Number.isFinite(count)) return { data: [], reason: INVALID_TIE_TIMING };
+  if (count < MIN_EDGES) return { data: [], reason: `At least ${MIN_EDGES} UI are needed for the jitter spectrum.` };
+  const size = 2 ** Math.ceil(Math.log2(count));
+  const re = new Float64Array(size);
+  const im = new Float64Array(size);
+  let next = 1;
+  let sum = 0;
+  for (let i = 0; i < count; i++) {
+    const elapsed = start + i * bitLengthS;
+    while (next < points.length - 1 && (points[next]?.freq ?? Infinity) - first.freq < elapsed) next++;
+    const left = points[next - 1];
+    const right = points[next];
+    if (!left || !right || !(right.freq > left.freq)) return { data: [], reason: INVALID_TIE_TIMING };
+    const fraction = Math.min(1, (elapsed - (left.freq - first.freq)) / (right.freq - left.freq));
+    const sample = left.amp + fraction * (right.amp - left.amp);
+    if (!Number.isFinite(sample)) return { data: [], reason: INVALID_TIE_TIMING };
+    re[i] = sample;
+    sum += sample;
+  }
+  const mean = sum / count;
+  if (!Number.isFinite(mean)) return { data: [], reason: INVALID_TIE_TIMING };
+  const hann = windowCoefficients('hann', count);
+  for (let i = 0; i < count; i++) re[i] = ((re[i] ?? 0) - mean) * (hann[i] ?? 0);
+  fftInPlace(re, im);
+  const half = size / 2;
+  const rmsScale = 1 / Math.sqrt(size * count);
+  // Parseval: sum of squared one-sided bins is the mean square after
+  // windowing. The Hann window's loss remains in the spectrum.
+  return { data: Array.from({ length: half + 1 }, (_, k) => ({
+    freq: k / size * bitRate,
+    amp: Math.hypot(re[k] ?? 0, im[k] ?? 0) * rmsScale * (k === 0 || k === half ? 1 : Math.SQRT2),
+  })) };
 }
 
 export function pulseCursors(trace: Trace): NonNullable<EyeTraceData['cursors']> {

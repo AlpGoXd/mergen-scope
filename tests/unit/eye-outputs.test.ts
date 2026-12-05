@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
+import { jitterSpectrumTrace } from '../../src/domain/analysis/eye/outputs';
 import { canPlaceMembership } from '../../src/domain/pane-placement';
 import { paneName } from '../../src/domain/line-view';
-import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue, traceXAxisFormat, uiPicosecondFactor } from '../../src/domain/format';
+import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue, makeYAxisTickFormatter, traceXAxisFormat, uiPicosecondFactor } from '../../src/domain/format';
 import { autoExportAxes, exportTick } from '../../src/domain/export-plot';
 import { parseAxisValue } from '../../src/domain/chart/axis-range';
 import { createdTraceOperationLabel } from '../../src/domain/analysis/instances';
@@ -28,6 +29,57 @@ function histogramDeviation(data: readonly DataPoint[]): number {
 }
 
 describe('eye output math', () => {
+  it('reports each measured edge and recovers sinusoidal jitter with the Constant clock', () => {
+    const toneUI = 128;
+    const frequency = 1 / (period * toneUI);
+    const amplitudeUI = 0.06;
+    const signal = eyeSignal({ symbols: 4096, irregular: true, wanderUI: amplitudeUI, wanderPeriodUI: toneUI });
+    const eye = computeEye(signal, { ...manual, offsetS: signal.offsetS }, ['tie', 'jitter-spectrum']);
+    const tie = eye.traceData?.tie?.data ?? [];
+    expect(tie).toHaveLength(eye.timing?.edgeCount ?? 0);
+    expect(tie.length).toBeGreaterThan(2000);
+    for (const { freq, amp } of tie) {
+      const ui = Math.round((freq - signal.offsetS) / period);
+      expect(amp * 1e12).toBeCloseTo((freq - (signal.offsetS + ui * period)) * 1e12, 7);
+      expect(Math.abs(amp / period - amplitudeUI * Math.sin(2 * Math.PI * ui / toneUI))).toBeLessThan(0.001);
+    }
+    const spectrum = eye.traceData?.['jitter-spectrum']?.data ?? [];
+    const peak = spectrum.reduce((best, bin) => bin.amp > best.amp ? bin : best, { freq: 0, amp: 0 });
+    expect(peak.freq / frequency).toBeCloseTo(1, 5);
+    expect(spectrum.at(-1)?.freq).toBe(1 / (2 * period));
+    // Integrate the tone across the Hann lobe and account for its mean-square gain (3/8).
+    const tonePower = spectrum.filter(bin => Math.abs(bin.freq / frequency - 1) < 0.07)
+      .reduce((sum, bin) => sum + bin.amp ** 2, 0);
+    expect(Math.sqrt(tonePower / (3 / 8)) * 1e12).toBeCloseTo(amplitudeUI * period * 1e12 / Math.SQRT2, 1);
+  });
+
+  it('keeps the jitter above the PLL bandwidth and removes it below the bandwidth', () => {
+    const toneUI = 128;
+    const frequency = 1 / (period * toneUI);
+    const signal = eyeSignal({ symbols: 4096, wanderUI: 0.06, wanderPeriodUI: toneUI });
+    function rmsAtBandwidth(pllBandwidthHz: number) {
+      const eye = computeEye(signal, { ...manual, offsetS: signal.offsetS, clock: 'pll', pllBandwidthHz }, ['tie']);
+      const samples = eye.traceData?.tie?.data ?? [];
+      expect(samples).toHaveLength(eye.timing?.edgeCount ?? 0);
+      const settled = samples.slice(256);
+      return Math.sqrt(settled.reduce((sum, bin) => sum + (bin.amp * 1e12) ** 2, 0) / settled.length);
+    }
+    expect(Math.abs(rmsAtBandwidth(frequency / 10) / (6 / Math.SQRT2) - 1)).toBeLessThan(0.03);
+    expect(rmsAtBandwidth(frequency * 15)).toBeLessThan(0.45);
+  });
+
+  it('conserves windowed power after linear resampling, including with FFT zero padding', () => {
+    const samples = Array.from({ length: 33 }, (_, i) => 1e-12 * i / 8);
+    const data = samples.map((amp, i) => ({ freq: i * period, amp })).filter((_, i) => i % 4 !== 1);
+    const spectrum = jitterSpectrumTrace({ data }, period).data;
+    expect(spectrum).toHaveLength(33);
+    const varianceAfterWindow = samples.reduce((sum, value, i) => {
+      const hann = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / samples.length);
+      return sum + ((value * 1e12 - 2) * hann) ** 2;
+    }, 0) / samples.length;
+    expect(spectrum.reduce((sum, bin) => sum + (bin.amp * 1e12) ** 2, 0)).toBeCloseTo(varianceAfterWindow, 12);
+  });
+
   it('uses the actual eye-centre samples and the measured crossing errors of the noisy PRBS7 fixture', () => {
     const name = 'eye-prbs7-nrz-noisy.csv';
     const trace = parseMeasurementFile(readFileSync(`tests/fixtures/${name}`, 'utf8'), name).traces[0];
@@ -104,11 +156,80 @@ function setup() {
   } } });
 }
 
-function create(engine: WorkspaceEngine, key: typeof keys[number]) {
+function create(engine: WorkspaceEngine, key: typeof keys[number] | 'tie' | 'jitter-spectrum') {
   return change(engine, { slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key } } });
 }
 
 describe('named analysis outputs', () => {
+  it('creates a new time pane for TIE, extends the source group, and reuses a matching Hz pane', () => {
+    let engine = setup();
+    engine = change(engine, { slice: 'panes', action: {
+      type: 'CREATE_PANE_WITH_TRACE', payload: { trace: source, allTraces: [source] },
+    } });
+    engine = change(engine, { slice: 'panes', action: {
+      type: 'SET_X_LINK_GROUP', payload: { paneIds: ['pane-1', 'pane-3'], units: {} },
+    } });
+    const sourceGroup = engine.present.panes.panes[0]?.xLinkGroup;
+    expect(sourceGroup).toBeTruthy();
+    const zoom = { left: 2e-9, right: 12e-9 };
+    engine = change(engine, { slice: 'panes', action: { type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-1', zoom } } });
+    engine = create(engine, 'tie');
+    const tie = engine.present.traces.derivedTraces[0];
+    expect(tie?.units).toEqual({ x: 's', y: 's' });
+    expect(tie && engine.present.panes.tracePaneMap[tie.name]).toEqual(['pane-4']);
+    expect(engine.present.panes.panes.find(pane => pane.id === 'pane-4')?.xLinkGroup).toBe(sourceGroup);
+    expect(engine.present.panes.paneXZooms['pane-4']).toEqual(zoom);
+    engine = create(engine, 'jitter-spectrum');
+    const spectrum = engine.present.traces.derivedTraces[1];
+    expect(spectrum?.units).toEqual({ x: 'Hz', y: 's' });
+    expect(spectrum && engine.present.panes.tracePaneMap[spectrum.name]).toEqual(['pane-5']);
+    const { y } = autoExportAxes(spectrum, [0, 5e9], [0, 5e-13]);
+    expect(y.title).toBe('RMS jitter (ps)');
+    expect(exportTick(y, 5e-13)).toBe('0.5');
+    expect(makeYAxisTickFormatter({ min: 0, max: 5e-13 }, spectrum?.units.y, y.factor)(5e-13)).toBe('0.5');
+    engine = change(engine, { slice: 'analysis', action: { type: 'ADD_ANALYSIS', payload: {
+      toolId: 'eye-diagram', source: { traceId: source.id }, outputKey: 'jitter-spectrum',
+    } } });
+    const second = engine.present.traces.derivedTraces[2];
+    expect(second && engine.present.panes.tracePaneMap[second.name]).toEqual(['pane-5']);
+  });
+
+  it('updates both jitter traces in place and freezes their last data when the card is removed', () => {
+    let engine = create(create(setup(), 'tie'), 'jitter-spectrum');
+    const original = engine.present.traces.derivedTraces;
+    engine = change(engine, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { clock: 'pll', pllBandwidthMHz: 600 } },
+    } });
+    const live = engine.present.traces.derivedTraces;
+    expect(live.map(trace => trace.id)).toEqual(original.map(trace => trace.id));
+    for (const [index, trace] of live.entries()) {
+      expect(trace.data.length).toBeGreaterThan(0);
+      expect(trace.data).not.toEqual(original[index]?.data);
+    }
+    engine = change(engine, { slice: 'analysis', action: { type: 'REMOVE_ANALYSIS', payload: { id: 'analysis-1' } } });
+    for (const [index, trace] of engine.present.traces.derivedTraces.entries()) {
+      expect(trace).toMatchObject({ data: live[index]?.data, parameters: { analysisFrozen: true } });
+      expect(trace.kind === 'derived' && trace.analysisId).toBeUndefined();
+    }
+  });
+
+  it('keeps TIE unplaced at the pane limit and explains missing edge data for both outputs', () => {
+    let engine = setup();
+    engine = change(engine, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 4, rows: 4, maxGrid: 4 } });
+    engine = create(engine, 'tie');
+    const tie = engine.present.traces.derivedTraces[0];
+    expect(tie && engine.present.panes.tracePaneMap[tie.name]).toEqual([]);
+    expect(engine.present.ui.paneAssignmentWarning?.message).toContain('4 × 4 maximum');
+    expect(engine.present.panes.panes.every(pane => !pane.xLinkGroup)).toBe(true);
+    engine = create(engine, 'jitter-spectrum');
+    engine = change(engine, { slice: 'lines', action: { type: 'SET_PANE_VIEW', payload: { paneId: 'pane-1', view: { x: [0, 1.2e-9], y: null } } } });
+    engine = change(engine, { slice: 'analysis', action: { type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { range: 'visible' } } } });
+    expect(engine.present.traces.derivedTraces).toHaveLength(2);
+    for (const output of engine.present.traces.derivedTraces) {
+      expect(output).toMatchObject({ data: [], parameters: { outputReason: 'At least 16 edges are needed.' } });
+    }
+  });
+
   it('creates one output of each kind, with matching names, child rows, and an Undo toast', () => {
     let engine = setup();
     for (const key of keys) engine = create(engine, key);

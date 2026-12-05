@@ -135,6 +135,8 @@ export type AnalysisOutput =
   | { readonly type: 'shapes'; readonly shapes: readonly OverlayShape[] }
   | { readonly type: 'trace'; readonly key?: string; readonly trace: Trace };
 
+export type NamedTracePlacement = 'new-pane' | 'matching-units' | 'new-linked-pane';
+
 export type AnalysisOutputDeclaration =
   | { readonly type: 'numbers'; readonly units?: Readonly<Record<string, string>> }
   | { readonly type: 'eye' }
@@ -142,7 +144,7 @@ export type AnalysisOutputDeclaration =
   | { readonly type: 'overlay' }
   | { readonly type: 'shapes' }
   | { readonly type: 'trace'; readonly key?: never }
-  | { readonly type: 'trace'; readonly key: string; readonly title: string; readonly placement: 'new-pane' | 'matching-units' };
+  | { readonly type: 'trace'; readonly key: string; readonly title: string; readonly placement: NamedTracePlacement };
 
 /** Pure, typed contract for one analysis module; computation has no UI/store dependency. */
 type OutputForDeclarations<Declarations extends readonly AnalysisOutputDeclaration[]> =

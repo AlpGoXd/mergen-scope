@@ -332,15 +332,25 @@ export function formatAdaptiveXAxisValue(
  * (1423 → "1.423k", 0.005 → "5m"); the unit itself stays on the axis title.
  * dB-family units are logarithmic, so they keep plain numbers.
  */
+export function jitterYAxisQuantity(trace: Trace | null | undefined): string | undefined {
+  if (trace?.units.y !== 's') return undefined;
+  const transform = trace.parameters?.['transform'];
+  if (transform === 'tie') return 'TIE';
+  if (transform === 'jitter-spectrum') return 'RMS jitter';
+  return undefined;
+}
+
 export function makeYAxisTickFormatter(
   range: { readonly min: number; readonly max: number } | null,
   unit: string | null | undefined,
+  fixedFactor?: number,
 ): (value: number) => string {
   if (String(unit ?? "").trim().toLowerCase().startsWith("db")) {
     return (value) => (Number.isFinite(value) ? value.toFixed(1) : "");
   }
   const reference = range ? Math.max(Math.abs(range.min), Math.abs(range.max)) : 0;
-  const choice = reference > 0 ? choosePrefixEntry(reference) : { factor: 1, prefix: "" };
+  const choice = fixedFactor ? { factor: fixedFactor, prefix: "" }
+    : reference > 0 ? choosePrefixEntry(reference) : { factor: 1, prefix: "" };
   const span = range ? range.max - range.min : 0;
   const digits = getAdaptiveDecimalsForSpan(span, choice.factor);
   return (value) => {

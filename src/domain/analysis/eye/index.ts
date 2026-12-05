@@ -1,6 +1,6 @@
 import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './clock';
 import { measureEye } from './measure';
-import { jitterHistogramTrace, levelHistogramTrace, pulseResponseTrace } from './outputs';
+import { jitterHistogramTrace, jitterSpectrumTrace, levelHistogramTrace, pulseResponseTrace, tieTrace } from './outputs';
 import { chooseLevels, eyeFoldWindow, levelHistogram, MAX_EYE_SAMPLES, prepareEyeFold, readCapture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
@@ -76,6 +76,9 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   const count = estimates.length === 4 ? 4 : 2;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
   if (enoughEdges && closedEyeCount > 0 && uiCount >= 2) messages.push({ code: 'closed-eye', closedEyeCount });
+  const wantsSpectrum = traceOutputKeys.includes('jitter-spectrum');
+  const wantsTie = traceOutputKeys.includes('tie');
+  const tie = wantsTie || wantsSpectrum ? tieTrace(edges, capture.start, fit, anchors) : undefined;
   return {
     timing: { source, offsetS, bitLengthS: period, bitRate, edgeCount: edges.length, uiCount, skippedSamples: capture.skippedSamples },
     levels: { source: mode === 'auto' ? 'auto' : 'forced', count, modulation: count === 2 ? 'nrz' : 'pam4', voltages: levels },
@@ -87,6 +90,8 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
       ...(traceOutputKeys.includes('level-histogram') ? { 'level-histogram': levelHistogramTrace(centres) } : {}),
       ...(errorsS ? { 'jitter-histogram': jitterHistogramTrace(errorsS) } : {}),
       ...(traceOutputKeys.includes('pulse-response') ? { 'pulse-response': pulseResponseTrace(fold, centres, estimates) } : {}),
+      ...(tie && wantsTie ? { tie } : {}),
+      ...(tie && wantsSpectrum ? { 'jitter-spectrum': jitterSpectrumTrace(tie, period) } : {}),
     } } : {}),
   };
 }

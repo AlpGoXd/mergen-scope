@@ -453,7 +453,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     };
     const maxGrid = command.maxGrid ?? 4;
     return placement || otherAxis
-      ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer, placement)
+      ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer, placement, source)
       : added;
   }
   let next = state;

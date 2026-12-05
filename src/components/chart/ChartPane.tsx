@@ -48,7 +48,7 @@ import type { PickerTileId } from '../panes/PaneTypePicker';
 import { ResultsSourceChip } from '../panes/ResultsPaneContainer';
 import { ANALYSIS_DRAG_MIME, endAnalysisCardDrag } from '../panes/results-drag';
 import { paneTypeCompatibilityNote, summarizePaneTypeChange } from '../../domain/pane-type-change-summary';
-import { formatAdaptiveXAxisValue, formatPerDivision, makeYAxisTickFormatter, traceXAxisFormat, uiPicosecondFactor } from '../../domain/format';
+import { formatAdaptiveXAxisValue, formatPerDivision, jitterYAxisQuantity, makeYAxisTickFormatter, traceXAxisFormat, uiPicosecondFactor } from '../../domain/format';
 import { placeMarker } from '../../domain/markers';
 import { nextLineLabel } from '../../domain/ref-lines';
 import { makeNiceTicks, NICE_TICK_COUNT } from '../../domain/trace-math';
@@ -585,10 +585,19 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [paneSourceMarkers, gainConverted, gain.traces]);
 
   const yZoom = currentYZoom;
+  const yPicosecondFactor = jitterYAxisQuantity(activePaneTrace) ? 1e-12 : undefined;
   // Stable between renders: a hover re-renders this pane on every mouse move, and everything that depends on the Y domain would rerun.
-  const yDomain = useMemo((): [number, number] | ['auto', 'auto'] => yScale === 'log'
-    ? [yZoom && yZoom.min > 0 ? yZoom.min : logYFit.min, yZoom && yZoom.min > 0 ? yZoom.max : logYFit.max]
-    : yZoom ? [yZoom.min, yZoom.max] : ['auto', 'auto'], [yScale, yZoom, logYFit]);
+  const yDomain = useMemo((): [number, number] | ['auto', 'auto'] => {
+    if (yScale === 'log') return [yZoom && yZoom.min > 0 ? yZoom.min : logYFit.min, yZoom && yZoom.min > 0 ? yZoom.max : logYFit.max];
+    if (yZoom) return [yZoom.min, yZoom.max];
+    // Recharts fits a flat zero trace in whole units, so use ps-sized padding here.
+    const y = extent?.y;
+    if (yPicosecondFactor && y && y.min === y.max) {
+      const fit = paddedYDomain(y.min, y.max, 0.05, yPicosecondFactor);
+      if (fit) return [fit.min, fit.max];
+    }
+    return ['auto', 'auto'];
+  }, [yScale, yZoom, logYFit, extent?.y, yPicosecondFactor]);
   const visibleXSpan = currentXZoom
     ? Math.max(currentXZoom.right - currentXZoom.left, 1e-12)
     : Math.max((extent?.xMax ?? 0) - (extent?.xMin ?? 0), 1e-12);
@@ -745,8 +754,8 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [extent, yDomain]);
 
   const formatYTick = useMemo(
-    () => makeYAxisTickFormatter(yValueRange, activePaneTrace?.units.y),
-    [activePaneTrace?.units.y, yValueRange],
+    () => makeYAxisTickFormatter(yValueRange, activePaneTrace?.units.y, yPicosecondFactor),
+    [activePaneTrace?.units.y, yValueRange, yPicosecondFactor],
   );
 
   const yAxisWidthRef = useRef<{ key: string; width: number } | null>(null);

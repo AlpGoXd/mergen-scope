@@ -44,7 +44,12 @@ describe('Eye workspace ownership', () => {
     expect(old?.analyses?.[0]?.outputTraceIds).toEqual({});
     let state = old && workspaceFromSnapshot(initialWorkspaceState(), old);
     if (!state) throw new Error('Missing workspace');
-    for (const key of ['level-histogram', 'jitter-histogram', 'pulse-response']) {
+    const source = traceView(state.files, state.traces).allKnownTraces.find(trace => trace.id === 'scope');
+    if (!source) throw new Error('Missing source');
+    state = workspaceReducer(state, { slice: 'panes', action: {
+      type: 'ADD_MEMBERSHIP', payload: { trace: source, allTraces: [source], targetPaneId: 'pane-1' },
+    } });
+    for (const key of ['level-histogram', 'jitter-histogram', 'pulse-response', 'tie', 'jitter-spectrum']) {
       state = workspaceReducer(state, { slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key } } });
     }
     const pulse = state.traces.derivedTraces[2];
@@ -63,6 +68,13 @@ describe('Eye workspace ownership', () => {
     expect(restored?.traces.derivedTraces[2]).toMatchObject({
       units: { x: 'UI', y: 'V' }, parameters: { bitLengthS: expect.any(Number), pulseCursors: expect.any(Array) },
     });
+    const tie = restored?.traces.derivedTraces[3];
+    const tiePaneId = tie && restored?.panes.tracePaneMap[tie.name]?.[0];
+    const group = restored?.panes.panes.find(pane => pane.id === 'pane-1')?.xLinkGroup;
+    expect(group).toBeTruthy();
+    expect(restored?.panes.panes.find(pane => pane.id === tiePaneId)?.xLinkGroup).toBe(group);
+    expect(tie?.units).toEqual({ x: 's', y: 's' });
+    expect(restored?.traces.derivedTraces[4]?.units).toEqual({ x: 'Hz', y: 's' });
     expect(migrateWorkspaceV5({
       ...saved, analyses: saved.analyses?.map(card => ({ ...card, outputTraceIds: { 'pulse-response': 'missing' } })),
     })).toBeNull();

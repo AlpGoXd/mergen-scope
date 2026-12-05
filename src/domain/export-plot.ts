@@ -4,6 +4,7 @@ import type { PaneGrid } from '../types/pane-grid';
 import type { ExportBox } from './export-document';
 import { shortName } from './footer-state';
 import { angleAxisUnit, isDecibelGain, isLinearGain, isUnitlessAxisUnit, xAxisQuantityName } from './units';
+import { jitterYAxisQuantity } from './format';
 
 const PREFIXES: Readonly<Record<number, string>> = { [-12]: 'p', [-9]: 'n', [-6]: 'µ', [-3]: 'm', 0: '', 3: 'k', 6: 'M', 9: 'G', 12: 'T' };
 
@@ -87,7 +88,12 @@ export function autoExportAxes(trace: Trace | undefined, x: readonly [number, nu
     ...engineeringExportAxis('Time', 'ps', [x[0] / psFactor, x[1] / psFactor], xTicks?.map(value => value / psFactor)),
     factor: psFactor,
   } : engineeringExportAxis(xQuantity, xUnit, x, xTicks);
-  return { x: xAxis, y: engineeringExportAxis(quantity, yUnit, y, yTicks) };
+  const jitterQuantity = mixedY ? undefined : jitterYAxisQuantity(trace);
+  const yAxis = jitterQuantity ? {
+    ...engineeringExportAxis(jitterQuantity, 'ps', [y[0] / 1e-12, y[1] / 1e-12], yTicks?.map(value => value / 1e-12)),
+    factor: 1e-12,
+  } : engineeringExportAxis(quantity, yUnit, y, yTicks);
+  return { x: xAxis, y: yAxis };
 }
 
 /** Match the user-facing parameter/view label used in the Traces list for automatic network traces. */
