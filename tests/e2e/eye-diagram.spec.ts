@@ -223,6 +223,7 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
 });
 
 test('Eye pane paints density and shares one shading change with the card', async ({ page }) => {
+  test.setTimeout(20_000);
   const { eye, pane, card } = await openNoisyEye(page);
   const canvas = eye.getByTestId('eye-density');
   await expect.poll(() => canvas.evaluate(element => {
@@ -235,24 +236,39 @@ test('Eye pane paints density and shares one shading change with the card', asyn
   const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
   await settingsButton.click();
   await expect(settings.getByText('Pane 2 · Eye', { exact: true })).toBeVisible();
+  const paneShading = settings.getByRole('button', { name: /^Shading: / });
   const paneMaps = settings.getByRole('menu', { name: 'Shading' });
+  await expect(paneShading).toHaveAccessibleName('Shading: Trace hue');
+  await expect(paneShading).toHaveText('');
+  await paneShading.click();
   await expect(paneMaps.getByRole('menuitemcheckbox')).toHaveCount(6);
-  await paneMaps.getByRole('menuitemcheckbox', { name: /^Viridis/ }).click();
-  await expect(paneMaps.getByRole('menuitemcheckbox', { name: /^Viridis/ })).toHaveAttribute('aria-checked', 'true');
-  await expect(eye.locator('.eye-raster')).toHaveCSS('background-color', 'oklch(0.18 0.02 265)');
+  const viridis = paneMaps.getByRole('menuitemcheckbox', { name: 'Viridis', exact: true });
+  await expect(viridis).toHaveText('Even steps · colour-blind safe');
+  await expect(viridis).toHaveAttribute('title', 'Viridis');
+  await expect(viridis).toHaveAccessibleDescription('Even steps · colour-blind safe');
+  await viridis.click();
+  await expect(paneShading).toHaveAccessibleName('Shading: Viridis');
+  const rasterBackground = await eye.locator('.eye-raster').evaluate(element => getComputedStyle(element).backgroundColor);
+  await expect(paneShading.locator('.ramp-swatch')).toHaveCSS('background-color', rasterBackground);
+  const gradient = await paneShading.locator('.ramp-swatch > span').evaluate(element => getComputedStyle(element).backgroundImage);
   await page.keyboard.press('Escape');
-  const shading = card.getByRole('button', { name: 'Shading', exact: true });
-  await expect(shading).toHaveText('Viridis');
+  const shading = card.getByRole('button', { name: /^Shading: / });
+  await expect(shading).toHaveAccessibleName('Shading: Viridis');
+  await expect(shading).toHaveText('');
+  await expect(shading.locator('.ramp-swatch > span')).toHaveCSS('background-image', gradient);
   await page.keyboard.press('Control+z');
-  await expect(shading).toHaveText('Trace hue');
+  await expect(shading).toHaveAccessibleName('Shading: Trace hue');
   await expect(eye).toHaveAttribute('data-eye-shading', 'trace-hue');
 
   await shading.click();
   const shadingMenu = page.getByRole('menu', { name: 'Shading', exact: true });
-  await expect(shadingMenu.getByRole('menuitemcheckbox', { name: /Scope.*Not colour-blind safe/ })).toHaveCount(1);
-  await shadingMenu.getByRole('menuitemcheckbox', { name: /^Grey/ }).click();
+  await expect(shadingMenu.getByRole('menuitemcheckbox', { name: 'Scope', exact: true })).toHaveText('Rainbow · not colour-blind safe');
+  await shadingMenu.getByRole('menuitemcheckbox', { name: 'Grey', exact: true }).click();
   await settingsButton.click();
-  await expect(paneMaps.getByRole('menuitemcheckbox', { name: /^Grey/ })).toHaveAttribute('aria-checked', 'true');
+  await paneShading.click();
+  await expect(paneMaps.getByRole('menuitemcheckbox', { name: 'Grey', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(paneShading).toBeFocused();
 
   const pixels = () => canvas.evaluate(element => element instanceof HTMLCanvasElement ? element.toDataURL() : '');
   await expect(eye).toHaveAttribute('data-eye-density', 'log');
@@ -284,22 +300,33 @@ test('Eye pane opening and crossing chips follow the overlay settings', async ({
   await expect(eye.getByTestId('eye-x-unit')).toHaveText('ps');
 });
 
-for (const [theme, contrast, size] of [
-  ['light', 'normal', 'large'],
-  ['dark', 'normal', 'compact'],
-  ['light', 'high', 'comfortable'],
+for (const [theme, contrast, size, neutral, tintedDarkBackground] of [
+  ['light', 'normal', 'large', 'moss', 'oklch(0.15 0.008 150)'],
+  ['light', 'high', 'comfortable', 'moss', 'oklch(0.1 0.021 150)'],
+  ['dark', 'normal', 'compact', 'slate', null],
+  ['dark', 'normal', 'comfortable', 'moss', null],
+  ['dark', 'high', 'comfortable', 'moss', null],
 ] as const) {
-  test(`Eye captions and overlay colours follow the plot in ${theme}, ${contrast} contrast`, async ({ page }) => {
+  test(`Eye plot and overlays follow ${theme}, ${contrast} contrast, ${neutral} tint`, async ({ page }) => {
+    test.setTimeout(20_000);
     await page.addInitScript(prefs => {
       localStorage.setItem('mergen-theme-preference', prefs.theme);
-      localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: prefs.contrast, size: prefs.size }));
-    }, { theme, contrast, size });
+      localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: prefs.contrast, size: prefs.size, neutral: prefs.neutral }));
+    }, { theme, contrast, size, neutral });
     const { eye, card } = await openNoisyEye(page);
     const raster = eye.locator('.eye-raster');
-    const paneBackground = await eye.evaluate(element => getComputedStyle(element).backgroundColor);
+    const cartesian = page.getByTestId('chart-plot-pane-1');
+    const paneBackground = await cartesian.evaluate(element => getComputedStyle(element).backgroundColor);
+    const darkBackground = tintedDarkBackground ?? paneBackground;
+    if (theme === 'dark') {
+      expect(paneBackground).toMatch(contrast === 'high' ? /^oklch\(0\.1 / : /^oklch\(0\.15 /);
+    }
+    const paneGrid = await cartesian.locator('.recharts-cartesian-grid line').first()
+      .evaluate(element => getComputedStyle(element).stroke);
     await expect(raster).toHaveCSS('background-color', paneBackground);
     const caption = await eye.evaluate(element => getComputedStyle(element).getPropertyValue('--font-caption').trim());
-    await expect(eye.locator('.eye-legend')).toHaveCSS('font-size', caption);
+    const legend = eye.locator('.eye-legend');
+    await expect(legend).toHaveCSS('font-size', caption);
     const tag = eye.locator('.eye-opening-tags text').first();
     await expect(tag).toHaveCSS('font-size', caption);
     await expect(tag).toHaveCSS('font-family', /JetBrains Mono/);
@@ -308,22 +335,30 @@ for (const [theme, contrast, size] of [
     const bars = paths.nth(1);
     for (const [shading, background] of [
       [null, paneBackground], // Trace hue is selected on open.
-      [/^Grey/, paneBackground],
-      [/^Viridis/, 'oklch(0.18 0.02 265)'],
-      [/^Inferno/, 'oklch(0.18 0.02 265)'],
-      [/^Cividis/, 'oklch(0.18 0.02 265)'],
-      [/^Scope/, 'oklch(0.18 0.02 265)'],
+      ['Grey', paneBackground],
+      ['Viridis', darkBackground],
+      ['Inferno', darkBackground],
+      ['Cividis', darkBackground],
+      ['Scope', darkBackground],
     ] as const) {
       if (shading) {
-        await card.getByRole('button', { name: 'Shading', exact: true }).click();
-        await page.getByRole('menuitemcheckbox', { name: shading }).click();
+        await card.getByRole('button', { name: /^Shading: / }).click();
+        await page.getByRole('menu', { name: 'Shading', exact: true }).getByRole('menuitemcheckbox', { name: shading, exact: true }).click();
       }
+      await expect(eye).toHaveCSS('background-color', paneBackground);
       await expect(raster).toHaveCSS('background-color', background);
+      await expect(legend).toHaveCSS('background-color', background);
       const foreground = await tag.evaluate(element => getComputedStyle(element).fill);
+      if (background === darkBackground) {
+        expect(foreground).toMatch(contrast === 'high' ? /^oklch\(0\.98 / : /^oklch\(0\.93 /);
+        await expect(legend).toHaveCSS('color', contrast === 'high' ? /^oklch\(0\.86 / : /^oklch\(0\.72 /);
+      }
+      if (background === paneBackground) await expect(eye.locator('.eye-grid')).toHaveCSS('stroke', paneGrid);
       await expect(eye.getByTestId('eye-crossing').first()).toHaveCSS('stroke', foreground);
       await expect(tag).toHaveCSS('stroke', background);
       await expect(halo).toHaveCSS('stroke', background);
       await expect(bars).toHaveCSS('stroke', foreground);
+      await expect(eye.getByRole('button', { name: 'Opening', exact: true })).toBeVisible();
     }
   });
 }
@@ -361,9 +396,14 @@ test('Eye pane zooms Y and UI at the cursor, pans and fits', async ({ page }) =>
 });
 
 test('Eye pane exports shaded density without interactive chips', async ({ page }) => {
+  test.setTimeout(20_000);
+  await page.addInitScript(() => {
+    localStorage.setItem('mergen-theme-preference', 'dark');
+    localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: 'high', neutral: 'moss' }));
+  });
   const { pane, card } = await openNoisyEye(page);
-  await card.getByRole('button', { name: 'Shading', exact: true }).click();
-  await page.getByRole('menuitemcheckbox', { name: /^Inferno/ }).click();
+  await card.getByRole('button', { name: 'Shading: Trace hue', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true }).click();
   const settingsButton = pane.getByRole('button', { name: 'Pane settings', exact: true });
   const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
   await settingsButton.click();
@@ -376,6 +416,7 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
     const markup = await (await fetch(element.src)).text();
     const svg = new DOMParser().parseFromString(markup, 'image/svg+xml');
     return (svg.querySelector('image')?.getAttribute('href')?.startsWith('data:image/png;') ?? false)
+      && svg.querySelector('g.eye-dark-plot[clip-path] > rect')?.getAttribute('style')?.includes('fill: oklch(0.17 0.016 255)')
       && svg.querySelectorAll('button').length === 0;
   })).toBe(true);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

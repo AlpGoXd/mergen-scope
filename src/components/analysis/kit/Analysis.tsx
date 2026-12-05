@@ -4,10 +4,11 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import type {
   AddAnalysisMenuProps, AddMenuItem, AnalysisCardProps, AnalysisKind, CardMessage, CreateRowProps, CrossingsListProps,
-  KeyValue, MathOutput, ParamField, ResultValue,
+  KeyValue, MathOutput, ParamControl, ParamField, ResultValue,
 } from './types';
 import { Fx, IconEye, IconEyeOff, IconInfo, IconRuler, IconSearch, IconWarn } from './icons';
 import { CaretDownIcon, CheckIcon, CloseIcon } from '../../shared/Icons';
+import { RampSwatch } from '../../shared/Controls';
 
 const hueStyle = (hue: number): CSSProperties => ({ '--h': hue } as CSSProperties);
 
@@ -136,11 +137,7 @@ export function Params({ cardId, fields }: { cardId: string; fields: ParamField[
                 {c.suffix ? <span className="an-params__suffix">{c.suffix}</span> : null}
               </>
             ) : c.type === 'select' ? (
-              <button id={id} type="button" className="an-select" aria-haspopup="menu" aria-describedby={noteId} title={c.title ?? c.value}
-                onClick={(e) => c.onOpen(e.currentTarget)}>
-                {c.hue !== undefined ? <span className="an-swatch" style={hueStyle(c.hue)} aria-hidden="true" /> : null}
-                <span className="an-select__text">{c.value}</span><span className="an-select__arrow"><CaretDownIcon /></span>
-              </button>
+              <ParamSelect id={id} label={f.label} noteId={noteId} control={c} />
             ) : (
               <span className="an-seg" role="group" aria-labelledby={id} aria-describedby={noteId}>
                 <span id={id} hidden>{f.label}</span>
@@ -158,6 +155,22 @@ export function Params({ cardId, fields }: { cardId: string; fields: ParamField[
       })}
     </div>
   );
+}
+
+export function ParamSelect({ id, label, noteId, expanded, control }: {
+  id?: string;
+  label: string;
+  noteId?: string;
+  expanded?: boolean;
+  control: Extract<ParamControl, { type: 'select' }>;
+}): ReactElement {
+  return <button id={id} type="button" className="an-select" aria-haspopup="menu" aria-describedby={noteId}
+    aria-label={control.swatch ? `${label}: ${control.value}` : undefined} aria-expanded={expanded}
+    title={control.title ?? control.value} onClick={event => control.onOpen(event.currentTarget)}>
+    {control.hue !== undefined ? <span className="an-swatch" style={hueStyle(control.hue)} aria-hidden="true" /> : null}
+    {control.swatch ? <RampSwatch {...control.swatch} /> : <span className="an-select__text">{control.value}</span>}
+    <span className="an-select__arrow"><CaretDownIcon /></span>
+  </button>;
 }
 
 export function CardMsg({ tone, text, action, children }: CardMessage): ReactElement {

@@ -84,6 +84,17 @@ export function Select(props: React.ComponentPropsWithoutRef<'select'> & { reaso
   return disabled && reason ? <Tooltip text={reason}>{select}</Tooltip> : select;
 }
 
+export interface RampSwatchStyle {
+  gradient: string;
+  darkPlot: boolean;
+}
+
+export function RampSwatch({ gradient, darkPlot }: RampSwatchStyle) {
+  return <span className={`ramp-swatch${darkPlot ? ' eye-dark-plot' : ''}`} aria-hidden="true">
+    <span style={{ backgroundImage: gradient }} />
+  </span>;
+}
+
 export function Segmented<T extends string>({ label, options, value, onChange }: {
   label: string;
   options: readonly { value: T; label: string; ariaLabel?: string; title?: string; disabled?: boolean; reason?: string }[];

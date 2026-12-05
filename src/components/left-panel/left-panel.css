@@ -331,7 +331,6 @@ button.lp-pane--none { cursor: pointer; }
 .lp-menu__item:hover, .lp-menu__item:focus-visible { background: var(--sel-bg); outline: none; }
 .lp-menu__item--selected { background: var(--on-fill); color: var(--on-ink); }
 .lp-menu__swatch-label { display: flex; align-items: center; gap: 6px; }
-.lp-menu__ramp { flex: none; width: 48px; height: 10px; border-radius: 2px; }
 .lp-menu__item[aria-disabled='true'] { color: var(--text-muted); cursor: not-allowed; }
 .lp-menu__item[aria-disabled='true']:hover { background: none; }
 .lp-menu__item--danger { color: var(--danger-ink); }

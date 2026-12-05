@@ -12,13 +12,14 @@ import { parseEngInput } from '../../domain/format';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { Trace } from '../../types/trace';
 import type { Theme } from '../../domain/trace-palette';
+import type { RampSwatchStyle } from '../shared/Controls';
 
 export interface CardOption {
   value: string;
   label: string;
   disabledReason?: string;
   note?: string;
-  swatch?: string;
+  swatch?: RampSwatchStyle;
 }
 
 const levelOptions: CardOption[] = [
@@ -57,14 +58,16 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
   const period = auto ? foundParams?.bitLengthPs : number('bitLengthPs');
   const bandwidth = number('pllBandwidthMHz');
 
-  const picker = (key: ChoiceKey, options: CardOption[], note?: string): ParamField => ({
-    id: key, label: params[key].title, note,
-    control: {
-      type: 'select',
-      value: options.find(option => option.value === choice(key))?.label ?? params[key].defaultValue,
-      onOpen: anchor => openSelect(anchor, params[key].title, options, choice(key), value => onParams({ [key]: value })),
-    },
-  });
+  const picker = (key: ChoiceKey, options: CardOption[], note?: string): ParamField => {
+    const selected = options.find(option => option.value === choice(key));
+    return {
+      id: key, label: params[key].title, note,
+      control: {
+        type: 'select', value: selected?.label ?? params[key].defaultValue, swatch: selected?.swatch,
+        onOpen: anchor => openSelect(anchor, params[key].title, options, choice(key), value => onParams({ [key]: value })),
+      },
+    };
+  };
   const segmented = (key: 'timing' | 'clock', options: CardOption[], onChange = (value: string) => onParams({ [key]: value })): ParamField => ({
     id: key, label: params[key].title, control: { type: 'segmented', value: choice(key), options, onChange },
   });

@@ -87,9 +87,17 @@ it('changes the visible Y range with plain scroll and fits it with Space', () =>
 it('undoes a shading selection from pane settings in one step', () => {
   const eye = mountEye();
   fireEvent.click(screen.getByRole('button', { name: 'Pane settings', exact: true }));
+  const trigger = screen.getByRole('button', { name: 'Shading: Trace hue', exact: true });
+  expect(trigger).toHaveTextContent(/^$/);
+  fireEvent.click(trigger);
   const shading = within(screen.getByRole('menu', { name: 'Shading' }));
-  fireEvent.click(shading.getByRole('menuitemcheckbox', { name: /^Inferno/ }));
+  const inferno = shading.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true });
+  expect(inferno).toHaveTextContent('Strongest contrast');
+  expect(inferno).toHaveAttribute('title', 'Inferno');
+  fireEvent.click(inferno);
   expect(eye).toHaveAttribute('data-eye-shading', 'inferno');
+  expect(trigger).toHaveAccessibleName('Shading: Inferno');
+  expect(trigger).toHaveFocus();
   fireEvent.keyDown(document.body, { key: 'Escape' });
   fireEvent.keyDown(document.body, { key: 'z', code: 'KeyZ', ctrlKey: true });
   expect(eye).toHaveAttribute('data-eye-shading', 'trace-hue');

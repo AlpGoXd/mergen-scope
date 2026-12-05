@@ -19,6 +19,7 @@ import { applyAxisMin, applyAxisMax, formatAxisBound } from '../../domain/chart/
 import type { AxisRange } from '../../domain/chart/axis-range';
 import { EditableValue } from '../shared/EditableValue';
 import { Menu } from '../left-panel/Menu';
+import { ParamSelect } from '../analysis/kit/Analysis';
 import type { EyeShading } from '../../domain/analysis/eye/colour-maps';
 import type { EyePaneChrome } from '../panes/EyePane';
 import './pane-chrome.css';
@@ -173,6 +174,7 @@ export function PaneSettingsPopover({
   eyeChrome?: EyePaneChrome;
 }) {
   const paneDispatch = usePaneDispatch();
+  const [shadingTrigger, setShadingTrigger] = React.useState<HTMLElement | null>(null);
   const patch = (p: Partial<PaneSettings>) => paneDispatch({ type: 'SET_PANE_SETTINGS', payload: { paneId, patch: p } });
   const [symbols, setSymbols] = useTraceSymbolSetting();
   const smith = current === 'smith';
@@ -182,16 +184,25 @@ export function PaneSettingsPopover({
   const setPolar = (next: Partial<PolarSettings>) => patch({ polar: { ...polarSettings, ...next } });
   const manual = polarSettings.manual ?? { linearMax: 1, dbTop: 0, dbRange: 40 };
   const setTable = (p: Partial<TableSettings>) => { if (table) patch({ table: { ...table.settings, ...p } }); };
-  const close = () => onAnchorChange(null);
+  const selectedShading = eyeChrome?.shadingOptions.find(option => option.value === eyeShading?.value);
+  const closeShading = () => {
+    setShadingTrigger(null);
+    shadingTrigger?.focus();
+  };
+  const close = () => {
+    setShadingTrigger(null);
+    onAnchorChange(null);
+  };
 
   return (
     <>
       <Btn variant="slate" small className="ph-settings" active={anchor !== null} aria-label="Pane settings" aria-haspopup="dialog" aria-expanded={anchor !== null} title="Pane settings"
-        onClick={e => { e.stopPropagation(); onAnchorChange(anchor ? null : e.currentTarget); }}>
+        onClick={e => { e.stopPropagation(); if (anchor) close(); else onAnchorChange(e.currentTarget); }}>
         <SlidersIcon />
       </Btn>
 
-      {anchor && <PopoverAt label={`${paneName} settings`} at={anchor} onClose={close} keepAnchorVisible>
+      {anchor && <PopoverAt label={`${paneName} settings`} at={anchor} onClose={close}
+        onEscape={shadingTrigger ? closeShading : undefined} keepAnchorVisible>
         <div ref={contentRef} className="pset" onClick={e => e.stopPropagation()}>
           {pending ? <PaneTypeMenu paneName={paneName} current={current} tiles={tiles} pending={pending} onChoose={onChoose} onConfirm={onConfirm} onCancel={onCancel} /> : <>
             <div className="pset-title t-title">{paneName}{current === 'eye' ? ' · Eye' : ' settings'}</div>
@@ -202,11 +213,20 @@ export function PaneSettingsPopover({
 
             {current === 'eye' && <>
               <Section title="Display">
-                {eyeShading && eyeChrome && <>
-                  <Menu title="Shading" label="Shading" checklist entries={eyeChrome.shadingOptions.map(({ value, ...option }) => ({
-                    ...option, id: value, noteBelow: true, checked: eyeShading.value === value,
-                    onSelect: () => { if (eyeShading.value !== value) eyeShading.onChange(value); },
-                  }))} />
+                {eyeShading && eyeChrome && selectedShading && <>
+                  <Row label="Shading">
+                    <ParamSelect label="Shading" expanded={!!shadingTrigger} control={{
+                      type: 'select', value: selectedShading.label, swatch: selectedShading.swatch,
+                      onOpen: trigger => setShadingTrigger(shadingTrigger ? null : trigger),
+                    }} />
+                  </Row>
+                  {shadingTrigger && <Menu label="Shading" checklist entries={eyeChrome.shadingOptions.map(({ value, ...option }) => ({
+                    ...option, id: value, checked: eyeShading.value === value,
+                    onSelect: () => {
+                      if (eyeShading.value !== value) eyeShading.onChange(value);
+                      closeShading();
+                    },
+                  }))} />}
                   <div className="pset-note t-caption">Same as the Eye diagram card.</div>
                 </>}
                 <Row label="Density">

@@ -97,19 +97,20 @@ One setting, two places: the card's **Shading** and the Eye pane's **Display ›
 
 | Map | Plot background | Character | Ramp (OKLCH, rare → often) |
 |---|---|---|---|
-| **Trace hue** (default) | chart background, follows Light/Dark | the trace's own colour | light: L 0.90 → 0.40, C 0.035 → 0.165, h = trace hue; dark: L 0.36 → 0.90, C 0.06 → 0.14 |
-| **Viridis** | dark (`oklch(0.18 0.02 265)`) in both themes | even steps, colour-blind safe | L 0.30 → 0.92, C 0.09 → 0.17, h 295 → 100 |
-| **Inferno** | dark | most contrast for rare paths | L 0.16 → 0.96; h 300 → 30 → 100; C peaks near 0.22 |
+| **Trace hue** (default) | chart background, follows Light/Dark | the trace's own colour | light: L 0.86 → 0.40, C 0.035 → 0.165, h = trace hue; dark: L 0.36 → 0.90, C 0.06 → 0.14 |
+| **Viridis** | dark | even steps, colour-blind safe | L 0.30 → 0.92, C 0.09 → 0.17, h 295 → 100 |
+| **Inferno** | dark | most contrast for rare paths | L 0.30 → 0.96; h 300 → 30 → 100; C peaks near 0.22 |
 | **Cividis** | dark | safest for colour-blind viewers | L 0.30 → 0.90, h 255 → 95, low chroma in the middle |
-| **Grey** | chart background, follows Light/Dark | for print and reports | light: L 0.90 → 0.28; dark: L 0.35 → 0.95; C 0 |
+| **Grey** | chart background, follows Light/Dark | for print and reports | light: L 0.86 → 0.28; dark: L 0.35 → 0.95; C 0 |
 | **Scope** | dark | classic persistence rainbow | L 0.50 → 0.82, C 0.16, h 265 → 20; **uneven steps, not colour-blind safe**, and its hint says so |
 
 Rules:
 
-- Every map except Scope gets steadily lighter (dark plot) or darker (light plot) with density, so the eye still reads in grey and on paper.
+- Dark-plot maps use the app's dark plot background, grid, text and muted text for the current neutral tint and contrast. In the light theme only the plot area uses those dark tokens. Image exports use their own palette and its dark plot for these maps.
+- The rare end is at least 0.12 lighter than a dark plot or 0.12 darker than a light plot in OKLCH lightness. Empty bins are transparent. Every map except Scope gets steadily lighter on a dark plot or darker on a light plot as density increases.
 - Overlays never change with the map (section 4).
 - Colour-blind palette on: Trace hue uses the trace's Palette A colour. Scope stays available.
-- The picker shows each map as a 48 × 10 px ramp swatch with its name and a one-line hint; the selected one in Slate with ✓.
+- The closed picker shows the selected ramp in a 72 × 10 px swatch. The open picker shows 96 × 12 px swatches on their plot backgrounds with a short hint about each ramp. The selected row has a Slate fill and ✓. Map names are available to screen readers and in tooltips.
 
 ## 6. Measurements
 

@@ -3,12 +3,12 @@ import { clampChroma } from '../../trace-palette';
 import type { Theme } from '../../trace-palette';
 
 export const EYE_SHADINGS = [
-  { value: 'trace-hue', label: 'Trace hue', note: 'Uses the trace colour.' },
-  { value: 'viridis', label: 'Viridis', note: 'Even steps, colour-blind safe.' },
-  { value: 'inferno', label: 'Inferno', note: 'High contrast for rare paths.' },
-  { value: 'cividis', label: 'Cividis', note: 'Designed for colour-blind viewers.' },
-  { value: 'grey', label: 'Grey', note: 'For print and reports.' },
-  { value: 'scope', label: 'Scope', note: 'Classic rainbow. Not colour-blind safe.' },
+  { value: 'trace-hue', label: 'Trace hue', note: 'Trace colour' },
+  { value: 'viridis', label: 'Viridis', note: 'Even steps · colour-blind safe' },
+  { value: 'inferno', label: 'Inferno', note: 'Strongest contrast' },
+  { value: 'cividis', label: 'Cividis', note: 'Safest for colour-blind viewers' },
+  { value: 'grey', label: 'Grey', note: 'For print' },
+  { value: 'scope', label: 'Scope', note: 'Rainbow · not colour-blind safe' },
 ] as const;
 export type EyeShading = (typeof EYE_SHADINGS)[number]['value'];
 
@@ -22,7 +22,7 @@ export function eyeUsesDarkPlot(shading: EyeShading): boolean {
 
 const darkRamps = {
   viridis: [[0.30, 0.09, 295], [0.52, 0.12, 225], [0.73, 0.15, 155], [0.92, 0.17, 100]],
-  inferno: [[0.16, 0.06, 300], [0.42, 0.19, 340], [0.66, 0.22, 30], [0.96, 0.13, 100]],
+  inferno: [[0.30, 0.06, 300], [0.42, 0.19, 340], [0.66, 0.22, 30], [0.96, 0.13, 100]],
   cividis: [[0.30, 0.08, 255], [0.49, 0.04, 245], [0.67, 0.04, 100], [0.90, 0.14, 95]],
   scope: [[0.50, 0.16, 265], [0.72, 0.16, 210], [0.67, 0.16, 145], [0.85, 0.16, 85], [0.82, 0.16, 20]],
 } as const;
@@ -46,8 +46,11 @@ export function eyeRampColour(shading: EyeShading, theme: Theme, hue: number, de
   const [rare, often] = shading === 'grey'
     ? theme === 'dark' ? [[0.35, 0], [0.95, 0]] as const : [[0.90, 0], [0.28, 0]] as const
     : theme === 'dark' ? [[0.36, 0.06], [0.90, 0.14]] as const : [[0.90, 0.035], [0.40, 0.165]] as const;
+  // Leave at least 0.12 lightness difference on the light plot, including the print palette.
+  // Blend back into the original ramp by the first eighth of the density scale.
+  const rareAdjustment = theme === 'light' ? -0.04 * Math.max(0, 1 - 8 * t) : 0;
   return {
-    l: rare[0] + (often[0] - rare[0]) * t,
+    l: rare[0] + (often[0] - rare[0]) * t + rareAdjustment,
     c: rare[1] + (often[1] - rare[1]) * t,
     h: hue,
   };
@@ -78,5 +81,8 @@ export function eyeRampCss(ramp: Uint8ClampedArray): string {
 }
 
 export function eyeShadingOptions(theme: Theme, hue: number) {
-  return EYE_SHADINGS.map(map => ({ ...map, swatch: eyeRampCss(eyeRamp(map.value, theme, hue)) }));
+  return EYE_SHADINGS.map(map => ({
+    ...map,
+    swatch: { gradient: eyeRampCss(eyeRamp(map.value, theme, hue)), darkPlot: eyeUsesDarkPlot(map.value) },
+  }));
 }

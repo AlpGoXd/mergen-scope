@@ -325,7 +325,7 @@ function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS
         <g className={darkClass} clipPath={`url(#${clip})`}>
           {exportView && <rect x={left} y={top} width={plotWidth} height={plotHeight} fill="var(--plot)" />}
           {image && <image href={image} x={left} y={top} width={plotWidth} height={plotHeight} preserveAspectRatio="none" />}
-          {showGrid && <g stroke="var(--grid)" strokeDasharray="3 3"
+          {showGrid && <g className="eye-grid" stroke="var(--grid)" strokeDasharray="3 3"
             strokeWidth={pane.settings.gridMajorThickness} opacity={pane.settings.gridMajorOpacity}>
             {xTicks.ticks.map(tick => <line key={tick.value} x1={plotX(tick.value)} x2={plotX(tick.value)} y1={top} y2={bottom} />)}
             {yTicks.map((value, index) => <line key={index} x1={left} x2={right} y1={plotY(value)} y2={plotY(value)} />)}
