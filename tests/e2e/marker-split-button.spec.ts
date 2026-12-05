@@ -101,13 +101,12 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
-  // The armed face names the reference, the whole button takes the soft armed fill (the zone tint deepened with the
-  // group ink), and the footer says the same.
+  // The armed face names the reference, the whole button fills solid in the marker colour, and the footer says the same.
   await expect(faceLabel(page)).toHaveText('+ Δ from M1');
   await expect(face(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(face(page)).toHaveClass(/ui-btn--armed/);
   await expect(page.getByTestId('footer-sentence')).toHaveText('Placing DM3 (Δ from M1) · click a trace · Esc cancels');
-  await expect.poll(() => page.locator('.split-btn').evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await colourOf(page, 'backgroundColor', 'color-mix(in oklch, var(--marker-group-bg) 64%, var(--marker-group-ink))'));
+  await expect.poll(() => page.locator('.split-btn').evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await colourOf(page, 'backgroundColor', 'oklch(0.50 0.14 var(--marker-hue))'));
   // Placing the delta returns the face to "+ Marker".
   await placeAt(page, 0.8);
   await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(3);

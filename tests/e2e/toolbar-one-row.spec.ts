@@ -57,7 +57,7 @@ test('each open group is a rounded tint zone with one hairline around its text-l
       // The chip is a text label on the open zone: no fill, no visible border (its 1 px border keeps its width), the group's ink, semibold, control height, 8 px corners.
       name: {
         height: nameBox.height, radius: nameStyle.borderTopLeftRadius, weight: nameStyle.fontWeight, borderWidth: nameStyle.borderTopWidth,
-        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, text: nameStyle.color === probe('color', 'var(--text)'),
+        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, text: nameStyle.color === probe('color', `var(--${tone}-group-ink)`),
         expanded: name.getAttribute('aria-expanded'),
       },
     };
@@ -158,14 +158,15 @@ test('Trace is one control with its label inside it, and a group chip keeps the 
   const closed = await read();
   expect(open.box[3]).toBe(control);
   expect(closed).toMatchObject({ box: open.box, label: open.label, chevron: open.chevron, padding: open.padding, fontSize: open.fontSize, borderWidth: open.borderWidth, radius: '8px' });
-  // Open it is a text label: no fill, no visible border, the 8 px top-bar radius, neutral text.
+  // Open it is a text label: no fill, no visible border, the 8 px top-bar radius, the group ink.
   expect(open).toMatchObject({ flipped: true, expanded: 'true', weight: '600', radius: '8px', background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)' });
   expect(closed).toMatchObject({ flipped: false, expanded: 'false' });
   expect(closed.weight).not.toBe('600');
-  // Only the fill, border and weight change; the text stays neutral (the tools carry the group's ink).
+  // Only the colours and weight change: open, the name turns the group ink (the tools are neutral).
   expect(closed.background).not.toBe(open.background);
   expect(closed.border).not.toBe(open.border);
-  expect(closed.color).toBe(open.color);
+  expect(open.color).toBe(await probeStyle(page, 'color', 'var(--lines-group-ink)'));
+  expect(closed.color).not.toBe(open.color);
   // The accessible name is still just the label (the hidden semibold copy is aria-hidden).
   await expect(chip).toHaveAccessibleName('Lines');
 });
@@ -406,11 +407,11 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   const zone = page.locator('.tool-zone--lines');
   const tools = zone.locator('.tool-zone__tools > :not(.tool-zone__gap)');
   await expect(tools).toHaveCount(2);
-  expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'auto hidden', open: '0.22s' });
+  expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'auto hidden', open: '0.12s' });
 
-  // Closing: .is-open goes at once, the tools stay (inert) for the 160 ms close, then the track unmounts.
+  // Closing: .is-open goes at once, the tools stay (inert) for the 120 ms close, then the track unmounts.
   const closing = await clickAndRead(page, 'Lines');
-  expect(closing).toMatchObject({ isOpen: false, expanded: 'false', track: true, inert: true, tools: 2, trackTransition: '0.16s', toolsTransition: '0.11s' });
+  expect(closing).toMatchObject({ isOpen: false, expanded: 'false', track: true, inert: true, tools: 2, trackTransition: '0.12s', toolsTransition: '0.09s' });
   await expect(zone.locator('.tool-zone__track')).toHaveCount(0);
   await expect(zone).not.toHaveClass(/is-open/);
   await expect(tools).toHaveCount(0);
@@ -420,9 +421,9 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   const closed = await zone.evaluate(el => { const style = getComputedStyle(el); return { padding: style.padding, marginLeft: style.marginLeft, radius: style.borderTopLeftRadius, height: el.getBoundingClientRect().height, bg: style.backgroundColor, shadow: style.boxShadow }; });
   expect(closed).toEqual({ padding: '0px', marginLeft: '0px', radius: '8px', height: parseFloat(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control-height'))), bg: 'rgba(0, 0, 0, 0)', shadow: 'rgba(0, 0, 0, 0) 0px 0px 0px 1px inset' });
 
-  // Opening: the track is mounted and .is-open is set before the first frame, so the 220 ms open timing applies.
+  // Opening: the track is mounted and .is-open is set before the first frame, so the 120 ms open timing applies.
   const opening = await clickAndRead(page, 'Lines');
-  expect(opening).toMatchObject({ isOpen: true, expanded: 'true', track: true, inert: false, tools: 2, trackTransition: '0.22s', toolsTransition: '0.2s' });
+  expect(opening).toMatchObject({ isOpen: true, expanded: 'true', track: true, inert: false, tools: 2, trackTransition: '0.12s', toolsTransition: '0.1s' });
   await waitForToolGroups(page);
   await expect(tools).toHaveCount(2);
   for (const box of await tools.evaluateAll(els => els.map(el => el.getBoundingClientRect().width))) expect(box).toBeGreaterThan(0);
@@ -435,7 +436,7 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   await expect(tools).toHaveCount(2);
 });
 
-test('the open chip is a text label: transparent, neutral text, a faint fill on hover that reads as clickable', async ({ page }) => {
+test('the open chip is a text label: transparent, the group ink, a faint fill on hover that reads as clickable', async ({ page }) => {
   await openApp(page, 2048);
   const chip = page.getByRole('button', { name: 'Lines', exact: true });
   await page.mouse.move(0, 0);
@@ -444,9 +445,9 @@ test('the open chip is a text label: transparent, neutral text, a faint fill on 
   await chip.hover();
   const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--lines-group-bg) 85%, var(--lines-group-ink))');
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(faint);
-  // Still no visible border, and still neutral text (the tools carry the group's ink).
+  // Still no visible border, and still the group ink (the tools are neutral).
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--text)'));
+  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--lines-group-ink)'));
 });
 
 test('reduced motion: no transitions, and a closing group unmounts its tools at once', async ({ page }) => {
@@ -458,7 +459,7 @@ test('reduced motion: no transitions, and a closing group unmounts its tools at 
     const track = zone.querySelector('.tool-zone__track')!;
     const durations = [getComputedStyle(zone).transitionDuration, getComputedStyle(track).transitionDuration, getComputedStyle(zone.querySelector('.tool-zone__tools')!).transitionDuration];
     chip.click();
-    // Two frames (about 32 ms) are far less than the 160 ms close, so only an immediate unmount passes.
+    // Two frames (about 32 ms) are far less than the 120 ms close, so only an immediate unmount passes.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return { durations, track: zone.querySelectorAll('.tool-zone__track').length };
   });
@@ -488,16 +489,29 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
   });
 }
 
-test('armed tools take the soft fill (the hover box made deeper, normal text), not a solid block', async ({ page }) => {
+test('armed tools fill solid in the group colour; the Focus toggle takes the Slate selected look, so the two read apart', async ({ page }) => {
   await openApp(page, 2048);
+  const filled = (target: Locator, bg: string, ink: string) => target.evaluate((el, [b, i]) => { const span = document.createElement('span'); span.style.backgroundColor = b!; span.style.color = i!; el.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return style.backgroundColor === out.bg && style.borderTopColor === out.bg && style.color === out.ink; }, [bg, ink]);
   const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
+  const weight = await vLine.evaluate(el => getComputedStyle(el).fontWeight);
+  const box = await vLine.boundingBox();
   await vLine.click();
   await expect(vLine).toHaveAttribute('aria-pressed', 'true');
   await page.mouse.move(0, 0);
-  await expect.poll(() => vLine.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'color-mix(in oklch, var(--zone-bg) 64%, var(--zone-ink))'; span.style.color = 'var(--text)'; el.closest('.tool-zone')!.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return style.backgroundColor === out.bg && style.color === out.ink; })).toBe(true);
+  await expect.poll(() => filled(vLine, 'oklch(0.50 0.14 var(--lines-hue))', 'oklch(1 0 0)')).toBe(true);
+  // Nothing moves: same weight, same box.
+  expect(await vLine.evaluate(el => getComputedStyle(el).fontWeight)).toBe(weight);
+  expect(await vLine.boundingBox()).toEqual(box);
+  await vLine.click();
+  const focus = page.getByTestId('pane-focus-button');
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(0, 0);
+  await expect.poll(() => focus.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'var(--on-fill)'; span.style.borderTopColor = 'var(--on-line)'; span.style.color = 'var(--on-ink)'; el.appendChild(span); const want = getComputedStyle(span); const style = getComputedStyle(el); const ok = style.backgroundColor === want.backgroundColor && style.borderTopColor === want.borderTopColor && style.color === want.color; span.remove(); return ok; })).toBe(true);
+  await focus.click();
 });
 
-test('ink tools: the open name is neutral text, tools are the group ink, and space (not lines) splits the sets', async ({ page }) => {
+test('neutral tools: the open name is the group ink, tools are neutral text, and space (not lines) splits the sets', async ({ page }) => {
   await openApp(page, 2048);
   const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => {
     const colour = (value: string) => { const span = document.createElement('span'); span.style.color = value; zone.appendChild(span); const out = getComputedStyle(span).color; span.remove(); return out; };
@@ -508,9 +522,9 @@ test('ink tools: the open name is neutral text, tools are the group ink, and spa
     const gaps = [...new Set(boxes.slice(1).map((box, i) => Math.round(box.left - boxes[i]!.right)))].sort((a, b) => a - b);
     return {
       tone: /tool-zone--(\w+)/.exec(zone.className)![1]!,
-      name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--text)'),
-      // Every tool's text, the split button's "+ Marker" part included, is the group ink.
-      ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--zone-ink)')) && Array.from(zone.querySelectorAll('.split-btn__main')).every(part => getComputedStyle(part).color === colour('var(--zone-ink)')),
+      name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--zone-ink)'),
+      // Every tool's text, the split button's "+ Marker" part included, is neutral (an action, design review H1).
+      ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--text)')) && Array.from(zone.querySelectorAll('.split-btn__main')).every(part => getComputedStyle(part).color === colour('var(--text)')),
       sets, gaps,
       lines: zone.querySelectorAll('.tool-zone__sep').length,
     };
@@ -523,26 +537,28 @@ test('ink tools: the open name is neutral text, tools are the group ink, and spa
   ]);
 });
 
-test('high contrast: the open name stays bold text with no box, and every tool is underlined (icons and the Trace value included) instead of boxed', async ({ page }) => {
+test('high contrast: the open name stays bold text with no box, and every tool shows the neutral button border (no underlines)', async ({ page }) => {
   await openApp(page, 2048);
   await page.evaluate(() => { document.documentElement.dataset['contrast'] = 'high'; });
   // The zone uses the tone's high-contrast set: its tint, and a 1.5 px outline in its line colour.
   const zone = page.locator('.tool-zone--search');
-  // Polled: switching contrast fades the tint and outline (160 ms).
+  // Polled: switching contrast fades the tint and outline (120 ms).
   await expect.poll(() => zone.evaluate(el => { const probe = (property: string, value: string) => { const span = document.createElement('span'); span.style.setProperty(property, value); document.body.appendChild(span); const out = getComputedStyle(span).getPropertyValue(property); span.remove(); return out; }; const style = getComputedStyle(el); return { bg: style.backgroundColor === probe('background-color', 'var(--search-zone)'), outline: style.boxShadow === probe('box-shadow', 'inset 0 0 0 1.5px var(--search-line)') }; })).toEqual({ bg: true, outline: true });
   const chip = page.getByRole('button', { name: 'Search', exact: true });
   await page.mouse.move(0, 0);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   expect(await chip.evaluate(el => { const style = getComputedStyle(el); return { border: style.borderTopColor, weight: style.fontWeight }; })).toEqual({ border: 'rgba(0, 0, 0, 0)', weight: '700' });
-  // One 1 px line under the whole content of every tool, drawn in the text colour: it spans icons and the select value.
-  const underlines = await page.locator('.tool-zone.is-open .zone-tool:not(.is-active):not(.is-armed)').evaluateAll(tools => tools.map(tool => {
+  // Every tool shows the neutral high-contrast button border (1.5 px in --border) and no underline (underlines mean links).
+  const border = await probeStyle(page, 'border-top-color', 'var(--border)');
+  // Chrome rounds border widths down to whole device pixels, so compare with a 1.5 px probe border.
+  const width = await page.evaluate(() => { const span = document.createElement('span'); span.style.border = '1.5px solid'; document.body.appendChild(span); const out = getComputedStyle(span).borderTopWidth; span.remove(); return out; });
+  const looks = await page.locator('.tool-zone.is-open .zone-tool:not(.is-active):not(.is-armed)').evaluateAll(tools => tools.map(tool => {
     const style = getComputedStyle(tool);
-    return { image: style.backgroundImage.startsWith('linear-gradient'), size: style.backgroundSize, repeat: style.backgroundRepeat, border: style.borderTopColor, bg: style.backgroundColor };
+    return { image: style.backgroundImage, width: style.borderTopWidth, border: style.borderTopColor, bg: style.backgroundColor };
   }));
-  expect(underlines.length).toBeGreaterThan(0);
-  for (const line of underlines) expect(line).toEqual({ image: true, size: 'calc(100% - 14px) 1px', repeat: 'no-repeat', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
-  // Armed keeps the app's solid high-contrast armed fill (the group's armed colour and ink): a soft fill next to the
-  // underlined tools did not read as armed.
+  expect(looks.length).toBeGreaterThan(0);
+  for (const look of looks) expect(look).toEqual({ image: 'none', width, border, bg: 'rgba(0, 0, 0, 0)' });
+  // Armed keeps the app's solid high-contrast armed fill (the group's armed colour and ink).
   const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
   await vLine.click();
   await expect(vLine).toHaveAttribute('aria-pressed', 'true');
