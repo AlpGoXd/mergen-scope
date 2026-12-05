@@ -78,6 +78,7 @@ import { EmptyChartPane, panePickerTiles } from './EmptyChartPane';
 import { rendererFor } from './pane-renderers';
 import { EyePane } from '../panes/EyePane';
 import type { EyePaneChrome } from '../panes/EyePane';
+import { eyeShading } from '../../domain/analysis/eye/colour-maps';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import { shortName } from '../../domain/footer-state';
 import { AxisScaleChoices, PaneSettingsPopover } from './PaneSettingsPopover';
@@ -1590,7 +1591,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
             axes={axes}
             resolvedPolarRadius={isPolar ? polarRadius((settings.polar ?? DEFAULT_POLAR_SETTINGS).radius, paneTraces) : undefined}
             eyeShading={eyeOwner ? {
-              value: eyeOwner.params['shading'] === 'grey' ? 'grey' : 'trace-hue',
+              value: eyeShading(eyeOwner.params['shading']),
               onChange: shading => latestRef.current.aggregate?.dispatch({
                 slice: 'analysis', action: { type: 'SET_ANALYSIS_PARAMS', payload: { id: eyeOwner.id, params: { shading } } },
               }),

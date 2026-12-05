@@ -124,7 +124,7 @@ export function TraceRow(p: TraceRowProps): ReactElement {
           <PaneBadgeFace numbers={p.panes} />
         </button>}
         <span className="lp-trace__actions">{p.actionsControl}
-          <button type="button" className="lp-icon-btn" aria-label={`Remove ${fullName}`} onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
+          <button type="button" className="lp-icon-btn" aria-label={`Remove trace ${p.removeName ?? fullName}`} onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
         </span>
       </div>
     </div>

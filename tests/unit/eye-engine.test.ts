@@ -1,10 +1,17 @@
 import { assert, describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
+import type { EyeResult } from '../../src/domain/analysis/eye';
+import { foldEye } from '../../src/domain/analysis/eye/signal';
 import { findClockEdges, trackClock } from '../../src/domain/analysis/eye/clock';
 import { eyeSignal, gaussianNoise } from './eye-signal';
 
 const cleanSignal = eyeSignal();
 const manual = { timing: 'manual', bitLengthS: cleanSignal.uiS, offsetS: cleanSignal.offsetS, clock: 'constant' } as const;
+
+function referenceRaster({ fold }: EyeResult) {
+  if (!fold) return null;
+  return foldEye(fold, { xBins: 128 * (fold.xSpanUI[1] - fold.xSpanUI[0]), yBins: 256, xSpanUI: fold.xSpanUI, ySpanV: fold.ySpanV });
+}
 
 describe('computeEye', () => {
   it.each([false, true])('recovers noisy non-uniform timing and detects levels (PAM4 = %s)', (pam4) => {
@@ -152,7 +159,7 @@ describe('computeEye', () => {
     expect(computeEye({ time: [0, 1, 1], value: [0, 1, 0] }).timing).toBeNull();
     expect(computeEye(eyeSignal({ symbols: 20 }), manual).messages[0]?.code).toBe('no-edges');
     expect(computeEye(cleanSignal, { ...manual, bitLengthS: 0 }).messages[0]?.code).toBe('timing-not-found');
-    expect(computeEye(cleanSignal, { ...manual, bitLengthS: 1e-20 }).histogram).toBeNull();
+    expect(computeEye(cleanSignal, { ...manual, bitLengthS: 1e-20 }).fold).toBeNull();
     const oversized = { length: 10_000_001 };
     expect(computeEye({ time: oversized, value: oversized }).timing).toBeNull();
     const value = cleanSignal.value.slice();
@@ -177,13 +184,13 @@ describe('computeEye', () => {
     expect(baseline.levels).toMatchObject({ source: 'forced', count: 4, modulation: 'pam4' });
     expect(baseline.measurements?.rlm).toBeCloseTo(1, 6);
     expect(baseline.measurements?.eyes.every((eye) => (eye.heightV ?? 0) > 0.32)).toBe(true);
-    const reference = baseline.histogram;
+    const reference = referenceRaster(baseline);
     assert(reference);
     for (const cycles of [-2, 0, 1026]) {
       const offsetS = shift + signal.offsetS + cycles * signal.uiS;
       const result = computeEye(shifted, { ...settings, offsetS });
       expect(result.timing).toMatchObject({ offsetS, uiCount: baseline.timing?.uiCount });
-      const histogram = result.histogram;
+      const histogram = referenceRaster(result);
       assert(histogram);
       const binDifference = reference.counts.reduce((sum, count, i) => sum + Math.abs(count - (histogram.counts[i] ?? 0)), 0);
       expect(binDifference).toBeLessThan(0.02 * reference.pointCount);
@@ -209,7 +216,7 @@ describe('computeEye', () => {
     const result = computeEye({ time, value });
     expect(result.timing).toEqual({ ...clean.timing, skippedSamples: 2 * duplicates });
     expect(result.measurements).toEqual(clean.measurements);
-    expect(result.histogram).toEqual(clean.histogram);
+    expect(result.fold).toEqual(clean.fold);
   });
 
   it('reports the original sample index when time decreases', () => {
@@ -218,17 +225,17 @@ describe('computeEye', () => {
     time[100] = -cleanSignal.uiS;
     const result = computeEye({ time, value: cleanSignal.value });
     expect(result.messages).toEqual([{ code: 'time-not-increasing', sampleIndex: 100 }]);
-    expect(result.histogram).toBeNull();
+    expect(result.fold).toBeNull();
   });
 
   it('folds and interpolates sparse samples into the requested spans', () => {
     const signal = eyeSignal({ symbols: 128, samplesPerUI: 4, irregular: true });
-    const one = computeEye(signal, { ...manual, uiShown: 1 }).histogram;
-    const histogram = computeEye(signal, { ...manual, uiShown: 3 }).histogram;
+    const one = referenceRaster(computeEye(signal, { ...manual, uiShown: 1 }));
+    const histogram = referenceRaster(computeEye(signal, { ...manual, uiShown: 3 }));
     expect(histogram).toMatchObject({ xBins: 384, yBins: 256, xSpanUI: [-0.5, 2.5], ySpanV: [-0.55, 0.55] });
     expect(histogram?.counts.reduce((sum, count) => sum + count, 0)).toBe(histogram?.pointCount);
     expect(histogram?.counts.reduce((max, count) => Math.max(max, count), 0)).toBe(histogram?.maxCount);
-    expect(histogram?.pointCount).toBe(one?.pointCount);
+    expect(histogram?.pointCount).toBeGreaterThan(signal.value.length);
     expect(one?.pointCount).toBeGreaterThan(signal.value.length);
   });
 
@@ -237,20 +244,52 @@ describe('computeEye', () => {
     const value = time.map((_, i) => Math.floor(i / 8) % 2 === 0 ? -0.5 : 0.5);
     // Start the visible range one UI later and keep the same manual offset.
     for (const start of [0, 8]) {
-      const histogram = computeEye({ time: time.subarray(start), value: value.subarray(start) }, { ...manual, offsetS: 0 }).histogram;
+      const histogram = referenceRaster(computeEye({ time: time.subarray(start), value: value.subarray(start) }, { ...manual, offsetS: 0 }));
       const lowRail = 11 * (histogram?.xBins ?? 0);
       expect(histogram?.counts[lowRail + 125]).toBeGreaterThan(0);
       expect(histogram?.counts[lowRail + 253]).toBe(0);
     }
   });
 
-  it('folds one million samples in under two seconds', () => {
+  it('clips paths to the visible window at the requested resolution without changing any measurement', () => {
+    const signal = eyeSignal({ samplesPerUI: 8, noiseV: 0.025, jitterUI: 0.03, lowPassUI: 0.085 });
+    const { fold, ...results } = computeEye(signal);
+    assert(fold);
+    const baseline = structuredClone(results);
+    const full = foldEye(fold, { xBins: 640, yBins: 360, xSpanUI: fold.xSpanUI, ySpanV: fold.ySpanV });
+    const zoom = { xBins: 900, yBins: 500, xSpanUI: [-0.15, 0.15], ySpanV: [-0.2, 0.2] } as const;
+    const detail = foldEye(fold, zoom);
+    expect(detail).toMatchObject(zoom);
+    expect(detail?.counts.length).toBe(900 * 500);
+    expect(detail?.pointCount).toBeGreaterThan(0);
+    expect(full?.counts.length).toBe(640 * 360);
+    expect(results).toEqual(baseline);
+    expect(computeEye(signal).measurements).toEqual(baseline.measurements);
+    expect(foldEye(fold, { ...zoom, ySpanV: [1, 2] })?.pointCount).toBe(0);
+    expect(foldEye(fold, { ...zoom, xBins: 100_000 })).toBeNull();
+    expect(foldEye(fold, { ...zoom, ySpanV: [0, Infinity] })).toBeNull();
+  });
+
+  it('draws through a narrow window between sparse samples and leaves longer gaps empty', () => {
+    const phaseUI = Float64Array.of(0, 0.4, 1.9);
+    const value = Float64Array.of(-1, 1, -1);
+    const fold = { phaseUI, value, xSpanUI: [-0.5, 1.5], ySpanV: [-1, 1] } as const;
+    const raster = { xBins: 20, yBins: 10, xSpanUI: [0.15, 0.25], ySpanV: [-0.2, 0.2] } as const;
+    expect(foldEye(fold, raster)?.pointCount).toBeGreaterThanOrEqual(10);
+    expect(foldEye(fold, { ...raster, xSpanUI: [0.9, 1] })?.pointCount).toBe(0);
+  });
+
+  it('folds one million samples at plot resolution in under two seconds', () => {
     const signal = eyeSignal({ symbols: 31_250, samplesPerUI: 32, noiseV: 0.017, jitterUI: 0.015 });
     const start = performance.now();
     const result = computeEye(signal);
-    const elapsed = performance.now() - start;
-    console.info(`Eye engine, ${signal.time.length.toLocaleString()} samples: ${elapsed.toFixed(1)} ms`);
-    expect(result.histogram?.pointCount).toBeGreaterThan(signal.time.length);
-    expect(elapsed).toBeLessThan(2000);
+    const measured = performance.now();
+    const { fold } = result;
+    assert(fold);
+    const histogram = foldEye(fold, { xBins: 1200, yBins: 600, xSpanUI: fold.xSpanUI, ySpanV: fold.ySpanV });
+    const finished = performance.now();
+    console.info(`Eye engine, ${signal.time.length.toLocaleString()} samples: ${(measured - start).toFixed(1)} ms compute + ${(finished - measured).toFixed(1)} ms fold (1200 × 600)`);
+    expect(histogram?.pointCount).toBeGreaterThan(signal.time.length);
+    expect(finished - start).toBeLessThan(2000);
   });
 });

@@ -1,10 +1,23 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
 import { armTool, centerOf, dragZoomX, plotView, pointAt, span } from './chart-helpers';
 import { acceptImport } from './import-helpers';
 import { eyeSignal } from '../unit/eye-signal';
+
+const noisyCapture = resolve('tests/fixtures/eye-prbs7-nrz-noisy.csv');
+
+async function openNoisyEye(page: Page) {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(noisyCapture);
+  await acceptImport(page);
+  const card = await addAnalysis(page, 'Eye diagram');
+  const eye = page.getByTestId('eye-pane');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  return { card, eye, pane: page.getByTestId('chart-pane-pane-2') };
+}
 
 test('Source pane bit grips update timing with one Undo and leave marker placement and zoom working', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -56,7 +69,7 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   const sourcePane = page.getByTestId('chart-pane-pane-1');
   await expect(sourcePane.locator('.ptp-tile')).toHaveCount(6);
   await expect(sourcePane.getByRole('button', { name: 'Eye', exact: true })).toHaveCount(0);
-  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
+  await page.getByTestId('app-open-input').setInputFiles(noisyCapture);
   await acceptImport(page);
   await expect(page.getByTestId('chart-plot-pane-1')).toBeVisible();
   await sourcePane.getByTestId('chart-pane-header-pane-1')
@@ -142,7 +155,7 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
 
 test('Eye view row in the Traces list supports navigation, folding, highlight and reopening', async ({ page }) => {
   await page.goto('/app.html');
-  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
+  await page.getByTestId('app-open-input').setInputFiles(noisyCapture);
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
   const eye = page.getByTestId('eye-pane');
@@ -209,35 +222,37 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
   await expect(viewRow).toBeVisible();
 });
 
-test('Eye pane paints density, shares shading with the card, fits and exports', async ({ page }) => {
-  await page.goto('/app.html');
-  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
-  await acceptImport(page);
-  const card = await addAnalysis(page, 'Eye diagram');
-  const eye = page.getByTestId('eye-pane');
-  const pane = page.getByTestId('chart-pane-pane-2');
+test('Eye pane paints density and shares one shading change with the card', async ({ page }) => {
+  const { eye, pane, card } = await openNoisyEye(page);
   const canvas = eye.getByTestId('eye-density');
-  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
   await expect.poll(() => canvas.evaluate(element => {
-    if (!(element instanceof HTMLCanvasElement)) return false;
+    if (!(element instanceof HTMLCanvasElement) || !element.width || !element.height) return 0;
     const data = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data;
-    return data?.some((value, index) => index % 4 === 3 && value > 0) ?? false;
-  })).toBe(true);
+    return data ? data.filter((value, index) => index % 4 === 3 && value > 0).length : 0;
+  })).toBeGreaterThan(1000);
 
   const settingsButton = pane.getByRole('button', { name: 'Pane settings', exact: true });
   const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
   await settingsButton.click();
   await expect(settings.getByText('Pane 2 · Eye', { exact: true })).toBeVisible();
-  await settings.getByRole('button', { name: 'Grey', exact: true }).click();
+  const paneMaps = settings.getByRole('menu', { name: 'Shading' });
+  await expect(paneMaps.getByRole('menuitemcheckbox')).toHaveCount(6);
+  await paneMaps.getByRole('menuitemcheckbox', { name: /^Viridis/ }).click();
+  await expect(paneMaps.getByRole('menuitemcheckbox', { name: /^Viridis/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(eye.locator('.eye-raster')).toHaveCSS('background-color', 'oklch(0.18 0.02 265)');
   await page.keyboard.press('Escape');
   const shading = card.getByRole('button', { name: 'Shading', exact: true });
-  await expect(shading).toHaveText('Grey');
+  await expect(shading).toHaveText('Viridis');
+  await page.keyboard.press('Control+z');
+  await expect(shading).toHaveText('Trace hue');
+  await expect(eye).toHaveAttribute('data-eye-shading', 'trace-hue');
+
   await shading.click();
   const shadingMenu = page.getByRole('menu', { name: 'Shading', exact: true });
-  await expect(shadingMenu.getByRole('menuitemcheckbox', { name: /^Grey/ })).toHaveAttribute('aria-checked', 'true');
-  await shadingMenu.getByRole('menuitemcheckbox', { name: /^Trace hue/ }).click();
+  await expect(shadingMenu.getByRole('menuitemcheckbox', { name: /Scope.*Not colour-blind safe/ })).toHaveCount(1);
+  await shadingMenu.getByRole('menuitemcheckbox', { name: /^Grey/ }).click();
   await settingsButton.click();
-  await expect(settings.getByRole('button', { name: 'Trace hue', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(paneMaps.getByRole('menuitemcheckbox', { name: /^Grey/ })).toHaveAttribute('aria-checked', 'true');
 
   const pixels = () => canvas.evaluate(element => element instanceof HTMLCanvasElement ? element.toDataURL() : '');
   await expect(eye).toHaveAttribute('data-eye-density', 'log');
@@ -245,24 +260,112 @@ test('Eye pane paints density, shares shading with the card, fits and exports', 
   await settings.getByRole('button', { name: 'Linear', exact: true }).click();
   await expect(eye).toHaveAttribute('data-eye-density', 'linear');
   await expect.poll(pixels).not.toBe(logPixels);
+});
+
+test('Eye pane opening and crossing chips follow the overlay settings', async ({ page }) => {
+  const { eye, pane } = await openNoisyEye(page);
+  const opening = eye.getByRole('button', { name: 'Opening', exact: true });
+  const crossings = eye.getByRole('button', { name: 'Crossings', exact: true });
   await expect(eye.getByTestId('eye-opening').first()).toBeVisible();
-  await settings.getByRole('button', { name: 'Opening', exact: true }).click();
-  await expect(eye.getByTestId('eye-opening')).toHaveCount(0);
   await expect(eye.getByTestId('eye-crossing').first()).toBeVisible();
+  await opening.click();
+  await expect(opening).toHaveAttribute('aria-pressed', 'false');
+  await expect(eye.getByTestId('eye-opening')).toHaveCount(0);
+  await pane.getByRole('button', { name: 'Pane settings', exact: true }).click();
+  const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
+  const openingSetting = settings.getByRole('button', { name: 'Opening', exact: true });
+  await expect(openingSetting).toHaveAttribute('aria-pressed', 'false');
+  await openingSetting.click();
+  await expect(opening).toHaveAttribute('aria-pressed', 'true');
+  await settings.getByRole('button', { name: 'Crossings', exact: true }).click();
+  await expect(crossings).toHaveAttribute('aria-pressed', 'false');
+  await expect(eye.getByTestId('eye-crossing')).toHaveCount(0);
   await settings.getByRole('button', { name: 'Time', exact: true }).click();
   await expect(eye.getByTestId('eye-x-unit')).toHaveText('ps');
-  await page.keyboard.press('Escape');
+});
 
-  await eye.hover();
+for (const [theme, contrast, size] of [
+  ['light', 'normal', 'large'],
+  ['dark', 'normal', 'compact'],
+  ['light', 'high', 'comfortable'],
+] as const) {
+  test(`Eye captions and overlay colours follow the plot in ${theme}, ${contrast} contrast`, async ({ page }) => {
+    await page.addInitScript(prefs => {
+      localStorage.setItem('mergen-theme-preference', prefs.theme);
+      localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: prefs.contrast, size: prefs.size }));
+    }, { theme, contrast, size });
+    const { eye, card } = await openNoisyEye(page);
+    const raster = eye.locator('.eye-raster');
+    const paneBackground = await eye.evaluate(element => getComputedStyle(element).backgroundColor);
+    await expect(raster).toHaveCSS('background-color', paneBackground);
+    const caption = await eye.evaluate(element => getComputedStyle(element).getPropertyValue('--font-caption').trim());
+    await expect(eye.locator('.eye-legend')).toHaveCSS('font-size', caption);
+    const tag = eye.locator('.eye-opening-tags text').first();
+    await expect(tag).toHaveCSS('font-size', caption);
+    await expect(tag).toHaveCSS('font-family', /JetBrains Mono/);
+    const paths = eye.getByTestId('eye-opening').first().locator('path');
+    const halo = paths.nth(0);
+    const bars = paths.nth(1);
+    for (const [shading, background] of [
+      [null, paneBackground], // Trace hue is selected on open.
+      [/^Grey/, paneBackground],
+      [/^Viridis/, 'oklch(0.18 0.02 265)'],
+      [/^Inferno/, 'oklch(0.18 0.02 265)'],
+      [/^Cividis/, 'oklch(0.18 0.02 265)'],
+      [/^Scope/, 'oklch(0.18 0.02 265)'],
+    ] as const) {
+      if (shading) {
+        await card.getByRole('button', { name: 'Shading', exact: true }).click();
+        await page.getByRole('menuitemcheckbox', { name: shading }).click();
+      }
+      await expect(raster).toHaveCSS('background-color', background);
+      const foreground = await tag.evaluate(element => getComputedStyle(element).fill);
+      await expect(eye.getByTestId('eye-crossing').first()).toHaveCSS('stroke', foreground);
+      await expect(tag).toHaveCSS('stroke', background);
+      await expect(halo).toHaveCSS('stroke', background);
+      await expect(bars).toHaveCSS('stroke', foreground);
+    }
+  });
+}
+
+test('Eye pane zooms Y and UI at the cursor, pans and fits', async ({ page }) => {
+  const { eye } = await openNoisyEye(page);
+  const point = await centerOf(eye.locator('.eye-raster'));
+  const fittedY = await eye.getAttribute('data-eye-y-range');
+  if (!fittedY) throw new Error('Missing fitted Y range');
+  await page.mouse.move(point.x, point.y);
   await expect(eye.getByTestId('eye-cursor-card')).toContainText(/\d+ passes here/);
+  await page.mouse.wheel(0, -120);
+  await expect(eye).not.toHaveAttribute('data-eye-y-range', fittedY);
   await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,1.5');
+  await expect(page.getByTestId('footer-hints')).toHaveAttribute('data-context', 'eye');
+  await expect(page.getByTestId('footer-hints').locator('.footer-hint'))
+    .toHaveText(['Scroll Y scale', 'Ctrl+scroll UI zoom', 'Ctrl+drag pan', 'Double-click fit']);
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -120);
   await page.keyboard.up('Control');
   await expect(eye).not.toHaveAttribute('data-eye-x-range', '-0.5,1.5');
-  await eye.dblclick();
+  const zoomedX = await eye.getAttribute('data-eye-x-range');
+  if (!zoomedX) throw new Error('Missing zoomed UI range');
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(point.x + 12, point.y + 8, { steps: 2 });
+  await page.mouse.up({ button: 'middle' });
+  await expect(eye).not.toHaveAttribute('data-eye-x-range', zoomedX);
+  await page.mouse.dblclick(point.x, point.y);
   await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,1.5');
+  await expect(eye).toHaveAttribute('data-eye-y-range', fittedY);
+  await page.mouse.wheel(0, -120);
+  await expect(eye).not.toHaveAttribute('data-eye-y-range', fittedY);
+  await page.keyboard.press('Space');
+  await expect(eye).toHaveAttribute('data-eye-y-range', fittedY);
+});
 
+test('Eye pane exports shaded density without interactive chips', async ({ page }) => {
+  const { pane, card } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Shading', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^Inferno/ }).click();
+  const settingsButton = pane.getByRole('button', { name: 'Pane settings', exact: true });
+  const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
   await settingsButton.click();
   await settings.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export · Pane 2' });
@@ -272,7 +375,8 @@ test('Eye pane paints density, shares shading with the card, fits and exports', 
     if (!(element instanceof HTMLImageElement)) return false;
     const markup = await (await fetch(element.src)).text();
     const svg = new DOMParser().parseFromString(markup, 'image/svg+xml');
-    return svg.querySelector('image')?.getAttribute('href')?.startsWith('data:image/png;') ?? false;
+    return (svg.querySelector('image')?.getAttribute('href')?.startsWith('data:image/png;') ?? false)
+      && svg.querySelectorAll('button').length === 0;
   })).toBe(true);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settingsButton.click();

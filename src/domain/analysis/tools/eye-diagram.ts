@@ -1,5 +1,6 @@
 import type { AnalysisTool } from '../../../types/registry-contract';
 import { computeEye } from '../eye';
+import { EYE_SHADINGS } from '../eye/colour-maps';
 import { sourceVisibleRange, timeTraceOnly } from './shared';
 
 const manual = { key: 'timing', values: ['manual'] };
@@ -13,7 +14,7 @@ const params = {
   uiShown: { kind: 'number', title: 'UI shown', defaultValue: 2, min: 1, max: 8, integer: true },
   range: { kind: 'choice', title: 'Range', defaultValue: 'all', options: ['all', 'visible'] },
   riseFall: { kind: 'choice', title: 'Rise and fall', defaultValue: '20-80', options: ['20-80', '10-90'] },
-  shading: { kind: 'choice', title: 'Shading', defaultValue: 'trace-hue', options: ['trace-hue', 'grey'] },
+  shading: { kind: 'choice', title: 'Shading', defaultValue: 'trace-hue', options: EYE_SHADINGS.map(map => map.value) },
 } as const;
 
 export const eyeDiagramTool: AnalysisTool<typeof params, readonly [{ type: 'numbers'; units: Readonly<Record<string, string>> }, { type: 'eye' }]> = {

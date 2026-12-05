@@ -12,14 +12,15 @@ import type { PaneGrid } from '../../src/types/pane-grid';
 import type { WorkspaceSnapshotV5 } from '../../src/types/workspace-v5';
 import { makeTestTrace } from './helpers';
 import { DEFAULT_EYE_SETTINGS } from '../../src/types/pane';
+import { EYE_SHADINGS } from '../../src/domain/analysis/eye/colour-maps';
 
-function savedEyeWorkspace(): WorkspaceSnapshotV5 {
+function savedEyeWorkspace(shading = 'grey'): WorkspaceSnapshotV5 {
   const trace = makeTestTrace({ id: 'scope', name: 'scope', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' } });
   const imported = workspaceReducer(initialWorkspaceState(), { slice: 'files', action: {
     type: 'ADD_PARSED_FILE', payload: { id: 'scope-file', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] } },
   } });
   const withEye = workspaceReducer(imported, { slice: 'analysis', action: {
-    type: 'ADD_ANALYSIS', payload: { toolId: 'eye-diagram', source: { traceId: trace.id }, params: { shading: 'grey' } },
+    type: 'ADD_ANALYSIS', payload: { toolId: 'eye-diagram', source: { traceId: trace.id }, params: { shading } },
   } });
   const configured = workspaceReducer(withEye, { slice: 'panes', action: {
     type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: {
@@ -46,17 +47,36 @@ describe('Eye workspace ownership', () => {
     expect(migrateWorkspaceV5({ ...saved, analyses: saved.analyses?.map(card => ({ ...card, name: 42 })) })).toBeNull();
   });
 
-  it('round trips a card and its Eye pane, with display settings and shared shading', () => {
-    const snapshot = savedEyeWorkspace();
+  it.each(EYE_SHADINGS)('round trips $label with the Eye pane display settings', ({ value: shading }) => {
+    const snapshot = savedEyeWorkspace(shading);
     const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify({ kind: 'mergen-scope-workspace', version: 5, snapshot })));
     if (!migrated) throw new Error('Missing migrated workspace');
     const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
-    expect(restored?.analysis.analyses[0]).toMatchObject({ toolId: 'eye-diagram', ownedPaneId: 'pane-2', params: { shading: 'grey' } });
+    expect(restored?.analysis.analyses[0]).toMatchObject({ toolId: 'eye-diagram', ownedPaneId: 'pane-2', params: { shading } });
     expect(restored?.panes.panes[1]).toMatchObject({
       renderMode: 'eye', xLinkGroup: null,
       settings: { eye: { ...DEFAULT_EYE_SETTINGS, density: 'linear', xAxis: 'time', yRange: { min: -1, max: 2 } } },
     });
     expect(Object.values(restored?.panes.tracePaneMap ?? {}).flat()).not.toContain('pane-2');
+  });
+
+  it('restores the Eye pane zoom and overlay state using the existing workspace fields', () => {
+    const snapshot = savedEyeWorkspace();
+    const yZoom = { min: -0.25, max: 0.5 };
+    const xZoom = { left: -0.2, right: 0.8 };
+    const overlays = { ...DEFAULT_EYE_SETTINGS.overlays, crossings: false };
+    const saved = migrateWorkspaceV5({
+      ...snapshot,
+      xZoomState: { ...snapshot.xZoomState, paneXZooms: { 'pane-2': xZoom } },
+      yZoomState: { paneYZooms: { 'pane-2': yZoom } },
+      panes: snapshot.panes.map(pane => pane.settings.eye
+        ? { ...pane, settings: { ...pane.settings, eye: { ...pane.settings.eye, overlays } } } : pane),
+    });
+    if (!saved) throw new Error('Missing migrated workspace');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), saved);
+    expect(restored?.panes.paneXZooms['pane-2']).toEqual(xZoom);
+    expect(restored?.panes.paneYZooms['pane-2']).toEqual(yZoom);
+    expect(restored?.panes.panes[1]?.settings.eye?.overlays).toEqual(overlays);
   });
 
   it('turns an orphan Eye into an empty Chart and clears a card\'s unknown pane ID', () => {

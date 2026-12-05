@@ -8,21 +8,23 @@ import { usePaneDispatch, usePaneState } from '../../stores/pane-store';
 import { useUiState } from '../../stores/ui-store';
 import { formatAxisBound } from '../../domain/chart/axis-range';
 import type { AxisRange } from '../../domain/chart/axis-range';
-import { axisValueToPixel, panXDomain, pixelToAxisValue, zoomYDomain } from '../../domain/chart/plot-coords';
+import { axisValueToPixel, panXDomain, pixelToAxisValue } from '../../domain/chart/plot-coords';
 import { oklchHue } from '../../domain/color-hue';
 import { exportTraceName } from '../../domain/export-plot';
 import { formatCount, formatScalarWithUnit, makeYAxisTickFormatter } from '../../domain/format';
 import { makeNiceTicks } from '../../domain/trace-math';
-import { eyeRamp, eyeRampCss, eyeRampStops } from '../../domain/analysis/eye/colour-maps';
+import { eyeRamp, eyeRampCss, eyeRampStops, eyeShading, eyeShadingOptions, eyeUsesDarkPlot } from '../../domain/analysis/eye/colour-maps';
 import type { EyeShading } from '../../domain/analysis/eye/colour-maps';
-import { EYE_OPENING_TICK_HALF, eyeCountAt, eyeOpeningTagPositions, eyeXTicks, paintEyeDensity, validEyeRange } from '../../domain/analysis/eye/eye-pane-model';
+import { EYE_OPENING_TICK_HALF, eyeCountAt, eyeOpeningTagPositions, eyeRasterSize, eyeXTicks, paintEyeDensity, validEyeRange, zoomEyeRange } from '../../domain/analysis/eye/eye-pane-model';
 import type { EyeViewport } from '../../domain/analysis/eye/eye-pane-model';
-import type { EyeHistogram, EyeOverlay } from '../../domain/analysis/eye/types';
+import { foldEye } from '../../domain/analysis/eye/signal';
+import type { EyeFold, EyeHistogram, EyeOverlay } from '../../domain/analysis/eye/types';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import { DEFAULT_EYE_SETTINGS } from '../../types/pane';
-import type { Pane } from '../../types/pane';
+import type { EyePaneSettings, Pane } from '../../types/pane';
 import { CardMsg } from '../analysis/kit/Analysis';
 import type { ExportView } from '../chart/export/export-context';
+import { Btn } from '../shared/Btn';
 import './eye-pane.css';
 
 export interface EyePaneChrome {
@@ -32,8 +34,12 @@ export interface EyePaneChrome {
   readonly yUnit: string;
   readonly setYRange: (range: AxisRange | null) => void;
   readonly ready: boolean;
-  readonly shadingRamps: Readonly<Record<EyeShading, string>>;
+  readonly shadingOptions: ReturnType<typeof eyeShadingOptions>;
+  readonly toggleOverlay: (key: EyeOverlayKey) => void;
 }
+
+type EyeOverlayKey = keyof EyePaneSettings['overlays'];
+const DIRECT_OVERLAYS = [['opening', 'Opening'], ['crossings', 'Crossings']] as const;
 
 interface EyePaneProps {
   readonly paneId: string;
@@ -58,7 +64,7 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
   const { inputs, traceById } = useAnalysisContext();
   const { result, stale } = useCachedAnalysisResult(instance, inputs, traceById, true);
   const eye = eyeResultOf(result);
-  const histogram = eye?.histogram;
+  const fold = eye?.fold;
   const timing = eye?.timing;
   const trace = traceById.get(instance.source.traceId ?? '');
   const { theme } = useUiState();
@@ -66,30 +72,27 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
   const resolveColor = useTraceColors(exportView?.colorTheme);
   const traceColor = trace ? resolveColor(trace) : 'var(--accent)';
   const hue = trace ? oklchHue(resolveColor(trace, 'palette-a')) ?? 0 : 0;
-  const ramps = useMemo(() => ({
-    'trace-hue': eyeRamp('trace-hue', colourTheme, hue),
-    grey: eyeRamp('grey', colourTheme, hue),
-  }), [colourTheme, hue]);
-  const shadingRamps = useMemo(() => ({
-    'trace-hue': eyeRampCss(ramps['trace-hue']),
-    grey: eyeRampCss(ramps.grey),
-  }), [ramps]);
-  const shading = instance.params['shading'] === 'grey' ? 'grey' : 'trace-hue';
+  const shading = eyeShading(instance.params['shading']);
+  const darkPlot = eyeUsesDarkPlot(shading);
+  const ramp = useMemo(() => eyeRamp(shading, colourTheme, hue), [shading, colourTheme, hue]);
+  const shadingOptions = useMemo(() => eyeShadingOptions(colourTheme, hue), [colourTheme, hue]);
   const settings = pane.settings.eye ?? DEFAULT_EYE_SETTINGS;
   const { paneXZooms, paneYZooms } = usePaneState();
   const dispatch = usePaneDispatch();
   const xZoom = paneXZooms[paneId];
   const yZoom = paneYZooms[paneId];
   const view = useMemo(() => {
-    if (!histogram) return null;
-    const [min, max] = histogram.xSpanUI;
+    if (!fold) return null;
+    const [min, max] = fold.xSpanUI;
     const zoom = xZoom && xZoom.right > xZoom.left ? panXDomain(xZoom, 0, 0, { min, max }) : null;
     const y = yZoom ?? settings.yRange;
     return {
       x: zoom ? { min: zoom.left, max: zoom.right } : { min, max },
-      y: y && validEyeRange(y) ? y : { min: histogram.ySpanV[0], max: histogram.ySpanV[1] },
+      y: y && validEyeRange(y) ? y : { min: fold.ySpanV[0], max: fold.ySpanV[1] },
     };
-  }, [histogram, xZoom, yZoom, settings.yRange]);
+  }, [fold, xZoom, yZoom, settings.yRange]);
+  const voltages = eye?.levels?.voltages;
+  const levelSpan = (voltages?.at(-1) ?? fold?.ySpanV[1] ?? 0) - (voltages?.[0] ?? fold?.ySpanV[0] ?? 0);
   const bitLengthS = timing?.bitLengthS ?? 0;
   const unit = trace?.units.y ?? 'V';
   const xTicks = view ? eyeXTicks(view.x, settings.xAxis, bitLengthS) : null;
@@ -114,6 +117,10 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
     if (xZoom) dispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } });
     setYRange(null);
   }, [dispatch, paneId, setYRange, xZoom]);
+  const toggleOverlay = (key: EyeOverlayKey) => dispatch({
+    type: 'SET_PANE_SETTINGS',
+    payload: { paneId, patch: { eye: { ...settings, overlays: { ...settings.overlays, [key]: !settings.overlays[key] } } } },
+  });
   useEffect(() => {
     if (exportView) return;
     const onFit = (event: Event) => {
@@ -126,10 +133,11 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
   }, [exportView, paneId, setSavedYRange]);
 
   const waiting = !!exportView && stale;
-  const ready = !!(histogram && view && xTicks && trace && !waiting);
-  const plot = histogram && view && xTicks && trace && !waiting
-    ? <EyePlot pane={pane} histogram={histogram} view={view} xTicks={xTicks} yTicks={yTicks} unit={unit}
-        bitLengthS={bitLengthS} traceName={exportTraceName(trace, true)} traceColor={traceColor} ramp={ramps[shading]}
+  const ready = !!(fold && view && xTicks && trace && !waiting);
+  const plot = fold && view && xTicks && trace && !waiting
+    ? <EyePlot pane={pane} fold={fold} view={view} levelSpan={levelSpan} xTicks={xTicks} yTicks={yTicks} unit={unit}
+        bitLengthS={bitLengthS} traceName={exportTraceName(trace, true)} traceColor={traceColor} ramp={ramp} shading={shading}
+        darkPlot={darkPlot} toggleOverlay={toggleOverlay}
         overlay={eye?.overlay ?? null} fit={fit} exportView={exportView} pixelRatio={pixelRatio} exportLegend={exportLegend} />
     : <div className="eye-pane eye-pane-message" data-testid={exportView ? undefined : 'eye-pane'} data-eye-unavailable={exportView && !stale ? '' : undefined}>
         <CardMsg tone={stale ? 'info' : 'warning'} text={stale ? 'Updating the eye diagram.' : 'No eye diagram to show. Check the Eye diagram card.'} />
@@ -139,13 +147,15 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
     ? `X ${formatAxisBound(xTicks.step, xTicks.unit, 6)}/div · Y ${formatAxisBound(yStep, unit)}/div` : null;
   return children ? children(plot, {
     count: timing ? `${formatCount(timing.uiCount)} UI folded` : null,
-    scale, yRange: view?.y ?? null, yUnit: unit, setYRange, ready, shadingRamps,
+    scale, yRange: view?.y ?? null, yUnit: unit, setYRange, ready, shadingOptions, toggleOverlay,
   }) : plot;
 }
 
-function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, traceName, traceColor, ramp, overlay, fit, exportView, pixelRatio, exportLegend }: {
-  pane: Pane; histogram: EyeHistogram; view: EyeViewport; xTicks: ReturnType<typeof eyeXTicks>; yTicks: readonly number[];
+function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS, traceName, traceColor, ramp, shading,
+  darkPlot, toggleOverlay, overlay, fit, exportView, pixelRatio, exportLegend }: {
+  pane: Pane; fold: EyeFold; view: EyeViewport; levelSpan: number; xTicks: ReturnType<typeof eyeXTicks>; yTicks: readonly number[];
   unit: string; bitLengthS: number; traceName: string; traceColor: string; ramp: Uint8ClampedArray; overlay: EyeOverlay | null;
+  shading: EyeShading; darkPlot: boolean; toggleOverlay: (key: EyeOverlayKey) => void;
   fit: () => void; exportView?: ExportView; pixelRatio?: number; exportLegend: boolean;
 }) {
   const dispatch = usePaneDispatch();
@@ -156,13 +166,17 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0, ratio: 1 });
+  const [histogram, setHistogram] = useState<EyeHistogram | null>(null);
   const [image, setImage] = useState<string>();
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const pan = useRef<{ id: number; x: number; y: number; start: EyeViewport } | null>(null);
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || exportView) return;
-    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight, ratio: window.devicePixelRatio || 1 });
+    const measure = () => {
+      const width = el.clientWidth, height = el.clientHeight, ratio = window.devicePixelRatio || 1;
+      setSize(prev => prev.width === width && prev.height === height && prev.ratio === ratio ? prev : { width, height, ratio });
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     window.addEventListener('resize', measure);
@@ -180,27 +194,40 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
   const bottom = top + plotHeight;
   const draw = plotWidth > 0 && plotHeight > 0;
   const ratio = pixelRatio ?? size.ratio;
+  const { xBins, yBins } = draw ? eyeRasterSize(plotWidth, plotHeight, ratio) : { xBins: 0, yBins: 0 };
+  const isExport = exportView !== undefined;
+  const { x: { min: xMin, max: xMax }, y: { min: yMin, max: yMax } } = view;
+  const legendRamp = useMemo(() => eyeRampCss(ramp), [ramp]);
   useLayoutEffect(() => {
     if (!draw) return;
-    const target = exportView ? document.createElement('canvas') : canvas.current;
+    const rasterize = () => setHistogram(foldEye(fold, { xBins, yBins, xSpanUI: [xMin, xMax], ySpanV: [yMin, yMax] }));
+    if (isExport) { rasterize(); return; }
+    const timer = window.setTimeout(rasterize, 100);
+    return () => window.clearTimeout(timer);
+  }, [draw, fold, isExport, xBins, yBins, xMin, xMax, yMin, yMax]);
+  useLayoutEffect(() => {
+    if (!draw) return;
+    if (!histogram) {
+      if (canvas.current) canvas.current.width = 0;
+      return;
+    }
+    const target = isExport ? document.createElement('canvas') : canvas.current;
     const context = target?.getContext('2d');
     if (!target || !context) return;
-    // Bound the backing allocation for very large print sizes and high-DPI displays.
-    const scale = Math.min(ratio, Math.sqrt(16_777_216 / (plotWidth * plotHeight)), 16_384 / Math.max(plotWidth, plotHeight));
-    target.width = Math.max(1, Math.floor(plotWidth * scale));
-    target.height = Math.max(1, Math.floor(plotHeight * scale));
+    target.width = histogram.xBins;
+    target.height = histogram.yBins;
     const pixels = context.createImageData(target.width, target.height);
-    paintEyeDensity(pixels.data, target.width, target.height, histogram, view, ramp, settings.density);
+    paintEyeDensity(pixels.data, histogram, ramp, settings.density);
     context.putImageData(pixels, 0, 0);
-    if (exportView) setImage(target.toDataURL('image/png'));
-  }, [draw, exportView, histogram, plotHeight, plotWidth, ramp, ratio, settings.density, view]);
+    if (isExport) setImage(target.toDataURL('image/png'));
+  }, [draw, isExport, histogram, ramp, settings.density]);
 
   const plotX = (ui: number) => axisValueToPixel(ui, left, plotWidth, view.x.min, view.x.max) ?? left;
   const plotY = (y: number) => axisValueToPixel(y, top, plotHeight, view.y.min, view.y.max, true) ?? top;
   const dataX = (x: number) => pixelToAxisValue(x, left, plotWidth, view.x.min, view.x.max);
   const dataY = (y: number) => pixelToAxisValue(y, top, plotHeight, view.y.min, view.y.max, true);
   const setX = (next: AxisRange) => {
-    const [min, max] = histogram.xSpanUI;
+    const [min, max] = fold.xSpanUI;
     const zoom = panXDomain({ left: next.min, right: next.max }, 0, 0, { min, max });
     dispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: zoom.left === min && zoom.right === max ? null : zoom } });
   };
@@ -213,15 +240,17 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
     const box = root.current?.getBoundingClientRect();
     if (!box) return;
     const x = event.clientX - box.left, y = event.clientY - box.top;
-    if (!inside(x, y) || event.deltaY === 0) return;
+    if (event.deltaY === 0 || (event.target instanceof Element && event.target.closest('button'))) return;
+    // The axes also accept the wheel. Pixel conversion pins their anchor to the nearest plot edge.
     event.preventDefault();
     const direction = event.deltaY > 0 ? 1 : -1;
     if (event.ctrlKey) {
-      const next = zoomYDomain(view.x, direction, dataX(x));
-      if (next) setX(next);
+      const anchor = dataX(x);
+      if (anchor !== null) setX(zoomEyeRange(view.x, direction, anchor, 0.1, fold.xSpanUI[1] - fold.xSpanUI[0]));
     } else {
-      const next = zoomYDomain(view.y, direction, dataY(y));
-      if (next) setY(next);
+      const anchor = dataY(y);
+      const span = levelSpan > 0 ? levelSpan : fold.ySpanV[1] - fold.ySpanV[0];
+      if (anchor !== null) setY(zoomEyeRange(view.y, direction, anchor, 0.01 * span, 4 * span));
     }
     dispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
   };
@@ -238,15 +267,23 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
   const cursorUI = cursor ? dataX(cursor.x) : null;
   const cursorY = cursor ? dataY(cursor.y) : null;
   const cursorXText = cursorUI === null ? '' : `${formatAxisBound(cursorUI, 'UI', 2)} · ${formatAxisBound(cursorUI * bitLengthS * 1e12, 'ps', 3)}`;
-  const legendWidth = 116;
-  const legendScale = Math.min(1, (plotWidth - 10) / legendWidth);
-  const showLegend = settings.overlays.legend && exportLegend && legendScale > 0.5 && plotHeight >= 24;
+  const legendWidth = 133;
+  const showLegend = settings.overlays.legend && exportLegend && plotWidth >= legendWidth + 10 && plotHeight >= 24;
   const showGrid = exportView?.appearance?.grid ?? pane.settings.gridMajor;
+  const darkClass = darkPlot ? 'eye-dark-plot' : undefined;
+  // Project the previous raster through the live axes until the new bins are ready.
+  const imageLeft = histogram ? plotX(histogram.xSpanUI[0]) : left;
+  const imageRight = histogram ? plotX(histogram.xSpanUI[1]) : right;
+  const imageTop = histogram ? plotY(histogram.ySpanV[1]) : top;
+  const imageBottom = histogram ? plotY(histogram.ySpanV[0]) : bottom;
   return (
     <div ref={root} className="eye-pane" data-testid={exportView ? undefined : 'eye-pane'} data-eye-ready="true"
-      data-eye-x-range={`${view.x.min},${view.x.max}`} data-eye-density={settings.density}
-      onDoubleClick={exportView ? undefined : fit}
+      data-eye-x-range={`${xMin},${xMax}`} data-eye-y-range={`${yMin},${yMax}`} data-eye-density={settings.density} data-eye-shading={shading}
+      onDoubleClick={exportView ? undefined : event => {
+        if (event.target instanceof Element && !event.target.closest('button')) fit();
+      }}
       onPointerDown={exportView ? undefined : event => {
+        if (event.target instanceof Element && event.target.closest('button')) return;
         if (event.button !== 1 && !(event.button === 0 && event.ctrlKey)) return;
         const box = event.currentTarget.getBoundingClientRect();
         if (!inside(event.clientX - box.left, event.clientY - box.top)) return;
@@ -268,33 +305,38 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
         }
         const box = event.currentTarget.getBoundingClientRect();
         const x = event.clientX - box.left, y = event.clientY - box.top;
-        setHover(inside(x, y) ? { x, y } : null);
+        setHover(inside(x, y) && !(event.target instanceof Element && event.target.closest('.eye-plot-controls')) ? { x, y } : null);
       }}
       onLostPointerCapture={() => { pan.current = null; }}
       onPointerLeave={() => setHover(null)}>
-      {draw && !exportView && <canvas ref={canvas} data-testid="eye-density" aria-hidden="true"
-        style={{ left, top, width: plotWidth, height: plotHeight }} />}
+      {draw && !exportView && <div className={`eye-raster ${darkClass ?? ''}`} style={{ left, top, width: plotWidth, height: plotHeight }}>
+        <canvas ref={canvas} data-testid="eye-density" aria-hidden="true"
+          style={{ left: imageLeft - left, top: imageTop - top, width: imageRight - imageLeft, height: imageBottom - imageTop }} />
+      </div>}
       {draw && <svg className="eye-svg" width={width} height={height} role="img" aria-label={`Eye diagram for ${traceName}`}
         data-eye-export-ready={image ? '' : undefined} style={{ fontSize: exportView?.labelPx }}>
         <defs>
           <clipPath id={clip}><rect x={left} y={top} width={plotWidth} height={plotHeight} /></clipPath>
-          {showLegend && <linearGradient id={gradient}>
+          {showLegend && exportView && <linearGradient id={gradient}>
             {eyeRampStops(ramp).map(stop => <stop key={stop.offset} offset={stop.offset} stopColor={stop.colour} />)}
           </linearGradient>}
         </defs>
         {exportView && <rect width={width} height={height} fill="var(--plot)" />}
-        {image && <image href={image} x={left} y={top} width={plotWidth} height={plotHeight} preserveAspectRatio="none" />}
-        <g clipPath={`url(#${clip})`}>
+        <g className={darkClass} clipPath={`url(#${clip})`}>
+          {exportView && <rect x={left} y={top} width={plotWidth} height={plotHeight} fill="var(--plot)" />}
+          {image && <image href={image} x={left} y={top} width={plotWidth} height={plotHeight} preserveAspectRatio="none" />}
           {showGrid && <g stroke="var(--grid)" strokeDasharray="3 3"
             strokeWidth={pane.settings.gridMajorThickness} opacity={pane.settings.gridMajorOpacity}>
             {xTicks.ticks.map(tick => <line key={tick.value} x1={plotX(tick.value)} x2={plotX(tick.value)} y1={top} y2={bottom} />)}
             {yTicks.map((value, index) => <line key={index} x1={left} x2={right} y1={plotY(value)} y2={plotY(value)} />)}
           </g>}
           {overlay && settings.overlays.opening && <EyeOpeningOverlay openings={overlay.openings}
-            plotX={plotX} plotY={plotY} plot={{ left, top, right, bottom }} unit={unit} colour={traceColor} />}
+            plotX={plotX} plotY={plotY} plot={{ left, top, right, bottom }} unit={unit} />}
           {settings.overlays.crossings && overlay?.openings.map((eye, index) => eye && <g key={index}>
-            {eye.crossings.map((dot, i) =>
-              <circle key={i} data-testid="eye-crossing" cx={plotX(dot.x)} cy={plotY(dot.y)} r={3.5} fill="none" stroke={traceColor} strokeWidth={1.5} />)}
+            {eye.crossings.map((dot, i) => <g key={i} fill="none">
+              <circle cx={plotX(dot.x)} cy={plotY(dot.y)} r={3.5} stroke="var(--plot)" strokeWidth={4.5} />
+              <circle data-testid="eye-crossing" cx={plotX(dot.x)} cy={plotY(dot.y)} r={3.5} stroke="var(--text)" strokeWidth={1.5} />
+            </g>)}
           </g>)}
           {cursor && <path d={`M${left} ${cursor.y} H${right} M${cursor.x} ${top} V${bottom}`} fill="none"
             stroke="var(--text-muted)" strokeWidth={1} />}
@@ -310,12 +352,20 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
           })}
           <text data-testid="eye-x-unit" x={width - 5} y={bottom + 17} textAnchor="end">{xTicks.unit}</text>
         </g>
-        {showLegend && <g transform={`translate(${right - legendWidth * legendScale - 5},${bottom - 18 * legendScale - 5}) scale(${legendScale})`} fill="var(--text-muted)" fontSize={11} fontFamily="var(--font-mono)">
-          <rect width={legendWidth} height={18} rx={3} fill="var(--plot)" stroke="var(--border)" />
-          <text x={5} y={12}>rare</text><rect x={34} y={5} width={40} height={8} fill={`url(#${gradient})`} />
-          <text x={77} y={12}>often</text>
+        {showLegend && exportView && <g className={darkClass} transform={`translate(${right - legendWidth - 5},${bottom - 25})`} fill="var(--text-muted)">
+          <rect width={legendWidth} height={20} rx={3} fill="var(--plot)" stroke="var(--border)" />
+          <text className="eye-caption-mono" x={5} y={10} dominantBaseline="central">rare</text>
+          <rect x={40} y={6} width={44} height={8} fill={`url(#${gradient})`} />
+          <text className="eye-caption-mono" x={89} y={10} dominantBaseline="central">often</text>
         </g>}
       </svg>}
+      {draw && !exportView && <div className="eye-plot-controls" style={{ right: width - right + 5, bottom: height - bottom + 5, maxWidth: plotWidth - 10 }}>
+        {DIRECT_OVERLAYS.map(([key, label]) =>
+          <Btn key={key} variant="chip" tone="pane" small active={settings.overlays[key]} onClick={() => toggleOverlay(key)}>{label}</Btn>)}
+        {showLegend && <div className={`eye-legend eye-caption-mono ${darkClass ?? ''}`}>
+          rare <span aria-hidden="true" style={{ background: legendRamp }} /> often
+        </div>}
+      </div>}
       {cursor && cursorUI !== null && cursorY !== null && <>
         <span className="eye-cursor-x t-readout" style={{ left: Math.max(63, Math.min(width - 63, cursor.x)), top: bottom }}>
           {cursorXText.replaceAll(/(^| )-/g, '$1−')}
@@ -328,20 +378,19 @@ function EyePlot({ pane, histogram, view, xTicks, yTicks, unit, bitLengthS, trac
             <span style={{ background: traceColor }} />{formatAxisBound(cursorY, unit)}
           </div>
           <div className="t-caption" title={traceName}>{traceName}</div>
-          <div className="t-caption">{formatCount(eyeCountAt(histogram, cursorUI, cursorY))} passes here</div>
+          {histogram && <div className="t-caption">{formatCount(eyeCountAt(histogram, cursorUI, cursorY))} passes here</div>}
         </div>
       </>}
     </div>
   );
 }
 
-function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, colour }: {
+function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit }: {
   openings: EyeOverlay['openings'];
   plotX: (ui: number) => number;
   plotY: (y: number) => number;
   plot: { left: number; top: number; right: number; bottom: number };
   unit: string;
-  colour: string;
 }) {
   const root = useRef<SVGGElement>(null);
   const [tagBoxes, setTagBoxes] = useState<{ height: DOMRect; width: DOMRect }[]>([]);
@@ -380,9 +429,9 @@ function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, colour }: {
       const position = positions[index];
       const boxes = tagBoxes[index];
       return <g key={index} data-testid="eye-opening">
-        <path d={bars} fill="none" stroke="var(--plot)" strokeWidth={4.5} />
-        <path d={bars} fill="none" stroke={colour} strokeWidth={1.5} />
-        <g className="eye-opening-tags" fill="var(--muted)" stroke="var(--plot)" strokeWidth={3} paintOrder="stroke">
+        <path d={bars} fill="none" stroke="var(--plot)" strokeWidth={4.5} strokeLinecap="round" />
+        <path d={bars} fill="none" stroke="var(--text)" strokeWidth={1.5} />
+        <g className="eye-opening-tags eye-caption-mono" fill="var(--text)" stroke="var(--plot)" strokeWidth={3} paintOrder="stroke">
           <text visibility={position?.height ? undefined : 'hidden'} transform={position?.height && boxes
             ? `translate(${position.height.x - boxes.height.x} ${position.height.y - boxes.height.y})` : undefined}>
             H {formatScalarWithUnit(eye.height.y2 - eye.height.y1, unit, { digits: 2 })}

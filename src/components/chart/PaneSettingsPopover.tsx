@@ -18,7 +18,8 @@ import { AxisRangeControls } from './AxisRangeControls';
 import { applyAxisMin, applyAxisMax, formatAxisBound } from '../../domain/chart/axis-range';
 import type { AxisRange } from '../../domain/chart/axis-range';
 import { EditableValue } from '../shared/EditableValue';
-import { CheckIcon } from '../shared/Icons';
+import { Menu } from '../left-panel/Menu';
+import type { EyeShading } from '../../domain/analysis/eye/colour-maps';
 import type { EyePaneChrome } from '../panes/EyePane';
 import './pane-chrome.css';
 
@@ -168,7 +169,7 @@ export function PaneSettingsPopover({
   table?: PaneTableOptions | null;
   resolvedPolarRadius?: PolarRadius;
   samplesDisabledReason?: string;
-  eyeShading?: { value: 'trace-hue' | 'grey'; onChange: (value: 'trace-hue' | 'grey') => void };
+  eyeShading?: { value: EyeShading; onChange: (value: EyeShading) => void };
   eyeChrome?: EyePaneChrome;
 }) {
   const paneDispatch = usePaneDispatch();
@@ -201,15 +202,11 @@ export function PaneSettingsPopover({
 
             {current === 'eye' && <>
               <Section title="Display">
-                {eyeShading && <>
-                  <Row label="Shading">
-                    {([['trace-hue', 'Trace hue', 'Uses the trace colour'], ['grey', 'Grey', 'For print and reports']] as const).map(([value, label, title]) =>
-                      <Btn key={value} small variant="slate" active={eyeShading.value === value} aria-pressed={eyeShading.value === value}
-                        title={title} onClick={() => eyeShading.onChange(value)}>
-                        <span aria-hidden="true" className="eye-shading-swatch" style={{ background: eyeChrome?.shadingRamps[value] }} />{label}
-                        <CheckIcon size={10} className="eye-shading-check" />
-                      </Btn>)}
-                  </Row>
+                {eyeShading && eyeChrome && <>
+                  <Menu title="Shading" label="Shading" checklist entries={eyeChrome.shadingOptions.map(({ value, ...option }) => ({
+                    ...option, id: value, noteBelow: true, checked: eyeShading.value === value,
+                    onSelect: () => { if (eyeShading.value !== value) eyeShading.onChange(value); },
+                  }))} />
                   <div className="pset-note t-caption">Same as the Eye diagram card.</div>
                 </>}
                 <Row label="Density">
@@ -227,7 +224,7 @@ export function PaneSettingsPopover({
                 <Row label="Show">
                   {([['opening', 'Opening'], ['crossings', 'Crossings'], ['legend', 'Legend']] as const).map(([key, label]) =>
                     <Chip key={key} label={label} on={eye.overlays[key]}
-                      onToggle={() => patch({ eye: { ...eye, overlays: { ...eye.overlays, [key]: !eye.overlays[key] } } })} />)}
+                      onToggle={() => eyeChrome?.toggleOverlay(key)} />)}
                 </Row>
               </Section>
               <Section title="Range">

@@ -50,7 +50,7 @@ export function eyeSignal(options: SignalOptions = {}) {
     previousSymbol = symbol;
   }
 
-  const time = new Float64Array(symbols * samplesPerUI);
+  const time = new Float64Array(Math.ceil(symbols * samplesPerUI));
   const value = new Float64Array(time.length);
   let next = 0;
   let filtered = -0.5;

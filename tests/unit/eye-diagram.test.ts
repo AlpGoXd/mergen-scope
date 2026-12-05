@@ -30,7 +30,7 @@ describe('Eye diagram tool', () => {
     });
     for (const values of [
       { levels: 'pam3' }, { timing: 'other' }, { offsetPs: Infinity }, { bitLengthPs: 0 },
-      { pllBandwidthMHz: -1 }, { uiShown: 1.5 }, { uiShown: 9 }, { shading: 'viridis' },
+      { pllBandwidthMHz: -1 }, { uiShown: 1.5 }, { uiShown: 9 }, { shading: 'rainbow' },
     ]) expect(validateToolParameters(eyeDiagramTool, values).valid).toBe(false);
     expect(eyeDiagramTool.appliesTo(makeTestTrace()).allowed).toBe(false);
     expect(eyeDiagramTool.appliesTo(trace).allowed).toBe(true);
@@ -49,7 +49,7 @@ describe('Eye diagram tool', () => {
     expect(eye?.timing?.offsetS).toBeCloseTo(signal.offsetS, 20);
     expect(eye?.timing?.offsetS).toBe(whole?.timing?.offsetS);
     expect(eye?.timing?.uiCount).toBeLessThan(whole?.timing?.uiCount ?? 0);
-    expect(eye?.histogram?.counts).toBeInstanceOf(Uint32Array);
+    expect(eye?.fold?.phaseUI).toBeInstanceOf(Float64Array);
     expect(sliced.outputs?.find(output => output.type === 'numbers')?.values.bitRate).toBeCloseTo(1e10, 3);
 
     const cache = createAnalysisCacheStore();
@@ -63,15 +63,25 @@ describe('Eye diagram tool', () => {
   });
 
   it('finds an eye with the default settings on the browser test capture', () => {
-    const file = 'eye-prbs7-nrz.csv';
+    const file = 'eye-prbs7-nrz-noisy.csv';
     const csv = readFileSync(`tests/fixtures/${file}`, 'utf8');
     const trace = parseMeasurementFile(csv, file).traces[0];
     if (!trace) throw new Error('Missing fixture trace');
     const instance = createInstance('analysis-1', 'eye-diagram', { traceId: trace.id });
     if (!instance) throw new Error('Missing instance');
     const eye = eyeResultOf(computeInstance(instance, { traces: [trace] }));
-    expect(eye?.timing?.uiCount).toBeGreaterThanOrEqual(100);
-    expect(eye?.histogram?.counts).toBeInstanceOf(Uint32Array);
+    expect(eye?.timing?.uiCount).toBe(2050);
+    expect(eye?.fold?.phaseUI).toBeInstanceOf(Float64Array);
+    expect(eye?.measurements?.amplitude).toMatchObject({
+      eyeAmplitudeV: expect.closeTo(0.8, 2),
+      eyeHeightV: expect.closeTo(0.662, 2),
+      railNoiseRmsV: [expect.closeTo(0.0233, 3), expect.closeTo(0.0225, 3)],
+      qFactor: expect.closeTo(17.4, 0),
+    });
+    expect(eye?.measurements?.timing).toMatchObject({
+      eyeWidthUI: expect.closeTo(0.796, 2),
+      jitterRmsS: expect.closeTo(3.15e-12, 12),
+    });
     expect(eye?.overlay?.openings[0]).toMatchObject({
       height: expect.objectContaining({ x: 0.5 }),
       width: expect.objectContaining({ y: expect.any(Number) }),

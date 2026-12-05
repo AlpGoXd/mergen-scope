@@ -1,12 +1,12 @@
 import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './clock';
 import { measureEye } from './measure';
-import { chooseLevels, foldEye, levelHistogram, readCapture } from './signal';
+import { chooseLevels, levelHistogram, prepareEyeFold, readCapture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
 export type * from './types';
 
 function unavailable(message: EyeMessage): EyeResult {
-  return { timing: null, levels: null, histogram: null, measurements: null, overlay: null, messages: [message] };
+  return { timing: null, levels: null, fold: null, measurements: null, overlay: null, messages: [message] };
 }
 
 function relativeClockOffset(offsetS: number, start: number, period: number, uiShown: number): number {
@@ -56,7 +56,7 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}): Eye
   const offset = found?.offset ?? relativeClockOffset(offsetS, capture.start, period, uiShown);
   const fit = { period, offset };
   const anchors = settings.clock === 'constant' ? [] : trackClock(edges, fit, bandwidth);
-  const { histogram, centres } = foldEye(capture, fit, anchors, uiShown);
+  const { fold, centres } = prepareEyeFold(capture, fit, anchors, uiShown);
   const uiCount = centres.length;
   const messages: EyeMessage[] = [];
   if (uiCount < 100) messages.push({ code: 'too-little-data', uiCount, edgeCount: edges.length });
@@ -71,7 +71,7 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}): Eye
   return {
     timing: { source, offsetS, bitLengthS: period, bitRate, edgeCount: edges.length, uiCount, skippedSamples: capture.skippedSamples },
     levels: { source: mode === 'auto' ? 'auto' : 'forced', count, modulation: count === 2 ? 'nrz' : 'pam4', voltages: levels },
-    histogram,
+    fold,
     measurements,
     overlay: closedEyeCount === count - 1 ? null : { openings },
     messages,

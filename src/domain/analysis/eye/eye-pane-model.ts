@@ -3,6 +3,7 @@ import { formatAxisBound } from '../../chart/axis-range';
 import { getAdaptiveDecimalsForSpan } from '../../format';
 import type { EyePaneSettings } from '../../../types/pane';
 import { EYE_RAMP_SIZE } from './colour-maps';
+import { MAX_EYE_DIMENSION, MAX_EYE_PIXELS } from './signal';
 import type { EyeHistogram } from './types';
 
 export interface EyeViewport {
@@ -75,6 +76,19 @@ export function validEyeRange(range: AxisRange): boolean {
   return span > 0 && Number.isFinite(span);
 }
 
+export function zoomEyeRange(range: AxisRange, direction: -1 | 1, anchor: number, minSpan: number, maxSpan: number): AxisRange {
+  const span = range.max - range.min;
+  const nextSpan = Math.max(minSpan, Math.min(maxSpan, span * (direction > 0 ? 1.08 : 1 / 1.08)));
+  if (nextSpan === span) return range;
+  const min = anchor - (anchor - range.min) / span * nextSpan;
+  return { min, max: min + nextSpan };
+}
+
+export function eyeRasterSize(width: number, height: number, ratio: number) {
+  const scale = Math.min(ratio, Math.sqrt(MAX_EYE_PIXELS / (width * height)), MAX_EYE_DIMENSION / Math.max(width, height));
+  return { xBins: Math.max(1, Math.floor(width * scale)), yBins: Math.max(1, Math.floor(height * scale)) };
+}
+
 export function eyeXTicks(range: AxisRange, axis: EyePaneSettings['xAxis'], bitLengthS: number) {
   if (!validEyeRange(range)) return { step: 0.5, unit: 'UI', ticks: [] };
   const span = range.max - range.min;
@@ -113,44 +127,20 @@ export function eyeDensity(count: number, max: number, density: EyePaneSettings[
   return Math.min(1, density === 'log' ? Math.log1p(count) / Math.log1p(max) : count / max);
 }
 
-// Sample the nearest bin when magnifying. When shrinking, keep the strongest bin
-// covered by each pixel so narrow, sparse paths survive even in a small pane.
-function pixelBins(range: AxisRange, [min, max]: readonly [number, number], bins: number, pixels: number, reverse = false) {
-  const step = (range.max - range.min) / (max - min) * bins / pixels;
-  const start = (range.min - min) / (max - min) * bins;
-  return Array.from({ length: pixels }, (_, i) => {
-    const left = start + (reverse ? pixels - 1 - i : i) * step;
-    const nearest = Math.floor(left + step / 2);
-    return step <= 1
-      ? { first: nearest, last: nearest }
-      : { first: Math.max(0, Math.ceil(left - 0.5)), last: Math.min(bins - 1, Math.ceil(left + step - 0.5) - 1) };
-  });
-}
-
 export function paintEyeDensity(
-  pixels: Uint8ClampedArray, width: number, height: number, histogram: EyeHistogram,
-  view: EyeViewport, ramp: Uint8ClampedArray, density: EyePaneSettings['density'],
+  pixels: Uint8ClampedArray, histogram: EyeHistogram, ramp: Uint8ClampedArray, density: EyePaneSettings['density'],
 ) {
   const { xBins, yBins, counts, maxCount } = histogram;
-  const columns = pixelBins(view.x, histogram.xSpanUI, xBins, width);
-  const rows = pixelBins(view.y, histogram.ySpanV, yBins, height, true);
   const lookup = new Uint32Array(Math.min(maxCount, 65_535) + 1);
   for (let count = 1; count < lookup.length; count += 1) {
     lookup[count] = Math.round(eyeDensity(count, maxCount, density) * (EYE_RAMP_SIZE - 1)) * 4;
   }
   let dest = 0;
-  for (const row of rows) {
-    for (const col of columns) {
-      let strongest = 0;
-      if (row.first >= 0 && row.last < yBins && col.first >= 0 && col.last < xBins) {
-        for (let y = row.first; y <= row.last; y += 1) {
-          for (let x = col.first; x <= col.last; x += 1) {
-            strongest = Math.max(strongest, counts[y * xBins + x] ?? 0);
-          }
-        }
-      }
-      if (strongest > 0) {
-        const colour = lookup[strongest] ?? Math.round(eyeDensity(strongest, maxCount, density) * (EYE_RAMP_SIZE - 1)) * 4;
+  for (let row = yBins - 1; row >= 0; row--) {
+    for (let col = 0; col < xBins; col++) {
+      const count = counts[row * xBins + col] ?? 0;
+      if (count > 0) {
+        const colour = lookup[count] ?? Math.round(eyeDensity(count, maxCount, density) * (EYE_RAMP_SIZE - 1)) * 4;
         pixels[dest] = ramp[colour] ?? 0;
         pixels[dest + 1] = ramp[colour + 1] ?? 0;
         pixels[dest + 2] = ramp[colour + 2] ?? 0;

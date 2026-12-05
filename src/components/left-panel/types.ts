@@ -87,6 +87,7 @@ export interface TraceRowProps {
   actionsControl?: ReactNode;
   name: string;
   editName?: string;
+  removeName?: string;
   /** "S21 · dB" for network traces, the column name for CSV; omitted for single-trace files. */
   subline?: string;
   tooltip?: string;

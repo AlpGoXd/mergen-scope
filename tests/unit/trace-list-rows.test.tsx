@@ -131,6 +131,15 @@ it('displays the CSV column when a series name starts with its file name', () =>
   expect(screen.getByTestId('trace-row-CH2').querySelector('.lp-sub__text')).toHaveTextContent(/^signal_1khz$/);
 });
 
+it('names trace and file removal buttons separately and identifies each source channel', () => {
+  mountTraces(false, true);
+  expect(screen.getByRole('button', { name: 'Remove scope.csv', exact: true })).toHaveAttribute('title', 'Remove file');
+  for (const channel of ['CH1', 'CH2']) {
+    const row = screen.getByTestId(`trace-row-${channel}`);
+    expect(within(row).getByRole('button', { name: `Remove trace ${channel} (from scope.csv)`, exact: true })).toBeVisible();
+  }
+});
+
 it('shows the smoothing operation while keeping the full edit name and frozen tooltip', () => {
   const workspace = mountTraces();
   act(() => workspace().dispatch({ slice: 'analysis', action: {
@@ -147,6 +156,7 @@ it('shows the smoothing operation while keeping the full edit name and frozen to
   const name = () => row.querySelector('.lp-name');
   expect(name()).toHaveTextContent('Smoothed · MA 11');
   expect(row.querySelector('.lp-trace')).toHaveAttribute('title', output.dn);
+  expect(within(row).getByRole('button', { name: `Remove trace ${output.dn} (from scope.csv)`, exact: true })).toBeVisible();
   const rename = (value: string) => {
     fireEvent.doubleClick(name() ?? row);
     const input = within(row).getByRole('textbox', { name: 'Trace name' });
@@ -155,6 +165,7 @@ it('shows the smoothing operation while keeping the full edit name and frozen to
   };
   rename('Smoothed custom');
   expect(name()).toHaveTextContent('Smoothed custom');
+  expect(within(row).getByRole('button', { name: 'Remove trace Smoothed custom (from scope.csv)', exact: true })).toBeVisible();
   rename('');
   expect(name()).toHaveTextContent('Smoothed · MA 11');
   fireEvent.doubleClick(name() ?? row);

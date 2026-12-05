@@ -46,6 +46,14 @@ export interface EyeHistogram {
   readonly maxCount: number;
 }
 
+/** Screen-independent samples in recovered clock coordinates. */
+export interface EyeFold {
+  readonly phaseUI: Float64Array;
+  readonly value: Float64Array;
+  readonly xSpanUI: readonly [number, number];
+  readonly ySpanV: readonly [number, number];
+}
+
 export interface EyeOpening {
   readonly heightV: number | null;
   readonly widthUI: number | null;
@@ -106,7 +114,7 @@ export type EyeMessage =
 export interface EyeResult {
   readonly timing: EyeTiming | null;
   readonly levels: EyeLevels | null;
-  readonly histogram: EyeHistogram | null;
+  readonly fold: EyeFold | null;
   readonly measurements: EyeMeasurements | null;
   readonly overlay: EyeOverlay | null;
   readonly messages: readonly EyeMessage[];

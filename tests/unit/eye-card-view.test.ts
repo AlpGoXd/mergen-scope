@@ -5,7 +5,7 @@ import type { EyeResult } from '../../src/domain/analysis/eye/types';
 const result: EyeResult = {
   timing: { source: 'auto', offsetS: 70e-12, bitLengthS: 100e-12, bitRate: 10e9, edgeCount: 642, uiCount: 1284, skippedSamples: 0 },
   levels: { source: 'auto', modulation: 'nrz', count: 2, voltages: [0, 0.8] },
-  histogram: null,
+  fold: null,
   overlay: null,
   messages: [],
   measurements: {

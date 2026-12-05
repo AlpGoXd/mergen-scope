@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { eyeRamp, eyeRampColour } from '../../src/domain/analysis/eye/colour-maps';
-import { eyeCountAt, eyeDensity, eyeOpeningTagPositions, eyeXTicks, paintEyeDensity } from '../../src/domain/analysis/eye/eye-pane-model';
+import { eyeRamp, eyeRampColour, eyeShadingOptions, eyeUsesDarkPlot } from '../../src/domain/analysis/eye/colour-maps';
+import { eyeCountAt, eyeDensity, eyeOpeningTagPositions, eyeRasterSize, eyeXTicks, paintEyeDensity, zoomEyeRange } from '../../src/domain/analysis/eye/eye-pane-model';
+import { footerHints } from '../../src/domain/shortcuts';
 import type { EyeHistogram } from '../../src/domain/analysis/eye/types';
 import { oklchHue } from '../../src/domain/color-hue';
 import { makeTraceColorResolver } from '../../src/domain/trace-colors';
@@ -8,17 +9,21 @@ import { makeTestTrace } from './helpers';
 
 describe('Eye shading', () => {
   it.each([
-    ['trace-hue', 'light', 0.90, 0.40, 0.035, 0.165],
-    ['trace-hue', 'dark', 0.36, 0.90, 0.06, 0.14],
-    ['grey', 'light', 0.90, 0.28, 0, 0],
-    ['grey', 'dark', 0.35, 0.95, 0, 0],
-  ] as const)('%s in %s keeps the specified endpoints and monotonic lightness', (shading, theme, lowL, highL, lowC, highC) => {
+    ['trace-hue', 'light', 0.90, 0.40, 0.035, 0.165, 244, 244],
+    ['trace-hue', 'dark', 0.36, 0.90, 0.06, 0.14, 244, 244],
+    ['grey', 'light', 0.90, 0.28, 0, 0, 244, 244],
+    ['grey', 'dark', 0.35, 0.95, 0, 0, 244, 244],
+    ['viridis', 'light', 0.30, 0.92, 0.09, 0.17, 295, 100],
+    ['inferno', 'light', 0.16, 0.96, 0.06, 0.13, 300, 100],
+    ['cividis', 'light', 0.30, 0.90, 0.08, 0.14, 255, 95],
+  ] as const)('%s in %s keeps the specified endpoints and monotonic lightness', (shading, theme, lowL, highL, lowC, highC, lowHue, highHue) => {
     const hue = 244;
     const rare = eyeRampColour(shading, theme, hue, 0);
     const often = eyeRampColour(shading, theme, hue, 1);
-    expect(rare).toEqual({ l: lowL, c: lowC, h: hue });
+    expect(rare).toEqual({ l: lowL, c: lowC, h: lowHue });
     expect(often.l).toBeCloseTo(highL);
     expect(often.c).toBeCloseTo(highC);
+    expect(often.h).toBe(highHue);
     const ramp = eyeRamp(shading, theme, hue);
     // Recover OKLab L from the quantized display colours, including out-of-gamut stops.
     const lightness = (index: number) => {
@@ -32,13 +37,29 @@ describe('Eye shading', () => {
     };
     expect(lightness(0)).toBeCloseTo(lowL, 2);
     expect(lightness(255)).toBeCloseTo(highL, 2);
-    for (let i = 8; i < 256; i += 8) {
-      const previous = eyeRampColour(shading, theme, hue, (i - 8) / 255);
+    const sign = highL > lowL ? 1 : -1;
+    for (let i = 1; i < 256; i++) {
+      const previous = eyeRampColour(shading, theme, hue, (i - 1) / 255);
       const next = eyeRampColour(shading, theme, hue, i / 255);
-      const sign = theme === 'light' ? -1 : 1;
       expect(sign * (next.l - previous.l)).toBeGreaterThan(0);
+    }
+    for (let i = 8; i < 256; i += 8) {
       expect(sign * (lightness(i) - lightness(i - 8))).toBeGreaterThan(0);
     }
+  });
+
+  it('uses the same ramps in both themes for the four dark maps', () => {
+    const maps = ['viridis', 'inferno', 'cividis', 'scope'] as const;
+    for (const map of maps) {
+      expect(eyeUsesDarkPlot(map)).toBe(true);
+      expect(eyeRamp(map, 'light', 0)).toEqual(eyeRamp(map, 'dark', 0));
+    }
+    expect(eyeUsesDarkPlot('trace-hue')).toBe(false);
+    expect(eyeUsesDarkPlot('grey')).toBe(false);
+    expect(eyeRampColour('scope', 'dark', 0, 0)).toEqual({ l: 0.50, c: 0.16, h: 265 });
+    expect(eyeRampColour('scope', 'dark', 0, 1)).toEqual({ l: 0.82, c: 0.16, h: 20 });
+    expect(eyeRampColour('scope', 'dark', 0, 0.5).l).toBeLessThan(eyeRampColour('scope', 'dark', 0, 0.25).l);
+    expect(eyeShadingOptions('light', 0).find(map => map.value === 'scope')?.note).toContain('Not colour-blind safe');
   });
 
   it('maps counts with the requested density scale and clamps both ends', () => {
@@ -75,16 +96,32 @@ describe('Eye plot', () => {
     expect(eyeCountAt(histogram, 0, Number.NaN)).toBe(0);
   });
 
-  it('draws high voltage at the top, leaves empty bins clear and preserves peaks when shrinking', () => {
-    const view = { x: { min: -0.5, max: 1.5 }, y: { min: -1, max: 1 } };
+  it('draws high voltage at the top and leaves empty bins clear', () => {
     const ramp = eyeRamp('grey', 'light', 0);
     const data = new Uint8ClampedArray(2 * 2 * 4);
-    paintEyeDensity(data, 2, 2, histogram, view, ramp, 'linear');
+    paintEyeDensity(data, histogram, ramp, 'linear');
     expect([data[3], data[7], data[11], data[15]]).toEqual([255, 255, 255, 0]);
     expect(data.slice(4, 8)).toEqual(ramp.slice(-4));
-    const downsampled = new Uint8ClampedArray(4);
-    paintEyeDensity(downsampled, 1, 1, histogram, view, ramp, 'log');
-    expect(downsampled).toEqual(ramp.slice(-4));
+  });
+
+  it('uses device pixels and caps very large backing allocations', () => {
+    expect(eyeRasterSize(640, 200, 2)).toEqual({ xBins: 1280, yBins: 400 });
+    const { xBins, yBins } = eyeRasterSize(10_000, 10_000, 3);
+    expect(xBins * yBins).toBeLessThanOrEqual(16_777_216);
+  });
+
+  it('zooms around the cursor and clamps the span at each limit', () => {
+    const min = zoomEyeRange({ min: 0, max: 0.105 }, -1, 0.0525, 0.1, 2);
+    expect(min.max - min.min).toBeCloseTo(0.1);
+    expect((min.max + min.min) / 2).toBeCloseTo(0.0525);
+    const max = zoomEyeRange({ min: -1, max: 2.9 }, 1, -1, 0.01, 4);
+    expect(max).toEqual({ min: -1, max: 3 });
+    expect(zoomEyeRange({ min: 0, max: 2e-12 }, -1, 1e-12, 1e-14, 4e-12).max).toBeLessThan(2e-12);
+  });
+
+  it('shows the Eye navigation gestures in the footer', () => {
+    expect(footerHints('eye').map(({ action, effect }) => `${action} ${effect}`).join(' · '))
+      .toBe('Scroll Y scale · Ctrl+scroll UI zoom · Ctrl+drag pan · Double-click fit');
   });
 
   it('uses half-UI ticks and shows the same positions in picoseconds', () => {

@@ -231,11 +231,20 @@
   --accent: oklch(0.50 0.1399 255); --on-fill: oklch(0.92 0.0299 255); --on-ink: oklch(0.32 0.0599 255); --on-line: oklch(0.80 0.0449 255);
   --plot: var(--bg); --grid: var(--border-strong);
 }
-.export-tokens.theme-dark {
+.export-tokens.theme-dark, .eye-dark-plot {
   --bg: oklch(0.170 0.016 255); --panel: oklch(0.200 0.016 255); --raised: oklch(0.240 0.016 255);
   --border: oklch(0.310 0.016 255); --border-strong: oklch(0.420 0.016 255);
   --text: oklch(0.930 0.016 255); --text-muted: oklch(0.720 0.016 255);
   --accent: oklch(0.78 0.1129 255); --on-fill: oklch(0.34 0.0449 255); --on-ink: oklch(0.93 0.0299 255); --on-line: oklch(0.50 0.0599 255);
+}
+
+.eye-dark-plot {
+  --plot: oklch(0.18 0.02 265);
+  --grid: var(--border);
+}
+
+:root[data-contrast="high"] .eye-pane[data-testid] .eye-dark-plot {
+  --grid: var(--border-strong);
 }
 
 /* Apply to existing borders and outlines without introducing a border style. */

@@ -6,7 +6,7 @@ import {
   eyeAutoBandwidthText, eyeBitRateText, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
   eyeTimingInput, eyeTimingParams,
 } from '../../domain/analysis/eye/card-view';
-import { eyeRamp, eyeRampCss } from '../../domain/analysis/eye/colour-maps';
+import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
 import type { EyeResult } from '../../domain/analysis/eye/types';
 import { parseEngInput } from '../../domain/format';
 import type { AnalysisInstance } from '../../types/analysis-instance';
@@ -46,12 +46,9 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
   const [invalid, setInvalid] = useState<NumericKey | null>(null);
   const data = source?.data;
   const start = useMemo(() => data?.find(point => Number.isFinite(point.freq) && Number.isFinite(point.amp))?.freq ?? 0, [data]);
-  const ramps = useMemo(() => [
-    { value: 'trace-hue', label: 'Trace hue', note: 'Uses the trace colour.', swatch: eyeRampCss(eyeRamp('trace-hue', theme, hue)) },
-    { value: 'grey', label: 'Grey', note: 'For print and reports.', swatch: eyeRampCss(eyeRamp('grey', theme, hue)) },
-  ], [hue, theme]);
+  const ramps = useMemo(() => eyeShadingOptions(theme, hue), [hue, theme]);
   const number = (key: NumericKey) => Number(instance.params[key] ?? params[key].defaultValue);
-  const choice = (key: ChoiceKey) => String(instance.params[key] ?? params[key].defaultValue);
+  const choice = (key: ChoiceKey) => key === 'shading' ? eyeShading(instance.params[key]) : String(instance.params[key] ?? params[key].defaultValue);
   const auto = choice('timing') === 'auto';
   const pll = choice('clock') === 'pll';
   const found = result?.timing?.source === 'auto' ? result.timing : null;

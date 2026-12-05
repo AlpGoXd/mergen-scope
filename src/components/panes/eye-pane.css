@@ -10,10 +10,16 @@
   padding: var(--space-2);
 }
 
-.eye-pane > canvas,
+.eye-raster,
+.eye-raster canvas,
 .eye-svg {
   position: absolute;
   pointer-events: none;
+}
+
+.eye-raster {
+  overflow: hidden;
+  background: var(--plot);
 }
 
 .eye-svg {
@@ -40,11 +46,29 @@
 .eye-cursor-value { display: flex; align-items: center; gap: 6px; }
 .eye-cursor-value > span { width: 9px; height: 9px; border-radius: 50%; }
 
-.eye-shading-swatch {
-  display: inline-block;
-  width: 48px;
-  height: 10px;
-  border-radius: 2px;
+.eye-caption-mono {
+  font: var(--font-caption) / var(--lh-caption) var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
-.eye-shading-check { visibility: hidden; }
-[aria-pressed='true'] > .eye-shading-check { visibility: visible; }
+.eye-plot-controls {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.eye-plot-controls > button {
+  font-size: var(--font-caption);
+}
+.eye-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-badge);
+  background: var(--plot);
+  color: var(--text-muted);
+}
+.eye-legend > span { width: 44px; height: 8px; }
