@@ -162,7 +162,14 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     options: SelectState['options'],
     value: string,
     onPick: (value: string) => void
-  ) => setSelect({ anchor, title: label, options, value, onPick });
+  ) => {
+    if (select?.anchor === anchor) {
+      setSelect(null);
+      anchor.focus({ preventScroll: true });
+    } else {
+      setSelect({ anchor, title: label, options, value, onPick });
+    }
+  };
   const setSource = (patch: Partial<AnalysisInstance['source']>) => analysisDispatch({ type: 'SET_ANALYSIS_SOURCE', payload: { id: instance.id, source: { ...instance.source, ...patch } } });
   const setParams = (patch: AnalysisInstance['params']) => analysisDispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id: instance.id, params: { ...instance.params, ...patch } } });
   const setParam = (key: string, value: ParameterValue) => setParams({ [key]: value });
@@ -573,7 +580,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           if (instance.collapsed) analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: false } });
         }} />}
       {select ? (
-        <PopoverAt label={select.title} at={select.anchor} onClose={() => setSelect(null)}>
+        <PopoverAt label={select.title} at={select.anchor} onClose={() => setSelect(null)} keepAnchorVisible>
           <KitMenu label={select.title} title={select.title} checklist style={{ width: 220 }}
             entries={select.options.length
               ? select.options.map(

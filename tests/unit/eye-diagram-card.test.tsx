@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AnalysisInstanceCard } from '../../src/components/analysis/AnalysisInstanceCard';
 import { computeEye } from '../../src/domain/analysis/eye';
@@ -37,6 +38,34 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
 }
 
 describe('Eye diagram card', () => {
+  it('toggles a select at its control, switches selects and dismisses on Escape or outside press', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    const card = screen.getByRole('article', { name: 'Eye diagram' });
+    const shading = within(card).getByRole('button', { name: 'Shading: Trace hue' });
+    const levels = within(card).getByRole('button', { name: 'Levels', exact: true });
+    const shadingMenu = () => screen.queryByRole('menu', { name: 'Shading' });
+    const levelsMenu = () => screen.queryByRole('menu', { name: 'Levels' });
+
+    await user.click(shading);
+    expect(shadingMenu()).toBeVisible();
+    await user.click(within(shading).getByText('', { selector: '.ramp-swatch > span' }));
+    expect(shadingMenu()).not.toBeInTheDocument();
+    expect(shading).toHaveFocus();
+
+    await user.click(shading);
+    await user.click(levels);
+    expect(shadingMenu()).not.toBeInTheDocument();
+    expect(levelsMenu()).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(levelsMenu()).not.toBeInTheDocument();
+
+    await user.click(levels);
+    expect(levelsMenu()).toBeVisible();
+    await user.click(card);
+    expect(levelsMenu()).not.toBeInTheDocument();
+  });
+
   it('renames the card in place and restores its default name when cleared', () => {
     mountEyeCard(256);
     const rename = (current: string, next: string) => {

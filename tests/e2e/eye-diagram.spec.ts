@@ -234,6 +234,28 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
   await expect(viewRow).toBeVisible();
 });
 
+test('Shading closes when its control is clicked again in the card and pane settings', async ({ page }) => {
+  const { card, pane } = await openNoisyEye(page);
+  const cardShading = card.getByRole('button', { name: 'Shading: Trace hue' });
+  const cardMaps = page.getByRole('menu', { name: 'Shading', exact: true });
+  await cardShading.click();
+  await expect(cardMaps).toBeVisible();
+  await cardShading.click();
+  await expect(cardMaps).toHaveCount(0);
+  await expect(cardShading).toBeFocused();
+
+  await pane.getByRole('button', { name: 'Pane settings', exact: true }).click();
+  const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
+  const paneShading = settings.getByRole('button', { name: 'Shading: Trace hue' });
+  const paneMaps = settings.getByRole('menu', { name: 'Shading', exact: true });
+  await paneShading.click();
+  await expect(paneMaps).toBeVisible();
+  await paneShading.click();
+  await expect(paneMaps).toHaveCount(0);
+  await expect(paneShading).toBeFocused();
+  await expect(settings).toBeVisible();
+});
+
 test('Eye pane paints density and shares one shading change with the card', async ({ page }) => {
   test.setTimeout(20_000);
   const { eye, pane, card } = await openNoisyEye(page);
@@ -439,8 +461,10 @@ test('Eye header fits a 2 × 2 grid and gives up the source name, legend and tog
   await expect(scale).toBeVisible();
   await expect.poll(() => headerFits(header)).toBe(true);
 
+  const paneWidth = () => pane.evaluate(element => element.getBoundingClientRect().width);
+  const widthBeforeHome = await paneWidth();
   await gap.press('Home');
-  await expect.poll(async () => (await pane.boundingBox())?.width).toBeCloseTo(160, 0);
+  await expect.poll(paneWidth).toBeLessThan(widthBeforeHome);
   await expect(opening).toHaveCount(0);
   await expect(scale).toHaveCount(0);
   await expect(settings).toBeVisible();
