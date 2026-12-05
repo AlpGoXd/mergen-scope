@@ -120,8 +120,8 @@ test('Smooth creates and follows an output, and can freeze a copy', async ({ pag
   await expect(card.locator('.an-output__name')).not.toHaveText(name);
   await expect(output).toHaveAttribute('data-testid', id ?? '');
   await expect(card.getByRole('button', { name: /^(Live|Freeze)$/ })).toHaveCount(0);
-  await card.locator('.an-icon-btn--more').click();
-  await page.getByRole('menu', { name: 'Smooth actions' }).getByRole('menuitem', { name: 'Freeze as a copy' }).click();
+  await card.locator('.an-output .an-icon-btn--more').click();
+  await page.getByRole('menuitem', { name: 'Freeze as a copy', exact: true }).click();
   await expect(rows).toHaveCount(count + 2);
   const copy = rows.filter({ has: page.locator('.lp-trace__fx') }).last();
   const copyName = await copy.locator('.lp-trace').getAttribute('title');
@@ -131,7 +131,7 @@ test('Smooth creates and follows an output, and can freeze a copy', async ({ pag
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await expect(rows).toHaveCount(count + 1);
-  await card.locator('.an-icon-btn').last().click();
+  await card.getByRole('button', { name: 'Remove Smooth', exact: true }).click();
   await expect(output).toBeVisible();
   await page.locator('.ui-toast').getByRole('button', { name: 'Undo' }).click();
   await openAnalysisPanel(page);

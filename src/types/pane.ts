@@ -14,6 +14,7 @@ export type AxisScale = 'linear' | 'log';
 
 export interface ChartAxesSettings {
   readonly gain?: 'db' | 'linear';
+  readonly uiDisplay?: 'ui' | 'ps';
   readonly x: AxisScale;
   readonly y: AxisScale;
   readonly phase: 'wrapped' | 'unwrapped';

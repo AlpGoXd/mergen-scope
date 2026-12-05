@@ -13,6 +13,8 @@ export interface AnalysisInstance {
   autoName?: string;
   overlay?: boolean;
   outputTraceId: string | null;
+  /** Trace IDs by declared output key, for cards with individually created outputs. */
+  outputTraceIds?: Readonly<Record<string, string>>;
   ownedPaneId?: string | null;
   /** Groups start open. Retain collapsed groups even while their modulation is inactive. */
   closedEyeGroups?: readonly EyeResultGroupId[];

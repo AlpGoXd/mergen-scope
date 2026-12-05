@@ -14,7 +14,7 @@ import type { AnalysisInstance } from '../types/analysis-instance';
 import { EYE_RESULT_GROUPS } from '../types/analysis-instance';
 import type { ParameterSchema } from '../types/registry-contract';
 import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
-import { createInstance } from './analysis/instances';
+import { createInstance, namedTraceOutputs } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
 import { eyeFoldWindow } from './analysis/eye/signal';
 import { panXDomain } from './chart/plot-coords';
@@ -117,6 +117,16 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
         outputs.add(item.outputTraceId);
       }
     } else if (item.outputTraceId !== null) return false;
+    if (item.outputTraceIds !== undefined) {
+      const declared = namedTraceOutputs(item.toolId);
+      if (!declared.length || !object(item.outputTraceIds)) return false;
+      for (const [key, id] of Object.entries(item.outputTraceIds)) {
+        if (!declared.some(output => output.key === key) || typeof id !== 'string' || outputs.has(id)
+          || !derived.some(trace => object(trace) && trace.kind === 'derived' && trace.id === id && trace.analysisId === item.id
+            && (item.toolId !== 'eye-diagram' || (object(trace.parameters) && trace.parameters.transform === key)))) return false;
+        outputs.add(id);
+      }
+    }
     ids.add(item.id);
   }
   return true;
@@ -126,7 +136,11 @@ function withoutLegacyLive(analyses: readonly AnalysisInstance[], derived: Works
   return analyses.map(item => {
     const { live: _live, ...rest } = item as AnalysisInstance & { live?: unknown };
     const output = _live !== undefined && rest.autoName === undefined ? derived.find(trace => trace.id === rest.outputTraceId) : undefined;
-    return output ? { ...rest, autoName: output.dn } : rest;
+    return {
+      ...rest,
+      ...(output ? { autoName: output.dn } : {}),
+      ...(rest.outputTraceIds === undefined && namedTraceOutputs(rest.toolId).length ? { outputTraceIds: {} } : {}),
+    };
   });
 }
 
@@ -675,7 +689,8 @@ function validCurrent(body: Record<string, unknown>): boolean {
     const axes = settings.axes;
     if (!object(axes) || (axes.x !== 'linear' && axes.x !== 'log') || (axes.y !== 'linear' && axes.y !== 'log')
       || (axes.phase !== 'wrapped' && axes.phase !== 'unwrapped')
-      || (axes.gain !== undefined && axes.gain !== 'db' && axes.gain !== 'linear')) return false;
+      || (axes.gain !== undefined && axes.gain !== 'db' && axes.gain !== 'linear')
+      || (axes.uiDisplay !== undefined && axes.uiDisplay !== 'ui' && axes.uiDisplay !== 'ps')) return false;
     if (!validPolar(settings.polar)) return false;
     if (settings.eye !== undefined && !validEye(settings.eye)) return false;
     const smith = settings.smith;
@@ -1176,6 +1191,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
             y: s.axes.y === 'log' ? 'log' : 'linear',
             phase: s.axes.phase === 'unwrapped' ? 'unwrapped' : 'wrapped',
             ...(s.axes.gain === 'db' || s.axes.gain === 'linear' ? { gain: s.axes.gain } : {}),
+            ...(s.axes.uiDisplay === 'ui' || s.axes.uiDisplay === 'ps' ? { uiDisplay: s.axes.uiDisplay } : {}),
           } : DEFAULT_CHART_AXES,
           polar: validPolar(s.polar) ? s.polar : DEFAULT_POLAR_SETTINGS,
           ...(p.renderMode === 'eye' ? { eye: validEye(s.eye) ? s.eye : DEFAULT_EYE_SETTINGS } : {}),

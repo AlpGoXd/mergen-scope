@@ -9,8 +9,9 @@ export function tableSettingsOf(pane: Pick<Pane, 'settings'> | undefined): Table
   return { range: pane?.settings.table?.range === 'visible' ? 'visible' : defaultTableSettings().range };
 }
 
-/** X column heading: "Frequency", "Time", or "X" for anything else. */
+/** X column heading for the pane's known axis unit. */
 export function tableXLabel(domain: string | null | undefined, xGroup: string | null): string {
+  if (xGroup === 'UI') return 'Unit interval';
   if (domain === 'frequency' || xGroup === 'Hz') return 'Frequency';
   if (domain === 'time' || xGroup === 's') return 'Time';
   return 'X';

@@ -30,6 +30,7 @@ export interface ExportView {
 }
 
 export interface ExportPlotInfo {
+  readonly xFormat?: import('../../../domain/format').XAxisFormat;
   readonly x: readonly [number, number] | null;
   readonly y: readonly [number, number] | null;
   readonly xLabel: string;

@@ -87,7 +87,7 @@ export type FrequencyXUnit = "Hz" | "kHz" | "MHz" | "GHz";
 export type TimeXUnit = "s" | "ms" | "us" | "ns" | "ps";
 
 /** Any valid X-axis unit. */
-export type XUnit = FrequencyXUnit | TimeXUnit;
+export type XUnit = FrequencyXUnit | TimeXUnit | "UI";
 
 // ---------------------------------------------------------------------------
 // Physical dimension (for compatibility checking)

@@ -1,5 +1,5 @@
 import type { AnalysisInstance } from '../../types/analysis-instance';
-import type { AnalysisInputs, AnalysisOutput, AnalysisTool, ParameterSchema, ParameterValue } from '../../types/registry-contract';
+import type { AnalysisInputs, AnalysisOutput, AnalysisOutputDeclaration, AnalysisTool, ParameterSchema, ParameterValue } from '../../types/registry-contract';
 import type { DerivedTrace, Trace } from '../../types/trace';
 import { validateParameters } from './tool-contract';
 import { getAnalysisTool, toolAppliesTo } from './tool-registry';
@@ -13,6 +13,15 @@ import { traceMathUnit } from '../trace-math-units';
 
 export type InstanceResult = { readonly outputs: readonly AnalysisOutput[]; readonly reason?: never } | { readonly outputs?: never; readonly reason: string };
 
+export function namedTraceOutputs(toolId: string) {
+  const outputs: readonly AnalysisOutputDeclaration[] = getAnalysisTool(toolId)?.outputs ?? [];
+  return outputs.filter(output => output.type === 'trace' && output.key !== undefined);
+}
+
+export function analysisOutputIds(instance: AnalysisInstance): string[] {
+  return [...(instance.outputTraceId ? [instance.outputTraceId] : []), ...Object.values(instance.outputTraceIds ?? {})];
+}
+
 /** IDs are allocated by the owning store; this helper has no global state. */
 export function createInstance(id: string, toolId: string, source: AnalysisInstance['source'], params: Record<string, ParameterValue> = {}): AnalysisInstance | null {
   const tool = getAnalysisTool(toolId);
@@ -21,6 +30,7 @@ export function createInstance(id: string, toolId: string, source: AnalysisInsta
   if (!validated.valid) return null;
   return {
     id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null,
+    ...(namedTraceOutputs(toolId).length ? { outputTraceIds: {} } : {}),
     ...(toolId === 'eye-diagram' ? { ownedPaneId: null, closedEyeGroups: [] } : {}),
   };
 }
@@ -116,9 +126,9 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
 }
 
 /** Assign identity only at creation; later recomputation changes samples alone. */
-export function makeAnalysisOutput(instance: AnalysisInstance, inputs: AnalysisInputs, id: string, name: string): DerivedTrace | null {
-  const result = computeInstance(instance, inputs);
-  const output = result.outputs?.find(item => item.type === 'trace');
+export function makeAnalysisOutput(instance: AnalysisInstance, inputs: AnalysisInputs, id: string, name: string, key?: string): DerivedTrace | null {
+  const result = computeInstance(instance, key === undefined ? inputs : { ...inputs, traceOutputKeys: [key] });
+  const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
   if (!output || output.type !== 'trace' || output.trace.kind !== 'derived') return null;
   return { ...output.trace, id, name, dn: name, analysisId: instance.id };
 }
@@ -152,9 +162,11 @@ export function eyeCardNames(analyses: readonly AnalysisInstance[]): Map<string,
   return names;
 }
 
-export function autoOutputName(instance: AnalysisInstance, traces: readonly Trace[]): string {
+export function autoOutputName(instance: AnalysisInstance, traces: readonly Trace[], key?: string): string {
   const source = traces.find(trace => trace.id === instance.source.traceId);
   const a = source?.dn || source?.name || 'Trace';
+  const named = key === undefined ? undefined : namedTraceOutputs(instance.toolId).find(item => item.key === key);
+  if (named) return `${named.title} · ${source ? shortTraceLabel(source) : 'Trace'}`;
   if (instance.toolId === 'trace-math') {
     const second = traces.find(trace => trace.id === instance.source.secondTraceId);
     return `${a} ${traceMathSymbol(instance.params['operation'])} ${second?.dn || second?.name || 'Trace'}`;
@@ -186,6 +198,8 @@ export function createdTraceOperationLabel(trace: DerivedTrace): string {
   }
   if (parameters?.['transform'] === 'fft' && name.startsWith('FFT · ')) return 'FFT';
   if (parameters?.['transform'] === 'resample' && name.endsWith(' · resampled')) return 'Resampled';
+  const named = namedTraceOutputs('eye-diagram').find(item => item.key === parameters?.['transform']);
+  if (named && name.startsWith(`${named.title} · `)) return named.title;
   const operation = operationType === 'smooth'
     ? / · (smoothed · [^·]+)$/u.exec(name)?.[1]
     : operationType === 'offset' || operationType === 'scale'
@@ -227,7 +241,7 @@ export function paneRangesOf(
 
 /** Some created output depends on what a pane shows, so a pan or zoom must recompute it. */
 export function outputsFollowView(analyses: readonly AnalysisInstance[]): boolean {
-  return analyses.some(instance => instance.outputTraceId !== null && instance.params['range'] === 'visible');
+  return analyses.some(instance => analysisOutputIds(instance).length > 0 && instance.params['range'] === 'visible');
 }
 
 /** True when any `range: 'visible'` output's source trace moved panes or had its pane X view change. */
@@ -241,7 +255,7 @@ export function visibleOutputSourceChanged(
 ): boolean {
   const traceById = new Map(traces.map(trace => [trace.id, trace]));
   for (const instance of analyses) {
-    if (instance.outputTraceId === null || instance.params['range'] !== 'visible') continue;
+    if (instance.params['range'] !== 'visible' || !analysisOutputIds(instance).length) continue;
     for (const id of [instance.source.traceId, instance.source.secondTraceId]) {
       if (!id) continue;
       const trace = traceById.get(id);
@@ -265,34 +279,57 @@ export function recomputeOutputs(state: AnalysisOutputState): { analyses: Analys
   const derivedTraces = [...state.derivedTraces];
   const sources = new Map(state.traces.map(trace => [trace.id, trace]));
   for (const trace of derivedTraces) sources.set(trace.id, trace);
-  const owners = new Map(analyses.flatMap((instance, index) => instance.outputTraceId ? [[instance.outputTraceId, index] as const] : []));
+  const owners = new Map(analyses.flatMap((instance, index) => analysisOutputIds(instance).map(id => [id, index] as const)));
+  const traceIndices = new Map(derivedTraces.map((trace, index) => [trace.id, index]));
   const visiting = new Set<number>();
   const done = new Set<number>();
   const visit = (index: number): void => {
     if (done.has(index) || visiting.has(index)) return;
-    const instance = analyses[index];
-    if (instance?.outputTraceId && !derivedTraces.some(trace => trace.id === instance.outputTraceId)) { const { autoName: _autoName, ...rest } = instance; analyses[index] = { ...rest, outputTraceId: null }; done.add(index); return; }
-    if (!instance || !instance.outputTraceId || getAnalysisTool(instance.toolId)?.kind !== 'math') { done.add(index); return; }
+    let instance = analyses[index];
+    if (!instance) return;
+    if (instance.outputTraceId && !traceIndices.has(instance.outputTraceId)) {
+      const { autoName: _autoName, ...rest } = instance;
+      instance = analyses[index] = { ...rest, outputTraceId: null };
+    }
+    const named = Object.entries(instance.outputTraceIds ?? {}).filter(([, id]) => traceIndices.has(id));
+    if (named.length !== Object.keys(instance.outputTraceIds ?? {}).length) {
+      instance = analyses[index] = { ...instance, outputTraceIds: Object.fromEntries(named) };
+    }
+    const single = instance.outputTraceId;
+    const live = [...named, ...(single ? [[undefined, single] as const] : [])];
+    if (!live.length) { done.add(index); return; }
     visiting.add(index);
     for (const id of [instance.source.traceId, instance.source.secondTraceId]) {
       const dependency = id ? owners.get(id) : undefined;
       if (dependency !== undefined) visit(dependency);
     }
     const missing = !instance.source.traceId || !sources.has(instance.source.traceId) || (instance.toolId === 'trace-math' && (!instance.source.secondTraceId || !sources.has(instance.source.secondTraceId)));
-    if (!missing) {
-      const outputIndex = derivedTraces.findIndex(trace => trace.id === instance.outputTraceId);
-      const old = derivedTraces[outputIndex];
-      const result = computeInstance(instance, { traces: [...sources.values()], ...state.view });
-      const output = result.outputs?.find(item => item.type === 'trace');
-      if (old && old.kind === 'derived' && output?.type === 'trace' && output.trace.kind === 'derived') {
-        const data = output.trace.data;
+    if (!missing || named.length) {
+      const traces = [...sources.values()];
+      const result = computeInstance(instance, { traces, ...state.view, traceOutputKeys: named.map(([key]) => key) });
+      for (const [key, id] of live) {
+        const outputIndex = traceIndices.get(id);
+        if (outputIndex === undefined) continue;
+        const old = derivedTraces[outputIndex];
+        if (old?.kind !== 'derived') continue;
+        const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
+        const metadata = output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace : key === undefined ? null : {
+          ...old, data: [], parameters: { transform: old.parameters?.['transform'], outputReason: result.reason ?? 'No data is available.' },
+        };
+        if (!metadata) continue;
+        const data = metadata.data;
         const unchanged = data.length === old.data.length && data.every((point, i) => point.freq === old.data[i]?.freq && point.amp === old.data[i]?.amp);
-        const metadata = output.trace;
         const sameMetadata = JSON.stringify([old.operationType, old.parameters, old.sourceTraceIds, old.units]) === JSON.stringify([metadata.operationType, metadata.parameters, metadata.sourceTraceIds, metadata.units]);
-        const autoName = autoOutputName(instance, [...sources.values()]);
-        const dn = instance.autoName !== undefined && old.dn === instance.autoName ? autoName : old.dn;
-        if (instance.autoName !== autoName) analyses[index] = { ...instance, autoName };
-        const updated = unchanged && sameMetadata && dn === old.dn ? old : { ...old, dn, data, operationType: metadata.operationType, parameters: metadata.parameters, sourceTraceIds: metadata.sourceTraceIds, units: metadata.units };
+        const previousName = key === undefined ? instance.autoName : old.automaticDisplayName;
+        const sourcePresent = instance.source.traceId && sources.has(instance.source.traceId);
+        const autoName = key !== undefined && !sourcePresent && previousName ? previousName : autoOutputName(instance, traces, key);
+        const dn = old.dn === previousName ? autoName : old.dn;
+        if (key === undefined && instance.autoName !== autoName) analyses[index] = { ...instance, autoName };
+        const updated = unchanged && sameMetadata && dn === old.dn && (key === undefined || previousName === autoName) ? old : {
+          ...old, dn, data, operationType: metadata.operationType, parameters: metadata.parameters,
+          sourceTraceIds: metadata.sourceTraceIds, units: metadata.units,
+          ...(key === undefined ? {} : { automaticDisplayName: autoName }),
+        };
         derivedTraces[outputIndex] = updated;
         sources.set(updated.id, updated);
       }

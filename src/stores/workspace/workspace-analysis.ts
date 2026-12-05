@@ -9,6 +9,7 @@ import { paneRangesOf } from '../../domain/analysis/instances';
 import type { Trace } from '../../types/trace';
 import type { WorkspaceState, WorkspaceAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
+import { normalizeUnitName } from '../../domain/units';
 
 /** What the panes show, for analysis outputs whose Range is Visible. */
 export function analysisView(state: WorkspaceState) {
@@ -16,20 +17,17 @@ export function analysisView(state: WorkspaceState) {
 }
 
 /**
- * Place an analysis output whose x axis differs from its source's (the FFT of a time trace) in a pane of its own axis:
- * the first pane that already shows that axis, else an empty chart pane, else a new pane. X link groups only join
- * panes of one unit; a pane whose unit changes leaves its group (normalizeXLinks in workspaceReducer).
- */
-/**
  * A created trace on another X axis (the FFT of a time trace) goes where it is visible right away
  * (domain/output-placement.ts): a chart pane on its axis whose visible X range overlaps it, else an empty
  * chart pane, else a new pane (unlinked), else the nearest pane on its axis with that pane's X fitted to it.
+ * Named outputs can request a fresh pane or sharing only with matching X and Y units.
  */
 export function placeOnOwnAxis(
   state: WorkspaceState,
   trace: Trace,
   maxGrid: MaxGrid,
   workspaceReducer: (state: WorkspaceState, command: WorkspaceAction) => WorkspaceState,
+  placement?: 'new-pane' | 'matching-units',
 ): WorkspaceState {
   const view = traceView(state.files, state.traces);
   const entries: PlacementTrace[] = view.allKnownTraces.map(item => ({
@@ -55,7 +53,7 @@ export function placeOnOwnAxis(
     return range;
   };
   const output = extentOf(trace.data);
-  const candidates: OutputPaneCandidate[] = panes.map(pane => ({
+  const candidates: OutputPaneCandidate[] = placement ? [] : panes.map(pane => ({
     id: pane.id,
     chart: pane.renderMode === 'cartesian',
     empty: members(pane.id).length === 0,
@@ -64,7 +62,15 @@ export function placeOnOwnAxis(
     visible: visibleExtent(pane.id),
   }));
   const canAppend = appendPaneSlot(state.layout.grid, maxGrid).added.length > 0;
-  const choice = output ? chooseOutputPane(candidates, output, canAppend) : { kind: 'none' as const };
+  const matching = placement === 'matching-units' ? panes.find(pane => {
+    if (pane.renderMode !== 'cartesian') return false;
+    const existing = members(pane.id);
+    return existing.length > 0 && existing.every(item => traceXGroup(item.trace) === group
+      && normalizeUnitName(item.trace.units.y) === normalizeUnitName(trace.units.y));
+  }) : undefined;
+  const choice = placement
+    ? matching ? { kind: 'join' as const, paneId: matching.id } : { kind: canAppend ? 'new' as const : 'none' as const }
+    : output ? chooseOutputPane(candidates, output, canAppend) : { kind: 'none' as const };
   let placed = state;
   if (choice.kind === 'join' || choice.kind === 'empty' || choice.kind === 'nearest') {
     placed = workspaceReducer(state, {

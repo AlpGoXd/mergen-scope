@@ -150,10 +150,10 @@ All of these work from one capture, in the browser. Time values are shown in UI 
 
 The outputs are **buttons inside the card**, in a "Create trace" section: **Bathtub · Pulse response · TIE · Jitter histogram · Jitter spectrum · Level histogram**. The same list is in the card's ⋯ › Create trace ▸. They are not separate analyses.
 
-- **Click:** a live created trace (ƒ) appears nested under the source trace ("ƒ bathtub · CH1"), in a pane that fits its units; a new pane if none does. One toast: "Bathtub · CH1 added to new Pane 3 · Undo". In the card the button turns into **✓ Bathtub** (Slate) and an output row appears: ƒ · swatch · name · pane badge · ×.
+- **Click:** a live created trace (ƒ) appears nested under the source trace ("ƒ bathtub · CH1"), in a pane that fits its units; a new pane if none does. One toast: "Bathtub · CH1 added to new Pane 3 · Undo". In the card the button turns into **✓ Bathtub** (Slate) and an output row appears: ƒ · swatch · name · pane badge · ⋯ · ×.
 - **One live output of each kind per card.** Its data comes entirely from the card's settings, so a second live copy would always be identical. Clicking ✓ Bathtub again (or choosing it from ⋯ or search) **selects the existing trace** and makes its pane the target. No second trace, no toast.
 - **More panes:** the trace's pane badges (Show in), like any trace.
-- **A snapshot to compare:** the trace's ⋯ › **Freeze as a copy**, then change the card; the frozen copy (its own created colour, "frozen copy · no longer follows the card") stays. Settings that should run side by side all the time (PLL vs constant clock, CH1 vs CH2) are **two Eye cards**, each with its own outputs.
+- **A snapshot to compare:** use the output row's ⋯ › **Freeze as a copy**, then change the card. The frozen copy (its own created colour, "frozen copy · no longer follows the card") stays. The card's ⋯ › Create trace ▸ also offers a freeze command for each created output. Settings that should run side by side all the time (PLL vs constant clock, CH1 vs CH2) are **two Eye cards**, each with its own outputs.
 - **Live:** changing the card's settings updates its outputs. Removing the card keeps them as frozen traces, with Undo (Math card rules).
 - **Difference from the Touchstone matrix:** a matrix cell makes plain traces from file data, so "S11 · dB" can be added again into another pane. Eye outputs belong to their card, like a Math card's output.
 - **Search shortcut:** typing an output name in "+ Add analysis" shows "Eye diagram › Bathtub" per trace. On a trace with an Eye card it selects or creates that output; on another trace it adds an Eye card there and creates it.
@@ -172,7 +172,9 @@ The outputs are **buttons inside the card**, in a "Create trace" section: **Bath
 Placement order: a pane with the same X and Y unit → a new pane → "Not in a pane" with the reason when the pane limit is reached.
 
 - **Bathtub:** BER against the sampling position across one UI. Near the crossings almost every bit would be read wrong (the walls); in the middle almost none (the floor). The floor's width at 1e‑12 is the eye width you can count on. The chart shows a dashed reference line at 1e‑12, hollow dots where the curve crosses it and a tag "W @ 1e‑12 0.49 UI". Random jitter makes the walls slope; pattern jitter pushes them inward.
-- **Pulse response:** the averaged response to a lone 1 (0 1 0), with the cursors h−1, h0, h+1, h+2 as hollow dots; side cursors labelled as a percentage of h0.
+- **Level histogram:** 200 equal-width bins over the span of the samples at the eye centre. Each sample contributes one count.
+- **Jitter histogram:** 200 equal-width bins from minus to plus the largest observed crossing error. Use the same crossing errors as the eye width and jitter results. If all errors are zero, show one bin at zero.
+- **Pulse response:** the averaged response to a lone 1 (0 1 0). Resample complete windows from −2 to +5 UI at 16 points per UI, with the high bit's centre at 0 UI. Show the cursors h−1, h0, h+1, h+2 as hollow dots and label the side cursors as a percentage of h0.
 - **TIE:** each edge's time error against the recovered clock, over the capture.
 
 ## 8. Chart additions this needs

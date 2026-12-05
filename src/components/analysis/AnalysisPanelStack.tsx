@@ -9,6 +9,7 @@ import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { listAddableTools } from '../../domain/analysis/tool-registry';
+import { namedTraceOutputs } from '../../domain/analysis/instances';
 import { analysisCardTitle, canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import { useListReorder } from '../../hooks/use-list-reorder';
 import { ANALYSIS_DRAG_MIME, beginAnalysisCardDrag, endAnalysisCardDrag } from '../panes/results-drag';
@@ -45,10 +46,13 @@ export function AnalysisPanelStack() {
   const [activeId, setActiveId] = useState<string | undefined>(undefined);
   const [recent, setRecent] = useState<string[]>(readRecent);
 
-  const items = useMemo<AddMenuItem[]>(() => listAddableTools({ trace: ctx.targetTrace, inputs: ctx.inputs, analyses }).map(item => ({
+  const items = useMemo<AddMenuItem[]>(() => listAddableTools({ trace: ctx.targetTrace, inputs: ctx.inputs, analyses }).flatMap(item => [{
     id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description, aliases: item.aliases,
     ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.open ? { added: true } : {}),
-  })), [ctx.targetTrace, ctx.inputs, analyses]);
+  }, ...(query.trim() ? namedTraceOutputs(item.id).map(output => ({
+    id: `${item.id}/${output.key}`, kind: item.kind === 'math' ? 'math' as const : 'measure' as const,
+    title: `${item.title} › ${output.title}`, note: 'Create or select this trace.', disabledReason: item.disabledReason,
+  })) : [])]), [ctx.targetTrace, ctx.inputs, analyses, query]);
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
     return items.filter(item => (filter === 'all' || item.kind === filter)
@@ -62,9 +66,12 @@ export function AnalysisPanelStack() {
     if (!picked || picked.disabledReason) return;
     const traceId = ctx.targetTrace?.id ?? null;
     const other = ctx.visibleTraces.find(trace => trace.id !== traceId);
-    analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId: id, source: { traceId, ...(id === 'trace-math' ? { secondTraceId: other?.id ?? null } : {}) } } });
+    const [toolId = id, outputKey] = id.split('/');
+    const owner = outputKey ? analyses.find(card => card.toolId === toolId && card.source.traceId === traceId) : undefined;
+    if (owner) analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: owner.id, key: outputKey } });
+    else analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId, outputKey, source: { traceId, ...(id === 'trace-math' ? { secondTraceId: other?.id ?? null } : {}) } } });
     uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
-    const next = [id, ...recent.filter(entry => entry !== id)].slice(0, 3);
+    const next = [toolId, ...recent.filter(entry => entry !== toolId)].slice(0, 3);
     setRecent(next); writeRecent(next);
     close();
   };

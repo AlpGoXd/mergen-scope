@@ -1,5 +1,6 @@
 import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './clock';
 import { measureEye } from './measure';
+import { jitterHistogramTrace, levelHistogramTrace, pulseResponseTrace } from './outputs';
 import { chooseLevels, eyeFoldWindow, levelHistogram, MAX_EYE_SAMPLES, prepareEyeFold, readCapture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
@@ -23,7 +24,7 @@ function relativeClockOffset(offsetS: number, start: number, period: number, uiS
 }
 
 /** Compute an eye from paired arrays in seconds and volts, already cut to the chosen range. */
-export function computeEye(samples: EyeSamples, settings: EyeSettings = {}): EyeResult {
+export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, traceOutputKeys: readonly string[] = []): EyeResult {
   if (samples.time.length > MAX_EYE_SAMPLES) return unavailableEye({ code: 'too-many-samples' });
   const capture = readCapture(samples);
   if (!capture) return unavailableEye({ code: 'no-edges', edgeCount: 0 });
@@ -70,7 +71,8 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}): Eye
   const estimates = uiCount > 0
     ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), capture.min, capture.max), mode)
     : initialLevels;
-  const { measurements, levels, openings } = measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges);
+  const errorsS: number[] | undefined = traceOutputKeys.includes('jitter-histogram') ? [] : undefined;
+  const { measurements, levels, openings } = measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges, errorsS);
   const count = estimates.length === 4 ? 4 : 2;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
   if (enoughEdges && closedEyeCount > 0 && uiCount >= 2) messages.push({ code: 'closed-eye', closedEyeCount });
@@ -81,5 +83,10 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}): Eye
     measurements,
     overlay: closedEyeCount === count - 1 ? null : { openings },
     messages,
+    ...(traceOutputKeys.length ? { traceData: {
+      ...(traceOutputKeys.includes('level-histogram') ? { 'level-histogram': levelHistogramTrace(centres) } : {}),
+      ...(errorsS ? { 'jitter-histogram': jitterHistogramTrace(errorsS) } : {}),
+      ...(traceOutputKeys.includes('pulse-response') ? { 'pulse-response': pulseResponseTrace(fold, centres, estimates) } : {}),
+    } } : {}),
   };
 }

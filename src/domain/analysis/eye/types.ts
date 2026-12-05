@@ -1,3 +1,5 @@
+import type { EyeTraceData } from './outputs';
+
 export interface EyeSamples {
   readonly time: ArrayLike<number>;
   readonly value: ArrayLike<number>;
@@ -120,4 +122,5 @@ export interface EyeResult {
   readonly measurements: EyeMeasurements | null;
   readonly overlay: EyeOverlay | null;
   readonly messages: readonly EyeMessage[];
+  readonly traceData?: Readonly<Partial<Record<string, EyeTraceData>>>;
 }

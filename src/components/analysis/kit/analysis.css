@@ -292,4 +292,6 @@
 .an-btn--primary { background: var(--on-fill); color: var(--on-ink); border-color: var(--on-line); font-weight: var(--fw-semibold); }
 .an-output__fx { flex: none; color: var(--analysis-ink); }
 .an-output__note { flex: none; font-size: var(--font-caption); color: var(--text-muted); }
+.an-eye-create { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: var(--font-caption); }
+.an-eye-create__buttons { display: flex; flex-wrap: wrap; gap: 4px; }
 .an-icon-btn[aria-pressed='false'] { opacity: 0.55; }

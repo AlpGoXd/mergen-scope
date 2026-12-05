@@ -57,7 +57,7 @@ export function exportAxisTitle(axis: ExportAxis, mode: 'auto' | 'edit' | 'off',
   const title = custom?.trim();
   if (mode !== 'edit' || !title) return axis.title;
   if (!axis.annotation || title.endsWith(axis.annotation)) return title;
-  const quantity = title.replace(/\s*\((?:[pnumkMGTµ]?(?:Hz|s|V|W|A|Ω|Ohm|S|F|H)|dB(?:m|W)?|deg)\)\s*$/u, '');
+  const quantity = title.replace(/\s*\((?:[pnumkMGTµ]?(?:Hz|s|V|W|A|Ω|Ohm|S|F|H)|dB(?:m|W)?|deg|UI)\)\s*$/u, '');
   return `${quantity} ${axis.annotation}`.trim();
 }
 
@@ -66,7 +66,7 @@ export function exportTick(axis: ExportAxis, value: number): string {
   return (Math.abs(scaled) < 0.5 * 10 ** -axis.digits ? 0 : scaled).toFixed(axis.digits);
 }
 
-export function autoExportAxes(trace: Trace | undefined, x: readonly [number, number], y: readonly [number, number], xTicks?: readonly number[], yTicks?: readonly number[], mixedY = false) {
+export function autoExportAxes(trace: Trace | undefined, x: readonly [number, number], y: readonly [number, number], xTicks?: readonly number[], yTicks?: readonly number[], mixedY = false, psFactor?: number) {
   const time = trace?.domain === 'time';
   const angle = angleAxisUnit(trace?.units.x);
   const unitlessX = isUnitlessAxisUnit(trace?.units.x);
@@ -83,7 +83,11 @@ export function autoExportAxes(trace: Trace | undefined, x: readonly [number, nu
             network?.view === 'Real' ? 'Real' : network?.view === 'Imag' ? 'Imaginary' :
               normalized === 'db' || network?.view === 'Mag' ? 'Magnitude' : 'Amplitude';
   const xQuantity = xAxisQuantityName(trace?.units.x, time ? 'time' : 'frequency');
-  return { x: engineeringExportAxis(xQuantity, xUnit, x, xTicks), y: engineeringExportAxis(quantity, yUnit, y, yTicks) };
+  const xAxis = psFactor ? {
+    ...engineeringExportAxis('Time', 'ps', [x[0] / psFactor, x[1] / psFactor], xTicks?.map(value => value / psFactor)),
+    factor: psFactor,
+  } : engineeringExportAxis(xQuantity, xUnit, x, xTicks);
+  return { x: xAxis, y: engineeringExportAxis(quantity, yUnit, y, yTicks) };
 }
 
 /** Match the user-facing parameter/view label used in the Traces list for automatic network traces. */

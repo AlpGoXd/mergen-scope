@@ -14,9 +14,10 @@ import { EyeDiagramResults } from './EyeDiagramResults';
 import { EyePaneChoice, useEyePanePlacement } from './EyePaneChoice';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
-import { CaretDownIcon, CheckIcon } from '../shared/Icons';
+import { CaretDownIcon, CheckIcon, CloseIcon } from '../shared/Icons';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { eyeResultOf, useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
+import { useTraceActions } from '../../hooks/use-trace-actions';
 import { autoPickIp3 } from '../../domain/analysis/ip3-auto';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
@@ -25,7 +26,8 @@ import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { useMarkerDispatch } from '../../stores/marker-store';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
-import { autoOutputName, eyeCardNames } from '../../domain/analysis/instances';
+import { autoOutputName, eyeCardNames, namedTraceOutputs } from '../../domain/analysis/instances';
+import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
 import { describeStimulus } from '../../domain/analysis/trace-math-align';
 import { UNEVEN_SAMPLES } from '../../domain/analysis/fft';
 import { crossingsCsv, describeInstance, resultsText, traceMathAdvice } from '../../domain/analysis/card-view';
@@ -103,11 +105,13 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const { maxGrid } = usePaneLimit();
   const { derivedTraces } = useTraceState();
   const traceDispatch = useTraceDispatch();
+  const { selectTrace } = useTraceActions();
   const [editingOutput, setEditingOutput] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [select, setSelect] = useState<SelectState | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const [menuView, setMenuView] = useState<'main' | 'show-in'>('main');
+  const [menuView, setMenuView] = useState<'main' | 'show-in' | 'create-trace'>('main');
+  const [outputMenu, setOutputMenu] = useState<{ traceId: string; anchor: HTMLButtonElement } | null>(null);
   const [ip3Note, setIp3Note] = useState<string | null>(null);
   const [invalidKey, setInvalidKey] = useState<string | null>(null);
   const [currentRow, setCurrentRow] = useState<string | null>(null);
@@ -350,6 +354,42 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     rows: group.rows.map(row => ({ id: row.id, hue: hueOf(row.traceName), trace: shortName(row.traceName), value: row.value, current: row.id === currentRow })),
   }));
   const output = instance.outputTraceId ? derivedTraces.find(trace => trace.id === instance.outputTraceId) : undefined;
+  const namedOutputs = namedTraceOutputs(instance.toolId).map(declaration => {
+    const trace = derivedTraces.find(trace => trace.id === instance.outputTraceIds?.[declaration.key]);
+    return { ...declaration, trace };
+  });
+  const createNamedOutput = (key: string) => {
+    setMenu(null);
+    analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id, key } });
+  };
+  const freezeOutput = (key?: string) => {
+    setMenu(null);
+    analysisDispatch({ type: 'FREEZE_ANALYSIS_COPY', payload: { id: instance.id, key } });
+  };
+  const renderOutputActions = (trace: Trace, key?: string) => {
+    const label = `${traceLabel(trace)} actions`;
+    const anchor = outputMenu?.traceId === trace.id ? outputMenu.anchor : null;
+    const close = () => {
+      setOutputMenu(null);
+      anchor?.focus();
+    };
+    return <>
+      <button type="button" className="an-icon-btn an-icon-btn--more" aria-label={label} aria-haspopup="menu"
+        aria-expanded={anchor !== null} onClick={event => {
+          setOutputMenu(anchor ? null : { traceId: trace.id, anchor: event.currentTarget });
+        }}>···</button>
+      {anchor && <PopoverAt label={label} at={anchor} onClose={() => setOutputMenu(null)} onEscape={close}>
+        <KitMenu label={label} entries={[
+          { label: 'Select trace', onSelect: () => {
+            close();
+            if (key === undefined) selectTrace(trace.name);
+            else createNamedOutput(key);
+          } },
+          { label: 'Freeze as a copy', onSelect: () => { close(); freezeOutput(key); } },
+        ]} />
+      </PopoverAt>}
+    </>;
+  };
   const renameOutput = (value: string) => {
     if (!output) return;
     const label = value.trim() || instance.autoName || output.name;
@@ -483,6 +523,39 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
               </div>
             </CardMsg>
           </div>}
+          <section aria-label="Create trace" className="an-eye-create">
+            <div>Create trace</div>
+            <div className="an-eye-create__buttons">
+              {namedOutputs.map(({ key, title, trace }) => <Btn key={key} small variant="slate" active={!!trace}
+                aria-pressed={!!trace} disabled={!trace && !source} onClick={() => createNamedOutput(key)}>
+                {trace && <CheckIcon />}{title}
+              </Btn>)}
+            </div>
+            {namedOutputs.map(({ key, title, trace }) => {
+              if (!trace) return null;
+              const panes = ctx.tracePaneMap[trace.name] ?? [];
+              const reason = trace.parameters?.['outputReason'];
+              const noRoom = aggregate && !appendPaneSlot(aggregate.state.layout.grid, maxGrid).added.length;
+              return <div key={key} data-testid={`eye-output-${key}`}>
+                <div className="an-output">
+                  <span className="an-output__fx" aria-hidden="true">ƒ</span>
+                  <span className="an-output__swatch" style={{ background: ctx.resolveTraceColor(trace) }} />
+                  <span className="an-output__name" title={traceLabel(trace)}>{traceLabel(trace)}</span>
+                  {panes.length ? panes.map(id => <span className="an-pane-badge" key={id} title={paneTitle(id)}>{paneBadge(id)}</span>)
+                    : <span className="an-output__note" title={noRoom ? gridLimitMessage(maxGrid) : undefined}>Not in a pane</span>}
+                  {renderOutputActions(trace, key)}
+                  <button type="button" className="lp-icon-btn" aria-label={`Remove ${title}`} onClick={() => {
+                    aggregate?.historyDispatch({
+                      type: 'change', command: { slice: 'deleteTrace', traceId: trace.id },
+                      toastKind: 'delete', toastMessage: `Removed ${traceLabel(trace)}`,
+                    });
+                  }}><CloseIcon /></button>
+                </div>
+                {!panes.length && noRoom && <CardMsg tone="info" text={`${title} · ${gridLimitMessage(maxGrid)}.`} />}
+                {typeof reason === 'string' && <CardMsg tone="warning" text={`${title} · ${reason}`} />}
+              </div>;
+            })}
+          </section>
           <div className="an-output an-eye-output">
             <span className="an-output__arrow" aria-hidden="true">→</span>
             {instance.ownedPaneId ? <>
@@ -594,6 +667,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                     {traceLabel(output)}
                   </span>}
                 {(ctx.tracePaneMap[output.name] ?? []).map(paneBadge).map(pane => <span key={pane} className="an-pane-badge">{pane}</span>)}<span className="an-output__note">follows inputs</span>
+                {renderOutputActions(output)}
               </div>
             : <CreateRow
               {...(disabledReason ? { disabledReason } : {})}
@@ -628,8 +702,15 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         </PopoverAt>
       ) : null}
       {menu ? (
-        <PopoverAt label={menuView === 'show-in' ? 'Show in pane' : `${title} actions`} at={menu} onClose={() => { setMenu(null); setMenuView('main'); }}>
-          {menuView === 'show-in' && tool.kind === 'measure' && !isEye ? (() => {
+        <PopoverAt label={menuView === 'create-trace' ? 'Create trace' : menuView === 'show-in' ? 'Show in pane' : `${title} actions`} at={menu} onClose={() => { setMenu(null); setMenuView('main'); }}>
+          {menuView === 'create-trace' ? (
+            <KitMenu label="Create trace" title="Create trace" checklist entries={namedOutputs.flatMap(({ key, title, trace }) => [
+              { id: key, label: title, checked: !!trace, disabledReason: !trace && !source ? 'Pick a trace first.' : undefined,
+                onSelect: () => createNamedOutput(key) },
+              ...(trace ? [{ id: `${key}-freeze`, label: `Freeze ${title} as a copy`, command: true,
+                onSelect: () => freezeOutput(key) }] : []),
+            ])} />
+          ) : menuView === 'show-in' && tool.kind === 'measure' && !isEye ? (() => {
             const grid = aggregate?.state.layout.grid ?? { cols: 1, rows: 1, colWeights: [1], rowWeights: [1], merges: [] };
             const newPaneRule = newResultsPaneOutcome(grid, maxGrid);
             const paneEntries = ctx.panes.map(pane => {
@@ -701,6 +782,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             );
           })() : (
             <KitMenu label={`${title} actions`} entries={[
+              ...(namedOutputs.length ? [{ label: 'Create trace', aside: '▸', onSelect: () => setMenuView('create-trace') }] : []),
               ...(instance.ownedPaneId && aggregate ? [{
                 label: 'Close eye', onSelect: () => {
                   const targetPaneId = instance.ownedPaneId;
@@ -740,10 +822,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                 ? [
                   {
                     label: 'Freeze as a copy',
-                    onSelect: () => {
-                      setMenu(null);
-                      analysisDispatch({ type: 'FREEZE_ANALYSIS_COPY', payload: { id: instance.id } });
-                    }
+                    onSelect: () => freezeOutput()
                   }
                 ]
                 : []),

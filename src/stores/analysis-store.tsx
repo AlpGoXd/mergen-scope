@@ -25,7 +25,7 @@ export interface AnalysisState {
 
 export type AnalysisAction =
   | { type: 'SET_HIGHLIGHTED_PEAK'; payload: AnalysisState['highlightedPeak'] }
-  | { type: 'ADD_ANALYSIS'; payload: { toolId: string; source: AnalysisInstance['source']; params?: Record<string, ParameterValue> } }
+  | { type: 'ADD_ANALYSIS'; payload: { toolId: string; source: AnalysisInstance['source']; params?: Record<string, ParameterValue>; outputKey?: string } }
   | { type: 'REMOVE_ANALYSIS'; payload: { id: string } }
   | { type: 'SHOW_EYE_PANE'; payload: { id: string; paneId?: string } }
   | { type: 'SET_ANALYSIS_PARAMS'; payload: { id: string; params: Record<string, ParameterValue> } }
@@ -35,8 +35,8 @@ export type AnalysisAction =
   | { type: 'SET_CLOSED_EYE_GROUPS'; payload: { id: string; groups: readonly EyeResultGroupId[] } }
   | { type: 'SET_ANALYSIS_OVERLAY'; payload: { id: string; overlay: boolean } }
   | { type: 'MOVE_ANALYSIS'; payload: { id: string; index: number } }
-  | { type: 'CREATE_ANALYSIS_OUTPUT'; payload: { id: string } }
-  | { type: 'FREEZE_ANALYSIS_COPY'; payload: { id: string } }
+  | { type: 'CREATE_ANALYSIS_OUTPUT'; payload: { id: string; key?: string } }
+  | { type: 'FREEZE_ANALYSIS_COPY'; payload: { id: string; key?: string } }
   | { type: 'TOGGLE_PANEL'; payload: { id: string; forceValue?: boolean } }
   | { type: 'CLEAR_ALL_PANELS' }
   | { type: 'SET_NOISE_RESULT'; payload: { id: string; result: DataPoint[] | null } }

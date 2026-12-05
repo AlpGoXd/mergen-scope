@@ -10,7 +10,7 @@ import { canPlaceMembership, canRenderInPane, planPaneTypeChange, traceXGroup } 
 import { refusalGuidance, traceAlreadyInPane } from '../../domain/pane-drop-hints';
 import { parseTabularFile } from '../../domain/parsers/tabular';
 import { parseBinaryWithConfig } from '../../domain/parsers/raw-binary';
-import { autoOutputName, makeAnalysisOutput, recomputeOutputs, visibleOutputSourceChanged } from '../../domain/analysis/instances';
+import { autoOutputName, makeAnalysisOutput, namedTraceOutputs, recomputeOutputs, visibleOutputSourceChanged } from '../../domain/analysis/instances';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
 import { canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
@@ -382,12 +382,23 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     && (command.action.type === 'CREATE_ANALYSIS_OUTPUT' || command.action.type === 'FREEZE_ANALYSIS_COPY')) {
     const action = command.action;
     const instance = state.analysis.analyses.find(item => item.id === action.payload.id);
-    if (!instance || getAnalysisTool(instance.toolId)?.kind !== 'math') return state;
+    if (!instance) return state;
+    const key = action.payload.key;
+    const named = key === undefined ? undefined : namedTraceOutputs(instance.toolId).find(item => item.key === key);
+    if (key === undefined ? getAnalysisTool(instance.toolId)?.kind !== 'math' : !named) return state;
     const all = traceView(state.files, state.traces).allKnownTraces;
     const source = all.find(trace => trace.id === instance.source.traceId);
-    const existing = all.find(trace => trace.id === instance.outputTraceId && trace.kind === 'derived');
+    const existingId = key === undefined ? instance.outputTraceId : instance.outputTraceIds?.[key];
+    const existing = all.find(trace => trace.id === existingId && trace.kind === 'derived');
+    if (named && existing && action.type === 'CREATE_ANALYSIS_OUTPUT') {
+      const paneId = state.panes.tracePaneMap[existing.name]?.[0];
+      const selected = workspaceReducer(state, { slice: 'ui', action: { type: 'SET', payload: { key: 'selectedTraceName', value: existing.name } } });
+      if (!paneId) return selected;
+      const panes = paneReducer(selected.panes, { type: 'SET_PANE_ACTIVE_TRACE', payload: { paneId, traceName: existing.name } });
+      return { ...selected, panes: paneReducer(panes, { type: 'SET_ACTIVE_PANE', payload: paneId }) };
+    }
     if (action.type === 'CREATE_ANALYSIS_OUTPUT'
-      && (instance.outputTraceId
+      && (existingId
         || !source
         || (instance.toolId === 'trace-math' && !all.some(trace => trace.id === instance.source.secondTraceId)))) return state;
     if (action.type === 'FREEZE_ANALYSIS_COPY' && !existing) return state;
@@ -398,11 +409,11 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       id = `${base}-${serial}`;
       serial += 1;
     }
-    const autoName = autoOutputName(instance, all);
+    const autoName = autoOutputName(instance, all, key);
     const created = action.type === 'CREATE_ANALYSIS_OUTPUT'
-      ? makeAnalysisOutput(instance, { traces: all, ...analysisView(state) }, id, id)
+      ? makeAnalysisOutput(instance, { traces: all, ...analysisView(state) }, id, id, key)
       : null;
-    const output = created ? { ...created, dn: autoName } : existing
+    const output = created ? { ...created, dn: autoName, ...(named ? { automaticDisplayName: autoName } : {}) } : existing
       && existing.kind === 'derived'
       && action.type === 'FREEZE_ANALYSIS_COPY' ? (() => {
         const { analysisId: _analysisId, ...copy } = existing;
@@ -412,7 +423,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
           id,
           name: id,
           dn,
-          ...(existing.dn === instance.autoName ? { automaticDisplayName: dn } : {}),
+          ...(existing.dn === (named ? existing.automaticDisplayName : instance.autoName) ? { automaticDisplayName: dn } : {}),
           data: existing.data.map(point => ({ ...point })),
           parameters: { ...existing.parameters, analysisFrozen: true },
         };
@@ -420,9 +431,12 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     if (!output) return state;
     const paneSource = created ? source : existing;
     const analyses = created
-      ? state.analysis.analyses.map(item => item.id === instance.id ? { ...item, outputTraceId: id, autoName } : item)
+      ? state.analysis.analyses.map(item => item.id !== instance.id ? item : key === undefined
+        ? { ...item, outputTraceId: id, autoName }
+        : { ...item, outputTraceIds: { ...item.outputTraceIds, [key]: id } })
       : state.analysis.analyses;
     // An output on another x axis (the FFT of a time trace) cannot join its source's panes.
+    const placement = created ? named?.placement : undefined;
     const otherAxis = paneSource !== undefined && traceXGroup(output) !== traceXGroup(paneSource);
     const added: WorkspaceState = {
       ...state,
@@ -433,13 +447,13 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         ...state.panes,
         tracePaneMap: {
           ...state.panes.tracePaneMap,
-          [id]: otherAxis ? [] : [...(paneSource ? state.panes.tracePaneMap[paneSource.name] ?? [] : [])],
+          [id]: placement || otherAxis ? [] : [...(paneSource ? state.panes.tracePaneMap[paneSource.name] ?? [] : [])],
         },
       },
     };
     const maxGrid = command.maxGrid ?? 4;
-    return otherAxis
-      ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer)
+    return placement || otherAxis
+      ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer, placement)
       : added;
   }
   let next = state;
@@ -488,7 +502,13 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       next = { ...state, analysis };
       if (action.type === 'ADD_ANALYSIS' && action.payload.toolId === 'eye-diagram') {
         const eye = analysis.analyses.at(-1);
-        if (eye) next = showEyePane(next, eye.id, command.maxGrid ?? 4);
+        if (eye) {
+          next = showEyePane(next, eye.id, command.maxGrid ?? 4);
+          if (action.payload.outputKey) next = workspaceReducer(next, {
+            slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: eye.id, key: action.payload.outputKey } },
+            maxGrid: command.maxGrid,
+          });
+        }
       }
       break;
     }
@@ -726,6 +746,7 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       && ordered.every((trace, index) => trace === next.traces.derivedTraces[index])
       ? next.traces
       : { ...legacy, derivedTraces: ordered };
+    const legacyChanged = reconciled !== next.traces;
     const vis = { ...reconciled.vis };
     let changed = false;
     for (const trace of view.allTraces) if (vis[trace.name] === undefined) {
@@ -733,17 +754,17 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       changed = true;
     }
     next = { ...next, traces: changed ? { ...reconciled, vis } : reconciled };
-    const afterLegacy = recomputeOutputs({
+    const afterLegacy = legacyChanged ? recomputeOutputs({
       analyses: next.analysis.analyses,
       traces: raw,
       derivedTraces: next.traces.derivedTraces,
       view: analysisView(next),
-    });
-    if (afterLegacy.analyses.some((item, index) => item !== next.analysis.analyses[index])) next = {
+    }) : undefined;
+    if (afterLegacy?.analyses.some((item, index) => item !== next.analysis.analyses[index])) next = {
       ...next,
       analysis: { ...next.analysis, analyses: afterLegacy.analyses },
     };
-    if (afterLegacy.derivedTraces.some((item, index) => item !== next.traces.derivedTraces[index])) next = {
+    if (afterLegacy?.derivedTraces.some((item, index) => item !== next.traces.derivedTraces[index])) next = {
       ...next,
       traces: { ...next.traces, derivedTraces: afterLegacy.derivedTraces },
     };
@@ -764,6 +785,30 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
           markerTrace: removed.includes(next.ui.markerTrace) ? '__auto__' : next.ui.markerTrace,
         },
       };
+    }
+    const outputIds = new Set(next.analysis.analyses.flatMap(card => Object.values(card.outputTraceIds ?? {})));
+    if (outputIds.size) {
+      // A different source can change a level histogram's X unit. Keep only the
+      // memberships that still accept it, and fit any pane whose unit changed.
+      const previousOutputs = new Map(state.traces.derivedTraces.map(trace => [trace.id, trace]));
+      const changedAxes = known.filter(trace => {
+        const previous = previousOutputs.get(trace.id);
+        return outputIds.has(trace.id) && previous && traceXGroup(previous) !== traceXGroup(trace);
+      });
+      if (changedAxes.length) {
+        const tracePaneMap = { ...next.panes.tracePaneMap };
+        const paneXZooms = { ...next.panes.paneXZooms };
+        const entries = known.map(trace => ({ trace, paneIds: tracePaneMap[trace.name] ?? [] }));
+        for (const trace of changedAxes) {
+          const entry = { trace, paneIds: tracePaneMap[trace.name] ?? [] };
+          tracePaneMap[trace.name] = entry.paneIds.filter(id => {
+            if (!canPlaceMembership(entry, id, next.panes.panes, entries).allowed) return false;
+            delete paneXZooms[id];
+            return true;
+          });
+        }
+        next = { ...next, panes: { ...next.panes, tracePaneMap, paneXZooms } };
+      }
     }
     next = { ...next, panes: paneReducer(next.panes, { type: 'RECONCILE', payload: known }) };
     const visible = traceView(next.files, next.traces).allTraces;

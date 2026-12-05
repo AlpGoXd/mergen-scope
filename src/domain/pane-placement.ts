@@ -26,6 +26,7 @@ export function xUnitGroup(value: string | null | undefined): string | null {
   const unit = value?.trim();
   if (!unit) return null;
   if (unit.toLowerCase() === 'hz') return 'Hz';
+  if (unit.toLowerCase() === 'ui') return 'UI';
   if (unit === 's' || unit.toLowerCase() === 'sec' || unit.toLowerCase() === 'seconds') return 's';
   return angleAxisUnit(unit) ?? unit;
 }

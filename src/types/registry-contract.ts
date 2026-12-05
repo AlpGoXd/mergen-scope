@@ -100,6 +100,8 @@ export type ParameterValidationResult<Schema extends ParameterSchema> =
 
 export interface AnalysisInputs {
   readonly traces: readonly Trace[];
+  /** Named traces requested for creation or live refresh. Omit for results alone. */
+  readonly traceOutputKeys?: readonly string[];
   readonly markers?: readonly Marker[];
   readonly visibleRange?: { readonly left: number; readonly right: number } | null;
   /** The x range each pane shows, by pane id: lets a tool read the view of the pane that holds its source trace. */
@@ -131,7 +133,7 @@ export type AnalysisOutput =
     }
   | { readonly type: 'overlay'; readonly points: readonly { readonly x: number; readonly y: number }[] }
   | { readonly type: 'shapes'; readonly shapes: readonly OverlayShape[] }
-  | { readonly type: 'trace'; readonly trace: Trace };
+  | { readonly type: 'trace'; readonly key?: string; readonly trace: Trace };
 
 export type AnalysisOutputDeclaration =
   | { readonly type: 'numbers'; readonly units?: Readonly<Record<string, string>> }
@@ -139,7 +141,8 @@ export type AnalysisOutputDeclaration =
   | { readonly type: 'table' }
   | { readonly type: 'overlay' }
   | { readonly type: 'shapes' }
-  | { readonly type: 'trace' };
+  | { readonly type: 'trace'; readonly key?: never }
+  | { readonly type: 'trace'; readonly key: string; readonly title: string; readonly placement: 'new-pane' | 'matching-units' };
 
 /** Pure, typed contract for one analysis module; computation has no UI/store dependency. */
 type OutputForDeclarations<Declarations extends readonly AnalysisOutputDeclaration[]> =
