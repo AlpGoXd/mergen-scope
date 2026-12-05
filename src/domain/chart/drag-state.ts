@@ -1,4 +1,5 @@
 import type { ZoomWindow } from '../../types/marker';
+import type { EyeBitDrag } from '../analysis/eye/bit-lines';
 
 export type ZoomDrag = {
   start: number;
@@ -19,6 +20,7 @@ type SingleDrag =
 export type DragState =
   | { kind: 'idle' }
   | SingleDrag
+  | { kind: 'eye-bit'; eyeBit: EyeBitDrag }
   | { kind: 'overlap'; zoom?: ZoomDrag; pan?: PanDrag; marker?: number; line?: number };
 
 export type DragEvent =
@@ -26,6 +28,7 @@ export type DragEvent =
   | { type: 'start-pan'; startZoom: ZoomWindow; startClientX: number }
   | { type: 'start-marker'; index: number }
   | { type: 'start-line'; id: number }
+  | { type: 'start-eye-bit'; eyeBit: EyeBitDrag }
   | { type: 'move'; current: number; currentY?: number; currentClientY?: number }
   | { type: 'release' }
   | { type: 'cancel' };
@@ -33,6 +36,7 @@ export type DragEvent =
 export const idleDragState: DragState = { kind: 'idle' };
 
 function startDrag(state: DragState, drag: SingleDrag): DragState {
+  if (state.kind === 'eye-bit') return state;
   if (state.kind === 'idle' || state.kind === drag.kind) return drag;
   // A second mouse button can start a drag while the first is held. Keep both until release.
   return { ...state, ...drag, kind: 'overlap' };
@@ -55,6 +59,8 @@ export function dragReducer(state: DragState, event: DragEvent): DragState {
       return startDrag(state, { kind: 'marker', marker: event.index });
     case 'start-line':
       return startDrag(state, { kind: 'line', line: event.id });
+    case 'start-eye-bit':
+      return state.kind === 'idle' ? { kind: 'eye-bit', eyeBit: event.eyeBit } : state;
     case 'move': {
       if (!('zoom' in state) || !state.zoom) return state;
       const nextY = event.currentY !== undefined ? event.currentY : state.zoom.currentY;
@@ -77,7 +83,8 @@ export function dragReducer(state: DragState, event: DragEvent): DragState {
     case 'release':
       return state.kind === 'idle' ? state : idleDragState;
     case 'cancel':
-      return ('marker' in state && state.marker != null)
+      return state.kind === 'eye-bit'
+        || ('marker' in state && state.marker != null)
         || ('line' in state && state.line != null)
         || ('zoom' in state && state.zoom != null)
         ? idleDragState

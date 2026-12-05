@@ -7,8 +7,7 @@ import type { MeasureCardChoice } from '../panes/ResultsPane';
 import { usePaneDispatch } from '../../stores/pane-store';
 import { useAnalysisState } from '../../stores/analysis-store';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
-import { getAnalysisTool } from '../../domain/analysis/tool-registry';
-import { analysisCardSourceText, analysisCardTitle } from '../../domain/analysis/results-pane-view';
+import { analysisCardSourceText, analysisCardTitle, canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import type { CardUnits } from '../../domain/analysis/card-view';
 import { resultsPickerAvailability } from '../../domain/results-pane-targets';
 import { paneName } from '../../domain/line-view';
@@ -44,7 +43,7 @@ export function EmptyChartPane({ mode = 'files', paneId, types, currentType, dis
   const ctx = useAnalysisContext();
   const measureCards = useMemo<MeasureCardChoice[]>(() => {
     return analyses
-      .filter(item => getAnalysisTool(item.toolId)?.kind === 'measure')
+      .filter(item => canShowInResultsPane(item.toolId))
       .map(item => {
         const line = item.source.lineId != null ? ctx.refLines.find(ref => ref.id === item.source.lineId) : undefined;
         const trace = item.source.traceId ? ctx.traceById.get(item.source.traceId) : undefined;

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { composeSheet, sheetLayout } from './export-sheet';
 import { usePaneState } from '../../../stores/pane-store';
 import { useTraceState } from '../../../stores/trace-store';
@@ -53,13 +53,21 @@ const checkAbort = (signal: AbortSignal) => signal.throwIfAborted();
 
 export function useDocumentExport(renderPane: RenderExportPane) {
   const { panes, activePaneId, tracePaneMap, paneXZooms } = usePaneState();
-  const { allTraces, vis } = useTraceState();
+  const { allTraces, allKnownTraces, vis } = useTraceState();
+  const { analyses } = useAnalysisState();
+  const eyeSources = useMemo(() => {
+    const byId = new Map(allKnownTraces.map(trace => [trace.id, trace]));
+    return new Map(analyses.flatMap(instance => {
+      if (instance.toolId !== 'eye-diagram' || !instance.ownedPaneId || !instance.source.traceId) return [];
+      const trace = byId.get(instance.source.traceId);
+      return trace ? [[instance.ownedPaneId, trace] as const] : [];
+    }));
+  }, [allKnownTraces, analyses]);
   const { markers } = useMarkerState();
   const { paneViews: reducerPaneViews } = useRefLineState();
   const livePaneViews = usePaneViews();
   const paneViews = Object.keys(livePaneViews).length ? (Object.keys(reducerPaneViews).length ? { ...reducerPaneViews, ...livePaneViews } : livePaneViews) : reducerPaneViews;
   const { theme: appTheme } = useUiState();
-  const { analyses } = useAnalysisState();
   const analysisCtx = useAnalysisContext();
   const grid = useOptionalAggregateWorkspace()?.state.layout.grid ?? fromLegacyPreset('rows', Math.max(1, panes.length), {});
   // Only one offscreen pane renders at a time. Stale previews exit before taking the renderer.
@@ -78,6 +86,7 @@ export function useDocumentExport(renderPane: RenderExportPane) {
       }));
       const entries = selected.map((pane, index) => {
         const type = paneTypeOfMode(pane.renderMode);
+        const eyeSource = type === 'eye' ? eyeSources.get(pane.id) : undefined;
         const traces = allTraces.filter(trace => (tracePaneMap[trace.name] ?? []).includes(pane.id) && (format === 'csv' && options.csvTraces === 'all' || vis[trace.name] !== false));
         const traceNames = new Set(traces.map(trace => trace.name));
         const selectedMarkers = markers.flatMap((marker, index) => traceNames.has(marker.trace)
@@ -85,12 +94,13 @@ export function useDocumentExport(renderPane: RenderExportPane) {
         const resultsInstance = type === 'results' && pane.resultsSource
           ? analyses.find(item => item.id === pane.resultsSource)
           : undefined;
-        return { pane, type, traces, resultsInstance, selectedMarkers, box: paneBox(pane.id) ?? fallbacks[index] ?? { x: 0, y: 0, width: 800, height: 500 } };
+        return { pane, type, traces, eyeSource, resultsInstance, selectedMarkers, box: paneBox(pane.id) ?? fallbacks[index] ?? { x: 0, y: 0, width: 800, height: 500 } };
       });
+      const imageFormat = format === 'png' || format === 'svg' || format === 'pdf';
       if (format === 'latex' && entries.every(entry => entry.type === 'results')) {
         throw new Error('Choose CSV or an image for a Results pane');
       }
-      if (!entries.some(entry => entry.traces.length > 0 || entry.resultsInstance)) throw new Error('The selected panes have no traces to export.');
+      if (!entries.some(entry => entry.traces.length > 0 || (imageFormat && entry.eyeSource) || entry.resultsInstance)) throw new Error('The selected panes have no traces to export.');
 
       if (format === 'csv') {
         const formatResultsEntry = (paneId: string, instance: NonNullable<(typeof entries)[number]['resultsInstance']>) => {
@@ -177,10 +187,15 @@ export function useDocumentExport(renderPane: RenderExportPane) {
           width: Math.max(1, Math.round(rect.width * geometry.cssWidth)),
           height: Math.max(1, Math.round(rect.height * layout.plotHeight)),
         };
-        const hasExportContent = entry.traces.length > 0 || Boolean(entry.resultsInstance);
+        const eyeImage = imageFormat && !!entry.eyeSource;
+        const hasExportContent = eyeImage || entry.traces.length > 0 || Boolean(entry.resultsInstance);
         const drawing = hasExportContent && (!latex || entry.type === 'chart') ? await renderPane(
           entry.pane.id, image, latex ? 'latex' : 'svg', settings,
-          { ...geometry, cssWidth: box.width, cssHeight: box.height, pixelWidth: box.width, pixelHeight: box.height },
+          {
+            ...geometry, cssWidth: box.width, cssHeight: box.height,
+            pixelWidth: eyeImage ? Math.max(1, Math.round(box.width * geometry.pixelWidth / geometry.cssWidth)) : box.width,
+            pixelHeight: eyeImage ? Math.max(1, Math.round(box.height * geometry.pixelHeight / geometry.cssHeight)) : box.height,
+          },
           pdf, group ? { width: rect.width, height: rect.height * aspect } : latex ? { width: 1, height: base.cssHeight / base.cssWidth } : undefined,
         ) : null;
         drawings.push({ box, svg: drawing?.fileSvg ?? null });
@@ -209,7 +224,7 @@ export function useDocumentExport(renderPane: RenderExportPane) {
     queue.current = task.then(() => {}, () => {});
     return task;
   };
-  return { panes, activePaneId, allTraces, tracePaneMap, vis, render };
+  return { panes, activePaneId, allTraces, eyeSources, tracePaneMap, vis, render };
 }
 
 export async function exportDocumentBlob(preview: ExportPreview, format: ExportFormat, options: ExportDocumentOptions, name: string): Promise<Blob> {

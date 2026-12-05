@@ -22,11 +22,16 @@ export interface LayoutSession {
   readonly refLines: RefLineState['refLines'];
   readonly selectedRefLineId: RefLineState['selectedRefLineId'];
   readonly paneViews: RefLineState['paneViews'];
+  readonly eyeOwners?: Readonly<Record<string, string>>;
 }
 
 export function captureLayoutSession(state: WorkspaceState): LayoutSession {
   const { refLines, selectedRefLineId, paneViews } = state.lines;
-  return { layout: state.layout, panes: state.panes, refLines, selectedRefLineId, paneViews };
+  const eyes = state.analysis.analyses.flatMap(item => item.ownedPaneId ? [[item.id, item.ownedPaneId]] : []);
+  return {
+    layout: state.layout, panes: state.panes, refLines, selectedRefLineId, paneViews,
+    ...(eyes.length ? { eyeOwners: Object.fromEntries(eyes) } : {}),
+  };
 }
 
 type RemovalCheck = { expectedRevision?: number; confirmed?: boolean };

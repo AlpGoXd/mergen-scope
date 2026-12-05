@@ -11,17 +11,20 @@ import { refusalGuidance, traceAlreadyInPane } from '../../domain/pane-drop-hint
 import { parseTabularFile } from '../../domain/parsers/tabular';
 import { parseBinaryWithConfig } from '../../domain/parsers/raw-binary';
 import { autoOutputName, makeAnalysisOutput, recomputeOutputs, visibleOutputSourceChanged } from '../../domain/analysis/instances';
-import { getAnalysisTool } from '../../domain/analysis/tool-registry';
+import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
+import { canShowInResultsPane } from '../../domain/analysis/results-pane-view';
+import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
+import { DEFAULT_EYE_SETTINGS, defaultPaneSettings } from '../../types/pane';
 import { defaultTitle, renumberTitles } from '../../domain/pane-layout';
 import {
   appendPaneSlot, closePane, deleteColumns, deleteRows, gridGrowthBlocked,
   gridLimitMessage, insertColumn, insertRow, normaliseGrid, resizeGrid, splitPanes,
 } from '../../domain/pane-grid';
-import type { PaneChange } from '../../domain/pane-grid';
+import type { MaxGrid, PaneChange } from '../../domain/pane-grid';
 import type { WorkspaceState, WorkspaceAction, LayoutAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
 import { workspaceFromSnapshot } from './workspace-snapshot';
-import { planGridPaneChange, planMerge } from '../../domain/workspace/workspace-pane-removal';
+import { planEyePaneReplacement, planGridPaneChange, planMerge, planNewEyePane } from '../../domain/workspace/workspace-pane-removal';
 import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
 import { analysisView, placeOnOwnAxis } from './workspace-analysis';
@@ -68,6 +71,53 @@ function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = 
   };
 }
 
+function showEyePane(state: WorkspaceState, id: string, maxGrid: MaxGrid, targetPaneId?: string): WorkspaceState {
+  const instance = state.analysis.analyses.find(item => item.id === id);
+  if (!instance || instance.toolId !== 'eye-diagram' || instance.ownedPaneId) return state;
+  const source = traceView(state.files, state.traces).allKnownTraces.find(trace => trace.id === instance.source.traceId);
+  if (!source || !toolAppliesTo(eyeDiagramTool, source).allowed) return state;
+  let next: WorkspaceState;
+  let paneId: string | undefined;
+  if (targetPaneId) {
+    const plan = planEyePaneReplacement(state, targetPaneId);
+    if (!plan.ok) return state;
+    next = applyGridChange(state, plan.change, true, undefined, plan.index);
+    paneId = targetPaneId;
+  } else {
+    const plan = planNewEyePane(state, maxGrid);
+    if (!plan.ok) return state;
+    const { change } = plan;
+    next = applyGridChange(state, change);
+    paneId = next.panes.panes[change.added[0] ?? -1]?.id;
+  }
+  if (!paneId || next === state) return state;
+  const target = paneId;
+  return {
+    ...next,
+    analysis: { ...next.analysis, analyses: next.analysis.analyses.map(item => item.id === id ? { ...item, ownedPaneId: target } : item) },
+    panes: {
+      ...next.panes,
+      panes: next.panes.panes.map(pane => pane.id === target
+        ? { ...pane, renderMode: 'eye', typed: true, xLinkGroup: null, resultsSource: null, settings: { ...defaultPaneSettings(), eye: DEFAULT_EYE_SETTINGS } }
+        : pane),
+    },
+  };
+}
+
+function closeEyePane(state: WorkspaceState, paneId: string): WorkspaceState {
+  const index = state.panes.panes.findIndex(pane => pane.id === paneId && pane.renderMode === 'eye');
+  if (index < 0) return state;
+  const change = closePane(state.layout.grid, index);
+  if (change.outcome !== 'refused' && change.outcome !== 'cleared') return applyGridChange(state, change, true);
+  // A grid slot that cannot be removed becomes an empty Chart.
+  return {
+    ...state,
+    panes: { ...state.panes, panes: state.panes.panes.map(pane => pane.id === paneId
+      ? { ...pane, renderMode: 'cartesian', typed: false, settings: defaultPaneSettings() }
+      : pane) },
+  };
+}
+
 function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState {
   const { grid } = state.layout;
   if ('expectedRevision' in action && action.expectedRevision !== undefined && action.expectedRevision !== state.revision) return state;
@@ -97,10 +147,14 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
       return sameValue(grid, resized) ? state : { ...state, layout: { ...state.layout, grid: resized } };
     }
     case 'RESTORE_LAYOUT_SESSION': {
-      const { layout, panes, refLines, selectedRefLineId, paneViews } = action.snapshot;
+      const { layout, panes, refLines, selectedRefLineId, paneViews, eyeOwners } = action.snapshot;
       return {
         ...state, layout, panes: paneReducer(state.panes, { type: 'RESTORE', payload: panes }),
         lines: { ...state.lines, refLines, selectedRefLineId, paneViews },
+        analysis: { ...state.analysis, analyses: state.analysis.analyses.map(item => {
+          const ownedPaneId = eyeOwners?.[item.id] ?? null;
+          return item.toolId === 'eye-diagram' && item.ownedPaneId !== ownedPaneId ? { ...item, ownedPaneId } : item;
+        }) },
       };
     }
     case 'SWAP_PANES': {
@@ -118,9 +172,17 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
 
 /** One reducer owns every workspace slice. Reconciliation runs inside the same transition. */
 export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
+  if (command.slice === 'traces' && (command.action.type === 'TOGGLE_TRACE_OUTPUTS'
+    || command.action.type === 'SET_TRACE_OUTPUTS_FOLDED' || command.action.type === 'SET_LIST_ORDER')) {
+    const traces = traceReducer(state.traces, command.action);
+    return traces === state.traces ? state : { ...state, traces, revision: state.revision + 1 };
+  }
   if (command.slice === 'layout') return finishChange(state, editLayout(state, command.action), command);
   if (command.slice === 'remove-pane') {
     if (state.revision !== command.expectedRevision) return state;
+    if (state.panes.panes.some(pane => pane.id === command.targetPaneId && pane.renderMode === 'eye')) {
+      return finishChange(state, closeEyePane(state, command.targetPaneId), command);
+    }
     const index = state.panes.panes.findIndex(pane => pane.id === command.targetPaneId);
     const change = closePane(state.layout.grid, index);
     if (change.outcome === 'refused') return state;
@@ -313,7 +375,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     panes: paneReducer(state.panes, { type: 'RESTORE', payload: command.state.panes }),
     markers: markerReducer(state.markers, { type: 'RESTORE', payload: command.state.markers }),
     analysis: analysisReducer(state.analysis, { type: 'RESTORE', payload: command.state.analysis }),
-    ui: { ...command.state.ui, theme: state.ui.theme },
+    ui: { ...command.state.ui, theme: state.ui.theme, paneHighlight: null, outputHighlights: null },
     revision: state.revision + 1,
   };
   if (command.slice === 'analysis'
@@ -344,11 +406,13 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       && existing.kind === 'derived'
       && action.type === 'FREEZE_ANALYSIS_COPY' ? (() => {
         const { analysisId: _analysisId, ...copy } = existing;
+        const dn = `${existing.dn || existing.name} (copy)`;
         return {
           ...copy,
           id,
           name: id,
-          dn: `${existing.dn || existing.name} (copy)`,
+          dn,
+          ...(existing.dn === instance.autoName ? { automaticDisplayName: dn } : {}),
           data: existing.data.map(point => ({ ...point })),
           parameters: { ...existing.parameters, analysisFrozen: true },
         };
@@ -413,9 +477,21 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       };
       break;
     }
-    case 'analysis':
-      next = { ...state, analysis: analysisReducer(state.analysis, command.action) };
+    case 'analysis': {
+      const { action } = command;
+      if (action.type === 'SHOW_EYE_PANE') {
+        next = showEyePane(state, action.payload.id, command.maxGrid ?? 4, action.payload.paneId);
+        break;
+      }
+      const analysis = analysisReducer(state.analysis, action);
+      if (analysis === state.analysis) break;
+      next = { ...state, analysis };
+      if (action.type === 'ADD_ANALYSIS' && action.payload.toolId === 'eye-diagram') {
+        const eye = analysis.analyses.at(-1);
+        if (eye) next = showEyePane(next, eye.id, command.maxGrid ?? 4);
+      }
       break;
+    }
     case 'ui': {
       const selects = command.action.type === 'SET'
         && command.action.payload.key === 'selectedTraceName'
@@ -505,11 +581,11 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       if (action.type === 'SET_RENDER_MODE') action = { ...action, payload: { ...action.payload, traces: entries } };
       if (action.type === 'SHOW_RESULTS_IN_PANE') {
         const instance = state.analysis.analyses.find(item => item.id === action.payload.instanceId);
-        if (!instance || getAnalysisTool(instance.toolId)?.kind !== 'measure') return state;
+        if (!instance || !canShowInResultsPane(instance.toolId)) return state;
         next = { ...state, panes: paneReducer(state.panes, action) };
       } else if (action.type === 'SHOW_RESULTS_IN_NEW_PANE') {
         const instance = state.analysis.analyses.find(item => item.id === action.payload.instanceId);
-        if (!instance || getAnalysisTool(instance.toolId)?.kind !== 'measure') return state;
+        if (!instance || !canShowInResultsPane(instance.toolId)) return state;
         const maxGrid = command.maxGrid ?? 4;
         const change = appendPaneSlot(state.layout.grid, maxGrid);
         if (!change.added.length) return refusal(gridLimitMessage(maxGrid), state.panes.activePaneId);
@@ -581,17 +657,20 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
   if (command.slice === 'analysis' && command.action.type === 'REMOVE_ANALYSIS') {
     const removedId = command.action.payload.id;
     const removed = state.analysis.analyses.find(item => item.id === removedId);
-    if (removed?.outputTraceId) next = {
-      ...next,
-      traces: {
-        ...next.traces,
-        derivedTraces: next.traces.derivedTraces.map(trace => {
-          if (trace.kind !== 'derived' || trace.id !== removed.outputTraceId) return trace;
-          const { analysisId: _analysisId, ...frozen } = trace;
-          return { ...frozen, parameters: { ...trace.parameters, analysisFrozen: true } };
-        }),
-      },
-    };
+    if (removed) {
+      const derivedTraces = next.traces.derivedTraces.map(trace => {
+        if (trace.kind !== 'derived' || (trace.analysisId !== removedId && trace.id !== removed.outputTraceId)) return trace;
+        const { analysisId: _analysisId, ...frozen } = trace;
+        return {
+          ...frozen,
+          ...(trace.dn === removed.autoName ? { automaticDisplayName: trace.dn } : {}),
+          parameters: { ...trace.parameters, analysisFrozen: true },
+        };
+      });
+      if (derivedTraces.some((trace, index) => trace !== next.traces.derivedTraces[index])) {
+        next = { ...next, traces: { ...next.traces, derivedTraces } };
+      }
+    }
   }
   const analysisInputsChanged = next.analysis.analyses.length !== state.analysis.analyses.length || next.analysis.analyses.some(item => {
     const previous = state.analysis.analyses.find(old => old.id === item.id);
@@ -691,6 +770,19 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
     if (next.ui.selectedTraceName
       && !visible.some(trace => trace.name === next.ui.selectedTraceName
         && next.traces.vis[trace.name])) next = { ...next, ui: { ...next.ui, selectedTraceName: null } };
+  }
+  if (next.analysis !== state.analysis || next.panes.panes !== state.panes.panes) {
+    const eyes = next.panes.panes.filter(pane => pane.renderMode === 'eye');
+    if (eyes.length) {
+      const owners = new Set(next.analysis.analyses.flatMap(item =>
+        item.toolId === 'eye-diagram' && item.ownedPaneId ? [item.ownedPaneId] : []));
+      for (const pane of eyes) if (!owners.has(pane.id)) next = closeEyePane(next, pane.id);
+    }
+    const remaining = new Set(next.panes.panes.filter(pane => pane.renderMode === 'eye').map(pane => pane.id));
+    const analyses = next.analysis.analyses.map(item => item.ownedPaneId && !remaining.has(item.ownedPaneId)
+      ? { ...item, ownedPaneId: null }
+      : item);
+    if (analyses.some((item, index) => item !== next.analysis.analyses[index])) next = { ...next, analysis: { ...next.analysis, analyses } };
   }
   // X link groups hold panes of one X unit only; a pane whose unit changed leaves its group.
   if ((next.panes.panes !== state.panes.panes

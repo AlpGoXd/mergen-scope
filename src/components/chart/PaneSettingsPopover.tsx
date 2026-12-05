@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AxisScale, ChartAxesSettings, PaneSettings, TableSettings } from '../../types/pane';
-import { DEFAULT_POLAR_SETTINGS } from '../../types/pane';
+import { DEFAULT_EYE_SETTINGS, DEFAULT_POLAR_SETTINGS } from '../../types/pane';
 import type { PolarSettings } from '../../types/pane';
 import type { PolarRadius } from '../../domain/polar';
 import type { TableVisibleRange } from '../../domain/table-view';
@@ -15,7 +15,13 @@ import type { TypeChangePlan } from '../panes/PaneTypeMenu';
 import type { PickerTile, PickerTileId } from '../panes/PaneTypePicker';
 import { SlidersIcon } from './PaneHeader';
 import { AxisRangeControls } from './AxisRangeControls';
+import { applyAxisMin, applyAxisMax, formatAxisBound } from '../../domain/chart/axis-range';
 import type { AxisRange } from '../../domain/chart/axis-range';
+import { EditableValue } from '../shared/EditableValue';
+import { Menu } from '../left-panel/Menu';
+import { ParamSelect } from '../analysis/kit/Analysis';
+import type { EyeShading } from '../../domain/analysis/eye/colour-maps';
+import type { EyePaneChrome } from '../panes/EyePane';
 import './pane-chrome.css';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -143,7 +149,7 @@ export interface PaneActions {
  * then a row of actions: Copy image · Download image · Download SVG · Copy as LaTeX · Export data (CSV)… · Export… · Close pane. Changes apply at once; there is no OK.
  */
 export function PaneSettingsPopover({
-  paneId, settings, sections, paneName, current, tiles, pending, anchor, onAnchorChange, onChoose, onConfirm, onCancel, contentRef, axes, onFit, actions, table = null, resolvedPolarRadius = 'linear', samplesDisabledReason,
+  paneId, settings, sections, paneName, current, tiles, pending, anchor, onAnchorChange, onChoose, onConfirm, onCancel, contentRef, axes, onFit, actions, table = null, resolvedPolarRadius = 'linear', samplesDisabledReason, eyeShading, eyeChrome,
 }: {
   paneId: string;
   settings: PaneSettings;
@@ -166,33 +172,103 @@ export function PaneSettingsPopover({
   table?: PaneTableOptions | null;
   resolvedPolarRadius?: PolarRadius;
   samplesDisabledReason?: string;
+  eyeShading?: { value: EyeShading; onChange: (value: EyeShading) => void };
+  eyeChrome?: EyePaneChrome;
 }) {
   const paneDispatch = usePaneDispatch();
+  const [shadingTrigger, setShadingTrigger] = React.useState<HTMLElement | null>(null);
   const patch = (p: Partial<PaneSettings>) => paneDispatch({ type: 'SET_PANE_SETTINGS', payload: { paneId, patch: p } });
   const [symbols, setSymbols] = useTraceSymbolSetting();
   const smith = current === 'smith';
   const polar = current === 'polar';
+  const eye = settings.eye ?? DEFAULT_EYE_SETTINGS;
   const polarSettings = settings.polar ?? DEFAULT_POLAR_SETTINGS;
   const setPolar = (next: Partial<PolarSettings>) => patch({ polar: { ...polarSettings, ...next } });
   const manual = polarSettings.manual ?? { linearMax: 1, dbTop: 0, dbRange: 40 };
   const setTable = (p: Partial<TableSettings>) => { if (table) patch({ table: { ...table.settings, ...p } }); };
-  const close = () => onAnchorChange(null);
+  const selectedShading = eyeChrome?.shadingOptions.find(option => option.value === eyeShading?.value);
+  const closeShading = () => {
+    setShadingTrigger(null);
+    shadingTrigger?.focus();
+  };
+  const close = () => {
+    setShadingTrigger(null);
+    onAnchorChange(null);
+  };
 
   return (
     <>
       <Btn variant="slate" small className="ph-settings" active={anchor !== null} aria-label="Pane settings" aria-haspopup="dialog" aria-expanded={anchor !== null} title="Pane settings"
-        onClick={e => { e.stopPropagation(); onAnchorChange(anchor ? null : e.currentTarget); }}>
+        onClick={e => { e.stopPropagation(); if (anchor) close(); else onAnchorChange(e.currentTarget); }}>
         <SlidersIcon />
       </Btn>
 
-      {anchor && <PopoverAt label={`${paneName} settings`} at={anchor} onClose={close} keepAnchorVisible>
+      {anchor && <PopoverAt label={`${paneName} settings`} at={anchor} onClose={close}
+        onEscape={shadingTrigger ? closeShading : undefined} keepAnchorVisible>
         <div ref={contentRef} className="pset" onClick={e => e.stopPropagation()}>
           {pending ? <PaneTypeMenu paneName={paneName} current={current} tiles={tiles} pending={pending} onChoose={onChoose} onConfirm={onConfirm} onCancel={onCancel} /> : <>
-            <div className="pset-title t-title">{paneName} settings</div>
+            <div className="pset-title t-title">{paneName}{current === 'eye' ? ' · Eye' : ' settings'}</div>
 
-            <Section title="Chart type">
-              {current === 'eye' ? <span className="t-label">This pane belongs to the Eye diagram card on CH1.</span> : <ChartTypeTiles paneName={paneName} current={current} tiles={tiles} onChoose={onChoose} />}
-            </Section>
+            {current !== 'eye' && <Section title="Chart type">
+              <ChartTypeTiles paneName={paneName} current={current} tiles={tiles} onChoose={onChoose} />
+            </Section>}
+
+            {current === 'eye' && <>
+              <Section title="Display">
+                {eyeShading && eyeChrome && selectedShading && <>
+                  <Row label="Shading">
+                    <ParamSelect label="Shading" expanded={!!shadingTrigger} control={{
+                      type: 'select', value: selectedShading.label, swatch: selectedShading.swatch,
+                      onOpen: trigger => setShadingTrigger(shadingTrigger ? null : trigger),
+                    }} />
+                  </Row>
+                  {shadingTrigger && <Menu label="Shading" checklist entries={eyeChrome.shadingOptions.map(({ value, ...option }) => ({
+                    ...option, id: value, noteBelow: true, checked: eyeShading.value === value,
+                    onSelect: () => {
+                      if (eyeShading.value !== value) eyeShading.onChange(value);
+                      closeShading();
+                    },
+                  }))} />}
+                  <div className="pset-note t-caption">Same as the Eye diagram card.</div>
+                </>}
+                <Row label="Density">
+                  {([['log', 'Log'], ['linear', 'Linear']] as const).map(([density, label]) =>
+                    <Btn key={density} small variant="slate" active={eye.density === density} aria-pressed={eye.density === density}
+                      onClick={() => patch({ eye: { ...eye, density } })}>{label}</Btn>)}
+                </Row>
+                <Row label="X axis">
+                  {([['ui', 'UI'], ['time', 'Time']] as const).map(([xAxis, label]) =>
+                    <Btn key={xAxis} small variant="slate" active={eye.xAxis === xAxis} aria-pressed={eye.xAxis === xAxis}
+                      onClick={() => patch({ eye: { ...eye, xAxis } })}>{label}</Btn>)}
+                </Row>
+              </Section>
+              <Section title="Overlay">
+                <Row label="Show">
+                  {([['opening', 'Opening'], ['crossings', 'Crossings'], ['legend', 'Legend']] as const).map(([key, label]) =>
+                    <Chip key={key} label={label} on={eye.overlays[key]}
+                      onToggle={() => eyeChrome?.toggleOverlay(key)} />)}
+                </Row>
+              </Section>
+              <Section title="Range">
+                <Row label="Y range">
+                  {([['min', 'Y from', applyAxisMin], ['max', 'Y to', applyAxisMax]] as const).map(([key, label, apply]) =>
+                    <React.Fragment key={key}>
+                      {key === 'max' && <span className="axis-range-arrow t-caption" aria-hidden="true">→</span>}
+                      <EditableValue label={label} disabled={!eyeChrome?.yRange}
+                        value={eyeChrome?.yRange ? formatAxisBound(eyeChrome.yRange[key], eyeChrome.yUnit) : '—'}
+                        onCommit={raw => {
+                          if (!eyeChrome?.yRange) return 'No eye range';
+                          const next = apply(eyeChrome.yRange, raw, 'linear', eyeChrome.yUnit);
+                          if (!next.ok) return next.reason;
+                          if (!Number.isFinite(next.range.max - next.range.min)) return 'Range is out of bounds';
+                          eyeChrome.setYRange(next.range);
+                          return null;
+                        }} />
+                    </React.Fragment>)}
+                  <Btn small disabled={!eyeChrome?.yRange} onClick={() => eyeChrome?.setYRange(null)}>Fit</Btn>
+                </Row>
+              </Section>
+            </>}
 
             {table && <Section title="Table">
               <Row label="Range">
@@ -295,7 +371,7 @@ export function PaneSettingsPopover({
                 onChange={linearMax => setPolar({ manual: { ...manual, linearMax } })} /></Row>)}
               {onFit && <Row label="View"><Btn small onClick={onFit}>Fit</Btn></Row>}
             </Section>}
-            {!table && !polar && current !== 'results' && <Section title="Axes">
+            {!table && !polar && current !== 'eye' && current !== 'results' && <Section title="Axes">
               {axes ? <>
                 <Row label="X scale"><AxisScaleChoices axis="x" axes={axes} />{axes.suggestLog && <span className="t-caption">Log suggested</span>}</Row>
                 {axes.gainMode && <Row label="Gain display"><div role="group" aria-label="Gain display">
@@ -341,12 +417,12 @@ export function PaneSettingsPopover({
                 ['Copy as LaTeX', 'Copy a pgfplots figure of this pane', actions.onCopyLatex],
                 ['Export data (CSV)…', 'Choose panes and export their traces as CSV', actions.onExportData],
                 ['Export…', 'Export… (Ctrl+Shift+E)', actions.onExportOptions],
-              ] as const).map(([label, title, run]) => run
+              ] as const).filter(([label]) => current !== 'eye' || label === 'Copy image' || label === 'Download image' || label === 'Export…').map(([label, title, run]) => run
                 ? <Btn key={label} small title={title} onClick={() => { close(); run(); }}>{label}</Btn>
                 : <Tooltip key={label} text={label === 'Copy as LaTeX' && polar ? 'Not available for Polar panes yet' : label === 'Copy as LaTeX' && current === 'results' ? 'Choose CSV or an image for a Results pane' : label === 'Copy as LaTeX' && actions.onCopyImage ? 'Table panes export as an image or CSV' : 'This pane has nothing to export'}><Btn small disabled>{label}</Btn></Tooltip>)}
               <span className="pset-actions__gap" />
               {actions.onClose
-                ? <Btn small className="pset-close" onClick={() => { close(); actions.onClose?.(); }}>Close pane</Btn>
+                ? <Btn small className="pset-close" onClick={() => { close(); actions.onClose?.(); }}>{current === 'eye' ? 'Close eye' : 'Close pane'}</Btn>
                 : <Tooltip text="The last pane stays open"><Btn small className="pset-close" disabled>Close pane</Btn></Tooltip>}
             </div>
           </>}

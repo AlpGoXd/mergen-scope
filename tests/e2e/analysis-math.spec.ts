@@ -31,7 +31,8 @@ test('trace math defines before creation, follows settings, and undoes each step
   await card.getByRole('button', { name: 'Create trace' }).click();
   await expect(rows).toHaveCount(count + 1);
   const output = rows.filter({ has: page.locator('.lp-trace__fx') }).first();
-  await expect(output.locator('.lp-trace__child')).toBeVisible();
+  await expect(output).toHaveAttribute('aria-level', '2');
+  await expect(output.locator('.lp-trace--inset')).toHaveCSS('margin-left', '14px');
   await expect(output).toContainText('P1');
   const id = await output.getAttribute('data-testid');
   const name = await card.locator('.an-output__name').innerText();

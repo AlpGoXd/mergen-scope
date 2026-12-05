@@ -20,6 +20,7 @@ import { smoothTool } from './tools/smooth';
 import { traceMathTool } from './tools/trace-math';
 import { waveformTool } from './tools/waveform';
 import { fftTool } from './tools/fft';
+import { eyeDiagramTool } from './tools/eye-diagram';
 import { harmonicsTool } from './tools/harmonics';
 import { resampleTool } from './tools/resample';
 
@@ -57,6 +58,7 @@ export const ANALYSIS_TOOLS = [
   withEnvelopeGate(traceMathTool),
   withEnvelopeGate(waveformTool),
   withEnvelopeGate(fftTool),
+  withEnvelopeGate(eyeDiagramTool),
   withEnvelopeGate(harmonicsTool),
   withEnvelopeGate(resampleTool),
 ] as const;
@@ -74,6 +76,6 @@ export function listAddableTools(target: AddableToolTarget) {
     const capability: Capability = target.trace ? toolAppliesTo(tool, target.trace) : tool.kind === 'math' ? { allowed: true } : { allowed: false, reason: 'Select a trace.' };
     const inputCapability = capability.allowed && tool.kind !== 'math' && !tool.cardGuidesInputs ? tool.appliesToInputs?.(target.inputs) : capability;
     const failure = !capability.allowed ? capability : inputCapability && !inputCapability.allowed ? inputCapability : undefined;
-    return { id: tool.meta.id, kind: tool.kind, title: tool.meta.title, description: tool.meta.description, open: target.analyses.some(instance => instance.toolId === tool.meta.id), ...(failure ? { disabledReason: failure.reason } : {}) };
+    return { id: tool.meta.id, kind: tool.kind, title: tool.meta.title, description: tool.meta.description, aliases: tool.meta.aliases, open: target.analyses.some(instance => instance.toolId === tool.meta.id), ...(failure ? { disabledReason: failure.reason } : {}) };
   }).sort((a, b) => a.title.localeCompare(b.title));
 }

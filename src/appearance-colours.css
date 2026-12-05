@@ -15,39 +15,68 @@
   --on-fill: oklch(0.920 calc(0.035 * var(--selection-chroma-scale)) var(--neutral-h));
   --on-ink: oklch(0.320 calc(var(--light-on-ink-c) * var(--selection-chroma-scale)) var(--neutral-h));
   --on-line: oklch(0.800 calc(0.050 * var(--selection-chroma-scale)) var(--neutral-h));
+  --dark-bg: oklch(0.170 calc(0.014 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-plot: oklch(0.150 calc(0.008 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-grid: oklch(0.310 calc(0.020 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-text: oklch(0.930 calc(0.012 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-text-muted: oklch(0.720 calc(0.014 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-high-bg-c: 0.008; --dark-high-grid-c: 0.008; --dark-high-text-c: 0.008;
 }
 
 :root.theme-dark {
-  --bg: oklch(0.170 calc(0.014 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --bg: var(--dark-bg);
   --panel: oklch(0.200 calc(0.016 * var(--neutral-chroma-scale)) var(--neutral-h));
   --raised: oklch(0.250 calc(0.020 * var(--neutral-chroma-scale)) var(--neutral-h));
-  --plot: oklch(0.150 calc(0.008 * var(--neutral-chroma-scale)) var(--neutral-h));
-  --border: oklch(0.310 calc(0.020 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --plot: var(--dark-plot);
+  --border: var(--dark-grid);
   --border-strong: oklch(0.420 calc(0.022 * var(--neutral-chroma-scale)) var(--neutral-h));
-  --text: oklch(0.930 calc(0.012 * var(--neutral-chroma-scale)) var(--neutral-h));
-  --text-muted: oklch(0.720 calc(0.014 * var(--neutral-chroma-scale)) var(--neutral-h));
+  --text: var(--dark-text);
+  --text-muted: var(--dark-text-muted);
   --accent: oklch(0.740 calc(0.110 * var(--selection-chroma-scale)) var(--neutral-h));
   --on-fill: oklch(0.340 calc(0.050 * var(--selection-chroma-scale)) var(--neutral-h));
   --on-ink: oklch(0.930 calc(0.030 * var(--selection-chroma-scale)) var(--neutral-h));
   --on-line: oklch(0.500 calc(0.070 * var(--selection-chroma-scale)) var(--neutral-h));
 }
 
-:root[data-neutral="stone"] { --neutral-h: 70; --light-accent-c: 0.108; --light-on-ink-c: 0.068; }
+:root[data-neutral="stone"] {
+  --neutral-h: 70; --light-accent-c: 0.108; --light-on-ink-c: 0.068;
+  --dark-high-bg-c: 0.006; --dark-high-grid-c: 0.006; --dark-high-text-c: 0.006;
+}
 :root[data-neutral="zinc"] { --neutral-h: 255; --neutral-chroma-scale: 0; --selection-chroma-scale: 0.2; }
-:root[data-neutral="ocean"] { --neutral-h: 222; --light-accent-c: 0.092; --light-on-ink-c: 0.058; }
-:root[data-neutral="moss"] { --neutral-h: 150; }
-:root[data-neutral="purple"] { --neutral-h: 300; }
-:root[data-neutral="pink"] { --neutral-h: 355; }
-:root[data-neutral="ember"] { --neutral-h: 25; }
+:root[data-neutral="ocean"] {
+  --neutral-h: 222; --light-accent-c: 0.092; --light-on-ink-c: 0.058;
+  --dark-high-bg-c: 0.016; --dark-high-grid-c: 0.024; --dark-high-text-c: 0.013;
+}
+:root[data-neutral="moss"] {
+  --neutral-h: 150;
+  --dark-high-bg-c: 0.021; --dark-high-grid-c: 0.021; --dark-high-text-c: 0.011;
+}
+:root[data-neutral="purple"] {
+  --neutral-h: 300;
+  --dark-high-bg-c: 0.025; --dark-high-grid-c: 0.025; --dark-high-text-c: 0.013;
+}
+:root[data-neutral="pink"] {
+  --neutral-h: 355;
+  --dark-high-bg-c: 0.022; --dark-high-grid-c: 0.022; --dark-high-text-c: 0.012;
+}
+:root[data-neutral="ember"] {
+  --neutral-h: 25;
+  --dark-high-bg-c: 0.022; --dark-high-grid-c: 0.022; --dark-high-text-c: 0.012;
+}
 
 :root[data-contrast="high"] {
   --plot: var(--bg);
   --on-fill: var(--accent);
   --on-ink: var(--bg);
   --on-line: var(--accent);
+  --dark-bg: oklch(0.100 calc(var(--dark-high-bg-c) * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-plot: var(--dark-bg);
+  --dark-grid: oklch(0.620 calc(var(--dark-high-grid-c) * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-text: oklch(0.980 calc(var(--dark-high-text-c) * var(--neutral-chroma-scale)) var(--neutral-h));
+  --dark-text-muted: oklch(0.860 calc(var(--dark-high-text-c) * var(--neutral-chroma-scale)) var(--neutral-h));
 }
 
-:root[data-contrast="high"] {
+:root:not(.theme-dark)[data-contrast="high"] {
   --bg: oklch(0.990 0.003 255);
   --panel: oklch(0.970 0.005 255);
   --raised: oklch(1.000 0.001 255);
@@ -59,17 +88,13 @@
 }
 
 :root.theme-dark[data-contrast="high"] {
-  --bg: oklch(0.100 0.008 255);
   --panel: oklch(0.140 0.008 255);
   --raised: oklch(0.180 0.008 255);
-  --border: oklch(0.620 0.008 255);
   --border-strong: oklch(0.800 0.008 255);
-  --text: oklch(0.980 0.008 255);
-  --text-muted: oklch(0.860 0.008 255);
   --accent: oklch(0.840 0.080 255);
 }
 
-:root[data-neutral="stone"][data-contrast="high"] {
+:root:not(.theme-dark)[data-neutral="stone"][data-contrast="high"] {
   --bg: oklch(0.990 0.003 70);
   --panel: oklch(0.970 0.004 70);
   --raised: oklch(1.000 0.000 70);
@@ -81,17 +106,13 @@
 }
 
 :root.theme-dark[data-neutral="stone"][data-contrast="high"] {
-  --bg: oklch(0.100 0.006 70);
   --panel: oklch(0.140 0.006 70);
   --raised: oklch(0.180 0.006 70);
-  --border: oklch(0.620 0.006 70);
   --border-strong: oklch(0.800 0.006 70);
-  --text: oklch(0.980 0.006 70);
-  --text-muted: oklch(0.860 0.006 70);
   --accent: oklch(0.840 0.110 70);
 }
 
-:root[data-neutral="zinc"][data-contrast="high"] {
+:root:not(.theme-dark)[data-neutral="zinc"][data-contrast="high"] {
   --bg: oklch(0.990 0.000 255);
   --panel: oklch(0.970 0.000 255);
   --raised: oklch(1.000 0.000 255);
@@ -103,17 +124,13 @@
 }
 
 :root.theme-dark[data-neutral="zinc"][data-contrast="high"] {
-  --bg: oklch(0.100 0.000 255);
   --panel: oklch(0.140 0.000 255);
   --raised: oklch(0.180 0.000 255);
-  --border: oklch(0.620 0.000 255);
   --border-strong: oklch(0.800 0.000 255);
-  --text: oklch(0.980 0.000 255);
-  --text-muted: oklch(0.860 0.000 255);
   --accent: oklch(0.840 0.020 255);
 }
 
-:root[data-neutral="ocean"][data-contrast="high"] {
+:root:not(.theme-dark)[data-neutral="ocean"][data-contrast="high"] {
   --bg: oklch(0.990 0.005 222);
   --panel: oklch(0.970 0.011 222);
   --raised: oklch(1.000 0.001 222);
@@ -125,17 +142,13 @@
 }
 
 :root.theme-dark[data-neutral="ocean"][data-contrast="high"] {
-  --bg: oklch(0.100 0.016 222);
   --panel: oklch(0.140 0.018 222);
   --raised: oklch(0.180 0.022 222);
-  --border: oklch(0.620 0.024 222);
   --border-strong: oklch(0.800 0.024 222);
-  --text: oklch(0.980 0.013 222);
-  --text-muted: oklch(0.860 0.013 222);
   --accent: oklch(0.840 0.110 222);
 }
 
-:root[data-neutral="moss"][data-contrast="high"] {
+:root:not(.theme-dark)[data-neutral="moss"][data-contrast="high"] {
   --bg: oklch(0.990 0.008 150);
   --panel: oklch(0.970 0.013 150);
   --raised: oklch(1.000 0.002 150);
@@ -147,17 +160,13 @@
 }
 
 :root.theme-dark[data-neutral="moss"][data-contrast="high"] {
-  --bg: oklch(0.100 0.021 150);
   --panel: oklch(0.140 0.021 150);
   --raised: oklch(0.180 0.021 150);
-  --border: oklch(0.620 0.021 150);
   --border-strong: oklch(0.800 0.021 150);
-  --text: oklch(0.980 0.011 150);
-  --text-muted: oklch(0.860 0.011 150);
   --accent: oklch(0.840 0.110 150);
 }
 
-:root[data-neutral="purple"][data-contrast="high"] {
+:root:not(.theme-dark)[data-neutral="purple"][data-contrast="high"] {
   --bg: oklch(0.990 0.006 300);
   --panel: oklch(0.970 0.018 300);
   --raised: oklch(1.000 0.002 300);
@@ -169,17 +178,13 @@
 }
 
 :root.theme-dark[data-neutral="purple"][data-contrast="high"] {
-  --bg: oklch(0.100 0.025 300);
   --panel: oklch(0.140 0.025 300);
   --raised: oklch(0.180 0.025 300);
-  --border: oklch(0.620 0.025 300);
   --border-strong: oklch(0.800 0.025 300);
-  --text: oklch(0.980 0.013 300);
-  --text-muted: oklch(0.860 0.013 300);
   --accent: oklch(0.840 0.093 300);
 }
 
-:root[data-neutral="pink"][data-contrast="high"] {
+:root:not(.theme-dark)[data-neutral="pink"][data-contrast="high"] {
   --bg: oklch(0.990 0.006 355);
   --panel: oklch(0.970 0.016 355);
   --raised: oklch(1.000 0.002 355);
@@ -191,17 +196,13 @@
 }
 
 :root.theme-dark[data-neutral="pink"][data-contrast="high"] {
-  --bg: oklch(0.100 0.022 355);
   --panel: oklch(0.140 0.022 355);
   --raised: oklch(0.180 0.022 355);
-  --border: oklch(0.620 0.022 355);
   --border-strong: oklch(0.800 0.022 355);
-  --text: oklch(0.980 0.012 355);
-  --text-muted: oklch(0.860 0.012 355);
   --accent: oklch(0.840 0.099 355);
 }
 
-:root[data-neutral="ember"][data-contrast="high"] {
+:root:not(.theme-dark)[data-neutral="ember"][data-contrast="high"] {
   --bg: oklch(0.990 0.006 25);
   --panel: oklch(0.970 0.016 25);
   --raised: oklch(1.000 0.002 25);
@@ -213,13 +214,9 @@
 }
 
 :root.theme-dark[data-neutral="ember"][data-contrast="high"] {
-  --bg: oklch(0.100 0.022 25);
   --panel: oklch(0.140 0.022 25);
   --raised: oklch(0.180 0.022 25);
-  --border: oklch(0.620 0.022 25);
   --border-strong: oklch(0.800 0.022 25);
-  --text: oklch(0.980 0.012 25);
-  --text-muted: oklch(0.860 0.012 25);
   --accent: oklch(0.840 0.087 25);
 }
 
@@ -231,11 +228,20 @@
   --accent: oklch(0.50 0.1399 255); --on-fill: oklch(0.92 0.0299 255); --on-ink: oklch(0.32 0.0599 255); --on-line: oklch(0.80 0.0449 255);
   --plot: var(--bg); --grid: var(--border-strong);
 }
-.export-tokens.theme-dark {
+:root:not(.theme-dark) .eye-dark-plot:not(.export-tokens *) {
+  --plot: var(--dark-plot);
+  --grid: var(--dark-grid);
+  --border: var(--dark-grid);
+  --text: var(--dark-text);
+  --text-muted: var(--dark-text-muted);
+}
+
+.export-tokens.theme-dark, .export-tokens.theme-light .eye-dark-plot {
   --bg: oklch(0.170 0.016 255); --panel: oklch(0.200 0.016 255); --raised: oklch(0.240 0.016 255);
   --border: oklch(0.310 0.016 255); --border-strong: oklch(0.420 0.016 255);
   --text: oklch(0.930 0.016 255); --text-muted: oklch(0.720 0.016 255);
   --accent: oklch(0.78 0.1129 255); --on-fill: oklch(0.34 0.0449 255); --on-ink: oklch(0.93 0.0299 255); --on-line: oklch(0.50 0.0599 255);
+  --plot: var(--bg); --grid: var(--border-strong);
 }
 
 /* Apply to existing borders and outlines without introducing a border style. */
@@ -269,7 +275,7 @@
   stroke-width: 2.5px;
 }
 
-:root[data-contrast="high"] :is(.recharts-cartesian-grid line, .smith-grid, .smith-axis):not(:where(.export-tokens *)) {
+:root[data-contrast="high"] :is(.recharts-cartesian-grid line, .smith-grid, .smith-axis, .eye-grid):not(:where(.export-tokens *)) {
   opacity: 1;
   stroke-opacity: 1;
 }

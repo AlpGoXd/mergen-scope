@@ -30,9 +30,13 @@ export function xUnitGroup(value: string | null | undefined): string | null {
   return angleAxisUnit(unit) ?? unit;
 }
 export type PlacementPane = Omit<Pane, 'renderMode'> & { readonly renderMode: Pane['renderMode'] | 'table' };
+export const eyeDropReason = (paneNumber: number): string =>
+  `Pane ${paneNumber} is an Eye pane. Traces can't be dropped on it.`;
 
 /** Choose a compatible type for an empty destination without changing a populated pane. */
 export function planEmptyPaneType(registry: Readonly<Record<PaneTypeId, PaneTypeDefinition>>, pane: PlacementPane, trace: Trace, isEmpty: boolean): { readonly mode: Pane['renderMode'] | null; readonly reason?: string } {
+  if (pane.renderMode === 'eye') return { mode: null, reason: "Traces can't be dropped on an Eye pane." };
+  if (pane.renderMode === 'results') return { mode: null, reason: 'Results panes show an analysis card, not traces.' };
   if (!isEmpty) return { mode: pane.renderMode };
   const choice = typeForTrace(registry, trace, paneTypeOfMode(pane.renderMode));
   return { mode: choice.type?.renderMode ?? null, reason: choice.reason };
@@ -43,6 +47,7 @@ export function smithParameterCapability(family: string, row: number, col: numbe
 }
 /** Smith requires an explicitly complex diagonal S network projection. */
 export function canRenderInPane(entry: PlacementTrace, pane: PlacementPane): PlacementResult {
+  if (pane.renderMode === 'eye') return { allowed: false, reason: "Traces can't be dropped on an Eye pane." };
   if (pane.renderMode === 'results') return { allowed: false, reason: 'Results panes show an analysis card, not traces.' };
   if (pane.renderMode === 'cartesian' || pane.renderMode === 'table') return { allowed: true };
   if (pane.renderMode === 'polar') return polarCapability(entry.trace);
@@ -68,6 +73,7 @@ export function canRenderInPane(entry: PlacementTrace, pane: PlacementPane): Pla
 export function canPlaceMembership(entry: PlacementTrace, paneId: string, panes: readonly PlacementPane[], entries: readonly PlacementTrace[]): PlacementResult {
   const pane = panes.find(candidate => candidate.id === paneId);
   if (!pane) return { allowed: false, reason: 'The target pane no longer exists.' };
+  if (pane.renderMode === 'eye') return { allowed: false, reason: eyeDropReason(panes.indexOf(pane) + 1) };
   const capability = canRenderInPane(entry, pane);
   if (!capability.allowed) return capability;
   const members = entries.filter(other => other.trace.name !== entry.trace.name && other.paneIds.includes(pane.id));
@@ -83,7 +89,7 @@ export function canPlaceMembership(entry: PlacementTrace, paneId: string, panes:
   return { allowed: true };
 }
 export function normalizeMemberships(panes: readonly PlacementPane[], traces: readonly PlacementTrace[]): Record<string, string[]> {
-  const valid = new Set(panes.map(pane => pane.id));
+  const valid = new Set(panes.filter(pane => pane.renderMode !== 'eye' && pane.renderMode !== 'results').map(pane => pane.id));
   return Object.fromEntries(traces.map(({ trace, paneIds }) => [trace.name, [...new Set(paneIds.filter(id => valid.has(id)))]]));
 }
 export interface PaneTypeChangePlan {
@@ -98,6 +104,7 @@ export interface PaneTypeChangePlan {
 export function planPaneTypeChange(panes: readonly PlacementPane[], traces: readonly PlacementTrace[], paneId: string, mode: PlacementPane['renderMode']): {ok:true;plan:PaneTypeChangePlan} | {ok:false;reason:string} {
   const target = panes.find(pane => pane.id === paneId);
   if (!target) return {ok:false,reason:'The target pane no longer exists.'};
+  if (mode === 'eye' || target.renderMode === 'eye') return { ok: false, reason: 'Eye panes belong to Eye diagram cards.' };
   const members = traces.filter(entry => entry.paneIds.includes(paneId));
   const canRender = (entry: PlacementTrace) => canRenderInPane(entry, { ...target, renderMode: mode }).allowed;
   const groupOf = mode === 'polar' ? polarKind : traceXGroup;

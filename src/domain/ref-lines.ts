@@ -37,7 +37,7 @@ export function canSetLinePanes(line: RefLine, paneIds: readonly string[], panes
   if (new Set(paneIds).size !== paneIds.length) return { allowed: false, reason: 'A pane may only be listed once.' };
   if (line.type === 'h' && paneIds.length > 1) return { allowed: false, reason: 'H lines belong to one pane.' };
   if (paneIds.some(id => !panes.some(pane => pane.id === id))) return { allowed: false, reason: 'The target pane no longer exists.' };
-  if (paneIds.some(id => { const mode = panes.find(pane => pane.id === id)?.renderMode; return mode === 'table' || mode === 'results'; })) return { allowed: false, reason: 'The target pane has no chart axis.' };
+  if (paneIds.some(id => { const mode = panes.find(pane => pane.id === id)?.renderMode; return mode === 'table' || mode === 'eye' || mode === 'results'; })) return { allowed: false, reason: 'The target pane has no chart axis.' };
   if (line.type === 'v') {
     const anchor = line.axisUnit ? decodeXAxisUnit(line.axisUnit)[0] : line.paneIds.map(id => linePaneXGroup(id, entries)).find(Boolean);
     const groups = paneIds.map(id => linePaneXGroup(id, entries));

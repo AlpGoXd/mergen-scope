@@ -4,7 +4,8 @@ import { makeTestTrace } from './helpers';
 
 describe('analysis registry', () => {
   it('has unique tool IDs and excludes matrix views', () => {
-    expect(new Set(ANALYSIS_TOOL_IDS).size).toBe(20);
+    expect(new Set(ANALYSIS_TOOL_IDS).size).toBe(ANALYSIS_TOOL_IDS.length);
+    expect(getAnalysisTool('eye-diagram')?.meta.aliases).toEqual(['eye analysis', 'jitter', 'mask', 'bathtub']);
     expect(ANALYSIS_TOOL_IDS).not.toContain('vswr');
     expect(ANALYSIS_TOOL_IDS).not.toContain('return-loss');
     expect(ANALYSIS_TOOL_IDS).not.toContain('group-delay');

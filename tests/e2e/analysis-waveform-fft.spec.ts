@@ -39,7 +39,8 @@ test('Waveform measures a scope trace, FFT creates its spectrum in a frequency p
   await expect(spectrumPane).toBeVisible();
   await expect(spectrumPane.locator('.recharts-line-curve').first()).toBeVisible();
   await expect(spectrumPane).toContainText('Hz');
-  await expect(page.locator('[data-testid^="trace-row-"]').filter({ hasText: 'FFT · CH1' }).first()).toBeVisible();
+  const spectrumRow = page.locator('[data-testid^="trace-row-"]').filter({ has: page.locator('.lp-trace[title="FFT · CH1"]') });
+  await expect(spectrumRow).toBeVisible();
   await expect(fft.locator('.an-output')).toContainText('FFT · CH1');
 
   // A window's own setting shows only for that window; the facts line follows the window.
@@ -51,7 +52,7 @@ test('Waveform measures a scope trace, FFT creates its spectrum in a frequency p
   await expect(page.getByTestId('analysis-facts')).not.toContainText('ENBW 1.50 bins');
 
   // Harmonics measures the created spectrum and outlines the tones in its pane.
-  await page.locator('[data-testid^="trace-row-"]').filter({ hasText: 'FFT · CH1' }).first().click();
+  await spectrumRow.click();
   const harmonics = await addAnalysis(page, 'Harmonics');
   await expect(harmonics.locator('.an-card__source')).toContainText('FFT · CH1');
   await expect(harmonics.locator('dt', { hasText: /^SINAD$/ })).toBeVisible();

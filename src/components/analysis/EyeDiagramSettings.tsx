@@ -1,0 +1,131 @@
+import { useMemo, useState } from 'react';
+import { Params } from './kit/Analysis';
+import type { ParamField } from './kit/types';
+import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
+import {
+  eyeAutoBandwidthText, eyeBitRateText, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
+  eyeTimingInput, eyeTimingParams,
+} from '../../domain/analysis/eye/card-view';
+import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
+import type { EyeResult } from '../../domain/analysis/eye/types';
+import { parseEngInput } from '../../domain/format';
+import type { AnalysisInstance } from '../../types/analysis-instance';
+import type { Trace } from '../../types/trace';
+import type { Theme } from '../../domain/trace-palette';
+import type { RampSwatchStyle } from '../shared/Controls';
+
+export interface CardOption {
+  value: string;
+  label: string;
+  disabledReason?: string;
+  note?: string;
+  swatch?: RampSwatchStyle;
+}
+
+const levelOptions: CardOption[] = [
+  { value: 'auto', label: 'Auto', note: 'Detects the number of levels from the trace.' },
+  { value: 'nrz', label: 'NRZ (2)', note: 'Two-level links such as PCIe 1–5.' },
+  { value: 'pam4', label: 'PAM4', note: 'PCIe 6, 200G–800G Ethernet, GDDR6X.' },
+];
+const { params } = eyeDiagramTool;
+type NumericKey = 'offsetPs' | 'bitLengthPs' | 'pllBandwidthMHz' | 'uiShown';
+type ChoiceKey = 'levels' | 'timing' | 'clock' | 'range' | 'shading';
+
+interface EyeDiagramSettingsProps {
+  instance: AnalysisInstance;
+  result: EyeResult | undefined;
+  source: Trace | undefined;
+  sourcePane: string | undefined;
+  traceField: ParamField;
+  hue: number;
+  theme: Theme;
+  openSelect: (anchor: HTMLElement, title: string, options: CardOption[], value: string, onPick: (value: string) => void) => void;
+  onParams: (patch: AnalysisInstance['params']) => void;
+}
+
+export function EyeDiagramSettings({ instance, result, source, sourcePane, traceField, hue, theme, openSelect, onParams }: EyeDiagramSettingsProps) {
+  const [invalid, setInvalid] = useState<NumericKey | null>(null);
+  const data = source?.data;
+  const start = useMemo(() => data?.find(point => Number.isFinite(point.freq) && Number.isFinite(point.amp))?.freq ?? 0, [data]);
+  const ramps = useMemo(() => eyeShadingOptions(theme, hue), [hue, theme]);
+  const number = (key: NumericKey) => Number(instance.params[key] ?? params[key].defaultValue);
+  const choice = (key: ChoiceKey) => key === 'shading' ? eyeShading(instance.params[key]) : String(instance.params[key] ?? params[key].defaultValue);
+  const auto = choice('timing') === 'auto';
+  const pll = choice('clock') === 'pll';
+  const found = result?.timing?.source === 'auto' ? result.timing : null;
+  const foundParams = found ? eyeTimingParams(found) : undefined;
+  const offset = auto ? foundParams?.offsetPs : number('offsetPs');
+  const period = auto ? foundParams?.bitLengthPs : number('bitLengthPs');
+  const bandwidth = number('pllBandwidthMHz');
+
+  const picker = (key: ChoiceKey, options: CardOption[], note?: string): ParamField => {
+    const selected = options.find(option => option.value === choice(key));
+    return {
+      id: key, label: params[key].title, note,
+      control: {
+        type: 'select', value: selected?.label ?? params[key].defaultValue, swatch: selected?.swatch,
+        onOpen: anchor => openSelect(anchor, params[key].title, options, choice(key), value => onParams({ [key]: value })),
+      },
+    };
+  };
+  const segmented = (key: 'timing' | 'clock', options: CardOption[], onChange = (value: string) => onParams({ [key]: value })): ParamField => ({
+    id: key, label: params[key].title, control: { type: 'segmented', value: choice(key), options, onChange },
+  });
+  const numeric = (key: NumericKey, value: string, options: { unit?: string; disabled?: boolean; placeholder?: string; suffix?: string; note?: string } = {}): ParamField => {
+    const { note, ...control } = options;
+    const field = params[key];
+    return {
+      id: key, label: field.title, note,
+      control: {
+        type: 'number', value, ...control, syncValue: true, invalid: invalid === key,
+        onCommit: text => {
+          if (text === value && invalid !== key) return;
+          const input = text.trim().replace('−', '-');
+          const plain = input ? Number(input) : key === 'pllBandwidthMHz' ? 0 : NaN;
+          const baseUnit = key === 'pllBandwidthMHz' ? 'Hz' : key === 'uiShown' ? undefined : 's';
+          const parsed = !Number.isFinite(plain) && input && baseUnit ? parseEngInput(input, { baseUnit }) : null;
+          let next = parsed?.ok ? parsed.value * (baseUnit === 's' ? 1e12 : 1e-6) : plain;
+          if (key === 'offsetPs') next = eyeOffsetInTrace(next, start);
+          if (!Number.isFinite(next) || ('min' in field && next < field.min) || ('max' in field && next > field.max)
+            || ('integer' in field && !Number.isInteger(next))) {
+            setInvalid(key);
+            return;
+          }
+          setInvalid(null);
+          if (next === number(key)) return value;
+          onParams({ [key]: next });
+          if (key === 'uiShown') return String(next);
+          if (key === 'pllBandwidthMHz' && next === 0) return '';
+          return eyeTimingInput(key === 'offsetPs' ? eyeOffsetFromStart(next, start) : next);
+        },
+      },
+    };
+  };
+  const fields = [
+    traceField,
+    picker('levels', levelOptions, choice('levels') === 'auto' ? eyeFoundLevelsText(result?.levels) : undefined),
+    segmented('timing', [{ value: 'auto', label: 'Auto' }, { value: 'manual', label: 'Manual' }], timing => {
+      if (timing === choice('timing')) return;
+      setInvalid(null);
+      onParams({ timing, ...(timing === 'manual' ? foundParams : undefined) });
+    }),
+    numeric('offsetPs', eyeTimingInput(offset === undefined ? undefined : eyeOffsetFromStart(offset, start)),
+      { unit: 'ps', disabled: auto, placeholder: '—' }),
+    numeric('bitLengthPs', eyeTimingInput(period), {
+      unit: 'ps', disabled: auto, placeholder: '—', suffix: eyeBitRateText(period),
+      note: auto && found ? eyeFoundTimingText(found, sourcePane) : undefined,
+    }),
+    segmented('clock', [{ value: 'constant', label: 'Constant' }, { value: 'pll', label: 'PLL' }]),
+    ...(pll ? [numeric('pllBandwidthMHz', bandwidth ? eyeTimingInput(bandwidth) : '', {
+      unit: bandwidth ? 'MHz' : undefined, placeholder: eyeAutoBandwidthText(result?.timing),
+      note: 'Slow wander is followed, not counted as jitter.',
+    })] : []),
+    numeric('uiShown', String(number('uiShown'))),
+    picker('range', [
+      { value: 'all', label: 'Whole trace' },
+      { value: 'visible', label: sourcePane ? `${sourcePane} view` : 'Pane view', disabledReason: sourcePane ? undefined : 'Show the trace in a pane first.' },
+    ]),
+    picker('shading', ramps),
+  ];
+  return <Params cardId={instance.id} fields={fields} />;
+}

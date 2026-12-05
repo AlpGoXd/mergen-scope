@@ -9,6 +9,10 @@ import { formatCrossingValue, significantStep } from './crossing-rows';
 import { getAnalysisTool } from './tool-registry';
 import type { InstanceResult } from './instances';
 
+export function canShowInResultsPane(toolId: AnalysisInstance['toolId']): boolean {
+  return toolId !== 'eye-diagram' && getAnalysisTool(toolId)?.kind === 'measure';
+}
+
 export interface ResultsPaneRow {
   readonly label: string;
   readonly value: string;

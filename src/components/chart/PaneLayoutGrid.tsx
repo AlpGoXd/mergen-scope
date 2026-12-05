@@ -140,7 +140,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
       const group = panes[index]?.xLinkGroup ?? null;
       const mismatch = linkArmed && isLinkMismatch(unit, linkUnit);
       return <div key={id} hidden={!!focusId && focusId !== id} data-pane-id={id}
-        className={`pane-layout-cell${dragged && !touches ? ' is-dimmed' : ''}${mismatch ? ' is-link-mismatch' : ''}`}
+        className={`pane-layout-cell${dragged && !touches ? ' is-dimmed' : ''}${mismatch ? ' is-link-mismatch' : ''}${state.ui.paneHighlight?.paneId === id ? ' is-pane-highlighted' : ''}`}
         style={paneStyle(focusId === id ? FOCUSED_PANE_RECT : rect)}>
         <PaneContent id={id} hideXTicks={focusId !== id && hidden[index] === true} editing={layoutArmed || linkArmed} />
         {layoutArmed && <LayoutPaneOverlay id={id} panes={panes}

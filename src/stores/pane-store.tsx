@@ -142,7 +142,7 @@ export function paneReducer(state: PaneState, action: PaneAction): PaneState {
     case 'SHOW_RESULTS_IN_PANE': {
       const { paneId, instanceId } = action.payload;
       const target = state.panes.find(pane => pane.id === paneId);
-      if (!target) return state;
+      if (!target || target.renderMode === 'eye') return state;
       const hasTraces = Object.values(state.tracePaneMap).some(ids => ids.includes(paneId));
       const isEmpty = !target.typed && !hasTraces;
       const isResults = target.renderMode === 'results';

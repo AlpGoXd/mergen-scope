@@ -77,19 +77,19 @@ Neutral, thin status border, coloured icon (SC-3). Results never guess: when a v
 
 ## 4. The Eye pane
 
-- **Header** (the normal pane header): `Pane 2` · locked type button `Eye · CH1` · "1 284 UI folded" · (spacer) · scale "X 0.25 UI/div · Y 200 mV/div" · settings (sliders). No Samples toggle, no X-link chip (UI is not linked to other panes). Narrow headers drop the scale, then the UI count; the type button becomes icon-only; settings never hides.
-- **Plot:** X in UI (ticks every 0.5 UI, unit at the end of the axis), Y in the trace's unit (unit above the ticks). Grid dashed "3 3". Default range −0.5 … UI shown − 0.5 UI.
-- **Shading:** a 2-D histogram of how often the signal passed through each point, drawn with the chosen colour map (section 5). Density scale **Log** by default (pane setting: Log · Linear). Legend at the bottom right: "rare [ramp] often".
+- **Header** (the normal pane header): `Pane 2` · locked type button `Eye · CH1` · "1 284 UI folded" · density legend · Opening and Crossings toggles · (spacer) · scale "X 0.25 UI/div · Y 200 mV/div" · settings (sliders). As the header narrows, the type button shortens to `Eye` and keeps the source name in its tooltip and accessible name. The legend goes next, then the toggles, which remain available in pane settings. The header then drops the scale and UI count as needed, and the type button becomes icon-only. Settings stays visible.
+- **Plot:** the X axis shows UI with 0 at a crossing, ticks every 0.5 UI at fit and the unit at the end of the axis. The Time option shows ps. The Y axis uses the trace's unit above the ticks. The grid uses a "3 3" dash. The fitted window is `UI shown` wide and centred at `floor((UI shown − 1) / 2) + 0.5` UI. It starts at 0 UI for odd widths and −0.5 UI for even widths.
+- **Shading:** a 2-D histogram of how often the signal passed through each point, drawn with the chosen colour map (section 5). Density scale **Log** by default (pane setting: Log · Linear). The header legend reads "rare [ramp] often" with a 40 × 8 px ramp.
 - **Overlays** (pane setting Overlay › Show: Opening · Crossings · Mask · Legend, all on):
-  - **Opening:** a vertical bar at the eye centre between the inner rail edges (eye height) and a horizontal bar at the crossing level between the crossings (eye width), each with end ticks. Solid, 1.5 px, in the **trace colour** with a 1.5 px halo in the plot background, plus tags `H 0.64 V` and `W 0.79 UI`. Never a diamond: a diamond reads as a mask.
-  - **Crossings:** hollow dots in the trace colour at each crossing point.
+  - **Opening:** one set of bars on the centre eye of the fitted window, with a vertical bar between the inner rail edges (eye height) and a horizontal bar at the crossing level between the crossings (eye width). The solid 1.5 px bars use the trace colour with a 1.5 px halo in the plot background. They have end ticks and tags such as `H 0.64 V` and `W 0.79 UI`. A diamond represents a mask.
+  - **Crossings:** one hollow dot in the trace colour at each crossing where the entire dot and halo fit inside the visible plot, including after zoom or pan.
   - **Mask:** regions dashed "6 4" like reference lines, Danger ink stroke, faint Danger tint fill, with a tag "PCIe 3 · 0 hits". Hits are hollow Danger dots.
   - On a dark plot (section 5) the trace colour uses its light tone.
 - **Cursor:** crosshair, the X value as a tag on the X axis ("1.22 UI · 122 ps"), and the cursor card: swatch, value with unit, short trace name, and "214 passes here". The card flips left near the right edge (K-B2).
-- **Zoom and pan:** as on Cartesian charts (scroll Y scale, Ctrl+scroll UI zoom around the cursor, Ctrl+drag / middle-drag pan, double-click or Space fits). Footer hints in an Eye pane: "Scroll Y scale · Ctrl+scroll UI zoom · Ctrl+drag pan · Double-click fit".
+- **Zoom and pan:** scroll scales Y, Ctrl+scroll zooms UI around the cursor, Ctrl+drag or middle-drag pans, and double-click or Space fits the centred window. Older saved zooms are clamped to that window. Footer hints in an Eye pane say "Scroll Y scale · Ctrl+scroll UI zoom · Ctrl+drag pan · Double-click fit".
 - **Markers and lines:** not in the first version (the eye is a density, not a trace). The cursor card is the readout.
 - **Pane settings (sliders):** title "Pane 2 · Eye". Display: Shading (same as the card, with the note "Same as the Eye diagram card"), Density (Log · Linear), X axis (UI · Time). Overlay: the four chips above. Range: Y from / to with Fit. Actions: Copy image · Download image · **Close eye** (Danger ink). Display only; what is measured lives in the card.
-- **Export:** Copy image / Download image and the Export dialog work as for other panes; the shading is rendered again at the target size.
+- **Export:** Copy image, Download image and the Export dialog render the shading again at the target size. When included, the density legend sits inside the bottom-right corner of the exported plot.
 
 ## 5. Shading
 
@@ -97,19 +97,20 @@ One setting, two places: the card's **Shading** and the Eye pane's **Display ›
 
 | Map | Plot background | Character | Ramp (OKLCH, rare → often) |
 |---|---|---|---|
-| **Trace hue** (default) | chart background, follows Light/Dark | the trace's own colour | light: L 0.90 → 0.40, C 0.035 → 0.165, h = trace hue; dark: L 0.36 → 0.90, C 0.06 → 0.14 |
-| **Viridis** | dark (`oklch(0.18 0.02 265)`) in both themes | even steps, colour-blind safe | L 0.30 → 0.92, C 0.09 → 0.17, h 295 → 100 |
-| **Inferno** | dark | most contrast for rare paths | L 0.16 → 0.96; h 300 → 30 → 100; C peaks near 0.22 |
+| **Trace hue** (default) | chart background, follows Light/Dark | the trace's own colour | light: L 0.86 → 0.40, C 0.035 → 0.165, h = trace hue; dark: L 0.36 → 0.90, C 0.06 → 0.14 |
+| **Viridis** | dark | even steps, colour-blind safe | L 0.30 → 0.92, C 0.09 → 0.17, h 295 → 100 |
+| **Inferno** | dark | most contrast for rare paths | L 0.30 → 0.96; h 300 → 30 → 100; C peaks near 0.22 |
 | **Cividis** | dark | safest for colour-blind viewers | L 0.30 → 0.90, h 255 → 95, low chroma in the middle |
-| **Grey** | chart background, follows Light/Dark | for print and reports | light: L 0.90 → 0.28; dark: L 0.35 → 0.95; C 0 |
+| **Grey** | chart background, follows Light/Dark | for print and reports | light: L 0.86 → 0.28; dark: L 0.35 → 0.95; C 0 |
 | **Scope** | dark | classic persistence rainbow | L 0.50 → 0.82, C 0.16, h 265 → 20; **uneven steps, not colour-blind safe**, and its hint says so |
 
 Rules:
 
-- Every map except Scope gets steadily lighter (dark plot) or darker (light plot) with density, so the eye still reads in grey and on paper.
+- Dark-plot maps use the app's dark plot background, grid, text and muted text for the current neutral tint and contrast. In the light theme only the plot area uses those dark tokens. Image exports use their own palette and its dark plot for these maps.
+- The rare end is at least 0.12 lighter than a dark plot or 0.12 darker than a light plot in OKLCH lightness. Empty bins are transparent. Every map except Scope gets steadily lighter on a dark plot or darker on a light plot as density increases.
 - Overlays never change with the map (section 4).
 - Colour-blind palette on: Trace hue uses the trace's Palette A colour. Scope stays available.
-- The picker shows each map as a 48 × 10 px ramp swatch with its name and a one-line hint; the selected one in Slate with ✓.
+- The closed Shading control shows only the selected map's 72 × 10 px ramp, with the map name in its tooltip and an accessible name such as "Shading: Viridis". Each open list row shows a checkmark column, a 48 × 10 px ramp on its plot background, the map name and a one-line hint beneath it. The selected row has a Slate fill and ✓.
 
 ## 6. Measurements
 

@@ -8,6 +8,9 @@ export interface UiState extends WorkspaceUiState {
   huePalette: 'standard' | 'colour-blind';
   vis: Record<string, boolean>;
   selectedTraceName: string | null;
+  focusAnalysisId: string | null;
+  paneHighlight: { paneId: string } | null;
+  outputHighlights: readonly string[] | null;
   paneAssignmentWarning: {
     message: string;
     source?: 'drop';
@@ -71,6 +74,9 @@ export const defaultUiState: UiState = {
   traceInterpolations: {},
   vis: {},
   selectedTraceName: null,
+  focusAnalysisId: null,
+  paneHighlight: null,
+  outputHighlights: null,
   paneAssignmentWarning: null,
   activeWizard: null,
 };
@@ -138,6 +144,16 @@ export function UiStoreAdapter({ children, state, dispatch }: { children: React.
     document.documentElement.classList.remove('theme-dark', 'theme-light', 'theme-glass');
     document.documentElement.classList.add(`theme-${state.theme === 'glass' ? 'dark' : state.theme}`);
   }, [state.theme]);
+  useEffect(() => {
+    if (!state.paneHighlight) return;
+    const timer = window.setTimeout(() => dispatch({ type: 'SET', payload: { key: 'paneHighlight', value: null } }), 1000);
+    return () => window.clearTimeout(timer);
+  }, [state.paneHighlight, dispatch]);
+  useEffect(() => {
+    if (!state.outputHighlights) return;
+    const timer = window.setTimeout(() => dispatch({ type: 'SET', payload: { key: 'outputHighlights', value: null } }), 600);
+    return () => window.clearTimeout(timer);
+  }, [state.outputHighlights, dispatch]);
 
   return (
     <ThemeContext.Provider value={{ preference, setPreference }}>

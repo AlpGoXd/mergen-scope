@@ -86,15 +86,20 @@ export interface TraceRowProps {
   panesControl?: ReactNode;
   actionsControl?: ReactNode;
   name: string;
+  editName?: string;
+  removeName?: string;
   /** "S21 · dB" for network traces, the column name for CSV; omitted for single-trace files. */
   subline?: string;
+  tooltip?: string;
+  secondaryOutputLink?: ReactNode;
   interp: Interp;
-  /** Pane badges in layout order; empty = not in a pane. */
-  panes: string[];
+  /** One-based pane numbers in layout order; empty = not in a pane. */
+  panes: readonly number[];
   visible: boolean;
   selected?: boolean;
   created?: boolean;
   child?: boolean;
+  outputs?: { count: number; folded: boolean; onToggle: () => void };
   onVisible: (v: boolean) => void;
   onSelect: () => void;
   onInterp: (anchor: HTMLElement) => void;

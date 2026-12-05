@@ -54,6 +54,20 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
   if (!v) return null;
   const at = (y: number, x: number): string => `${fmtY(y, units)} @ ${fmtX(x, units)}`;
   switch (toolId) {
+    case 'eye-diagram': {
+      const labels: Record<string, string> = {
+        bitRate: 'Bit rate', offset: 'Offset', bitLength: 'Bit length', eyeHeight: 'Eye height',
+        eyeAmplitude: 'Eye amplitude', qFactor: 'Q factor', snr: 'SNR', eyeWidth: 'Eye width',
+        jitterRms: 'RMS jitter', jitterPeakToPeak: 'Peak-to-peak jitter', riseTime: 'Rise time',
+        fallTime: 'Fall time', equalization: 'Equalization',
+      };
+      const declaredUnits = eyeDiagramTool.outputs[0].units;
+      const rows = Object.entries(labels).map(([key, label]) => {
+        const value = v[key] ?? NaN;
+        return { label, value: formatCrossingValue(value, declaredUnits[key] ?? null, significantStep(value, 4)) };
+      });
+      return { rows, summary: Number.isFinite(v['eyeHeight']) ? `H ${rows.find(row => row.label === 'Eye height')?.value}` : '' };
+    }
     case 'antenna-far-field': {
       const decimal = (value: number) => String(Number(value.toFixed(2))).replace(/^-/, '−');
       const width = (value: number | undefined) => value === undefined ? '—' : `${decimal(value)}°`;
@@ -246,3 +260,4 @@ export function resultsText(title: string, view: CardNumbersView | null): string
   if (!view) return title;
   return [title, ...(view.result ? [`${view.result.value}${view.result.unit ? ` ${view.result.unit}` : ''}${view.result.note ? ` (${view.result.note})` : ''}`] : []), ...view.rows.map(row => `${row.label}: ${row.value}`)].join('\n');
 }
+import { eyeDiagramTool } from './tools/eye-diagram';

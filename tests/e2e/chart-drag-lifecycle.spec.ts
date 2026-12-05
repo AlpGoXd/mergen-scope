@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { acceptImport } from './import-helpers';
+import { armTool, centerOf, dragZoomX, plotView, pointAt, span } from './chart-helpers';
+import type { Domain, Point } from './chart-helpers';
 
 // X runs from 0 to 100. The interior is a ramp, with Y extremes at the two endpoints.
 const csv = 'Time (s),CH1 (V)\n0,-40\n10,1\n20,2\n30,3\n40,4\n50,5\n60,6\n70,7\n80,8\n90,9\n100,80\n';
@@ -8,37 +10,6 @@ const plot = (page: Page) => page.getByTestId('chart-plot-pane-1');
 const linesLayer = (page: Page) => plot(page).getByTestId('lines-layer');
 const readout = (page: Page) => page.getByTestId('footer-readout');
 const selectionRing = (page: Page) => plot(page).locator('circle[r="9"]');
-
-type Domain = readonly [number, number];
-type Point = { x: number; y: number };
-type Box = Point & { width: number; height: number };
-
-// The lines layer publishes the actual scale domains and the plot rectangle inside the SVG.
-async function plotView(page: Page) {
-  return linesLayer(page).evaluate(layer => {
-    const svg = layer.closest('svg')?.getBoundingClientRect();
-    const [left, top, width, height] = (layer.getAttribute('data-plot') ?? '').split(',').map(Number);
-    const [xMin, xMax] = (layer.getAttribute('data-x-domain') ?? '').split(',').map(Number);
-    const [yMin, yMax] = (layer.getAttribute('data-y-domain') ?? '').split(',').map(Number);
-    if (!svg || left === undefined || top === undefined || !width || !height
-      || xMin === undefined || xMax === undefined || yMin === undefined || yMax === undefined) {
-      throw new Error('Chart plot geometry is unavailable');
-    }
-    return { box: { x: svg.x + left, y: svg.y + top, width, height }, x: [xMin, xMax] as const, y: [yMin, yMax] as const };
-  });
-}
-
-function pointAt(box: Box, xFraction: number, yFraction: number): Point {
-  return { x: Math.round(box.x + box.width * xFraction), y: Math.round(box.y + box.height * yFraction) };
-}
-
-async function centerOf(locator: Locator): Promise<Point> {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error('Chart target has no bounding box');
-  return pointAt(box, 0.5, 0.5);
-}
-
-const span = ([min, max]: Domain) => max - min;
 
 async function expectDomain(page: Page, axis: 'x' | 'y', [min, max]: Domain) {
   await expect.poll(async () => (await plotView(page))[axis]).toEqual([
@@ -48,21 +19,9 @@ async function expectDomain(page: Page, axis: 'x' | 'y', [min, max]: Domain) {
 
 async function zoomX(page: Page, leftFraction: number, rightFraction: number) {
   const { box, x } = await plotView(page);
-  const from = pointAt(box, leftFraction, 0.5);
-  const to = pointAt(box, rightFraction, 0.5);
   const valueAt = (point: Point) => x[0] + (point.x - box.x) / box.width * span(x);
-
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down({ button: 'right' });
-  await page.mouse.move(to.x, to.y, { steps: 8 });
-  await page.mouse.up({ button: 'right' });
+  const { from, to } = await dragZoomX(page, box, leftFraction, rightFraction);
   await expectDomain(page, 'x', [valueAt(from), valueAt(to)]);
-}
-
-async function armTool(page: Page, group: string, tool: string) {
-  const chip = page.getByRole('button', { name: group, exact: true });
-  if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click();
-  await page.getByRole('button', { name: tool, exact: true }).click();
 }
 
 async function beginMarkerDrag(page: Page) {

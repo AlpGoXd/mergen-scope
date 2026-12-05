@@ -1,4 +1,5 @@
 import { Tooltip } from '../shared/Controls';
+import { Btn } from '../shared/Btn';
 import { PaneTypeIcon } from './pane-type-icons';
 import type { PaneTypeIconName } from './pane-type-icons';
 import type { PickerTile, PickerTileId } from './PaneTypePicker';
@@ -47,7 +48,7 @@ export function ChartTypeTiles({ paneName, current, tiles, onChoose }: {
  * Two states: the tile list, and (when `pending` is set) an inline confirm that replaces window.confirm.
  * Eye panes pass `lockedNote` instead of tiles.
  */
-export function PaneTypeMenu({ paneName, current, tiles, note, pending, lockedNote, onChoose, onConfirm, onCancel }: {
+export function PaneTypeMenu({ paneName, current, tiles, note, pending, lockedNote, onGoToCard, onCloseEye, onChoose, onConfirm, onCancel }: {
   paneName: string;
   current: PickerTileId | 'eye';
   tiles: readonly PickerTile[];
@@ -55,12 +56,21 @@ export function PaneTypeMenu({ paneName, current, tiles, note, pending, lockedNo
   note?: string;
   pending?: TypeChangePlan;
   lockedNote?: string;
+  onGoToCard?: () => void;
+  onCloseEye?: () => void;
   onChoose: (id: PickerTileId) => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   if (lockedNote) {
-    return <div className="ptm"><span className="t-card-title">Chart type</span><span className="t-label ptm-text">{lockedNote}</span></div>;
+    return <div className="ptm">
+      <span className="t-card-title">Chart type</span>
+      <span className="t-label ptm-text">{lockedNote}</span>
+      <div className="ptm-actions">
+        <Btn small variant="solid" data-autofocus onClick={onGoToCard} disabled={!onGoToCard}>Go to the card</Btn>
+        <Btn small className="pset-close" onClick={onCloseEye}>Close eye</Btn>
+      </div>
+    </div>;
   }
   if (pending && pending.leaving.length > 0) {
     const names = joinNames(pending.leaving);

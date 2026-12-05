@@ -1,0 +1,71 @@
+.eye-pane {
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  background: var(--plot);
+  touch-action: none;
+}
+
+.eye-pane-message {
+  padding: var(--space-2);
+}
+
+.eye-raster,
+.eye-raster canvas,
+.eye-svg {
+  position: absolute;
+  pointer-events: none;
+}
+
+.eye-raster {
+  overflow: hidden;
+  background: var(--plot);
+}
+
+.eye-svg {
+  inset: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-label);
+}
+
+.eye-cursor-x,
+.eye-cursor-card {
+  position: absolute;
+  pointer-events: none;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+.eye-cursor-x { transform: translateX(-50%); }
+.eye-cursor-card { width: 158px; padding: 4px 7px; }
+.eye-cursor-card .t-caption { overflow: hidden; text-overflow: ellipsis; }
+.eye-cursor-value { display: flex; align-items: center; gap: 6px; }
+.eye-cursor-value > span { width: 9px; height: 9px; border-radius: 50%; }
+
+.eye-caption-mono {
+  font: var(--font-caption) / var(--lh-caption) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.eye-header-toggles {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.eye-header-toggles > button {
+  font-size: var(--font-caption);
+}
+.eye-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-badge);
+  background: var(--plot);
+  color: var(--text-muted);
+}
+.eye-legend > span { width: 40px; height: 8px; }

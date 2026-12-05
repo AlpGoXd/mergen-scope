@@ -97,6 +97,7 @@ describe('footer mouse hints', () => {
   it('are 3–4 per pane type, and short while armed or with no file', () => {
     expect(text('chart')).toEqual(['Right-drag box zoom', 'Scroll Y scale', 'Ctrl+drag pan', 'Double-click fit']);
     expect(text('smith')).toEqual(['Scroll zoom', 'Ctrl+drag pan', 'Double-click fit']);
+    expect(text('eye')).toEqual(['Scroll Y scale', 'Ctrl+scroll UI zoom', 'Ctrl+drag pan', 'Double-click fit']);
     expect(text('armed')).toEqual(['Click place', 'Esc cancel']);
     expect(text('empty')).toEqual(['Drop files anywhere', 'Ctrl+O open']);
   });
@@ -106,7 +107,7 @@ describe('footer mouse hints', () => {
   });
 
   it('all come from a row Help lists', () => {
-    for (const context of ['chart', 'smith', 'table', 'armed', 'empty'] as const) {
+    for (const context of ['chart', 'smith', 'polar', 'eye', 'table', 'armed', 'empty'] as const) {
       for (const hint of MOUSE_HINTS.flatMap(row => row.footer?.[context] ? [row] : [])) expect(hint.label.length).toBeGreaterThan(0);
     }
   });

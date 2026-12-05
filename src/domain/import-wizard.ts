@@ -8,7 +8,8 @@ import type { ColumnIdentity, WizardConfig, WizardNetworkCell, WizardNetworkConf
 import { sweepBands } from "./sweep-bands.ts";
 import type { TraceDomain, DataPoint } from "../types/trace.ts";
 import { baseXUnit, detectXUnit, detectYUnit, findXUnit, findYUnit, storedXUnit, storedYUnit } from "./import-units.ts";
-import { formatAdaptiveXAxisValue, formatScalarWithUnit } from "./format.ts";
+import { formatAdaptiveXAxisValue, formatCount, formatScalarWithUnit } from "./format.ts";
+export { formatCount } from "./format.ts";
 import { columnDecimalLayout, columnHeaders, contentLines, numericColumns, parseTabularNumber, splitCells, splitHeader } from "./parsers/tabular-detect.ts";
 import { normalizeTraceData } from "./parsers/helpers.ts";
 import { decimateMinMax } from "./trace-math.ts";
@@ -137,11 +138,6 @@ export function matchPriorColumns(prior: readonly ColumnIdentity[], yCols: reado
     if (index >= 0) taken.add(index);
     return index;
   });
-}
-
-/** "10 000" with a narrow no-break space between thousands. */
-export function formatCount(value: number): string {
-  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
 
 /** "first 8 of 10 000 rows · rows 1–2 skipped". */

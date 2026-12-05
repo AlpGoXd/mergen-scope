@@ -1,7 +1,7 @@
 import type { Pane } from '../types/pane';
 import type { Trace } from '../types/trace';
 import type { DisplayTrace } from '../types/display';
-import { canRenderInPane, checkPaneAssignment, planEmptyPaneType, traceXGroup } from './pane-placement';
+import { canRenderInPane, checkPaneAssignment, eyeDropReason, planEmptyPaneType, traceXGroup } from './pane-placement';
 import type { PaneMemberships } from './pane-placement';
 import { createPaneTypeRegistry, paneTypeOfMode } from './pane-type-registry';
 
@@ -22,6 +22,10 @@ export function planTraceDrop(
   const index = panes.findIndex(item => item.id === pane.id);
   const trace = traces.find(item => item.name === traceName);
   if (!trace || index < 0) return { kind: 'none' };
+  if (pane.renderMode === 'eye') {
+    const reason = eyeDropReason(index + 1);
+    return { kind: 'refused', text: reason, reason };
+  }
   if (traceAlreadyInPane(memberships, traceName, pane.id)) return { kind: 'already' };
 
   const members = traces.filter(item => memberships[item.name]?.includes(pane.id));
@@ -56,6 +60,7 @@ export function traceAlreadyInPane(memberships: PaneMemberships, traceName: stri
 }
 
 export function refusalGuidance(reason: string, trace: Trace, paneLabel: string, members: readonly Trace[]): string {
+  if (reason.endsWith("Traces can't be dropped on it.")) return reason;
   const other = members.find(member => traceXGroup(member) !== traceXGroup(trace));
   const group = other && traceXGroup(other);
   const targetDomain = group === 's' ? 'time' : group === 'Hz' ? 'frequency' : other?.domain;
@@ -68,6 +73,10 @@ export function dropHint({ drag, pane, panes, traces, memberships, displays }: D
   if (index < 0) return { kind: 'none', text: '' };
   const label = `Pane ${index + 1}`;
   if (drag.kind === 'pane') return drag.paneId === pane.id || !panes.some(item => item.id === drag.paneId) ? { kind: 'none', text: '' } : { kind: 'swap', text: `⇄ Swap with ${label}` };
+  if (drag.kind === 'file' && pane.renderMode === 'eye') {
+    const reason = eyeDropReason(index + 1);
+    return { kind: 'refused', text: reason, reason };
+  }
   if (drag.kind === 'file') return { kind: 'open', text: `Open in ${label}` };
   const plan = planTraceDrop({ pane, panes, traces, memberships, displays }, drag.traceName, undefined, drag.add);
   switch (plan.kind) {

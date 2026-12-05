@@ -12,6 +12,7 @@ import { computeHorizontalIntersections, computeVerticalIntersections } from '..
 import { traceWidth } from '../../domain/trace-palette';
 import { placeMarker } from '../../domain/markers';
 import { isEnvelopeTrace } from '../../domain/trace-model';
+import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { TraceColorAssignment } from '../../domain/trace-palette';
 import type { useTraceSymbols } from '../../hooks/use-trace-symbols';
 import type { Marker } from '../../types/marker';
@@ -26,6 +27,8 @@ import { GhostCrosshair } from './GhostCrosshair';
 import { CrossingsLayer, LinesLayer, LogGrid } from './LinesLayer';
 import type { LinesLayerProps, PlotView } from './LinesLayer';
 import { PaneOverlaysLayer } from './PaneOverlaysLayer';
+import { EYE_BIT_TAG_ROW_HEIGHT, EyeBitLinesLayer } from './EyeBitLinesLayer';
+import type { EyeBitDrag } from '../../domain/analysis/eye/bit-lines';
 import { MeasuredSampleDot, SymbolsLayer } from './SymbolsLayer';
 
 export interface ChartMouseEvent {
@@ -71,6 +74,10 @@ interface ChartPanePlotProps {
   paneMarkers: readonly { marker: Marker; index: number }[];
   selectedMkrIdx: number;
   linesLayer: LinesLayerProps;
+  eyeCards: readonly AnalysisInstance[];
+  eyeBitTraces: readonly Trace[];
+  hideXTicks: boolean;
+  onEyeBitGripDown: (drag: EyeBitDrag) => boolean;
   paneRefLines: readonly RefLine[];
   vDeltaPairs: readonly [RefLine, RefLine][];
   hDeltaPairs: readonly [RefLine, RefLine][];
@@ -96,10 +103,12 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
   paneId, plotData, plotView, lineChartRef, mouseEvents, settings, exportView, axisInfo, xAxis, yAxis,
   paneTraces, activePaneTrace, visibleXSpan, resolveTraceColor, traceSymbol, huePalette, colorAssignments,
   crosshairX, paneXUnit, paneMarkers, selectedMkrIdx, linesLayer, paneRefLines,
+  eyeCards, eyeBitTraces, hideXTicks, onEyeBitGripDown,
   vDeltaPairs, hDeltaPairs, colors, dragStart, dragCurrent, dragBoxY, axisSettings, displayTraces, logRows,
 }: ChartPanePlotProps) {
   const isExport = exportView !== undefined;
   const appearance = exportView?.appearance;
+  const topMargin = eyeCards.length ? 2 + Math.min(2, eyeCards.length) * EYE_BIT_TAG_ROW_HEIGHT : 10;
   const logX = axisSettings.x === 'log', logY = axisSettings.y === 'log';
   const resolveTraceColorForTrace = useCallback((trace: Trace) => resolveTraceColor(trace.name), [resolveTraceColor]);
   // Each crossing scans the whole trace. A hover redraws this chart on every mouse move, so only recompute when the lines or traces change.
@@ -113,7 +122,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
     <LineChart
       ref={lineChartRef}
       data={plotData}
-      margin={{ top: 10, right: 20, left: 0, bottom: 10 }}
+      margin={{ top: topMargin, right: 20, left: 0, bottom: 10 }}
       {...(exportView ? { width: exportView.width, height: exportView.height } : mouseEvents)}
     >
       {settings.gridMajor && (
@@ -340,6 +349,9 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
       {dragStart !== null && dragCurrent !== null && dragBoxY === null && <ReferenceLine x={dragStart} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />}
       {dragStart !== null && dragCurrent !== null && dragBoxY === null && <ReferenceLine x={dragCurrent} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />}
       {!logY && <ReferenceLine y={0} stroke="var(--dim)" strokeWidth={0.5} />}
+      {eyeCards.length > 0 && (
+        <Customized component={<EyeBitLinesLayer cards={eyeCards} sourceTraces={eyeBitTraces} hideXTicks={hideXTicks} onGripDown={onEyeBitGripDown} />} />
+      )}
       {exportView?.print && <Customized component={<ExportFrame />} />}
     </LineChart>
   );

@@ -60,6 +60,17 @@ export function resultsPaneTargetOutcome(input: ResultsTargetPaneInput): Results
     };
   }
 
+  if (pane.renderMode === 'eye') {
+    const reason = 'Eye panes belong to Eye diagram cards.';
+    return {
+      accepted: false,
+      kind: 'incompatible',
+      menuLabel: paneLabel,
+      menuReason: reason,
+      dropReason: reason,
+    };
+  }
+
   const isEmpty = !pane.typed && !hasTraces;
   if (isEmpty) {
     return {

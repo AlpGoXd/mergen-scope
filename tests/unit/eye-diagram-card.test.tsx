@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { AnalysisInstanceCard } from '../../src/components/analysis/AnalysisInstanceCard';
+import { computeEye } from '../../src/domain/analysis/eye';
+import { AggregateWorkspaceProvider, initialWorkspaceState, useAggregateWorkspace, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
+import { eyeSignal } from './eye-signal';
+import { makeTestTrace } from './helpers';
+
+function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
+  const signal = eyeSignal({ symbols, samplesPerUI: 12, wanderUI, wanderPeriodUI: 1024 });
+  const time = signal.time.map(seconds => seconds + 1e-9);
+  const trace = makeTestTrace({
+    id: 'ch1', name: 'CH1', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' },
+    data: Array.from(time, (freq, index) => ({ freq, amp: signal.value[index] ?? NaN })),
+  });
+  let state = workspaceReducer(initialWorkspaceState(), { slice: 'files', action: {
+    type: 'ADD_PARSED_FILE', payload: { id: 'source', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] } },
+  } });
+  if (fullGrid) state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 4, maxGrid: 4 } });
+  state = workspaceReducer(state, { slice: 'analysis', action: {
+    type: 'ADD_ANALYSIS', payload: { toolId: 'eye-diagram', source: { traceId: trace.id } },
+  } });
+  let current: ReturnType<typeof useAggregateWorkspace> | undefined;
+  function Card() {
+    current = useAggregateWorkspace();
+    const instance = current.state.analysis.analyses[0];
+    return instance ? <AnalysisInstanceCard instance={instance} /> : null;
+  }
+  const workspace = () => {
+    if (!current) throw new Error('Missing workspace');
+    return current;
+  };
+  render(<AggregateWorkspaceProvider><Card /></AggregateWorkspaceProvider>);
+  act(() => workspace().historyDispatch({ type: 'change', command: { slice: 'restore', state } }));
+  return { workspace, timing: computeEye({ time, value: signal.value }).timing };
+}
+
+describe('Eye diagram card', () => {
+  it('toggles a select at its control, switches selects and dismisses on Escape or outside press', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    const card = screen.getByRole('article', { name: 'Eye diagram' });
+    const shading = within(card).getByRole('button', { name: 'Shading: Trace hue' });
+    const levels = within(card).getByRole('button', { name: 'Levels', exact: true });
+    const shadingMenu = () => screen.queryByRole('menu', { name: 'Shading' });
+    const levelsMenu = () => screen.queryByRole('menu', { name: 'Levels' });
+
+    await user.click(shading);
+    expect(shadingMenu()).toBeVisible();
+    await user.click(within(shading).getByText('', { selector: '.ramp-swatch > span' }));
+    expect(shadingMenu()).not.toBeInTheDocument();
+    expect(shading).toHaveFocus();
+
+    await user.click(shading);
+    await user.click(levels);
+    expect(shadingMenu()).not.toBeInTheDocument();
+    expect(levelsMenu()).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(levelsMenu()).not.toBeInTheDocument();
+
+    await user.click(levels);
+    expect(levelsMenu()).toBeVisible();
+    await user.click(card);
+    expect(levelsMenu()).not.toBeInTheDocument();
+  });
+
+  it('renames the card in place and restores its default name when cleared', () => {
+    mountEyeCard(256);
+    const rename = (current: string, next: string) => {
+      fireEvent.click(screen.getByRole('button', { name: `${current} actions`, exact: true }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename', exact: true }));
+      const input = screen.getByRole('textbox', { name: 'Eye card name' });
+      fireEvent.change(input, { target: { value: next } });
+      fireEvent.blur(input);
+    };
+    rename('Eye diagram', 'Reference capture');
+    expect(screen.getByRole('article', { name: 'Reference capture' })).toBeVisible();
+    rename('Reference capture', '');
+    expect(screen.getByRole('article', { name: 'Eye diagram' })).toBeVisible();
+  });
+
+  it('prefills the found trace-time timing in one undo step and enables editing in Manual', () => {
+    const { workspace, timing } = mountEyeCard(256);
+    if (!timing) throw new Error('Fixture timing was unavailable');
+    const offset = () => screen.getByRole('textbox', { name: 'Offset', exact: true });
+    const bitLength = () => screen.getByRole('textbox', { name: 'Bit length', exact: true });
+    expect(offset()).toBeDisabled();
+    expect(bitLength()).toBeDisabled();
+    expect(Number((offset() as HTMLInputElement).value)).toBeCloseTo((timing.offsetS - 1e-9) * 1e12);
+    expect(Number((bitLength() as HTMLInputElement).value)).toBeCloseTo(timing.bitLengthS * 1e12);
+    expect(screen.getByText('= 10.000 Gb/s')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manual', exact: true }));
+    expect(offset()).toBeEnabled();
+    expect(bitLength()).toBeEnabled();
+    expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({
+      timing: 'manual', offsetPs: timing.offsetS * 1e12, bitLengthPs: timing.bitLengthS * 1e12,
+    });
+    act(() => workspace().historyDispatch({ type: 'undo' }));
+    expect(offset()).toBeDisabled();
+    expect(bitLength()).toBeDisabled();
+    expect(workspace().state.analysis.analyses[0]?.params['timing']).toBe('auto');
+  });
+
+  it('shows an automatic PLL bandwidth and lets a cleared field restore it', () => {
+    const { workspace } = mountEyeCard(256);
+    const bandwidth = () => screen.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
+    expect(bandwidth()).toHaveValue('');
+    expect(bandwidth()).toHaveAttribute('placeholder', 'auto · 6.0 MHz');
+    fireEvent.change(bandwidth(), { target: { value: '15 MHz' } });
+    fireEvent.blur(bandwidth());
+    expect(workspace().state.analysis.analyses[0]?.params['pllBandwidthMHz']).toBe(15);
+    expect(bandwidth()).toHaveValue('15');
+    fireEvent.change(bandwidth(), { target: { value: '' } });
+    fireEvent.blur(bandwidth());
+    expect(workspace().state.analysis.analyses[0]?.params['pllBandwidthMHz']).toBe(0);
+    expect(bandwidth()).toHaveAttribute('placeholder', 'auto · 6.0 MHz');
+    fireEvent.change(bandwidth(), { target: { value: '0' } });
+    fireEvent.blur(bandwidth());
+    expect(bandwidth()).toHaveValue('');
+  });
+
+  it('shows short-data warnings and pane-limit information without rough statistics', () => {
+    mountEyeCard(80, true);
+    const warning = screen.getByText(/Only \d+ UI in the trace/).closest('[role=status]');
+    expect(warning).toHaveClass('an-msg--warning');
+    const info = screen.getByText('No pane is free.').closest<HTMLElement>('[role=status]');
+    if (!info) throw new Error('Missing pane limit message');
+    expect(info).toHaveClass('an-msg--info');
+    expect(within(info).getByRole('combobox', { name: 'Show eye in a pane' })).toBeVisible();
+    expect(within(info).getByRole('button', { name: 'Show eye', exact: true })).toBeEnabled();
+    expect(screen.queryByText(/rough/)).not.toBeInTheDocument();
+  });
+
+  it('updates displayed jitter when the clock changes on a capture with wander', () => {
+    mountEyeCard(1536, false, 0.12);
+    const jitter = () => screen.getByText('RMS jitter', { exact: true }).nextElementSibling;
+    expect(jitter()).toHaveTextContent('ps');
+    const pll = jitter()?.textContent;
+    fireEvent.click(screen.getByRole('button', { name: 'Constant', exact: true }));
+    expect(jitter()).toHaveTextContent('ps');
+    expect(jitter()?.textContent).not.toBe(pll);
+  });
+});

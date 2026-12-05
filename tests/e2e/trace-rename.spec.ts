@@ -7,13 +7,15 @@ test('trace names edit in place and reset', async ({ page }) => {
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
   const row = page.locator('[data-testid^="trace-row-"]').first();
   const name = row.locator('.lp-name');
-  const original = await name.innerText();
+  const trace = row.locator('.lp-trace');
+  const original = 'cascade_ip3_-12dBm.DAT';
+  await expect(trace).toHaveAttribute('title', original);
   await name.click();
   if (!(await row.getByTestId('trace-name-input').isVisible())) await name.click();
   await expect(row.locator('.lp-name__pencil')).toHaveCount(0);
   await row.getByTestId('trace-name-input').fill('Discard');
   await page.keyboard.press('Escape');
-  await expect(name).toHaveText(original);
+  await expect(trace).toHaveAttribute('title', original);
   await name.dblclick();
   await row.getByTestId('trace-name-input').fill('Custom trace');
   await page.keyboard.press('Enter');
@@ -27,10 +29,10 @@ test('trace names edit in place and reset', async ({ page }) => {
   await expect(row.getByTestId('trace-name-input')).toBeVisible();
   await page.keyboard.press('Escape');
   await name.click(); await row.getByTestId('trace-name-input').fill(''); await page.keyboard.press('Enter');
-  await expect(name).toHaveText(original);
+  await expect(trace).toHaveAttribute('title', original);
   await page.keyboard.press('Control+z'); await expect(name).toHaveText('Custom trace');
   await name.dblclick(); await row.getByTestId('trace-name-input').fill('   '); await page.keyboard.press('Enter');
-  await expect(name).toHaveText(original);
+  await expect(trace).toHaveAttribute('title', original);
 });
 
 test('a math output rename is shared with the trace list', async ({ page }) => {
@@ -41,7 +43,7 @@ test('a math output rename is shared with the trace list', async ({ page }) => {
   await card.locator('.an-output__name').dblclick();
   await card.getByTestId('trace-name-input').fill('Smoothed custom');
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-testid^="trace-row-"]').filter({ hasText: 'Smoothed custom' })).toBeVisible();
+  await expect(page.locator('[data-testid^="trace-row-"] .lp-trace[title="Smoothed custom"]')).toBeVisible();
   await card.getByRole('textbox').first().fill('7');
   await card.getByRole('textbox').first().press('Enter');
   await expect(card.locator('.an-output__name')).toHaveText('Smoothed custom');

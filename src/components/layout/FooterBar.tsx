@@ -95,7 +95,7 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
     ...(linkArmed ? { linkSelection: { count: linkIds.length, unit: linkUnit } } : {}),
   }) : { text: 'No file open', tone: null };
   const mode = targetPane?.renderMode;
-  const paneKind = mode === 'polar' || mode === 'table' || mode === 'results' ? mode : mode === 'smith' || mode === 'smith-inverted' ? 'smith' : 'chart';
+  const paneKind = mode === 'polar' || mode === 'table' || mode === 'eye' || mode === 'results' ? mode : mode === 'smith' || mode === 'smith-inverted' ? 'smith' : 'chart';
   const context: MouseContext = !hasFile ? 'empty' : sentence.tone ? 'armed' : paneKind;
   const hints = footerHints(context);
 

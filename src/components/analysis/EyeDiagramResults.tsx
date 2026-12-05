@@ -1,0 +1,50 @@
+import { CardMsg } from './kit/Analysis';
+import { eyeCardMessage } from '../../domain/analysis/eye/card-view';
+import type { EyeCardGroup } from '../../domain/analysis/eye/card-view';
+import type { EyeResult } from '../../domain/analysis/eye/types';
+import type { AnalysisInstance, EyeResultGroupId } from '../../types/analysis-instance';
+
+export function EyeDiagramResults({ instance, groups, result, sourcePane, reason, onGroups }: {
+  instance: AnalysisInstance;
+  groups: EyeCardGroup[];
+  result: EyeResult | undefined;
+  sourcePane: string | undefined;
+  reason: string | undefined;
+  onGroups: (closed: readonly EyeResultGroupId[]) => void;
+}) {
+  const closed = instance.closedEyeGroups ?? [];
+  return <>
+    {reason && <CardMsg tone="warning" text={reason} />}
+    {result?.messages.map(message => {
+      const display = eyeCardMessage(message, instance.params['range'] === 'visible' ? sourcePane : undefined);
+      return display && <div key={message.code} data-message-code={message.code}><CardMsg {...display} /></div>;
+    })}
+    {groups.map(group => {
+      const open = !closed.includes(group.id);
+      const id = `${instance.id}-eye-${group.id}`;
+      return <div className="an-eye-group" key={group.id}>
+        <button className="an-eye-group__head" type="button" aria-expanded={open} aria-controls={id}
+          onClick={() => onGroups(open ? [...closed, group.id] : closed.filter(item => item !== group.id))}>
+          <span className="an-eye-group__caret" aria-hidden="true">{open ? '▾' : '›'}</span>
+          <span>{group.label}</span>
+          <span className="an-eye-group__summary">{group.summary}</span>
+        </button>
+        <div id={id} hidden={!open}>
+          {open && <dl className="an-kv an-eye-group__values">
+            {group.rows.map(row => {
+              const chip = row.tone ? `an-eye-chip an-eye-chip--${row.tone}` : undefined;
+              return [
+                <dt key={`${row.label}-label`}>{row.label}</dt>,
+                <dd key={`${row.label}-value`}>
+                  <span className={row.badge ? undefined : chip}>{row.value}</span>
+                  {row.detail && <span className="an-eye-group__detail"> · {row.detail}</span>}
+                  {row.badge && <> <span className={chip}>{row.badge}</span></>}
+                </dd>,
+              ];
+            })}
+          </dl>}
+        </div>
+      </div>;
+    })}
+  </>;
+}

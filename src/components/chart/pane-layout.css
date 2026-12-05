@@ -4,6 +4,19 @@
 /* Panes are separated by an 8 px grab area that is invisible at rest; each pane carries its own hairline. */
 .pane-layout-cell { position: relative; display: flex; min-width: 160px; min-height: 120px; overflow: hidden; border: 1px solid var(--border); }
 .pane-layout-cell[hidden] { display: none; }
+.pane-layout-cell.is-pane-highlighted::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  animation: pane-highlight 160ms ease-out;
+}
+@keyframes pane-highlight { from { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .pane-layout-cell.is-pane-highlighted::after { animation: none; }
+}
 /* The pane fills its cell and never grows past it: otherwise a full header (title, chips, Samples, settings) widens the
  * pane, the cell clips its right edge, and the header never steps down to its compact levels. */
 .pane-layout-cell:has(> .pane-layout-content > [data-pane-target]) { border-top: 2px solid var(--accent); }

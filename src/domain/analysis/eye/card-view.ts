@@ -1,0 +1,201 @@
+import { formatCount, formatScalarWithUnit } from '../../format';
+import type { EyeResultGroupId } from '../../../types/analysis-instance';
+import { MIN_EDGES } from './clock';
+import { MAX_EYE_SAMPLES } from './signal';
+import type { EyeMessage, EyeResult, EyeTiming } from './types';
+
+const DASH = '—';
+const PS_PER_SECOND = 1e12;
+
+interface EyeCardRow {
+  label: string;
+  value: string;
+  detail?: string;
+  tone?: 'warning' | 'success' | 'danger';
+  badge?: string;
+}
+
+export interface EyeCardGroup {
+  id: EyeResultGroupId;
+  label: string;
+  summary: string;
+  rows: EyeCardRow[];
+}
+
+function scalar(value: number | null | undefined, unit = '', digits = 2): string {
+  if (value == null || !Number.isFinite(value)) return DASH;
+  const rounded = Number(value.toFixed(digits));
+  return formatScalarWithUnit(rounded, unit, { digits, disableEngineering: true }).replace('-', '−');
+}
+
+function voltageList(values: readonly (number | null)[], unit: string): string {
+  const text = values.map(value => scalar(value, '', 3));
+  return text.every(value => value === DASH) ? DASH : [text.join(' / '), unit].filter(Boolean).join(' ');
+}
+
+function timeRow(label: string, seconds: number | null | undefined, period: number | undefined, ui?: number | null): EyeCardRow {
+  if (seconds == null || !Number.isFinite(seconds)) return { label, value: DASH };
+  const ps = scalar(seconds * PS_PER_SECOND, 'ps');
+  return period ? { label, value: scalar(ui ?? seconds / period, 'UI'), detail: ps } : { label, value: ps };
+}
+
+function compact(...values: (string | false)[]): string {
+  return values.filter(Boolean).join(' · ') || DASH;
+}
+
+export function eyeTimingParams(timing: EyeTiming) {
+  const offsetPs = timing.offsetS * PS_PER_SECOND;
+  const bitLengthPs = timing.bitLengthS * PS_PER_SECOND;
+  return Number.isFinite(offsetPs) && Number.isFinite(bitLengthPs) ? { offsetPs, bitLengthPs } : undefined;
+}
+
+export function eyeOffsetFromStart(offsetPs: number, startS: number): number {
+  return offsetPs - startS * PS_PER_SECOND;
+}
+
+export function eyeOffsetInTrace(offsetPs: number, startS: number): number {
+  return offsetPs + startS * PS_PER_SECOND;
+}
+
+export function eyeTimingInput(value: number | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '';
+  const rounded = Number(formatScalarWithUnit(value, '', { digits: 3 }));
+  return String(rounded === 0 && value !== 0 ? Number(value.toPrecision(4)) : rounded);
+}
+
+export function eyeBitRateText(bitLengthPs: number | undefined): string | undefined {
+  return bitLengthPs && bitLengthPs > 0 ? `= ${scalar(1e3 / bitLengthPs, 'Gb/s', 3)}` : undefined;
+}
+
+export function eyeAutoBandwidthText(timing: EyeTiming | null | undefined): string {
+  return timing ? `auto · ${scalar(timing.bitRate / 1667e6, 'MHz', 1)}` : 'auto';
+}
+
+export function eyeFoundTimingText(timing: EyeTiming, sourcePane?: string): string {
+  const count = `Found from ${formatCount(timing.edgeCount)} ${timing.edgeCount === 1 ? 'edge' : 'edges'}.`;
+  return sourcePane ? `${count} Drag a line in ${sourcePane} to switch to Manual.` : count;
+}
+
+export function eyeFoundLevelsText(levels: EyeResult['levels'] | undefined): string | undefined {
+  return levels?.source === 'auto' ? `Found ${levels.count} levels → ${levels.modulation === 'nrz' ? 'NRZ' : 'PAM4'}` : undefined;
+}
+
+export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showStatistics = false): { tone: 'warning' | 'info'; text: string } | undefined {
+  switch (message.code) {
+    case 'too-little-data':
+      return {
+        tone: 'warning',
+        text: sourcePane
+          ? `Only ${formatCount(message.uiCount)} UI in the ${sourcePane} view. An eye needs at least 100 UI: pick Whole trace or zoom ${sourcePane} out.`
+          : `Only ${formatCount(message.uiCount)} UI in the trace. An eye needs at least 100 UI: open a longer capture.`,
+      };
+    case 'rough-statistics':
+      return showStatistics ? {
+        tone: 'info',
+        text: `From ${formatCount(message.uiCount)} UI and ${formatCount(message.edgeCount)} edges. Below ${formatCount(10_000)} UI these are rough; open a longer capture for firmer numbers.`,
+      } : undefined;
+    case 'no-edges': return { tone: 'warning', text: 'No usable edges were found.' };
+    case 'few-edges': return {
+      tone: 'info',
+      text: `Only ${formatCount(message.edgeCount)} ${message.edgeCount === 1 ? 'edge' : 'edges'} found. Timing results need at least ${MIN_EDGES} edges.`,
+    };
+    case 'too-many-samples': return {
+      tone: 'warning',
+      text: sourcePane
+        ? `The eye diagram can use up to ${formatCount(MAX_EYE_SAMPLES)} samples. Zoom ${sourcePane} in to analyse fewer samples.`
+        : `The trace exceeds the eye diagram limit of ${formatCount(MAX_EYE_SAMPLES)} samples. Zoom in on the source pane and select its view under Range.`,
+    };
+    case 'timing-not-found': return { tone: 'warning', text: 'Bit timing could not be found. Check the timing and clock settings.' };
+    case 'time-not-increasing': return { tone: 'warning', text: 'Sample times must increase.' };
+    case 'closed-eye': return undefined; // Shown inline as Opening.
+  }
+}
+
+export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels?: string): EyeCardGroup[] {
+  const measured = result?.measurements;
+  const amplitude = measured?.amplitude;
+  const timing = measured?.timing;
+  const equalization = measured?.equalization;
+  const period = result?.timing?.bitLengthS;
+  const pam4 = levels === 'pam4' || (levels !== 'nrz' && result?.levels?.modulation === 'pam4');
+  const closed = result?.messages.some(message => message.code === 'closed-eye');
+  const height = closed ? DASH : scalar(amplitude?.eyeHeightV, unit);
+  const width = timeRow('Eye width', closed ? null : timing?.eyeWidthS, period, timing?.eyeWidthUI);
+  const q = scalar(amplitude?.qFactor, '', 1);
+  const verdict = equalization?.verdict;
+  const verdictText = verdict === 'under' ? 'Under' : verdict === 'over' ? 'Over' : verdict === 'balanced' ? 'Balanced' : DASH;
+  const ratio = scalar(equalization?.ratioDb, 'dB', 1);
+  const opening: EyeCardRow[] = closed ? [{ label: 'Opening', value: 'none found', tone: 'danger' }] : [];
+  const groups: EyeCardGroup[] = [
+    {
+      id: 'amplitude', label: 'Amplitude',
+      summary: compact(!pam4 && height !== DASH && `H ${height}`, !pam4 && q !== DASH && `Q ${q}`),
+      rows: [
+        ...(!pam4 ? [...opening, { label: 'Eye height', value: height }] : []),
+        { label: 'Eye amplitude', value: scalar(amplitude?.eyeAmplitudeV, unit) },
+        ...(!pam4 ? [
+          { label: 'One / zero levels', value: voltageList([amplitude?.oneLevelV ?? null, amplitude?.zeroLevelV ?? null], unit) },
+          { label: 'Q factor', value: q },
+          { label: 'SNR', value: scalar(amplitude?.snrDb, 'dB', 1) },
+          { label: 'Crossing', value: scalar(amplitude?.crossingPercent, '%', 1) },
+        ] : []),
+        { label: 'Rail noise (RMS)', value: voltageList(pam4 ? amplitude?.railNoiseRmsV ?? [] : [...(amplitude?.railNoiseRmsV ?? [])].reverse(), unit) },
+        { label: 'Overshoot', value: scalar(amplitude?.overshootPercent, '%', 1) },
+        { label: 'Undershoot', value: scalar(amplitude?.undershootPercent, '%', 1) },
+        timeRow('Settling time', amplitude?.settlingTimeS, period),
+      ],
+    },
+    {
+      id: 'timing', label: 'Timing', summary: compact(!pam4 && width.value !== DASH && `W ${width.value}`),
+      rows: [
+        ...(!pam4 ? [width] : []),
+        timeRow('RMS jitter', timing?.jitterRmsS, period),
+        timeRow('Peak-to-peak jitter', timing?.jitterPeakToPeakS, period),
+        timeRow('Duty-cycle distortion', timing?.dcdS, period),
+        timeRow('Rise time', timing?.riseTimeS, period),
+        timeRow('Fall time', timing?.fallTimeS, period),
+        { label: 'Slew rate', value: scalar(timing?.slewRateVPerS == null ? null : timing.slewRateVPerS / 1e9, unit ? `${unit}/ns` : '/ns') },
+      ],
+    },
+    {
+      id: 'equalization', label: 'ISI and equalization', summary: compact(verdictText !== DASH && verdictText, ratio !== DASH && ratio),
+      rows: [
+        { label: 'Equalization check', value: verdictText, ...(verdict ? { tone: verdict === 'balanced' ? 'success' : 'warning', detail: ratio } : {}) },
+        { label: 'Transition / run', value: voltageList([equalization?.transitionMeanV ?? null, equalization?.runMeanV ?? null], unit) },
+        timeRow('ISI jitter (DDJ)', equalization?.ddjS, period),
+      ],
+    },
+  ];
+  if (pam4) {
+    const eyes = Array.from({ length: 3 }, (_, index): EyeCardRow => {
+      const eye = measured?.eyes[index];
+      const eyeWidth = timeRow('', eye?.widthS, period, eye?.widthUI);
+      const isClosed = closed && eye && eye.heightV === null && eye.widthUI === null;
+      return {
+        label: `Eye ${index + 1}`,
+        value: `H ${scalar(eye?.heightV, unit)} · W ${eyeWidth.value} · Q ${scalar(eye?.qFactor, '', 1)}`,
+        detail: eyeWidth.detail,
+        ...(isClosed ? { badge: 'Opening · none found', tone: 'danger' } : {}),
+      };
+    });
+    groups.push(
+      { id: 'eyes', label: 'Eyes', summary: measured ? '3 eyes' : DASH, rows: eyes },
+      { id: 'pam4', label: 'PAM4', summary: compact(measured?.rlm != null && `RLM ${scalar(measured.rlm, '', 3)}`),
+        rows: [
+          { label: 'Levels', value: voltageList(result?.levels?.voltages ?? [], unit) },
+          { label: 'RLM', value: scalar(measured?.rlm, '', 3) },
+        ] },
+    );
+  }
+  return groups;
+}
+
+export function eyeResultsText(groups: readonly EyeCardGroup[]): string {
+  return [
+    'Eye diagram',
+    'Group\tMeasurement\tValue\tDetail',
+    ...groups.flatMap(group => group.rows.map(row => [
+      group.label, row.label, row.value, [row.detail, row.badge].filter(Boolean).join(' · '),
+    ].join('\t'))),
+  ].join('\n');
+}

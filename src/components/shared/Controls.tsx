@@ -84,6 +84,17 @@ export function Select(props: React.ComponentPropsWithoutRef<'select'> & { reaso
   return disabled && reason ? <Tooltip text={reason}>{select}</Tooltip> : select;
 }
 
+export interface RampSwatchStyle {
+  gradient: string;
+  darkPlot: boolean;
+}
+
+export function RampSwatch({ gradient, darkPlot }: RampSwatchStyle) {
+  return <span className={`ramp-swatch${darkPlot ? ' eye-dark-plot' : ''}`} aria-hidden="true">
+    <span style={{ backgroundImage: gradient }} />
+  </span>;
+}
+
 export function Segmented<T extends string>({ label, options, value, onChange }: {
   label: string;
   options: readonly { value: T; label: string; ariaLabel?: string; title?: string; disabled?: boolean; reason?: string }[];
@@ -267,7 +278,7 @@ export function SplitButton({ label, onClick, items }: { label: string; onClick:
     <Menu label={`More ${label} options`} items={items} iconOnly />
   </div>;
 }
-export function Popover({ label, children }: { label: string; children: React.ReactNode }) {
+export function Popover({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false); const ref = useRef<HTMLButtonElement>(null); const root = useRef<HTMLDivElement>(null); const popup = useRef<HTMLDivElement>(null);
   useEffect(
     () => {
@@ -306,6 +317,7 @@ export function Popover({ label, children }: { label: string; children: React.Re
       type="button"
       ref={ref}
       className="ui-btn ui-btn--neutral"
+      title={title}
       aria-expanded={open}
       onClick={() => setOpen(!open)}
     >

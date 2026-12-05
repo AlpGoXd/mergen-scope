@@ -7,7 +7,7 @@ import type { RippleResult } from '../domain/analysis/ripple';
 import type { AnalysisOpenState } from '../types/analysis';
 import { setAnalysisOpenState, clearAllAnalysisOpenState, getDefaultAnalysisOpenState } from '../domain/analysis/registry';
 import { createInstance, moveInstance, setCollapsed, updateParams } from '../domain/analysis/instances';
-import type { AnalysisInstance } from '../types/analysis-instance';
+import type { AnalysisInstance, EyeResultGroupId } from '../types/analysis-instance';
 import type { ParameterValue } from '../types/registry-contract';
 
 export interface AnalysisState {
@@ -27,9 +27,12 @@ export type AnalysisAction =
   | { type: 'SET_HIGHLIGHTED_PEAK'; payload: AnalysisState['highlightedPeak'] }
   | { type: 'ADD_ANALYSIS'; payload: { toolId: string; source: AnalysisInstance['source']; params?: Record<string, ParameterValue> } }
   | { type: 'REMOVE_ANALYSIS'; payload: { id: string } }
+  | { type: 'SHOW_EYE_PANE'; payload: { id: string; paneId?: string } }
   | { type: 'SET_ANALYSIS_PARAMS'; payload: { id: string; params: Record<string, ParameterValue> } }
   | { type: 'SET_ANALYSIS_SOURCE'; payload: { id: string; source: AnalysisInstance['source'] } }
   | { type: 'SET_ANALYSIS_COLLAPSED'; payload: { id: string; collapsed: boolean } }
+  | { type: 'SET_EYE_CARD_NAME'; payload: { id: string; name: string } }
+  | { type: 'SET_CLOSED_EYE_GROUPS'; payload: { id: string; groups: readonly EyeResultGroupId[] } }
   | { type: 'SET_ANALYSIS_OVERLAY'; payload: { id: string; overlay: boolean } }
   | { type: 'MOVE_ANALYSIS'; payload: { id: string; index: number } }
   | { type: 'CREATE_ANALYSIS_OUTPUT'; payload: { id: string } }
@@ -98,6 +101,25 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       const analyses = state.analyses.map(instance => instance.id === action.payload.id ? setCollapsed(instance, action.payload.collapsed) : instance);
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
+    case 'SET_CLOSED_EYE_GROUPS': {
+      const { id, groups } = action.payload;
+      const analyses = state.analyses.map(instance => {
+        if (instance.id !== id || instance.toolId !== 'eye-diagram') return instance;
+        const current = instance.closedEyeGroups ?? [];
+        return current.length === groups.length && groups.every(group => current.includes(group))
+          ? instance : { ...instance, closedEyeGroups: [...groups] };
+      });
+      return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
+    }
+    case 'SET_EYE_CARD_NAME': {
+      const name = action.payload.name.trim() || undefined;
+      const index = state.analyses.findIndex(item => item.id === action.payload.id && item.toolId === 'eye-diagram');
+      const instance = state.analyses[index];
+      if (!instance || instance.name === name) return state;
+      const analyses = [...state.analyses];
+      analyses[index] = { ...instance, name };
+      return { ...state, analyses };
+    }
     case 'SET_ANALYSIS_OVERLAY': {
       const analyses = state.analyses.map(instance => instance.id === action.payload.id && (instance.overlay !== false) !== action.payload.overlay ? { ...instance, overlay: action.payload.overlay } : instance);
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
@@ -106,6 +128,7 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       const analyses = moveInstance(state.analyses, action.payload.id, action.payload.index);
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
+    case 'SHOW_EYE_PANE':
     case 'CREATE_ANALYSIS_OUTPUT':
     case 'FREEZE_ANALYSIS_COPY': return state; // Aggregate workspace owns trace and pane changes.
     case 'TOGGLE_PANEL': {

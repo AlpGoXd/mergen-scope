@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { appNeutralLabels, appNeutrals } from '../../src/components/settings/app-preferences';
+import type { AppPreferences } from '../../src/components/settings/app-preferences';
 import { displayTraceColor } from '../../src/domain/trace-colors';
 import { CREATED_HUES, oklchToLinearSrgb, SOURCE_HUES } from '../../src/domain/trace-palette';
 import { xLinkGroupColours } from '../../src/domain/x-link-colours';
@@ -22,6 +23,21 @@ function computedToken(name: string, palette: Record<string, string>): string {
   return value
     .replace(/var\((--[\w-]+)\)/g, (_, token: string) => computedToken(token, palette))
     .replace(/calc\(([\d.]+)\s*\*\s*([\d.]+)\)/g, (_, chroma: string, scale: string) => String(Number((Number(chroma) * Number(scale)).toFixed(6))));
+}
+
+function appPalette(theme: 'light' | 'dark', tint: AppPreferences['neutral'], contrast: AppPreferences['contrast']) {
+  const themeSelector = theme === 'dark' ? '.theme-dark' : ':not(.theme-dark)';
+  const variant = tint === 'slate' ? '' : `[data-neutral="${tint}"]`;
+  return {
+    ...tokens(':root'),
+    ...(theme === 'dark' ? tokens(':root.theme-dark') : {}),
+    ...(variant ? tokens(`:root${variant}`) : {}),
+    ...(contrast === 'high' ? {
+      ...tokens(':root[data-contrast="high"]'),
+      ...tokens(`:root${themeSelector}[data-contrast="high"]`),
+      ...(variant ? tokens(`:root${themeSelector}${variant}[data-contrast="high"]`) : {}),
+    } : {}),
+  };
 }
 
 function tuple(colour: string): [number, number, number] {
@@ -51,14 +67,7 @@ it('includes Ember as the eighth tint', () => {
 describe.each(['light', 'dark'] as const)('%s appearance', theme => {
   describe.each(['normal', 'high'] as const)('%s contrast', contrast => {
     it.each(appNeutrals)('%s defines each exact colour and meets the contrast thresholds', tint => {
-      const dark = theme === 'dark' ? '.theme-dark' : '';
-      const base = { ...tokens(':root'), ...(dark ? tokens(':root.theme-dark') : {}) };
-      const variant = tint === 'slate' ? {} : tokens(`:root[data-neutral="${tint}"]`);
-      const high = contrast === 'high' ? {
-        ...tokens(':root[data-contrast="high"]'),
-        ...tokens(`:root${dark}${tint === 'slate' ? '' : `[data-neutral="${tint}"]`}[data-contrast="high"]`),
-      } : {};
-      const palette = { ...base, ...variant, ...high };
+      const palette = appPalette(theme, tint, contrast);
       const title = appNeutralLabels[tint];
       const heading = contrast === 'high' ? 'High' : 'Normal';
       const section = spec.split(`## ${heading} contrast\n`)[1]?.split('\n## ')[0] ?? '';
@@ -85,6 +94,17 @@ describe.each(['light', 'dark'] as const)('%s appearance', theme => {
   });
 });
 
+it.each(['normal', 'high'] as const)('matches the dark theme for every light-theme dark Eye plot in %s contrast', contrast => {
+  const eyeOverrides = tokens(':root:not(.theme-dark) .eye-dark-plot:not(.export-tokens *)');
+  for (const tint of appNeutrals) {
+    const eye = { ...appPalette('light', tint, contrast), ...eyeOverrides };
+    const dark = appPalette('dark', tint, contrast);
+    for (const name of ['--plot', '--grid', '--text', '--text-muted']) {
+      expect(computedToken(name, eye), `${tint} ${name}`).toBe(computedToken(name, dark));
+    }
+  }
+});
+
 describe.each(['light', 'dark'] as const)('%s Edit layout hints', theme => {
   it.each(['normal', 'high'] as const)('keep at least 4.5:1 contrast on the pane strip in %s contrast', contrast => {
     const themeClass = theme === 'dark' ? '.theme-dark' : '';
@@ -100,11 +120,8 @@ describe.each(['light', 'dark'] as const)('%s Edit layout hints', theme => {
 });
 
 it.each(['light', 'dark'] as const)('every sharpened trace has at least 4.5:1 contrast on every %s plot', theme => {
-  const dark = theme === 'dark' ? '.theme-dark' : '';
   for (const tint of appNeutrals) {
-    const variant = tint === 'slate' ? '' : `[data-neutral="${tint}"]`;
-    const plot = tokens(`:root${dark}${variant}[data-contrast="high"]`)['--bg'];
-    if (!plot) throw new Error(`Missing plot for ${tint}`);
+    const plot = computedToken('--plot', appPalette(theme, tint, 'high'));
     const background = luminance(tuple(plot));
     for (const [index, hue] of SOURCE_HUES.entries()) {
       for (const palette of ['standard', 'colour-blind'] as const) {
@@ -131,11 +148,9 @@ function mixOklch(
 
 describe.each(['light', 'dark'] as const)('%s X-link chips', theme => {
   it.each(['standard', 'colour-blind'] as const)('keep at least 4.5:1 ink contrast with the %s palette', palette => {
-    const dark = theme === 'dark' ? '.theme-dark' : '';
     for (const tint of appNeutrals) {
-      const variant = tint === 'slate' ? '' : `[data-neutral="${tint}"]`;
-      const normal = { ...tokens(':root'), ...(dark ? tokens(':root.theme-dark') : {}), ...(variant ? tokens(`:root${variant}`) : {}) };
-      const high = tokens(`:root${dark}${variant}[data-contrast="high"]`);
+      const normal = appPalette(theme, tint, 'normal');
+      const high = appPalette(theme, tint, 'high');
       const raised = tuple(computedToken('--raised', normal));
       const text = tuple(computedToken('--text', normal));
       const highRaised = tuple(computedToken('--raised', high));

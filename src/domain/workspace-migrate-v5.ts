@@ -6,15 +6,18 @@ import { fromLegacyPreset } from './pane-grid-legacy';
 import type { PaneGrid } from '../types/pane-grid';
 import type { RawFileRecord } from '../types/file';
 import { migrateWorkspaceSnapshot } from './workspace-migrate-v4';
-import { DEFAULT_CHART_AXES, DEFAULT_POLAR_SETTINGS, defaultPaneSettings } from '../types/pane';
-import type { PolarSettings } from '../types/pane';
+import { DEFAULT_CHART_AXES, DEFAULT_EYE_SETTINGS, DEFAULT_POLAR_SETTINGS, defaultPaneSettings } from '../types/pane';
+import type { EyePaneSettings, PolarSettings } from '../types/pane';
 import type { WorkspacePaneV5, WorkspaceSnapshotV5 } from '../types/workspace-v5';
 import type { RefLine } from '../types/ref-line';
 import type { AnalysisInstance } from '../types/analysis-instance';
+import { EYE_RESULT_GROUPS } from '../types/analysis-instance';
 import type { ParameterSchema } from '../types/registry-contract';
 import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
+import { eyeFoldWindow } from './analysis/eye/signal';
+import { panXDomain } from './chart/plot-coords';
 import { SOURCE_HUES, CREATED_HUES } from './trace-palette';
 import type { TraceColorAssignment } from './trace-palette';
 
@@ -83,6 +86,14 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
     ) return false;
     if (
       (item.overlay !== undefined && typeof item.overlay !== 'boolean')
+        || (item.ownedPaneId !== undefined && item.ownedPaneId !== null && typeof item.ownedPaneId !== 'string')
+        || (item.name !== undefined && (typeof item.name !== 'string' || !item.name.trim()))
+        || (item.closedEyeGroups !== undefined && (
+          item.toolId !== 'eye-diagram' || !Array.isArray(item.closedEyeGroups)
+          || item.closedEyeGroups.length > EYE_RESULT_GROUPS.length
+          || item.closedEyeGroups.some(group => !EYE_RESULT_GROUPS.some(id => id === group))
+          || new Set(item.closedEyeGroups).size !== item.closedEyeGroups.length
+        ))
         || !(item.source.traceId === null || typeof item.source.traceId === 'string')
         || !(item.source.secondTraceId === undefined
           || item.source.secondTraceId === null
@@ -134,6 +145,15 @@ function validPolar(value: unknown): value is PolarSettings {
     || !finite(manual.dbTop) || !finite(manual.dbRange) || manual.dbRange <= 0 || !Number.isFinite(manual.dbTop - manual.dbRange))) return false;
   const range = value.range;
   return range === null || (object(range) && finite(range.startHz) && finite(range.stopHz) && range.startHz <= range.stopHz);
+}
+
+function validEye(value: unknown): value is EyePaneSettings {
+  if (!object(value) || (value.density !== 'log' && value.density !== 'linear')
+    || (value.xAxis !== 'ui' && value.xAxis !== 'time')) return false;
+  const { overlays, yRange } = value;
+  return object(overlays) && typeof overlays.opening === 'boolean' && typeof overlays.crossings === 'boolean'
+    && typeof overlays.legend === 'boolean' && (yRange === null
+      || (object(yRange) && finite(yRange.min) && finite(yRange.max) && yRange.min < yRange.max));
 }
 
 function legacyAnalyses(snapshot: WorkspaceSnapshotV5): { analyses: AnalysisInstance[]; droppedViews: number } {
@@ -629,7 +649,7 @@ function validCurrent(body: Record<string, unknown>): boolean {
         || paneIds.has(pane.id)
         || typeof pane.title !== 'string'
         || (pane.customTitle !== undefined && typeof pane.customTitle !== 'boolean')
-        || !['cartesian','smith','smith-inverted','table','polar','results'].includes(String(pane.renderMode))
+        || !['cartesian','smith','smith-inverted','table','polar','eye','results'].includes(String(pane.renderMode))
         || !(pane.xLinkGroup === null || typeof pane.xLinkGroup === 'string')
         || (pane.resultsSource !== undefined && typeof pane.resultsSource !== 'string')
         || !object(pane.settings)
@@ -657,6 +677,7 @@ function validCurrent(body: Record<string, unknown>): boolean {
       || (axes.phase !== 'wrapped' && axes.phase !== 'unwrapped')
       || (axes.gain !== undefined && axes.gain !== 'db' && axes.gain !== 'linear')) return false;
     if (!validPolar(settings.polar)) return false;
+    if (settings.eye !== undefined && !validEye(settings.eye)) return false;
     const smith = settings.smith;
     if (smith.outside !== undefined && smith.outside !== 'hidden' && smith.outside !== 'faint') return false;
     if (
@@ -905,10 +926,45 @@ export function workspaceLayoutGrid(layout: WorkspaceSnapshotV5['layout'], count
     : fallback;
 }
 
+function repairEyePanes(snapshot: WorkspaceSnapshotV5): WorkspaceSnapshotV5 {
+  const eyeIds = new Set(snapshot.panes.filter(pane => pane.renderMode === 'eye').map(pane => pane.id));
+  if (!eyeIds.size && !snapshot.analyses?.some(item => item.toolId === 'eye-diagram' || item.ownedPaneId)) return snapshot;
+  const owned = new Set<string>();
+  const paneXZooms = { ...snapshot.xZoomState.paneXZooms };
+  const analyses = snapshot.analyses?.map(item => {
+    if (item.toolId !== 'eye-diagram') {
+      const { ownedPaneId: _ownedPaneId, ...instance } = item;
+      return instance;
+    }
+    const id = item.ownedPaneId;
+    const closedEyeGroups = item.closedEyeGroups ?? [];
+    if (!id || !eyeIds.has(id) || owned.has(id)) return { ...item, ownedPaneId: null, closedEyeGroups };
+    owned.add(id);
+    const zoom = paneXZooms[id];
+    const [min, max] = eyeFoldWindow(item.params['uiShown']);
+    if (zoom && (zoom.left < min || zoom.right > max)) {
+      paneXZooms[id] = zoom.right - zoom.left < max - min ? panXDomain(zoom, 0, 0, { min, max }) : { left: min, right: max };
+    }
+    return { ...item, closedEyeGroups };
+  });
+  const panes = snapshot.panes.map(pane => {
+    if (!eyeIds.has(pane.id)) return pane;
+    if (owned.has(pane.id)) return { ...pane, xLinkGroup: null, settings: { ...pane.settings, eye: pane.settings.eye ?? DEFAULT_EYE_SETTINGS } };
+    // Keep the layout slot when an old or edited file has lost the owning card.
+    const { eye: _eye, ...settings } = pane.settings;
+    return { ...pane, renderMode: 'cartesian' as const, typed: false, xLinkGroup: null, settings };
+  });
+  const traceAssignments = Object.fromEntries(Object.entries(snapshot.traceAssignments)
+    .map(([name, ids]) => [name, ids.filter(id => !eyeIds.has(id))]));
+  const refLines = snapshot.refLines.map(line => ({ ...line, paneIds: line.paneIds.filter(id => !eyeIds.has(id)) }));
+  return { ...snapshot, panes, analyses, traceAssignments, refLines, xZoomState: { ...snapshot.xZoomState, paneXZooms } };
+}
+
 /** Validate the package before using the permissive legacy normalizer. */
 export function migrateWorkspaceV5(raw: unknown): WorkspaceSnapshotV5 | null {
-  const snapshot = migrateWorkspaceV5Body(raw);
-  if (!snapshot) return null;
+  const body = migrateWorkspaceV5Body(raw);
+  if (!body) return null;
+  const snapshot = repairEyePanes(body);
   const files = snapshot.files.map(file => file.wizardConfig?.delimiter === 'tinySA'
     ? { ...file, wizardConfig: { ...file.wizardConfig, delimiter: ',', valueDelimiter: ' ' as const, breakSweepGaps: file.wizardConfig.xCol === 0 } }
     : file);
@@ -936,6 +992,8 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
   if (body.traceAssignments !== undefined && !object(body.traceAssignments)) return null;
   const traceListOrder = body.traceListOrder;
   if (traceListOrder !== undefined && (!strings(traceListOrder) || new Set(traceListOrder).size !== traceListOrder.length)) return null;
+  const foldedTraceIds = body.foldedTraceIds;
+  if (foldedTraceIds !== undefined && (!strings(foldedTraceIds) || new Set(foldedTraceIds).size !== foldedTraceIds.length)) return null;
   if (object(body.ui) && hueSlots(body.ui.traceHueSlots) === null) return null;
   if (body.version === 5) {
     const rawLayout = object(body.layout) ? body.layout : {};
@@ -1108,8 +1166,8 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       return {
         id: String(p.id), title: typeof p.title === 'string' ? p.title : '',
         ...(p.customTitle === true ? { customTitle: true } : {}),
-        renderMode: p.renderMode === 'smith-inverted' ? 'smith' : p.renderMode === 'smith' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'results' ? p.renderMode : 'cartesian',
-        typed: typeof p.typed === 'boolean' ? p.typed : p.renderMode === 'smith' || p.renderMode === 'smith-inverted' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'results',
+        renderMode: p.renderMode === 'smith-inverted' ? 'smith' : p.renderMode === 'smith' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'eye' || p.renderMode === 'results' ? p.renderMode : 'cartesian',
+        typed: typeof p.typed === 'boolean' ? p.typed : p.renderMode === 'smith' || p.renderMode === 'smith-inverted' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'eye' || p.renderMode === 'results',
         xLinkGroup: typeof p.xLinkGroup === 'string' ? p.xLinkGroup : null,
         ...(typeof p.resultsSource === 'string' ? { resultsSource: p.resultsSource } : {}),
         settings: {
@@ -1120,6 +1178,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
             ...(s.axes.gain === 'db' || s.axes.gain === 'linear' ? { gain: s.axes.gain } : {}),
           } : DEFAULT_CHART_AXES,
           polar: validPolar(s.polar) ? s.polar : DEFAULT_POLAR_SETTINGS,
+          ...(p.renderMode === 'eye' ? { eye: validEye(s.eye) ? s.eye : DEFAULT_EYE_SETTINGS } : {}),
           gridMajor: s.gridMajor === undefined ? p.showGrid !== false : bool('gridMajor'), gridMinor: bool('gridMinor'),
           gridMajorThickness: bounded('gridMajorThickness', 0.5, 5), gridMinorThickness: bounded('gridMinorThickness', 0.5, 5),
           gridMajorOpacity: bounded('gridMajorOpacity', 0, 1), gridMinorOpacity: bounded('gridMinorOpacity', 0, 1),
@@ -1197,6 +1256,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       })),
       traceAssignments,
       ...(traceListOrder === undefined ? {} : { traceListOrder }),
+      ...(foldedTraceIds === undefined ? {} : { foldedTraceIds }),
       paneActiveTraceMap,
       refLines,
       analysisResults: {

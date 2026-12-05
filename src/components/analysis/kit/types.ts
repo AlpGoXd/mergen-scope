@@ -3,6 +3,7 @@
 // popover needs an anchor element.
 import type { ReactNode } from 'react';
 import type { ListDropTarget } from '../../../hooks/use-list-reorder';
+import type { RampSwatchStyle } from '../../shared/Controls';
 
 /** Math makes a trace (ƒ); Measure reads numbers off a trace (ruler). */
 export type AnalysisKind = 'math' | 'measure';
@@ -16,7 +17,7 @@ export interface ResultValue {
 }
 
 export type CardMessageTone = 'warning' | 'danger' | 'info';
-export interface CardMessage { tone: CardMessageTone; text: string; action?: { label: string; onClick: () => void } }
+export interface CardMessage { tone: CardMessageTone; text: string; action?: { label: string; onClick: () => void }; children?: ReactNode }
 
 /** A Math tool's created trace. It always follows its inputs and settings (no Live/Freeze toggle);
  *  "Freeze as a copy" lives in the card's ⋯ menu and makes an ordinary, independent trace. */
@@ -42,6 +43,7 @@ export interface AnalysisCardProps {
   dragHandle?: ReactNode;
   kind: AnalysisKind;
   title: string;                 // "Bandwidth"
+  titleControl?: ReactNode;
   source?: string;               // "S21 · lna_board_rev3.s2p · Pane 1"
   /** Colour of the target trace: a swatch before the source text (R1). */
   sourceHue?: number;
@@ -62,11 +64,11 @@ export interface AnalysisCardProps {
 }
 
 export type ParamControl =
-  | { type: 'number'; value: string; unit?: string; invalid?: boolean; placeholder?: string; onCommit: (text: string) => void }
-  | { type: 'select'; value: string; title?: string; /** trace pickers: the trace colour */ hue?: number; onOpen: (anchor: HTMLElement) => void }
+  | { type: 'number'; value: string; unit?: string; invalid?: boolean; placeholder?: string; disabled?: boolean; syncValue?: boolean; suffix?: string; onCommit: (text: string) => string | void }
+  | { type: 'select'; value: string; title?: string; /** trace pickers: the trace colour */ hue?: number; swatch?: RampSwatchStyle; onOpen: (anchor: HTMLElement) => void }
   | { type: 'segmented'; options: { value: string; label: string; disabledReason?: string }[]; value: string; onChange: (value: string) => void };
 
-export interface ParamField { id: string; label: string; control: ParamControl }
+export interface ParamField { id: string; label: string; control: ParamControl; note?: string }
 
 /** One crossing. Only the value that changes is shown: for a V line every crossing has the line's x,
  *  so `value` is y ("−9.20 dB"); for an H line or a threshold level it is x ("2.398 12 GHz").
@@ -96,6 +98,7 @@ export interface AddMenuItem {
   kind: AnalysisKind;
   title: string;
   note: string;             // one-line description
+  aliases?: readonly string[];
   disabledReason?: string;  // replaces the note and greys the item, e.g. "needs a dBm/Hz trace"
   added?: boolean;          // already in the panel (✓)
 }

@@ -7,10 +7,10 @@ import { useUiDispatch } from '../../stores/ui-store';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useToast } from '../../stores/toast-store';
 import { IconRuler } from '../analysis/kit/icons';
-import { getAnalysisTool } from '../../domain/analysis/tool-registry';
 import {
   analysisCardSourceText,
   analysisCardTitle,
+  canShowInResultsPane,
   buildResultsPaneView,
   formatResultsTsv,
 } from '../../domain/analysis/results-pane-view';
@@ -157,7 +157,7 @@ export function ResultsPaneContainer({ paneId }: { paneId: string; fitRequest?: 
 
   const otherCards = useMemo<MeasureCardChoice[]>(() => {
     return analyses
-      .filter(item => getAnalysisTool(item.toolId)?.kind === 'measure')
+      .filter(item => canShowInResultsPane(item.toolId))
       .map(item => {
         const itemLine = item.source.lineId != null
           ? ctx.refLines.find(ref => ref.id === item.source.lineId)

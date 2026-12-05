@@ -55,7 +55,7 @@ interface PreviewState { key: string; result?: ExportPreview; error?: string }
 export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', close, renderPane }: {
   paneId?: string; format?: ExportFormat; close: () => void; renderPane: RenderExportPane;
 }) {
-  const { panes, activePaneId, allTraces, tracePaneMap, vis, render } = useDocumentExport(renderPane);
+  const { panes, activePaneId, allTraces, eyeSources, tracePaneMap, vis, render } = useDocumentExport(renderPane);
   const [scopeChoice, setScope] = useState<ExportScope | null>(null);
   const [picked, setPicked] = useState<string[]>(paneId ? [paneId] : panes.map(pane => pane.id));
   const [format, setFormat] = useState<ExportFormat>(requestedFormat);
@@ -74,7 +74,8 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
   const currentPane = paneId ?? activePaneId ?? panes[0]?.id;
   const ids = scope === 'all' ? panes.map(pane => pane.id) : scope === 'pane' ? (currentPane ? [currentPane] : []) : picked;
   const named = ids.length === 1 ? paneName(panes, ids[0]!) : scope === 'pick' ? 'Selected panes' : 'All panes';
-  const firstTrace = allTraces.find(trace => ids.some(id => tracePaneMap[trace.name]?.includes(id)) && (vis[trace.name] !== false || options.csvTraces === 'all'));
+  const firstTrace = allTraces.find(trace => ids.some(id => tracePaneMap[trace.name]?.includes(id)) && (vis[trace.name] !== false || options.csvTraces === 'all'))
+    ?? ids.map(id => eyeSources.get(id)).find(trace => trace !== undefined);
   const ext = format === 'latex' ? options.latex.data === 'zip' ? 'zip' : 'tex' : format;
   const filename = documentFileName(options.filename, firstTrace?.file, named, now, ext);
   const paperPreset = isPaper(options.preset) ? options.preset as keyof typeof PAPER_HEIGHT_MM : null;
@@ -88,8 +89,10 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
   const dimensionsValid = options.preset !== 'custom' || (options.width >= 160 && options.width <= 4096 && options.height >= 160 && options.height <= 4096);
   const pdfReason = !PDF_AVAILABLE() ? 'Open the app through a local or hosted web server to use PDF' : undefined;
   const smithNote = "Smith panes aren't in TikZ yet";
-  const latexReason = polarSelected ? 'Not available for Polar panes yet' : titlePanes.length ? undefined : smithSelected ? smithNote : 'Select a Chart pane';
-  const blocked = format === 'pdf' && pdfReason || format === 'latex' && latexReason ||
+  const eyeOnly = ids.length > 0 && ids.every(id => panes.some(pane => pane.id === id && pane.renderMode === 'eye'));
+  const eyeReason = eyeOnly ? 'Choose an image format for an Eye pane' : undefined;
+  const latexReason = eyeReason ?? (polarSelected ? 'Not available for Polar panes yet' : titlePanes.length ? undefined : smithSelected ? smithNote : 'Select a Chart pane');
+  const blocked = format === 'pdf' && pdfReason || format === 'latex' && latexReason || format === 'csv' && eyeReason ||
     format !== 'csv' && paper && !(paperHeight >= 30 && paperHeight <= 500) && 'Enter a paper height from 30 to 500 mm.' ||
     image && !dimensionsValid && 'Enter dimensions from 160 to 4096 px.' || undefined;
   const key = JSON.stringify({ ids, format, options });
@@ -212,7 +215,7 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
                 onChange={event => setPicked(previous => event.target.checked ? [...previous, pane.id] : previous.filter(id => id !== pane.id))} />{paneName(panes, pane.id)}</label>)}
             </div>}
             <Row label="Format"><Choice value={format} onChange={value => { setFormat(value); setTab('preview'); setActionError(''); }}
-              choices={[['png', 'PNG'], ['svg', 'SVG'], ['pdf', 'PDF', pdfReason], ['latex', 'TikZ', latexReason], ['csv', 'CSV']]} /></Row>
+              choices={[['png', 'PNG'], ['svg', 'SVG'], ['pdf', 'PDF', pdfReason], ['latex', 'TikZ', latexReason], ['csv', 'CSV', eyeReason]]} /></Row>
             {format !== 'csv' && <>
               <Row label="Size"><Choice value={options.preset} onChange={preset => {
                 change(format === 'latex' ? { preset, latex: { ...options.latex, width: preset === 'ieee-2' ? 'two-column' : 'column' } } : { preset });
@@ -248,7 +251,7 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
               <Section label="Include">
                 <div className="exd-checks">
                   {([['markerTags', 'Marker tags'], ['markerTable', 'Marker table'], ['refLines', 'Ref lines'], ['date', 'Date']] as const)
-                    .filter(([key]) => image || key !== 'date')
+                    .filter(([key]) => eyeOnly ? key === 'date' : image || key !== 'date')
                     .map(([key, label]) => <label className="t-label" key={key}><input type="checkbox" checked={options.include[key]}
                       onChange={event => change({ include: { ...options.include, [key]: event.target.checked } })} />{label}</label>)}
                   <label className="t-label"><input type="checkbox" checked={options.grid} onChange={event => change({ grid: event.target.checked })} />Grid</label>
@@ -272,8 +275,8 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
                       {titleInputs(pane.id).map(input => <td key={input.key}>{input}</td>)}</tr>)}</tbody>
                   </table>)}
                 <Row label="Legend"><Choice value={options.include.legend && options.legend !== 'off' ? 'below' : 'off'}
-                  onChange={legend => change({ legend, include: { ...options.include, legend: legend !== 'off' } })} choices={[['below', 'Below each pane'], ['off', 'Off']]} /></Row>
-                {options.include.legend && options.legend !== 'off' && <Row label="Names"><Choice value={options.names} onChange={names => change({ names })} choices={[['full', 'Full'], ['short', 'Short (16)']]} /></Row>}
+                  onChange={legend => change({ legend, include: { ...options.include, legend: legend !== 'off' } })} choices={[['below', eyeOnly ? 'On' : 'Below each pane'], ['off', 'Off']]} /></Row>
+                {!eyeOnly && options.include.legend && options.legend !== 'off' && <Row label="Names"><Choice value={options.names} onChange={names => change({ names })} choices={[['full', 'Full'], ['short', 'Short (16)']]} /></Row>}
               </Section>
             </>}
             <Section label="File">

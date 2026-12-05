@@ -19,7 +19,10 @@ export function createInstance(id: string, toolId: string, source: AnalysisInsta
   if (!tool) return null;
   const validated = validateParameters(tool.params as ParameterSchema, params);
   if (!validated.valid) return null;
-  return { id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null };
+  return {
+    id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null,
+    ...(toolId === 'eye-diagram' ? { ownedPaneId: null, closedEyeGroups: [] } : {}),
+  };
 }
 
 export function updateParams(instance: AnalysisInstance, params: Record<string, ParameterValue>): AnalysisInstance {
@@ -136,14 +139,25 @@ export function shortTraceLabel(trace: Trace): string {
   return short.replace(/\s*\([^()]*\)\s*$/, '').trim() || label;
 }
 
+export function eyeCardNames(analyses: readonly AnalysisInstance[]): Map<string, string> {
+  const names = new Map<string, string>();
+  const counts = new Map<string | null, number>();
+  for (const card of analyses) {
+    if (card.toolId !== 'eye-diagram') continue;
+    const sourceId = card.source.traceId;
+    const count = (counts.get(sourceId) ?? 0) + 1;
+    counts.set(sourceId, count);
+    names.set(card.id, card.name ?? (count === 1 ? 'Eye diagram' : `Eye diagram ${count}`));
+  }
+  return names;
+}
+
 export function autoOutputName(instance: AnalysisInstance, traces: readonly Trace[]): string {
   const source = traces.find(trace => trace.id === instance.source.traceId);
   const a = source?.dn || source?.name || 'Trace';
   if (instance.toolId === 'trace-math') {
     const second = traces.find(trace => trace.id === instance.source.secondTraceId);
-    const op = instance.params['operation'];
-    const symbol = op === 'subtract' ? '−' : op === 'multiply' ? '×' : op === 'divide' ? '÷' : '+';
-    return `${a} ${symbol} ${second?.dn || second?.name || 'Trace'}`;
+    return `${a} ${traceMathSymbol(instance.params['operation'])} ${second?.dn || second?.name || 'Trace'}`;
   }
   if (instance.toolId === 'fft') return `FFT · ${source ? shortTraceLabel(source) : 'Trace'}`;
   if (instance.toolId === 'resample') return `${source ? shortTraceLabel(source) : 'Trace'} · resampled`;
@@ -156,6 +170,28 @@ export function autoOutputName(instance: AnalysisInstance, traces: readonly Trac
   const unit = source?.units.y ? ` ${source.units.y}` : '';
   const parts = [offset !== 0 ? `offset ${offset > 0 ? '+' : ''}${offset}${unit}` : '', scale !== 1 ? `scale ×${scale}` : ''].filter(Boolean);
   return `${a} · ${parts.length ? parts.join(' · ') : 'offset 0'}`;
+}
+
+function traceMathSymbol(operation: unknown): string {
+  return operation === 'subtract' ? '−' : operation === 'multiply' ? '×' : operation === 'divide' ? '÷' : '+';
+}
+
+/** The operation part of a generated name, including names stored with frozen traces. */
+export function createdTraceOperationLabel(trace: DerivedTrace): string {
+  const { dn, operationType, parameters } = trace;
+  const name = parameters?.['analysisFrozen'] === true ? dn.replace(/ \(copy\)$/u, '') : dn;
+  if (operationType === 'add' || operationType === 'subtract' || operationType === 'multiply' || operationType === 'divide') {
+    const symbol = traceMathSymbol(operationType);
+    return name.includes(` ${symbol} `) ? `A ${symbol} B` : dn;
+  }
+  if (parameters?.['transform'] === 'fft' && name.startsWith('FFT · ')) return 'FFT';
+  if (parameters?.['transform'] === 'resample' && name.endsWith(' · resampled')) return 'Resampled';
+  const operation = operationType === 'smooth'
+    ? / · (smoothed · [^·]+)$/u.exec(name)?.[1]
+    : operationType === 'offset' || operationType === 'scale'
+      ? / · ((?:offset [^·]+ · )?scale ×[^·]+|offset [^·]+)$/u.exec(name)?.[1]
+      : undefined;
+  return operation ? operation.charAt(0).toUpperCase() + operation.slice(1) : dn;
 }
 
 export interface AnalysisOutputState {

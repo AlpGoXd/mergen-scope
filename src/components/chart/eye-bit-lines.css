@@ -1,0 +1,19 @@
+.eye-bit-grip {
+  fill: var(--analysis-fill);
+  stroke: var(--analysis-ink);
+  pointer-events: all;
+  cursor: ew-resize;
+}
+
+.ln-edge.eye-bit-tag,
+.ln-edge.eye-bit-tag-probe {
+  position: static;
+  width: max-content;
+  height: 17px;
+  margin-inline: auto;
+  display: block;
+  border-style: solid;
+  color: var(--analysis-ink);
+  cursor: inherit;
+  pointer-events: none;
+}

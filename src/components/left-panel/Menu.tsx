@@ -1,6 +1,9 @@
 // Menu surface used by the file ⋯ menu, the interpolation menu, the "Show in" checklist and the delta reference menu.
 // Positioning, focus trapping and Escape are the app's shared popover (Phase 2); this is the presentation.
+import { useId } from 'react';
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
+import { RampSwatch } from '../shared/Controls';
+import type { RampSwatchStyle } from '../shared/Controls';
 import { CheckIcon } from '../shared/Icons';
 
 export interface MenuItem {
@@ -13,6 +16,8 @@ export interface MenuItem {
   /** Small muted text after the label (e.g. "(2 traces)") or under it when `noteBelow`. */
   note?: string;
   noteBelow?: boolean;
+  /** Colour map preview beside the label. */
+  swatch?: RampSwatchStyle;
   /** Right-aligned text (shortcut, "Hz ≠ s"). */
   aside?: string;
   checked?: boolean;
@@ -38,6 +43,7 @@ export interface MenuProps {
 }
 
 export function Menu({ title, entries, checklist, footer, style, label }: MenuProps): ReactElement {
+  const id = useId();
   return (
     <div className="lp-menu" role="menu" aria-label={label} style={style}>
       {title ? <div className="lp-menu__title">{title}</div> : null}
@@ -55,17 +61,20 @@ export function Menu({ title, entries, checklist, footer, style, label }: MenuPr
             role={checklist && !e.command ? 'menuitemcheckbox' : 'menuitem'}
             aria-checked={checklist && !e.command ? Boolean(e.checked) : undefined}
             aria-disabled={e.disabledReason ? true : undefined}
-            title={e.disabledReason ?? e.hint}
-            className={`lp-menu__item${e.danger ? ' lp-menu__item--danger' : ''}`}
+            aria-label={e.swatch ? e.label : undefined}
+            aria-describedby={e.swatch && e.note ? `${id}-note-${i}` : undefined}
+            title={e.disabledReason ?? e.hint ?? (e.swatch ? e.label : undefined)}
+            className={`lp-menu__item${e.danger ? ' lp-menu__item--danger' : ''}${e.swatch && e.checked ? ' lp-menu__item--selected' : ''}`}
             onClick={e.disabledReason ? undefined : e.onSelect}
           >
             {checklist ? <span className="lp-menu__check">{e.checked ? <CheckIcon /> : null}</span> : null}
             <span className="lp-menu__body">
-              <span>
+              <span className={e.swatch ? 'lp-menu__swatch-label' : undefined}>
+                {e.swatch ? <RampSwatch {...e.swatch} /> : null}
                 {e.label}
-                {e.note && !e.noteBelow ? <span className="lp-menu__note"> {e.note}</span> : null}
+                {e.note && !e.noteBelow ? <span className="lp-menu__note" id={`${id}-note-${i}`}> {e.note}</span> : null}
               </span>
-              {e.note && e.noteBelow ? <span className="lp-menu__note">{e.note}</span> : null}
+              {e.note && e.noteBelow ? <span className="lp-menu__note" id={`${id}-note-${i}`}>{e.note}</span> : null}
             </span>
             {e.aside ? <span className="lp-menu__aside">{e.aside}</span> : null}
           </button>

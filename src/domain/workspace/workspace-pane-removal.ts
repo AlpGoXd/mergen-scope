@@ -1,7 +1,8 @@
-import { closePane, mergeRect, mergeSurvivor } from '../pane-grid';
+import { appendPaneSlot, closePane, mergeRect, mergeSurvivor, resizeGrid } from '../pane-grid';
+import type { MaxGrid } from '../pane-grid';
 import type { PaneChange } from '../pane-grid';
 import type { GridRect } from '../../types/pane-grid';
-import { createPane } from '../pane-math';
+import { createPane, eyePaneLimit } from '../pane-math';
 import { planPaneRemoval } from '../pane-placement';
 import { decodeXAxisUnit, encodeXAxisUnit } from '../../types/ref-line';
 import type { Pane } from '../../types/pane';
@@ -77,6 +78,27 @@ export function planWorkspacePaneRemoval(state: WorkspaceState, targetPaneId: st
   if (!result.ok) return result;
   if (!result.plan) return { ok: false as const, reason: 'The pane is no longer available.' };
   return { ...result, plan: result.plan };
+}
+
+export function planNewEyePane(state: WorkspaceState, maxGrid: MaxGrid) {
+  if (state.panes.panes.length >= eyePaneLimit(maxGrid > 4)) return { ok: false as const, code: 'no-pane-free' as const };
+  const change = appendPaneSlot(state.layout.grid, maxGrid);
+  return change.added.length === 1
+    ? { ok: true as const, change }
+    : { ok: false as const, code: 'no-pane-free' as const };
+}
+
+/** Clear one slot in place, using the same destinations as pane removal. */
+export function planEyePaneReplacement(state: WorkspaceState, targetPaneId: string) {
+  const index = state.panes.panes.findIndex(pane => pane.id === targetPaneId);
+  const pane = state.panes.panes[index];
+  if (!pane || pane.renderMode === 'eye') return { ok: false as const, reason: 'Choose a pane that can change type.' };
+  const { grid } = state.layout;
+  const change = resizeGrid(grid, grid.cols, grid.rows);
+  const result = planGridPaneChange(state, change, undefined, index);
+  if (!result.ok) return result;
+  if (result.plan?.unplaced.length) return { ok: false as const, reason: 'Some traces have no compatible pane.' };
+  return { ...result, change, index };
 }
 
 export function planLastPaneLines(state: WorkspaceState, targetPaneId: string, memberships: Record<string, readonly string[]>) {
