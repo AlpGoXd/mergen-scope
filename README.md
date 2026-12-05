@@ -18,7 +18,7 @@
 2. [Open the app](https://mergenscope.com/app.html).
 3. Drop the file into the workspace and place a marker on the trace.
 
-No file at hand? [Load the demo workspace](https://mergenscope.com/app.html?demo=1).
+No file at hand? [Try a demo workspace](https://mergenscope.com/app.html?demo=1).
 
 ## Supported files
 
@@ -67,7 +67,7 @@ Up to four panes (an experimental eight-pane layout too). Drag traces onto panes
 
 - Normal and delta markers, peak and minimum search, next peak in either direction, and tone roles for IP3. Markers interpolate between samples and snap to sparse ones.
 - Vertical and horizontal reference lines that list their intersections with traces. Dragging a marker or a line is one undo step.
-- **Interpolation per trace:** choose how values between samples are read (auto, exact, linear, cubic, nearest, previous, next or sinc, where the sampling allows it) from the trace row. Markers and the pointer readouts use it, and **Apply to all traces from this file** sets a whole file in one undo step.
+- **Interpolation per trace:** choose Snap to samples, Linear, Cubic spline, Sinc (where the sampling allows it), Nearest, Previous, or Next from the trace row. Markers and the pointer readouts use it, and **Apply to all traces from this file** sets a whole file in one undo step.
 
 ### Analysis
 
@@ -95,7 +95,7 @@ The build is a single self-contained `app.html` plus static files: no server, no
 ### Look and workspace
 
 - Light and dark themes, eight neutral tints, a high-contrast mode and a colour-blind trace palette, with trace symbols to tell traces apart without colour.
-- Undo and redo for every change, workspaces saved and restored as JSON (older formats are migrated), a demo workspace and a keyboard shortcut reference.
+- Undo and redo for every change, workspaces saved and restored as JSON (older formats are migrated), five focused demo workspaces and a keyboard shortcut reference.
 
 ## Design
 
@@ -134,7 +134,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173/app.html** for the app. The root URL serves the landing page; `app.html?demo=1` loads the demo session. Run `npm ci` only in a fresh checkout without `node_modules`. Install the Playwright browser once with `npx playwright install chromium`.
+Open **http://localhost:5173/app.html** for the app. The root URL serves the landing page; `app.html?demo=1` opens the demo chooser (`app.html?demo=<id>` opens a demo directly). Run `npm ci` only in a fresh checkout without `node_modules`. Install the Playwright browser once with `npx playwright install chromium`.
 
 ### Scripts
 
@@ -186,7 +186,7 @@ src/
   stores/                   React store adapters; aggregate-workspace-store.tsx is the provider
     workspace/              Aggregate workspace reducer, undo engine, snapshots, open-data
   types/                    Shared TypeScript data contracts
-  demo/                     Demo workspace loading
+  demo/                     Demo recipes, workspace builder, and loader
 tests/
   unit/                     Domain, state, and component tests
   e2e/                      Browser interaction and workflow tests

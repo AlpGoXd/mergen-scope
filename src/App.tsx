@@ -14,7 +14,9 @@ import { useUiDispatch } from './stores/ui-store';
 import { DATA_FILE_ACCEPT, useFileImport } from './hooks/use-file-import';
 import { usePaneState } from './stores/pane-store';
 import { useAggregateWorkspace } from './stores/aggregate-workspace-store';
-import { loadDemoWorkspace } from './demo/demo-loader';
+import { loadDemoRecipeJson } from './demo/demo-loader';
+import { DEMO_RECIPES, getDemoRecipe, type DemoId } from './demo/recipes';
+import { DemoChooser, type DemoLoadError } from './components/demo/DemoChooser';
 import { ExportImageProvider } from './components/chart/export/ExportImageProvider';
 import { useShortcut } from './stores/shortcut-store';
 import { useWorkspace } from './hooks/use-workspace';
@@ -48,15 +50,54 @@ export function App() {
   const analysisDispatch = useAnalysisDispatch();
   const { analyses } = useAnalysisState();
   const importFiles = useFileImport();
-  const { dispatch: workspaceDispatch } = useAggregateWorkspace();
-  const loadDemo = useCallback(async () => {
-    try {
-      const text = await loadDemoWorkspace();
-      await importFiles([new File([text], 'demo.json', { type: 'application/json' })], undefined, true);
-    } catch {
-      workspaceDispatch({ slice: 'files', action: { type: 'REPORT_IMPORT_ERROR', payload: { fileName: 'Demo', message: 'The demo could not be loaded. Open the app from the website, or open demo.json from the demo-assets folder.' } } });
+  const { state: workspaceState, dispatch: workspaceDispatch } = useAggregateWorkspace();
+  const workspaceStateRef = useRef(workspaceState);
+  workspaceStateRef.current = workspaceState;
+  const [showDemoChooser, setShowDemoChooser] = useState(false);
+  const [loadingDemoId, setLoadingDemoId] = useState<DemoId | null>(null);
+  const [demoLoadError, setDemoLoadError] = useState<DemoLoadError | null>(null);
+  const prevFileCountRef = useRef(workspaceState.files.files.length);
+
+  useEffect(() => {
+    const count = workspaceState.files.files.length;
+    if (count > 0 && prevFileCountRef.current === 0 && showDemoChooser) {
+      setShowDemoChooser(false);
+      setDemoLoadError(null);
     }
-  }, [importFiles, workspaceDispatch]);
+    prevFileCountRef.current = count;
+  }, [workspaceState.files.files.length, showDemoChooser]);
+
+  const loadDemo = useCallback(async (id: DemoId, fromChooser = false) => {
+    setLoadingDemoId(id);
+    setDemoLoadError(null);
+    const beforeRevision = workspaceStateRef.current.revision;
+    try {
+      const text = await loadDemoRecipeJson(id);
+      await importFiles([new File([text], `${id}-demo.json`, { type: 'application/json' })], undefined, true);
+      if (workspaceStateRef.current.revision !== beforeRevision) {
+        setShowDemoChooser(false);
+        const recipe = getDemoRecipe(id);
+        if (recipe?.openAnalysisPanel !== false) {
+          uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
+        }
+      }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      if (fromChooser) {
+        setDemoLoadError({ id, message: reason });
+      } else {
+        workspaceDispatch({
+          slice: 'files',
+          action: {
+            type: 'REPORT_IMPORT_ERROR',
+            payload: { fileName: 'Demo', message: `The demo could not be loaded. ${reason}` },
+          },
+        });
+      }
+    } finally {
+      setLoadingDemoId(null);
+    }
+  }, [importFiles, uiDispatch, workspaceDispatch]);
   // ?embed=1: the landing page frames the app. Read once; it hides the side panels, toasts and Help.
   const [embed] = useState(() => typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('embed') === '1');
   useEffect(() => {
@@ -66,11 +107,27 @@ export function App() {
   }, [embed]);
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get('demo') !== '1') return;
+    const demoParam = url.searchParams.get('demo');
+    if (demoParam === null) return;
     url.searchParams.delete('demo');
     window.history.replaceState(window.history.state, '', url.href);
-    void loadDemo();
-  }, [loadDemo]);
+    if (demoParam === '1') {
+      if (embed) {
+        void loadDemo('vna', false);
+      } else {
+        setShowDemoChooser(true);
+      }
+      return;
+    }
+    const recipe = getDemoRecipe(demoParam);
+    if (recipe) {
+      void loadDemo(recipe.id, false);
+    } else if (embed) {
+      void loadDemo('vna', false);
+    } else {
+      setShowDemoChooser(true);
+    }
+  }, [embed, loadDemo]);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const sidebarFileInput = useRef<HTMLInputElement>(null);
   const { downloadWorkspace } = useWorkspace();
@@ -247,9 +304,28 @@ export function App() {
       <div ref={workspaceRef} style={{ position: 'relative', flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
         {/* Always mounted (renders nothing when hidden): it owns the Touchstone trace reconciliation. */}
         <input data-testid="app-open-input" ref={sidebarFileInput} type="file" accept={DATA_FILE_ACCEPT} multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = ''; }} />
-        <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => void loadDemo()} onOpenFiles={() => sidebarFileInput.current?.click()} onThresholdCrossings={listCrossings} />
+        <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => { setDemoLoadError(null); setShowDemoChooser(true); }} onOpenFiles={() => sidebarFileInput.current?.click()} onThresholdCrossings={listCrossings} />
         {showSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
-        <ChartWorkspace />
+        <div style={{ position: 'relative', flex: 1, display: 'flex', minWidth: 0, overflow: 'hidden' }}>
+          <ChartWorkspace />
+          {showDemoChooser && !embed && (
+            <DemoChooser
+              recipes={DEMO_RECIPES}
+              busyId={loadingDemoId}
+              error={demoLoadError}
+              onSelect={(id) => void loadDemo(id, true)}
+              onOpenFiles={() => {
+                setShowDemoChooser(false);
+                setDemoLoadError(null);
+                sidebarFileInput.current?.click();
+              }}
+              onClose={() => {
+                setShowDemoChooser(false);
+                setDemoLoadError(null);
+              }}
+            />
+          )}
+        </div>
         {showRightPanel && !embed && <PanelResizeHandle side="right" onMouseDown={startResize('right')} />}
         {!embed && <RightPanelStack width={rightPanelWidth} />}
       </div>

@@ -1,7 +1,8 @@
 ﻿import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from './dataset-builders';
 import { adaptDisplayTraceToLegacyTrace, adaptDisplayTracesToLegacyTraces } from './display-trace-adapter';
 import { autoLinkByUnit, paneXUnits } from './x-link';
-import { fromLegacyPreset, MAX_GRID_PANES, normaliseGrid, paneCount } from './pane-grid';
+import { MAX_GRID_PANES, normaliseGrid, paneCount } from './pane-grid';
+import { fromLegacyPreset } from './pane-grid-legacy';
 import type { PaneGrid } from '../types/pane-grid';
 import type { RawFileRecord } from '../types/file';
 import { migrateWorkspaceSnapshot } from './workspace-migrate-v4';
@@ -648,8 +649,9 @@ function validCurrent(body: Record<string, unknown>): boolean {
         || paneIds.has(pane.id)
         || typeof pane.title !== 'string'
         || (pane.customTitle !== undefined && typeof pane.customTitle !== 'boolean')
-        || !['cartesian','smith','smith-inverted','table','polar','eye'].includes(String(pane.renderMode))
+        || !['cartesian','smith','smith-inverted','table','polar','eye','results'].includes(String(pane.renderMode))
         || !(pane.xLinkGroup === null || typeof pane.xLinkGroup === 'string')
+        || (pane.resultsSource !== undefined && typeof pane.resultsSource !== 'string')
         || !object(pane.settings)
     ) return false;
     if (pane.typed !== undefined && typeof pane.typed !== 'boolean') return false;
@@ -1164,9 +1166,10 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       return {
         id: String(p.id), title: typeof p.title === 'string' ? p.title : '',
         ...(p.customTitle === true ? { customTitle: true } : {}),
-        renderMode: p.renderMode === 'smith-inverted' ? 'smith' : p.renderMode === 'smith' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'eye' ? p.renderMode : 'cartesian',
-        typed: typeof p.typed === 'boolean' ? p.typed : p.renderMode === 'smith' || p.renderMode === 'smith-inverted' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'eye',
+        renderMode: p.renderMode === 'smith-inverted' ? 'smith' : p.renderMode === 'smith' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'eye' || p.renderMode === 'results' ? p.renderMode : 'cartesian',
+        typed: typeof p.typed === 'boolean' ? p.typed : p.renderMode === 'smith' || p.renderMode === 'smith-inverted' || p.renderMode === 'table' || p.renderMode === 'polar' || p.renderMode === 'eye' || p.renderMode === 'results',
         xLinkGroup: typeof p.xLinkGroup === 'string' ? p.xLinkGroup : null,
+        ...(typeof p.resultsSource === 'string' ? { resultsSource: p.resultsSource } : {}),
         settings: {
           axes: object(s.axes) ? {
             x: s.axes.x === 'log' ? 'log' : 'linear',

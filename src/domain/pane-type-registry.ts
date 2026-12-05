@@ -43,6 +43,11 @@ export function createPaneTypeRegistry(
       status: 'available', iconKey: 'polar', settings: ['display', 'polar'], renderMode: 'polar',
       appliesTo: polarCapability,
     },
+    results: {
+      id: 'results', title: 'Results', description: "An analysis card's numbers, live.",
+      source: 'analysis', status: 'available', iconKey: 'results', settings: [], renderMode: 'results',
+      appliesTo: () => ({ allowed: false, reason: 'Results panes show an analysis card, not traces.' }),
+    },
     eye: {
       id: 'eye', source: 'analysis', title: 'Eye', description: 'An eye diagram owned by an analysis card.',
       status: 'available', iconKey: 'eye', settings: [], renderMode: 'eye',
@@ -61,6 +66,7 @@ export function paneTypeOfMode(mode: PaneRenderMode): PaneTypeId {
   if (mode === 'table') return 'table';
   if (mode === 'polar') return 'polar';
   if (mode === 'eye') return 'eye';
+  if (mode === 'results') return 'results';
   return 'smith';
 }
 

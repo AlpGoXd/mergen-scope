@@ -62,7 +62,7 @@ type SliceAction =
   | { slice: 'layout'; action: LayoutAction }
   | { slice: 'files'; action: FileAction; maxGrid?: MaxGrid }
   | { slice: 'traces'; action: TraceAction }
-  | { slice: 'panes'; action: PaneAction; limit?: number; maxGrid?: MaxGrid }
+  | { slice: 'panes'; action: PaneAction; maxGrid?: MaxGrid }
   | { slice: 'markers'; action: MarkerAction }
   | { slice: 'lines'; action: RefLineAction }
   | { slice: 'analysis'; action: AnalysisAction; maxGrid?: MaxGrid }
@@ -71,7 +71,7 @@ type SliceAction =
 export type OpenDataCommand = PendingOpenInput;
 
 export type WorkspaceAction =
-  | { slice: 'remove-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean; limit?: number }
+  | { slice: 'remove-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean }
   | {
       slice: 'open-data';
       inputs: readonly OpenDataCommand[];

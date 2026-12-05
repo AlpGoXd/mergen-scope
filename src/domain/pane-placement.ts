@@ -36,6 +36,7 @@ export const eyeDropReason = (paneNumber: number): string =>
 /** Choose a compatible type for an empty destination without changing a populated pane. */
 export function planEmptyPaneType(registry: Readonly<Record<PaneTypeId, PaneTypeDefinition>>, pane: PlacementPane, trace: Trace, isEmpty: boolean): { readonly mode: Pane['renderMode'] | null; readonly reason?: string } {
   if (pane.renderMode === 'eye') return { mode: null, reason: "Traces can't be dropped on an Eye pane." };
+  if (pane.renderMode === 'results') return { mode: null, reason: 'Results panes show an analysis card, not traces.' };
   if (!isEmpty) return { mode: pane.renderMode };
   const choice = typeForTrace(registry, trace, paneTypeOfMode(pane.renderMode));
   return { mode: choice.type?.renderMode ?? null, reason: choice.reason };
@@ -47,6 +48,7 @@ export function smithParameterCapability(family: string, row: number, col: numbe
 /** Smith requires an explicitly complex diagonal S network projection. */
 export function canRenderInPane(entry: PlacementTrace, pane: PlacementPane): PlacementResult {
   if (pane.renderMode === 'eye') return { allowed: false, reason: "Traces can't be dropped on an Eye pane." };
+  if (pane.renderMode === 'results') return { allowed: false, reason: 'Results panes show an analysis card, not traces.' };
   if (pane.renderMode === 'cartesian' || pane.renderMode === 'table') return { allowed: true };
   if (pane.renderMode === 'polar') return polarCapability(entry.trace);
   const display = entry.displayTrace;
@@ -87,7 +89,7 @@ export function canPlaceMembership(entry: PlacementTrace, paneId: string, panes:
   return { allowed: true };
 }
 export function normalizeMemberships(panes: readonly PlacementPane[], traces: readonly PlacementTrace[]): Record<string, string[]> {
-  const valid = new Set(panes.filter(pane => pane.renderMode !== 'eye').map(pane => pane.id));
+  const valid = new Set(panes.filter(pane => pane.renderMode !== 'eye' && pane.renderMode !== 'results').map(pane => pane.id));
   return Object.fromEntries(traces.map(({ trace, paneIds }) => [trace.name, [...new Set(paneIds.filter(id => valid.has(id)))]]));
 }
 export interface PaneTypeChangePlan {

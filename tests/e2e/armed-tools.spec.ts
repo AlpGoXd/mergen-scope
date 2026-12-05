@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 test('armed tools replace one another and cancel', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));

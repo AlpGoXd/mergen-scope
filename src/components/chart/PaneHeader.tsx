@@ -42,6 +42,8 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
   readonly target: boolean;
   /** The Chart type control, drawn at the fit the header can afford. */
   readonly chip: (fit: ChartTypeChipFit) => ReactNode;
+  /** Optional chip rendered immediately after the type chip (e.g. Results source chip). */
+  readonly afterChip?: ReactNode;
   /** "1 trace", or null when the pane has none. */
   readonly count: ReactNode;
   /** Eye panes shorten the type chip before giving up the density key or overlay controls. */
@@ -66,7 +68,7 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
  * It never wraps and never overlaps. A measured priority list decides what shows: after each change of
  * width or content the header starts from everything and drops one step at a time until its content fits.
  */
-export function PaneHeader({ name, target, chip, count, eyeSourceName, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
+export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSourceName, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState('');
   const [fit, setFit] = useState<{ key: string; step: number }>({ key: '', step: 0 });
@@ -77,7 +79,7 @@ export function PaneHeader({ name, target, chip, count, eyeSourceName, legend, o
     ...STANDARD_STEPS,
   ];
   const key = JSON.stringify([
-    size, name, typeof count === 'string' ? count : Boolean(count), scale, Boolean(samples), Boolean(link),
+    size, name, typeof count === 'string' ? count : Boolean(count), scale, Boolean(samples), Boolean(link), Boolean(afterChip),
     eyeSourceName, eyeSourceName === undefined ? null : target, priority,
   ]);
   const step = fit.key === key ? fit.step : 0;
@@ -105,6 +107,7 @@ export function PaneHeader({ name, target, chip, count, eyeSourceName, legend, o
     <div ref={ref} {...rest} className={`ph${target ? ' is-target' : ''} ${className}`.trim()} data-level={level}>
       <span className="ph-title t-card-title" title={name}>{name}</span>
       {chip(chipFit)}
+      {afterChip}
       {count && !dropped.includes('count') && <span className="ph-count t-caption">{count}</span>}
       {!dropped.includes('legend') && legend}
       {!dropped.includes('overlay-toggles') && overlayToggles}

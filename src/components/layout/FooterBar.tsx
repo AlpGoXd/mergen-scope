@@ -14,6 +14,7 @@ import { useLayoutModeView } from '../../stores/layout-mode-store';
 import { AboutPanel, FeedbackLinks, HelpSheet } from '../help/HelpSheet';
 import { APP_VERSION } from '../help/shortcuts';
 import { SettingsSheet } from '../settings/SettingsSheet';
+import { Btn } from '../shared/Btn';
 import { PopoverAt } from '../shared/Controls';
 import { FooterIcon } from './footer-icons';
 import { paneName } from '../../domain/line-view';
@@ -94,13 +95,21 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
     ...(linkArmed ? { linkSelection: { count: linkIds.length, unit: linkUnit } } : {}),
   }) : { text: 'No file open', tone: null };
   const mode = targetPane?.renderMode;
-  const paneKind = mode === 'polar' || mode === 'table' || mode === 'eye' ? mode : mode === 'smith' || mode === 'smith-inverted' ? 'smith' : 'chart';
+  const paneKind = mode === 'polar' || mode === 'table' || mode === 'eye' || mode === 'results' ? mode : mode === 'smith' || mode === 'smith-inverted' ? 'smith' : 'chart';
   const context: MouseContext = !hasFile ? 'empty' : sentence.tone ? 'armed' : paneKind;
   const hints = footerHints(context);
 
   return <footer className="footer-bar">
     <div className="footer-row t-caption" ref={row} data-fit="0">
       <span className="footer-sentence t-caption" ref={sentenceRef} data-tone={sentence.tone ?? undefined} data-testid="footer-sentence">{sentence.text}</span>
+      {(layoutArmed || linkArmed) && <span className="footer-session-actions" data-testid="footer-session-actions">
+        <button type="button" className="footer-btn t-caption" data-testid="footer-session-cancel"
+          title={`Cancel (${shortcutText('escape')})`}
+          onClick={() => workspace?.historyDispatch({ type: layoutArmed ? 'cancel-layout' : 'cancel-link-x' })}>Cancel</button>
+        <Btn variant="solid" className="footer-btn t-caption" data-testid="footer-session-done"
+          title={layoutArmed ? 'Finish editing layout' : 'Finish linking X'}
+          onClick={() => workspace?.historyDispatch({ type: layoutArmed ? 'finish-layout' : 'finish-link-x' })}>Done</Btn>
+      </span>}
       {hasFile && <>
         <span className="footer-item" data-testid="footer-target">{SEP}Target <strong>{activePaneId ? paneName(panes, activePaneId) : '—'}</strong></span>
         <span className="footer-item footer-trace" data-testid="footer-trace" title={traceLabel}>{SEP}Trace <span className="footer-action">{shortTraceName(traceLabel, activeTrace?.file)}</span></span>

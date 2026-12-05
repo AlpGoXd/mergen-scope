@@ -30,12 +30,30 @@ describe('footerSentence', () => {
     expect(footerSentence({ ...none, refMode: 'v', refLines: [line('V1'), line('V4')], armed: { kind: 'normal' } }).text).toBe('Placing V5 · click the plot · Esc cancels');
   });
 
+  it('describes Edit layout with and without a selection', () => {
+    expect(footerSentence({ ...none, layoutSelectionCount: 0 })).toEqual({
+      tone: 'pane',
+      text: 'Edit layout · tap panes to select · drag gaps to resize',
+    });
+    expect(footerSentence({ ...none, layoutSelectionCount: 1 })).toEqual({
+      tone: 'pane',
+      text: 'Edit layout · 1 pane selected · merge, split or swap on the selection',
+    });
+    expect(footerSentence({ ...none, layoutSelectionCount: 2 })).toEqual({
+      tone: 'pane',
+      text: 'Edit layout · 2 panes selected · merge, split or swap on the selection',
+    });
+  });
+
   it('describes Link X with and without a selection', () => {
     expect(footerSentence({ ...none, linkSelection: { count: 0, unit: null } })).toEqual({ tone: 'pane',
-      text: 'Link X · tap the panes to link, as far apart as you like · nothing links until you press the button · press Link X again to finish',
+      text: 'Link X · tap panes to link · nothing links until you apply',
     });
     expect(footerSentence({ ...none, linkSelection: { count: 2, unit: 'Hz' } })).toEqual({ tone: 'pane',
-      text: 'Link X · 2 selected (Hz) · the bar on the panes says what Link does · press Link X again to finish · Esc cancels',
+      text: 'Link X · 2 selected (Hz) · the bar on the panes says what Link does',
+    });
+    expect(footerSentence({ ...none, linkSelection: { count: 1, unit: null } })).toEqual({ tone: 'pane',
+      text: 'Link X · 1 selected (X unit unknown) · the bar on the panes says what Link does',
     });
   });
 });

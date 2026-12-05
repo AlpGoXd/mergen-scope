@@ -53,18 +53,18 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
   const icon = (path: React.ReactNode) => <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{path}</svg>;
   // Panel toggles (Left, Analysis) show their panel: a box with the panel's side marked. They open panels, not tool groups.
   const panelIcon = (path: string) => <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>;
-  // One row of siblings: the left block (brand, Left, file buttons), the divider, the tool groups (which wrap inside
-  // their own container, only they wrap) and Analysis at the right end. The bar stretches its children, so the
-  // wrapping container sets the bar's height. The two fixed clusters are one row tall and pinned to the top line,
-  // so a wrapped second line of groups does not move them. The divider before the groups stretches with the bar
-  // (by layout, not by measuring), so it spans both lines when the groups wrap, with the same inset above and
-  // below that centres a 20 px divider on one line. (Clear workspace… lives in the Files ⋯ menu.)
+  // Text-flow layout, so groups that do not fit go to full-width lines below: the left block (brand, Left, file
+  // buttons, divider) floats left and a hidden copy of Analysis floats right, both one row tall; the tool groups are
+  // inline boxes that fill the first line between them and wrap onto lines below that use the whole bar width
+  // (under the brand and under Analysis). The real Analysis button sits over its hidden copy (absolutely placed), so
+  // it stays last in the DOM and in tab order. (Clear workspace… lives in the Files ⋯ menu.)
   const brandStyle = { display: 'inline-flex', alignItems: 'center', gap: '0.4em', whiteSpace: 'nowrap', fontSize: 'var(--font-title)', fontWeight: 'var(--fw-semibold)', marginRight: 8, color: 'var(--text)', textDecoration: 'none' } as const;
   const brand = <><BrandMark /><span>Mergen <span className="topbar-brand-scope">Scope</span></span></>;
-  const cluster = { display: 'flex', alignItems: 'center', alignSelf: 'flex-start', gap: 4, height: 'var(--top-row-height)', flex: 'none' } as const;
-  return <div className="topbar" style={{ minHeight: 'var(--top-row-height)', display: 'flex', alignItems: 'stretch', gap: 4, padding: '0 8px', background: 'var(--panel)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+  const cluster = { display: 'flex', alignItems: 'center', gap: 4, height: 'var(--top-row-height)' } as const;
+  const analysisIcon = panelIcon('M3 4h18v16H3zM15 4v16');
+  return <div className="topbar" style={{ minHeight: 'var(--top-row-height)', display: 'flow-root', position: 'relative', padding: '0 8px', background: 'var(--panel)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
     <style>{'@media (max-width: 1279px) { .topbar-action-label { display: none; } } .ui-btn.topbar-panel-toggle { height: var(--control-height); min-height: 0; gap: 5px; }'}</style>
-    <div style={cluster}>
+    <div className="topbar-left" style={{ ...cluster, float: 'left' }}>
     {embed ? <a className="topbar-brand" href="/" target="_top" data-testid="topbar-brand-link" style={brandStyle}>{brand}</a> : <span className="topbar-brand" style={brandStyle}>{brand}</span>}
     {/* Embed mode keeps the brand and the tool groups only: the panels and file actions do nothing in the landing frame. */}
     {!embed && <>
@@ -77,11 +77,15 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
       onClick={event => { if (openExport) openExport(); else setExportMenu(exportMenu ? null : event.currentTarget); }}>{icon(<><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M4 17v4h16v-4"/></>)}<span className="topbar-action-label">Export…</span></Btn>
     {exportMenu && <PopoverAt label="Export" at={exportMenu} onClose={() => setExportMenu(null)}><ExportMenu onClose={() => setExportMenu(null)} onExportCsv={exportVisibleCsv} csvReason={visibleTraces.length ? null : 'Load a trace to export'} /></PopoverAt>}
     </>}
+    <span data-testid="topbar-groups-divider" aria-hidden="true" style={{ flex: 'none', height: 20, borderLeft: '1px solid var(--border)', margin: '0 8px 0 4px' }} />
     </div>
-    <span data-testid="topbar-groups-divider" aria-hidden="true" style={{ alignSelf: 'stretch', flex: 'none', width: 0, borderLeft: '1px solid var(--border)', margin: 'calc((var(--top-row-height) - 20px) / 2) 4px' }} />
+    {/* Reserves Analysis's width on the first line only; the copy is invisible, inert and not in the tab order. */}
+    {!embed && <div className="topbar-analysis-space" aria-hidden="true" inert style={{ ...cluster, float: 'right', visibility: 'hidden', marginLeft: 8 }}>
+      <Btn variant="chip" tone="analysis" className="topbar-panel-toggle" tabIndex={-1}>{analysisIcon}Analysis</Btn>
+    </div>}
     <ToolGroups />
-    {!embed && <div style={{ ...cluster, marginLeft: 'auto' }}>
-      <Btn variant="chip" tone="analysis" active={ui.showRightPanel} className="topbar-panel-toggle" onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{panelIcon('M3 4h18v16H3zM15 4v16')}Analysis</Btn>
+    {!embed && <div className="topbar-analysis" style={{ ...cluster, position: 'absolute', top: 0, right: 8 }}>
+      <Btn variant="chip" tone="analysis" active={ui.showRightPanel} className="topbar-panel-toggle" onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{analysisIcon}Analysis</Btn>
     </div>}
   </div>;
 }

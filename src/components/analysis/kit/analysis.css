@@ -84,6 +84,18 @@
   font-size: var(--font-caption); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .an-card__body { padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.an-card__panes {
+  display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px;
+  border-bottom: 1px solid var(--border); background: var(--surface, var(--panel));
+}
+.an-card.is-collapsed .an-card__panes { border-bottom: 0; border-top: 1px solid var(--border); }
+.an-in-pane-chip {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+  border-radius: var(--radius-badge, 4px); border: 1px solid var(--border);
+  background: var(--raised); color: var(--text-muted); font-size: var(--font-caption);
+  cursor: pointer;
+}
+.an-in-pane-chip:hover { border-color: var(--accent); color: var(--text); }
 
 /* key / value rows: labels small and muted, values a step larger, semibold, full ink */
 .an-kv { display: grid; grid-template-columns: minmax(56px, max-content) 1fr; gap: 4px 10px; align-items: baseline; margin: 0; }

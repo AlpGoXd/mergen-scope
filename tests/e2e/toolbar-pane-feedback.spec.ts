@@ -1,6 +1,8 @@
 ﻿import { expect, test } from '@playwright/test';
 import { setGrid } from './pane-grid-helpers';
 
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 test('grid limit follows the Larger grids setting and survives reload', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('grid-size-button').click();

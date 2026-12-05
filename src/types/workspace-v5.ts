@@ -30,6 +30,7 @@ export interface WorkspacePaneV5 {
   readonly typed?: boolean;
   readonly settings: WorkspacePaneSettingsV5;
   readonly xLinkGroup: string | null;
+  readonly resultsSource?: string;
 }
 export interface WorkspaceFileV5 extends WorkspaceFileRecord {
   readonly matrixOpen?: boolean;

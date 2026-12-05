@@ -55,6 +55,8 @@ export interface AnalysisCardProps {
   selected?: boolean;
   stale?: boolean;
   menuOpen?: boolean;
+  /** "In Pane N" chips rendered under the source line when the card is shown in Results panes. */
+  paneChips?: ReactNode;
   onToggle?: () => void;
   onMenu?: (anchor: HTMLElement) => void;
   onRemove?: () => void;

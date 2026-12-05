@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { openLegacyDemo } from './legacy-demo-helper';
 
 const exportDialog = (page: Page) => page.getByRole('dialog', { name: /^Export/ });
 const pane = (page: Page, n: number) => page.getByTestId(`chart-pane-pane-${n}`);
@@ -137,8 +138,7 @@ test('TikZ shows exact code, notes omitted Smith panes and exports a group with 
 });
 
 test('All panes uses per-pane titles and legends, and editing one X title leaves the others alone', async ({ page }) => {
-  await page.goto('/app.html?demo=1');
-  await expect(pane(page, 3).locator('.recharts-line').first()).toBeVisible();
+  await openLegacyDemo(page);
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const dialog = exportDialog(page);
   const preview = dialog.getByRole('img', { name: /^Export preview/ });
@@ -222,8 +222,7 @@ test('P7 screenshots', async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
       await page.addInitScript(theme => localStorage.setItem('mergen-theme-preference', theme), theme);
-      await page.goto('/app.html?demo=1');
-      await expect(pane(page, 3).locator('.recharts-line').first()).toBeVisible();
+      await openLegacyDemo(page);
       await page.getByRole('button', { name: 'Export', exact: true }).click();
       const dialog = exportDialog(page);
       const shot = async (name: string) => await page.screenshot({ path: `.scratch/p7-rework-${theme}-${name}.png` });

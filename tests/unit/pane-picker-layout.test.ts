@@ -17,8 +17,14 @@ describe('pickerLayout (design board P9)', () => {
     expect(pickerLayout(359, 300)).toEqual({ size: 'S', cols: 3 });
   });
   it('goes to icons only in very small panes', () => {
-    expect(pickerLayout(299, 150)).toEqual({ size: 'I', cols: 3 });
-    expect(pickerLayout(400, 149)).toEqual({ size: 'I', cols: 3 });
+    expect(pickerLayout(299, 150)).toEqual({ size: 'I', cols: 4 });
+    expect(pickerLayout(400, 149)).toEqual({ size: 'I', cols: 4 });
+  });
+  it('widens to two rows for more pane types, capped by the pane width', () => {
+    expect(pickerLayout(900, 600, 7)).toEqual({ size: 'L', cols: 4 });
+    expect(pickerLayout(900, 600, 9)).toEqual({ size: 'L', cols: 5 });
+    expect(pickerLayout(470, 230, 8)).toEqual({ size: 'S', cols: 4 });
+    expect(pickerLayout(300, 150, 8)).toEqual({ size: 'S', cols: 3 });
   });
   it('switches tall narrow panes to 2 columns × 3 rows', () => {
     expect(pickerLayout(260, 500)).toEqual({ size: 'S', cols: 2 });

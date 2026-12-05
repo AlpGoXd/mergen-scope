@@ -3,7 +3,7 @@ import type { TraceState } from '../trace-store';
 import { analysisReducer } from '../analysis-store';
 import { allocateColourBlindCreated } from '../../domain/trace-colors';
 import { migrateWorkspaceV5, workspaceLayoutGrid } from '../../domain/workspace-migrate-v5';
-import { toLegacyPreset } from '../../domain/pane-grid';
+import { toLegacyPreset } from '../../domain/pane-grid-legacy';
 import { canPlaceMembership } from '../../domain/pane-placement';
 import type { PlacementTrace } from '../../domain/pane-placement';
 import type { WorkspaceSnapshotV5 } from '../../types/workspace-v5';

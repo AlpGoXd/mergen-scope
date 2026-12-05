@@ -71,7 +71,7 @@ export function shortcutText(id: ShortcutId): string {
 }
 
 /** Where the footer shows mouse hints: by the target pane's type, while a tool is armed, or with no file open. */
-export type MouseContext = 'chart' | 'smith' | 'polar' | 'eye' | 'table' | 'armed' | 'empty';
+export type MouseContext = 'chart' | 'smith' | 'polar' | 'eye' | 'table' | 'results' | 'armed' | 'empty';
 
 export interface FooterHint {
   /** The action word, in text colour. */
@@ -100,7 +100,7 @@ export const MOUSE_HINTS: readonly MouseHint[] = [
   { keys: [['Double-click']], label: 'Fit the pane', footer: { chart: { action: 'Double-click', effect: 'fit' }, smith: { action: 'Double-click', effect: 'fit' }, polar: { action: 'Double-click', effect: 'fit' }, eye: { action: 'Double-click', effect: 'fit' } } },
   { keys: [['Click']], label: 'Place the armed marker or line', footer: { armed: { action: 'Click', effect: 'place' } } },
   { keys: [['Click a marker tag']], label: 'Select the marker' },
-  { keys: [['Click a pane']], label: 'Make it the target pane', footer: { table: { action: 'Click pane', effect: 'target' } } },
+  { keys: [['Click a pane']], label: 'Make it the target pane', footer: { table: { action: 'Click pane', effect: 'target' }, results: { action: 'Ctrl+C', effect: 'copy results' } } },
   { keys: [['Drop files']], label: 'Open them anywhere in the window', footer: { empty: { action: 'Drop files', effect: 'anywhere' } } },
 ];
 

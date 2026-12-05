@@ -2,7 +2,7 @@ import React, { useMemo, useState, useRef, useEffect, useContext, useCallback } 
 import type { LineChart } from 'recharts';
 import { planLastPaneLines, planWorkspacePaneRemoval, useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import type { WorkspaceEngineAction } from '../../stores/aggregate-workspace-store';
-import { usePaneState, usePaneDispatch, usePaneLimit } from '../../stores/pane-store';
+import { usePaneState, usePaneDispatch } from '../../stores/pane-store';
 import type { PaneAction } from '../../stores/pane-store';
 import { useMarkerState, useMarkerDispatch } from '../../stores/marker-store';
 import type { MarkerAction, MarkerState } from '../../stores/marker-store';
@@ -45,6 +45,8 @@ import { createPaneTypeRegistry, paneTypeOfMode } from '../../domain/pane-type-r
 import type { PaneTypeDefinition } from '../../types/registry-contract';
 import type { TypeChangePlan } from '../panes/PaneTypeMenu';
 import type { PickerTileId } from '../panes/PaneTypePicker';
+import { ResultsSourceChip } from '../panes/ResultsPaneContainer';
+import { ANALYSIS_DRAG_MIME, endAnalysisCardDrag } from '../panes/results-drag';
 import { paneTypeCompatibilityNote, summarizePaneTypeChange } from '../../domain/pane-type-change-summary';
 import { formatEngineeringValue, formatPerDivision, makeYAxisTickFormatter } from '../../domain/format';
 import { placeMarker } from '../../domain/markers';
@@ -269,6 +271,7 @@ function samePane(a: Pane, b: Pane): boolean {
     && a.renderMode === b.renderMode
     && a.typed === b.typed
     && a.xLinkGroup === b.xLinkGroup
+    && (a.resultsSource ?? null) === (b.resultsSource ?? null)
     && samePaneSettings(a.settings, b.settings)
   );
 }
@@ -323,7 +326,6 @@ interface ChartPaneInnerProps {
   isActive: boolean;
   hasAggregate: boolean;
   hasImageExport: boolean;
-  limit: number;
   currentXZoom: ZoomWindow | null;
   currentYZoom: { min: number; max: number } | null;
   activeTraceName: string | null;
@@ -366,7 +368,7 @@ interface ChartPaneInnerProps {
 
 const ChartPaneInner = React.memo(function ChartPaneInner({
   paneId, pane, hideXTicksProp, exportView, paneDisplayTitle, canClose, compactEmpty, isActive,
-  hasAggregate, hasImageExport, limit, currentXZoom, currentYZoom, activeTraceName,
+  hasAggregate, hasImageExport, currentXZoom, currentYZoom, activeTraceName,
   traceNamesInPane, sourceTraces, eyeCards, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
   hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, huePalette,
@@ -443,6 +445,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const currentType = paneTypeOfMode(pane.renderMode);
   const RadialRenderer = isRadial ? rendererFor(currentType) : null;
   const TableRenderer = currentType === 'table' ? rendererFor(currentType) : null;
+  const ResultsRenderer = currentType === 'results' ? rendererFor(currentType) : null;
   const tileFromTarget = (target: EventTarget | null): PickerTileId | null => {
     if (!(target instanceof Element)) return null;
     const tile = target.closest('.ptm-tile');
@@ -469,7 +472,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       return;
     }
     const action = { type: 'SET_RENDER_MODE' as const, payload: { paneId, mode, confirmed, ...(confirmed && typeChange?.revision !== undefined ? { expectedRevision: typeChange.revision } : {}) } };
-    if (hasAggregate) historyDispatch({ type: 'change', command: { slice: 'panes', action, limit } });
+    if (hasAggregate) historyDispatch({ type: 'change', command: { slice: 'panes', action } });
     else paneDispatch({ ...action, payload: { ...action.payload, traces: entries } });
     setTypeChange(null);
     setTypeAnchor(null);
@@ -1237,7 +1240,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     if (!aggregate) return;
     const state = aggregate.state;
     if (isEye) {
-      aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: state.revision, confirmed: true, limit } });
+      aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: state.revision, confirmed: true } });
       return;
     }
     const { panes, allKnownTraces, toastShow } = latestRef.current;
@@ -1253,10 +1256,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     }
     const latest = aggregate.state;
     const destinations = [...new Set(moved.map(move => paneName(latest.panes.panes, move.to)))];
-    aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: latest.revision, confirmed: unplaced.length > 0 || lines.length > 0, limit }, ...(moved.length ? { toastMessage: `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}`, toastKind: 'moved' as const } : {}) });
+    aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: latest.revision, confirmed: unplaced.length > 0 || lines.length > 0 }, ...(moved.length ? { toastMessage: `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}`, toastKind: 'moved' as const } : {}) });
   };
 
   const handlePaneDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer.types.includes(ANALYSIS_DRAG_MIME)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (drag.over(e)) return;
     // dataTransfer.files is always empty during dragover; only `types` is readable then.
     if (e.dataTransfer.types.includes('application/x-mergen-trace') || e.dataTransfer.types.includes('text/plain') || e.dataTransfer.types.includes('Files')) {
@@ -1268,6 +1276,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   };
 
   const handlePaneDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer.types.includes(ANALYSIS_DRAG_MIME)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setPaneDragOver(false);
+      const instanceId = e.dataTransfer.getData(ANALYSIS_DRAG_MIME);
+      endAnalysisCardDrag();
+      if (instanceId) paneDispatch({ type: 'SHOW_RESULTS_IN_PANE', payload: { paneId, instanceId } });
+      return;
+    }
     if (drag.drop(e)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1288,7 +1305,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         ? { type: 'MOVE_MEMBERSHIP' as const, payload: { ...payload, fromPaneId: plan.fromPaneId } }
         : { type: 'ADD_MEMBERSHIP' as const, payload };
       if (hasAggregate && plan.mode !== pane.renderMode) {
-        historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [{ slice: 'panes', limit, action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', limit, action }] } });
+        historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [{ slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', action }] } });
         return;
       }
       paneDispatch(action);
@@ -1533,15 +1550,16 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       ) : (
         <PaneHeader data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
           name={paneDisplayTitle} target={isActive}
+          afterChip={ResultsRenderer ? <ResultsSourceChip paneId={paneId} sourceId={pane.resultsSource ?? null} /> : null}
           eyeSourceName={isEye ? eyeSourceName : undefined}
-          count={isEye ? eyeChrome?.count : shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
+          count={isEye ? eyeChrome?.count : !ResultsRenderer && shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
           legend={eyeChrome?.legend}
           overlayToggles={eyeChrome?.overlayToggles}
-          scale={isEye ? eyeChrome?.scale ?? null : axes ? `X ${axes.x} · Y ${axes.y}` : null}
-          onScaleClick={axes ? anchor => { setTypeAnchor(null); setSettingsAnchor(null); setAxisMenu(null); setScaleAnchor(current => current ? null : anchor); } : null}
+          scale={isEye ? eyeChrome?.scale ?? null : !ResultsRenderer && axes ? `X ${axes.x} · Y ${axes.y}` : null}
+          onScaleClick={!isEye && !ResultsRenderer && axes ? anchor => { setTypeAnchor(null); setSettingsAnchor(null); setAxisMenu(null); setScaleAnchor(current => current ? null : anchor); } : null}
           scaleOpen={scaleAnchor !== null}
-          link={!isEye && traceNamesInPane.length > 0 ? iconOnly => <XLinkChip paneId={paneId} iconOnly={iconOnly} /> : null}
-          samples={TableRenderer || isEye ? null : iconOnly => (
+          link={!isEye && !ResultsRenderer && traceNamesInPane.length > 0 ? iconOnly => <XLinkChip paneId={paneId} iconOnly={iconOnly} /> : null}
+          samples={TableRenderer || isEye || ResultsRenderer ? null : iconOnly => (
             <Btn
               small
               className={`ph-samples${iconOnly ? ' is-icon' : ''}`}
@@ -1602,12 +1620,13 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
             eyeChrome={eyeChrome}
             onFit={isRadial && paneTraces.length > 0 ? () => setRadialFitRequest(value => value + 1) : null}
             actions={{
-              onCopyImage: hasImageExport && (eyeChrome?.ready || paneTraces.length > 0) ? () => latestRef.current.imageExport?.copyImage(paneId) : null,
-              onDownloadImage: hasImageExport && (eyeChrome?.ready || paneTraces.length > 0) ? () => latestRef.current.imageExport?.downloadImage(paneId) : null,
-              onDownloadSvg: hasImageExport && paneTraces.length > 0 ? () => latestRef.current.imageExport?.downloadSvg(paneId) : null,
-              onCopyLatex: hasImageExport && !TableRenderer && !isPolar && paneTraces.length > 0 ? () => latestRef.current.imageExport?.copyLatex(paneId) : null,
-              onExportOptions: hasImageExport && (eyeChrome?.ready || traceNamesInPane.length > 0) ? () => latestRef.current.imageExport?.openDialog(paneId) : null,
-              onExportData: hasImageExport && traceNamesInPane.length > 0 ? () => latestRef.current.imageExport?.openDialog(paneId, 'csv') : null,
+              onCopyResults: hasImageExport && ResultsRenderer ? () => latestRef.current.imageExport?.copyResults(paneId) : null,
+              onCopyImage: hasImageExport && (eyeChrome?.ready || paneTraces.length > 0 || Boolean(ResultsRenderer)) ? () => latestRef.current.imageExport?.copyImage(paneId) : null,
+              onDownloadImage: hasImageExport && (eyeChrome?.ready || paneTraces.length > 0 || Boolean(ResultsRenderer)) ? () => latestRef.current.imageExport?.downloadImage(paneId) : null,
+              onDownloadSvg: hasImageExport && (paneTraces.length > 0 || Boolean(ResultsRenderer)) ? () => latestRef.current.imageExport?.downloadSvg(paneId) : null,
+              onCopyLatex: hasImageExport && !TableRenderer && !ResultsRenderer && !isPolar && !isEye && paneTraces.length > 0 ? () => latestRef.current.imageExport?.copyLatex(paneId) : null,
+              onExportOptions: hasImageExport && (eyeChrome?.ready || traceNamesInPane.length > 0 || Boolean(ResultsRenderer)) ? () => latestRef.current.imageExport?.openDialog(paneId) : null,
+              onExportData: hasImageExport && (traceNamesInPane.length > 0 || Boolean(ResultsRenderer)) ? () => latestRef.current.imageExport?.openDialog(paneId, 'csv') : null,
               onClose: canClose || isEye ? closePane : null,
             }} />
         </PaneHeader>
@@ -1631,7 +1650,9 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
 
       {/* overflow hidden: pane content must never paint over (and steal clicks from) the next pane's header */}
       <div onClick={() => { if (traceNamesInPane.length === 0 && !isActive) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); }} style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden', containerType: 'size' }}>
-        {isEye ? eyePlot : TableRenderer && displayState !== 'picker' ? (
+        {isEye ? eyePlot : ResultsRenderer && displayState !== 'picker' ? (
+          <ResultsRenderer paneId={paneId} />
+        ) : TableRenderer && displayState !== 'picker' ? (
           <TableRenderer paneId={paneId} />
         ) : RadialRenderer && traceNamesInPane.length > 0 ? (
           <RadialRenderer paneId={paneId} fitRequest={radialFitRequest} />
@@ -1750,7 +1771,6 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const traceSymbol = useTraceSymbols(isExport ? 'always' : undefined);
   const uiDispatch = useUiDispatch();
   const paneDispatch = usePaneDispatch();
-  const { limit } = usePaneLimit();
   const importFiles = useFileImport();
   const { allTraces, allKnownTraces, allDisplayTraces, vis } = useTraceState();
   const rawTableView = useTableView(paneId);
@@ -1786,7 +1806,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const stableUiDispatch = useCallback<React.Dispatch<UiAction>>(action => latestRef.current.uiDispatch(action), []);
   const stableHistoryDispatch = useCallback<React.Dispatch<WorkspaceEngineAction>>(action => latestRef.current.historyDispatch?.(action), []);
   const getDropHintInput = useCallback((): Omit<DropHintInput, 'drag'> => ({
-    pane: latestRef.current.pane ?? { id: paneId, title: '', renderMode: 'cartesian', typed: false, xLinkGroup: null, settings: defaultPaneSettings() },
+    pane: latestRef.current.pane ?? { id: paneId, title: '', renderMode: 'cartesian', typed: false, xLinkGroup: null, resultsSource: null, settings: defaultPaneSettings() },
     panes: latestRef.current.panes,
     traces: latestRef.current.allKnownTraces,
     memberships: latestRef.current.tracePaneMap,
@@ -1967,7 +1987,6 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       isActive={isActive}
       hasAggregate={hasAggregate}
       hasImageExport={hasImageExport}
-      limit={limit}
       currentXZoom={currentXZoom}
       currentYZoom={currentYZoom}
       activeTraceName={activeTraceName}

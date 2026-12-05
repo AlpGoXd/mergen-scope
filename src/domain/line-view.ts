@@ -58,8 +58,8 @@ export function lineShowInChoices(line: RefLine, panes: readonly PlacementPane[]
     const sourceGroup = line.axisUnit ? decodeXAxisUnit(line.axisUnit)[0] : line.paneIds.map(id => linePaneXGroup(id, entries)).find(Boolean);
     const targetUnit = entries.find(entry => entry.paneIds.includes(pane.id))?.trace.units.x;
     const sourceUnit = line.axisUnit ? decodeXAxisUnit(line.axisUnit)[1] : entries.find(entry => entry.paneIds.some(id => line.paneIds.includes(id)))?.trace.units.x;
-    const aside = reason ? (pane.renderMode === 'table' || !targetGroup ? 'no X axis' : sourceGroup && targetGroup !== sourceGroup && targetUnit && sourceUnit ? `${targetUnit} ≠ ${sourceUnit}` : undefined) : undefined;
-    const kind = { cartesian: 'Chart', smith: 'Smith', 'smith-inverted': 'Smith', table: 'Table', polar: 'Polar', eye: 'Eye' }[pane.renderMode];
+    const aside = reason ? (pane.renderMode === 'table' || pane.renderMode === 'eye' || pane.renderMode === 'results' || !targetGroup ? 'no X axis' : sourceGroup && targetGroup !== sourceGroup && targetUnit && sourceUnit ? `${targetUnit} ≠ ${sourceUnit}` : undefined) : undefined;
+    const kind = { cartesian: 'Chart', smith: 'Smith', 'smith-inverted': 'Smith', table: 'Table', polar: 'Polar', eye: 'Eye', results: 'Results' }[pane.renderMode];
     return { id: pane.id, label: `${paneName(panes, pane.id)} · ${kind}`, checked, ...(reason ? { disabledReason: reason } : {}), ...(aside ? { aside } : {}) };
   });
 }

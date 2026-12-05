@@ -75,7 +75,6 @@ describe('analysis 150 ms range settle (B3)', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } },
     });
     state = workspaceReducer(state, {
@@ -175,7 +174,6 @@ describe('analysis 150 ms range settle (B3)', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } },
     });
     state = workspaceReducer(state, {
@@ -250,12 +248,10 @@ describe('analysis 150 ms range settle (B3)', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace: traceA, targetPaneId: 'pane-1', allTraces: [traceA, traceB] } },
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace: traceB, targetPaneId: 'pane-1', allTraces: [traceA, traceB] } },
     });
     state = workspaceReducer(state, {
@@ -383,7 +379,6 @@ describe('analysis 150 ms range settle (B3)', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } },
     });
     state = workspaceReducer(state, {
@@ -481,7 +476,6 @@ describe('analysis 150 ms range settle (B3)', () => {
       });
       state = workspaceReducer(state, {
         slice: 'panes',
-        limit: 4,
         action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } },
       });
       state = workspaceReducer(state, {
@@ -572,7 +566,6 @@ describe('analysis 150 ms range settle (B3)', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } },
     });
     state = workspaceReducer(state, {
@@ -643,7 +636,6 @@ describe('analysis 150 ms range settle (B3)', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } },
     });
     state = workspaceReducer(state, {

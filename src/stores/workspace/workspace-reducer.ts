@@ -12,11 +12,12 @@ import { parseTabularFile } from '../../domain/parsers/tabular';
 import { parseBinaryWithConfig } from '../../domain/parsers/raw-binary';
 import { autoOutputName, makeAnalysisOutput, recomputeOutputs, visibleOutputSourceChanged } from '../../domain/analysis/instances';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
+import { canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import { DEFAULT_EYE_SETTINGS, defaultPaneSettings } from '../../types/pane';
 import { defaultTitle, renumberTitles } from '../../domain/pane-layout';
 import {
-  appendPaneSlot, closePane, deleteColumns, deleteRows, gridGrowthBlocked, gridLimitForCount,
+  appendPaneSlot, closePane, deleteColumns, deleteRows, gridGrowthBlocked,
   gridLimitMessage, insertColumn, insertRow, normaliseGrid, resizeGrid, splitPanes,
 } from '../../domain/pane-grid';
 import type { MaxGrid, PaneChange } from '../../domain/pane-grid';
@@ -97,7 +98,7 @@ function showEyePane(state: WorkspaceState, id: string, maxGrid: MaxGrid, target
     panes: {
       ...next.panes,
       panes: next.panes.panes.map(pane => pane.id === target
-        ? { ...pane, renderMode: 'eye', typed: true, xLinkGroup: null, settings: { ...defaultPaneSettings(), eye: DEFAULT_EYE_SETTINGS } }
+        ? { ...pane, renderMode: 'eye', typed: true, xLinkGroup: null, resultsSource: null, settings: { ...defaultPaneSettings(), eye: DEFAULT_EYE_SETTINGS } }
         : pane),
     },
   };
@@ -436,8 +437,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         },
       },
     };
-    const countLimit = action.type === 'CREATE_ANALYSIS_OUTPUT' ? action.payload.paneLimit : undefined;
-    const maxGrid = command.maxGrid ?? gridLimitForCount(countLimit);
+    const maxGrid = command.maxGrid ?? 4;
     return otherAxis
       ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer)
       : added;
@@ -517,6 +517,8 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       }
       if (![
         'SET_RENDER_MODE',
+        'SHOW_RESULTS_IN_PANE',
+        'SHOW_RESULTS_IN_NEW_PANE',
         'CREATE_PANE_WITH_TRACE',
         'ASSIGN_TRACE_TO_PANE',
         'ADD_MEMBERSHIP',
@@ -577,10 +579,30 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         );
       }
       if (action.type === 'SET_RENDER_MODE') action = { ...action, payload: { ...action.payload, traces: entries } };
-      if (action.type === 'CREATE_PANE_WITH_TRACE') {
+      if (action.type === 'SHOW_RESULTS_IN_PANE') {
+        const instance = state.analysis.analyses.find(item => item.id === action.payload.instanceId);
+        if (!instance || !canShowInResultsPane(instance.toolId)) return state;
+        next = { ...state, panes: paneReducer(state.panes, action) };
+      } else if (action.type === 'SHOW_RESULTS_IN_NEW_PANE') {
+        const instance = state.analysis.analyses.find(item => item.id === action.payload.instanceId);
+        if (!instance || !canShowInResultsPane(instance.toolId)) return state;
+        const maxGrid = command.maxGrid ?? 4;
+        const change = appendPaneSlot(state.layout.grid, maxGrid);
+        if (!change.added.length) return refusal(gridLimitMessage(maxGrid), state.panes.activePaneId);
+        const created = applyGridChange(state, change);
+        const pane = created.panes.panes[change.added[0] ?? -1];
+        if (!pane) return state;
+        next = {
+          ...created,
+          panes: paneReducer(created.panes, {
+            type: 'SHOW_RESULTS_IN_PANE',
+            payload: { paneId: pane.id, instanceId: action.payload.instanceId },
+          }),
+        };
+      } else if (action.type === 'CREATE_PANE_WITH_TRACE') {
         const trace = entries.find(item => item.trace.id === action.payload.trace.id && item.trace.name === action.payload.trace.name);
         if (!trace) return state;
-        const maxGrid = command.maxGrid ?? gridLimitForCount(command.limit);
+        const maxGrid = command.maxGrid ?? 4;
         const change = appendPaneSlot(state.layout.grid, maxGrid);
         if (!change.added.length) return refusal(gridLimitMessage(maxGrid), state.panes.activePaneId);
         const created = applyGridChange(state, change);

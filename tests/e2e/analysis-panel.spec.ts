@@ -88,7 +88,7 @@ test('a card collapses to one line with its summary, edits a parameter, shows a 
   await expect(card.locator('.an-card__body')).toBeVisible();
 
   await card.locator('.an-icon-btn--more').click();
-  await expect(page.getByRole('menu', { name: 'Bandwidth actions' }).getByRole('menuitem')).toHaveText([/Copy results/, /Remove/]);
+  await expect(page.getByRole('menu', { name: 'Bandwidth actions' }).getByRole('menuitem')).toHaveText([/Show in pane/, /Copy results/, /Remove/]);
   await page.keyboard.press('Escape');
 
   await card.locator('.an-icon-btn').last().click();

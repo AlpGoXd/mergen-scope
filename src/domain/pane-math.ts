@@ -43,7 +43,7 @@ export function normalizePaneRenderMode(
   let mode = String(renderMode ?? "cartesian").trim().toLowerCase()
     .replace(/\s+/g, "-").replace(/_/g, "-");
   if (mode === "smithinverted") mode = "smith-inverted";
-  if (mode !== "smith" && mode !== "smith-inverted" && mode !== "cartesian" && mode !== "table" && mode !== "polar" && mode !== "eye") mode = "cartesian";
+  if (mode !== "smith" && mode !== "smith-inverted" && mode !== "cartesian" && mode !== "table" && mode !== "polar" && mode !== "eye" && mode !== "results") mode = "cartesian";
   return mode as PaneRenderMode;
 }
 
@@ -60,6 +60,7 @@ export function clonePane(pane: Pane | null | undefined, _index: number): Pane |
     ...(pane.customTitle ? { customTitle: true } : {}),
     renderMode: normalizePaneRenderMode(pane.renderMode),
     typed: pane.typed ?? false,
+    ...(pane.resultsSource !== undefined ? { resultsSource: pane.resultsSource } : {}),
     settings: {
       ...defaultPaneSettings(),
       ...(pane.settings ?? {}),
@@ -94,6 +95,7 @@ export function buildPanes(
       ...(prev?.customTitle ? { customTitle: true } : {}),
       renderMode: normalizePaneRenderMode(prev?.renderMode),
       typed: prev?.typed ?? false,
+      ...(prev?.resultsSource !== undefined ? { resultsSource: prev.resultsSource } : {}),
       settings: {
         ...defaultPaneSettings(),
         ...(prev?.settings ?? {}),
@@ -135,6 +137,7 @@ export function normalizePanes(
       ...(prev?.customTitle ? { customTitle: true } : {}),
       renderMode: normalizePaneRenderMode(prev?.renderMode ?? pane.renderMode),
       typed: prev?.typed ?? pane.typed,
+      ...((prev?.resultsSource ?? pane.resultsSource) !== undefined ? { resultsSource: prev?.resultsSource ?? pane.resultsSource } : {}),
       settings: {
         ...defaultPaneSettings(),
         ...(prev?.settings ?? pane.settings ?? {}),
@@ -155,7 +158,7 @@ export function normalizeTracePaneMap(
   panes: readonly Pane[],
 ): Record<string, string> {
   const next: Record<string, string> = { ...(prevMap ?? {}) };
-  const paneIds = panes.map((p) => p.id);
+  const paneIds = panes.filter(pane => pane.renderMode !== "eye" && pane.renderMode !== "results").map(pane => pane.id);
   const traceNames = allTr.map((tr) => tr.name);
 
   // Traces without a valid pane (new, or their pane was removed) go to the first pane whose
@@ -166,8 +169,11 @@ export function normalizeTracePaneMap(
     delete next[tr.name];
     return true;
   });
-  for (const trace of homeless) {
-    next[trace.name] = paneIds.find((id) => canAssignTraceToPane(trace, id, allTr, next).allowed) ?? paneIds[0] ?? "pane-1";
+  const fallbackPaneId = paneIds[0];
+  if (fallbackPaneId !== undefined) {
+    for (const trace of homeless) {
+      next[trace.name] = paneIds.find((id) => canAssignTraceToPane(trace, id, allTr, next, panes).allowed) ?? fallbackPaneId;
+    }
   }
 
   // Remove traces that no longer exist
@@ -254,7 +260,13 @@ export function canAssignTraceToPane(
   paneId: string,
   existingTraces: readonly Trace[],
   tracePaneMap: Readonly<Record<string, string>>,
+  panes?: readonly Pane[],
 ): PaneAssignmentResult {
+  const mode = panes?.find((p) => p.id === paneId)?.renderMode;
+  if (mode === "eye") return { allowed: false, reason: "Traces can't be dropped on an Eye pane." };
+  if (mode === "results") {
+    return { allowed: false, reason: "Results panes show an analysis card, not traces." };
+  }
   // Find traces already in the target pane
   const paneTraces = existingTraces.filter(
     (t) => (tracePaneMap[t.name] ?? "pane-1") === paneId,
@@ -282,7 +294,7 @@ export function createPane(source: Pane, issued: ReadonlySet<string>): Pane {
   let index = 1;
   while (issued.has(`pane-${index}`)) index++;
   return {
-    ...source, id: `pane-${index}`, title: '', customTitle: undefined, renderMode: 'cartesian', typed: false, xLinkGroup: null,
+    ...source, id: `pane-${index}`, title: '', customTitle: undefined, renderMode: 'cartesian', typed: false, xLinkGroup: null, resultsSource: null,
     settings: { ...source.settings, eye: undefined, table: undefined, smith: { ...source.settings.smith, range: null } },
   };
 }

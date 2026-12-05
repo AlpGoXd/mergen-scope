@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 export type FileFormat = `S${number}P` | 'DAT' | 'CSV' | 'TXT' | 'TSV' | 'BIN' | 'TRC' | 'ISF' | 'WFM' | 'WAV' | 'NPY' | 'IQ' | 'RAW';
 export type MatrixFamily = 'S' | 'Y' | 'Z' | 'ABCD';
 export type MatrixView = 'dB' | 'Mag' | 'Phase' | 'Re' | 'Im' | 'VSWR' | 'Return loss' | 'Group delay';
-export type Interp = 'Auto' | 'Exact' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc';
+export type Interp = 'Snap' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc';
 
 /** A trace colour is a hue on the trace wheel (270, 0, 90, 180, 315, 45, 135, 225 …). */
 export type Hue = number;

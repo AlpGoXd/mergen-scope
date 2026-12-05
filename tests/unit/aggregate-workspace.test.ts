@@ -9,7 +9,7 @@ describe('aggregate workspace transitions', () => {
     const trace = makeTestTrace({name:'one', id:'trace-one'});
     let state = initialWorkspaceState();
     state = workspaceReducer(state, {slice:'files', action:{type:'ADD_PARSED_FILE',payload:{id:'file-one',fileName:'one.dat',text:'source',parsed:{format:'rs-dat',meta:{},traces:[trace]}}}});
-    state = workspaceReducer(state, {slice:'panes',limit:4,action:{type:'ASSIGN_TRACE_TO_PANE',payload:{trace,targetPaneId:'pane-1',allTraces:[trace]}}});
+    state = workspaceReducer(state, {slice:'panes',action:{type:'ASSIGN_TRACE_TO_PANE',payload:{trace,targetPaneId:'pane-1',allTraces:[trace]}}});
     state = workspaceReducer(state, {slice:'markers',action:{type:'PLACE_MARKER',payload:{trace,targetFreq:5}}});
     expect(state.panes.tracePaneMap.one).toEqual(['pane-1']); expect(state.markers.markers).toHaveLength(1);
     const next = workspaceReducer(state, {slice:'files',action:{type:'REMOVE_FILE',payload:{fileId:'file-one'}}});
@@ -29,7 +29,7 @@ describe('aggregate workspace transitions', () => {
     const time=makeTestTrace({name:'time',id:'time',domain:'time',family:'waveform',units:{x:'s',y:'V'}});
     let state=initialWorkspaceState();
     state=workspaceReducer(state,{slice:'files',action:{type:'ADD_PARSED_FILE',payload:{id:'f',fileName:'f.csv',text:'source text',parsed:{format:'tabular',meta:{},traces:[freq,time]}}}});
-    state=workspaceReducer(state,{slice:'panes',limit:4,action:{type:'ASSIGN_TRACE_TO_PANE',payload:{trace:freq,targetPaneId:'pane-1',allTraces:[freq,time]}}});
+    state=workspaceReducer(state,{slice:'panes',action:{type:'ASSIGN_TRACE_TO_PANE',payload:{trace:freq,targetPaneId:'pane-1',allTraces:[freq,time]}}});
     state=workspaceReducer(state,{slice:'ui',action:{type:'SET',payload:{key:'noiseFilter',value:'median'}}});
     state=workspaceReducer(state,{slice:'analysis',action:{type:'SET_NOISE_RESULT',payload:{id:'freq',result:[{freq:1,amp:2}]}}});
     const snapshot=snapshotFromWorkspace(state); if(!snapshot) throw Error('snapshot');
@@ -42,7 +42,7 @@ describe('aggregate workspace transitions', () => {
     const parsed=parseMeasurementFile('Time,CH1\n0,1\n1,2\n','file.csv');
     let state=initialWorkspaceState(); state=workspaceReducer(state,{slice:'files',action:{type:'ADD_PARSED_FILE',payload:{id:'file',fileName:'file.csv',text:'Time,CH1\n0,1\n1,2\n',parsed}}});
     const trace=traceView(state.files,state.traces).allKnownTraces[0]; const display=state.files.files[0]?.displayTraces?.[0]; if(!trace || !display) throw Error('trace');
-    state=workspaceReducer(state,{slice:'panes',limit:4,action:{type:'ASSIGN_TRACE_TO_PANE',payload:{trace,targetPaneId:'pane-1',allTraces:[trace]}}});
+    state=workspaceReducer(state,{slice:'panes',action:{type:'ASSIGN_TRACE_TO_PANE',payload:{trace,targetPaneId:'pane-1',allTraces:[trace]}}});
     state=workspaceReducer(state,{slice:'markers',action:{type:'PLACE_MARKER',payload:{trace,targetFreq:0}}});
     const hidden=workspaceReducer(state,{slice:'files',action:{type:'SET_DISPLAY_TRACE_HIDDEN',payload:{fileId:'file',displayTraceId:display.id,hidden:true}}});
     expect(hidden.markers.markers).toHaveLength(1); expect(hidden.panes.tracePaneMap[trace.name]).toEqual(['pane-1']);
@@ -80,9 +80,9 @@ describe('aggregate workspace transitions', () => {
     let engine = initialWorkspaceEngine();
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: { id: 'f', fileName: 'f.dat', text: 'source', parsed: { format: 'rs-dat', meta: {}, traces: [trace] } } } } });
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } } });
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] } } } });
     const before = engine.history.past.length;
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: engine.present.revision } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: engine.present.revision } } } });
     expect(engine.history.past).toHaveLength(before + 1);
     expect(engine.present.panes.tracePaneMap.scalar).toEqual(['pane-2']);
     engine = workspaceEngineReducer(engine, { type: 'undo' });
@@ -95,10 +95,10 @@ describe('aggregate workspace transitions', () => {
     engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } } });
     const before = engine.present.panes;
     const count = engine.history.past.length;
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: revision } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: revision } } } });
     expect(engine.present.panes).toEqual(before);
     expect(engine.history.past).toHaveLength(count);
-    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', limit: 4, action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: engine.present.revision } } } });
+    engine = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId: 'pane-1', mode: 'smith', confirmed: true, expectedRevision: engine.present.revision } } } });
     expect(engine.present.panes.panes[0]?.renderMode).toBe('smith');
     expect(engine.history.past).toHaveLength(count + 1);
     engine = workspaceEngineReducer(engine, { type: 'undo' });

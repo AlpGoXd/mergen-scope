@@ -8,7 +8,6 @@ import { canPlaceMembership, normalizeMemberships, planPaneTypeChange } from '..
 import type { PlacementTrace } from '../domain/pane-placement';
 import { linkedPeers, linkXPanes, setXLinkGroup, unlinkXPaneList } from '../domain/x-link';
 import type { PaneXUnits } from '../domain/x-link';
-import { maxPanes } from '../domain/pane-grid';
 import type { MaxGrid } from '../domain/pane-grid';
 
 export interface PaneState {
@@ -31,7 +30,8 @@ export type PaneAction =
   | { type: 'SET_ACTIVE_PANE'; payload: string | null }
   | { type: 'SET_PANE_ACTIVE_TRACE'; payload: { paneId: string; traceName: string | null } }
   | { type: 'SET_RENDER_MODE'; payload: { paneId: string; mode: PaneRenderMode; traces?: PlacementTrace[]; confirmed?: boolean; expectedRevision?: number } }
-  | { type: 'SET_PANE_TITLE'; payload: { paneId: string; title: string } }
+  | { type: 'SHOW_RESULTS_IN_PANE'; payload: { paneId: string; instanceId: string } }
+  | { type: 'SHOW_RESULTS_IN_NEW_PANE'; payload: { instanceId: string } }
   | { type: 'LINK_X_PANES'; payload: { paneId: string; otherId: string; units: PaneXUnits } }
   | { type: 'UNLINK_X_PANE'; payload: { paneId: string } }
   | { type: 'SET_X_LINK_GROUP'; payload: { paneIds: readonly string[]; units: PaneXUnits; group?: string } }
@@ -56,8 +56,6 @@ export const defaultPaneState: PaneState = {
 interface PaneLimit {
   maxGrid: MaxGrid;
   setMaxGrid: (maxGrid: MaxGrid) => void;
-  /** Kept for chart and analysis callers that pass the maximum pane count. */
-  limit: number;
 }
 
 const gridKey = 'mergen-experimental-grid-max';
@@ -86,7 +84,7 @@ export function usePaneLimitPreference(): PaneLimit {
       else localStorage.setItem(gridKey, String(value));
     } catch { /* Preference storage may be unavailable. */ }
   }, []);
-  return { maxGrid, setMaxGrid, limit: maxPanes(maxGrid) };
+  return { maxGrid, setMaxGrid };
 }
 
 export const PaneLimitContext = createContext<PaneLimit | null>(null);
@@ -130,7 +128,9 @@ export function paneReducer(state: PaneState, action: PaneAction): PaneState {
       if (!action.payload.traces && Object.values(state.tracePaneMap).some(ids => ids.includes(paneId))) return state;
       const plan = planPaneTypeChange(state.panes, action.payload.traces ?? [], paneId, mode);
       if (!plan.ok || (plan.plan.requiresConfirmation && !action.payload.confirmed)) return state;
-      const nextPanes = state.panes.map(p => p.id === paneId ? { ...p, renderMode: mode, typed: true } : p);
+      const nextPanes = state.panes.map(p => p.id === paneId
+        ? { ...p, renderMode: mode, typed: true, ...(mode === 'results' ? {} : { resultsSource: null }) }
+        : p);
       const memberships = Object.fromEntries(Object.entries({...state.tracePaneMap,...plan.plan.memberships}).map(([name,ids]) => [name,[...ids]]));
       const paneActiveTraceMap = Object.fromEntries(nextPanes.map(pane => {
         const old = state.paneActiveTraceMap[pane.id];
@@ -139,10 +139,23 @@ export function paneReducer(state: PaneState, action: PaneAction): PaneState {
       }));
       return { ...state, panes: nextPanes.map(p => Object.values(memberships).some(ids => ids.includes(p.id)) ? { ...p, typed: true } : p), tracePaneMap: memberships, paneActiveTraceMap };
     }
-    case 'SET_PANE_TITLE': {
-      const { paneId, title } = action.payload;
-      const nextPanes = state.panes.map(p => p.id === paneId ? { ...p, title, customTitle: title.trim() ? true : undefined } : p);
+    case 'SHOW_RESULTS_IN_PANE': {
+      const { paneId, instanceId } = action.payload;
+      const target = state.panes.find(pane => pane.id === paneId);
+      if (!target || target.renderMode === 'eye') return state;
+      const hasTraces = Object.values(state.tracePaneMap).some(ids => ids.includes(paneId));
+      const isEmpty = !target.typed && !hasTraces;
+      const isResults = target.renderMode === 'results';
+      if (!isEmpty && !isResults) return state;
+      if (isResults && target.typed && target.resultsSource === instanceId) return state;
+      const unlinked = target.xLinkGroup ? unlinkXPaneList(state.panes, [paneId]) : state.panes;
+      const nextPanes = unlinked.map(p => p.id === paneId
+        ? { ...p, renderMode: 'results' as const, typed: true, resultsSource: instanceId, xLinkGroup: null }
+        : p);
       return { ...state, panes: nextPanes };
+    }
+    case 'SHOW_RESULTS_IN_NEW_PANE': {
+      return state; // Aggregate workspace owns grid append + Results pane assignment.
     }
     case 'LINK_X_PANES': {
       const { paneId, otherId, units } = action.payload;

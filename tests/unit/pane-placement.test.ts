@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { paneReducer, defaultPaneState } from '../../src/stores/pane-store';
-import { buildPanes } from '../../src/domain/pane-math';
+import { buildPanes, canAssignTraceToPane, createPane, normalizeTracePaneMap } from '../../src/domain/pane-math';
 import { canPlaceMembership, canRenderInPane, normalizeMemberships, planPaneRemoval, planPaneTypeChange } from '../../src/domain/pane-placement';
+import { planOpenFiles } from '../../src/domain/open-files-plan';
+import { canLinkX } from '../../src/domain/x-link';
 import { readFileSync } from 'node:fs';
 import { parseMeasurementFile } from '../../src/domain/parsers/parse-file';
 import { buildNetworkProjectionDisplayTrace } from '../../src/domain/dataset-builders';
@@ -32,5 +34,76 @@ describe('pane membership planning', () => {
   const refused=paneReducer(initial,{type:'SET_RENDER_MODE',payload:{paneId:one[0]!.id,mode:'smith',traces:entries}}); expect(refused).toBe(initial);
   const confirmed=paneReducer(initial,{type:'SET_RENDER_MODE',payload:{paneId:one[0]!.id,mode:'smith',traces:entries,confirmed:true}}); expect(confirmed.tracePaneMap.scalar).toEqual([]);
   const moved=planPaneTypeChange([one[0]!,panes[1]!],entries,one[0]!.id,'smith'); expect(moved.ok && moved.plan.memberships.scalar).toEqual([panes[1]!.id]); expect(moved.ok && moved.plan.requiresConfirmation).toBe(false);
+ });
+ it('refuses traces on Results panes, skips them during relocation/open, and resets resultsSource in createPane', () => {
+  const resultsPane = { ...panes[0]!, renderMode: 'results' as const, typed: true, resultsSource: 'analysis-1' };
+  const chartPane = { ...panes[1]!, renderMode: 'cartesian' as const, typed: false };
+  const trace = hz('spectrum');
+  expect(canRenderInPane({ trace, paneIds: [] }, resultsPane)).toEqual({
+    allowed: false,
+    reason: 'Results panes show an analysis card, not traces.',
+  });
+  expect(canPlaceMembership({ trace, paneIds: [] }, resultsPane.id, [resultsPane, chartPane], [])).toEqual({
+    allowed: false,
+    reason: 'Results panes show an analysis card, not traces.',
+  });
+  expect(canAssignTraceToPane(trace, resultsPane.id, [], {}, [resultsPane, chartPane])).toEqual({
+    allowed: false,
+    reason: 'Results panes show an analysis card, not traces.',
+  });
+  expect(normalizeTracePaneMap([trace], { [trace.name]: resultsPane.id }, [resultsPane, chartPane])).toEqual({
+    [trace.name]: chartPane.id,
+  });
+  // Relocating from a removed pane skips the Results pane and leaves the trace unplaced if no other pane exists.
+  const removal = planPaneRemoval([resultsPane, chartPane], [{ trace, paneIds: [chartPane.id] }], [chartPane.id]);
+  expect(removal.ok && removal.plan.unplaced).toEqual([trace.name]);
+  // createPane resets resultsSource and renderMode.
+  const created = createPane(resultsPane, new Set([resultsPane.id]));
+  expect(created.renderMode).toBe('cartesian');
+  expect(created.typed).toBe(false);
+  expect(created.xLinkGroup).toBeNull();
+  expect(created.resultsSource).toBeNull();
+  // Automatic open-files placement skips a Results pane and appends a new pane instead of retyping it.
+  const openPlan = planOpenFiles(
+    [{
+      inputId: 'in-1',
+      kind: 'data',
+      name: 's.dat',
+      result: { ok: true, fileId: 'f-1', selection: { kind: 'single', trace: { id: trace.id, key: 'k1' } } },
+    }],
+    {
+      revision: 1,
+      maxGrid: 4,
+      issuedPaneIds: [resultsPane.id],
+      duplicateChoices: {},
+      state: {
+        hasWork: false,
+        files: [],
+        panes: [resultsPane],
+        grid: { cols: 1, rows: 1, colWeights: [1], rowWeights: [1], merges: [] },
+        members: [],
+        targetPaneId: resultsPane.id,
+      },
+      canPlace: (_t, pane) => pane.renderMode === 'results'
+        ? { allowed: false, reason: 'Results panes show an analysis card, not traces.' }
+        : { allowed: true },
+      newPane: (_t, _p, issued) => createPane(resultsPane, new Set(issued)),
+    },
+  );
+  expect(openPlan.ok).toBe(true);
+  if (openPlan.ok) {
+    expect(openPlan.steps.some(step => step.kind === 'new-pane')).toBe(true);
+    const fileStep = openPlan.steps.find(step => step.kind === 'file');
+    expect(fileStep?.kind === 'file' && fileStep.traces[0]?.paneIds[0]).not.toBe(resultsPane.id);
+  }
+  // Link X refuses Results panes.
+  expect(canLinkX([resultsPane, chartPane], { [resultsPane.id]: null, [chartPane.id]: 'Hz' }, chartPane.id, resultsPane.id)).toEqual({
+    ok: false,
+    reason: 'Results panes have no X axis',
+  });
+  expect(canLinkX([resultsPane, chartPane], { [resultsPane.id]: null, [chartPane.id]: 'Hz' }, resultsPane.id, chartPane.id)).toEqual({
+    ok: false,
+    reason: 'Results panes have no X axis',
+  });
  });
 });

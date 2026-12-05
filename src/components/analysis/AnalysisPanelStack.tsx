@@ -9,10 +9,12 @@ import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { listAddableTools } from '../../domain/analysis/tool-registry';
+import { analysisCardTitle, canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import { useListReorder } from '../../hooks/use-list-reorder';
+import { ANALYSIS_DRAG_MIME, beginAnalysisCardDrag, endAnalysisCardDrag } from '../panes/results-drag';
 
 const RECENT_KEY = 'mergen-recent-analyses';
-const ANALYSIS_DRAG_TYPE = 'application/x-mergen-analysis';
+const ANALYSIS_REORDER_MIME = 'application/x-mergen-analysis-reorder';
 function readRecent(): string[] {
   try { const raw: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string').slice(0, 3) : []; } catch { return []; }
 }
@@ -23,7 +25,7 @@ function writeRecent(ids: string[]): void {
 export function AnalysisPanelStack() {
   const { analyses } = useAnalysisState();
   const analysisDispatch = useAnalysisDispatch();
-  const reorder = useListReorder(ANALYSIS_DRAG_TYPE, analyses.map(instance => instance.id), (source, index) => {
+  const reorder = useListReorder(ANALYSIS_REORDER_MIME, analyses.map(instance => instance.id), (source, index) => {
     const instance = analyses[source];
     if (instance) analysisDispatch({ type: 'MOVE_ANALYSIS', payload: { id: instance.id, index } });
   });
@@ -74,18 +76,49 @@ export function AnalysisPanelStack() {
   };
   const onAdd = (button: HTMLElement) => setAnchor(button);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        reorder.clear();
+        endAnalysisCardDrag();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      endAnalysisCardDrag();
+    };
+  }, []);
+
   return (
     <>
       <AnalysisPanel count={analyses.length} addOpen={anchor !== null} onAdd={onAdd}
         empty={<AnalysisEmpty onAdd={onAdd} />}>
-        {analyses.map(instance => <AnalysisInstanceCard key={instance.id} instance={instance} dropTarget={reorder.target(instance.id)}
-          dragHandle={<span className="an-card__drag-handle" title="Drag to reorder" aria-hidden="true" draggable
-            onClick={event => event.stopPropagation()}
-            onDragStart={event => {
-              event.dataTransfer.setData(ANALYSIS_DRAG_TYPE, instance.id);
-              event.dataTransfer.effectAllowed = 'move';
-              if (event.currentTarget.parentElement) event.dataTransfer.setDragImage(event.currentTarget.parentElement, 8, 10);
-            }} onDragEnd={reorder.clear} />} />)}
+        {analyses.map(instance => {
+          const line = instance.source.lineId != null
+            ? ctx.refLines.find(ref => ref.id === instance.source.lineId)
+            : undefined;
+          const title = analysisCardTitle(instance, line);
+          const canDropOnPane = canShowInResultsPane(instance.toolId);
+          return (
+            <AnalysisInstanceCard key={instance.id} instance={instance} dropTarget={reorder.target(instance.id)}
+              dragHandle={<span className="an-card__drag-handle" data-testid={`analysis-drag-handle-${instance.id}`} title={canDropOnPane ? 'Drag to reorder or drop onto a pane' : 'Drag to reorder'} aria-hidden="true" draggable
+                onClick={event => event.stopPropagation()}
+                onDragStart={event => {
+                  reorder.start(event, instance.id);
+                  event.dataTransfer.effectAllowed = 'move';
+                  if (event.currentTarget.parentElement) event.dataTransfer.setDragImage(event.currentTarget.parentElement, 8, 10);
+                  if (canDropOnPane) {
+                    event.dataTransfer.setData(ANALYSIS_DRAG_MIME, instance.id);
+                    beginAnalysisCardDrag({ id: instance.id, title });
+                  }
+                }}
+                onDragEnd={() => {
+                  reorder.clear();
+                  endAnalysisCardDrag();
+                }} />} />
+          );
+        })}
       </AnalysisPanel>
       {anchor ? (
         <PopoverAt label="Add analysis" at={anchor} onClose={close}>

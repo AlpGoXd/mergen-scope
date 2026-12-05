@@ -20,7 +20,7 @@ export interface DataKindDefinition {
   readonly xUnit: 'Hz' | 's';
 }
 
-export type PaneTypeId = 'chart' | 'table' | 'smith' | 'polar' | 'eye' | 'spectrogram';
+export type PaneTypeId = 'chart' | 'table' | 'smith' | 'polar' | 'results' | 'eye' | 'spectrogram';
 export type PaneSettingsSection = 'display' | 'grid' | 'smith' | 'table' | 'polar';
 
 export interface PaneTypeDefinition {

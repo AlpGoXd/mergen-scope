@@ -103,22 +103,11 @@ describe('analysis shared cache and overlays', () => {
       },
     });
     state = workspaceReducer(state, {
-      slice: 'panes',
-      limit: 4,
-      action: { type: 'CREATE_PANE', limit: 4 },
+      slice: 'layout',
+      action: { type: 'SET_GRID_SIZE', cols: 2, rows: 2, maxGrid: 4 },
     });
     const pane2Id = state.panes.panes[1]?.id ?? 'pane-2';
-    // Put freqTrace in both pane-1 and pane-2; timeTrace in pane-1 (via another pane? No, same-domain per pane, so test each separately or create pane-3/4).
-    state = workspaceReducer(state, {
-      slice: 'panes',
-      limit: 4,
-      action: { type: 'CREATE_PANE', limit: 4 },
-    });
-    state = workspaceReducer(state, {
-      slice: 'panes',
-      limit: 4,
-      action: { type: 'CREATE_PANE', limit: 4 },
-    });
+    // Put freqTrace in both pane-1 and pane-2; timeTrace in pane-3/4.
     const pane3Id = state.panes.panes[2]?.id ?? 'pane-3';
     const pane4Id = state.panes.panes[3]?.id ?? 'pane-4';
     state = {
@@ -254,7 +243,6 @@ describe('analysis shared cache and overlays', () => {
     const actualTrace = state.files.files[0]?.traces[0] ?? trace;
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace: actualTrace, targetPaneId: 'pane-1', allTraces: [actualTrace] } },
     });
     state = workspaceReducer(state, {
@@ -272,7 +260,6 @@ describe('analysis shared cache and overlays', () => {
     act(() => {
       workspace.dispatch({
         slice: 'panes',
-        limit: 4,
         action: { type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-1', zoom: { left: 1.2e9, right: 1.8e9 } } },
       });
       workspace.dispatch({
@@ -340,7 +327,7 @@ describe('analysis shared cache and overlays', () => {
         payload: { id: 'f', fileName: 'lc.dat', text: '', parsed: { format: 'rs-dat', meta: {}, traces: [t1, t2] } },
       },
     });
-    state = workspaceReducer(state, { slice: 'panes', limit: 4, action: { type: 'CREATE_PANE', limit: 4 } });
+    state = workspaceReducer(state, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } });
     const pane2Id = state.panes.panes[1]?.id ?? 'pane-2';
     state = {
       ...state,
@@ -481,7 +468,6 @@ describe('analysis shared cache and overlays', () => {
     });
     state = workspaceReducer(state, {
       slice: 'panes',
-      limit: 4,
       action: { type: 'ASSIGN_TRACE_TO_PANE', payload: { trace: freqTrace, targetPaneId: 'pane-1', allTraces: [freqTrace] } },
     });
     state = workspaceReducer(state, {

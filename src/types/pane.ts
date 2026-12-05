@@ -9,7 +9,7 @@
 // ---------------------------------------------------------------------------
 
 /** How a chart pane renders its traces. */
-export type PaneRenderMode = "cartesian" | "smith" | "smith-inverted" | "table" | "polar" | "eye";
+export type PaneRenderMode = "cartesian" | "smith" | "smith-inverted" | "table" | "polar" | "eye" | "results";
 export type AxisScale = 'linear' | 'log';
 
 export interface ChartAxesSettings {
@@ -129,6 +129,9 @@ export interface Pane {
 
   /** X link group id: panes with the same id share zoom, pan and fit. Null (or absent) = unlinked. */
   readonly xLinkGroup?: string | null;
+
+  /** AnalysisInstance.id shown by a Results pane. Null or absent on every other pane type. */
+  readonly resultsSource?: string | null;
 }
 
 // ---------------------------------------------------------------------------

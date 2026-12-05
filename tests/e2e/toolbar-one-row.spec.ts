@@ -29,7 +29,7 @@ const probeStyle = (page: Page, property: string, value: string) => page.evaluat
 // The hover tint of a flat zone tool, resolved inside its own zone.
 const tint = (target: Locator) => target.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'color-mix(in oklch, var(--zone-bg) 84%, var(--zone-ink))'; el.closest('.tool-zone')!.appendChild(span); const colour = getComputedStyle(span).backgroundColor; span.remove(); return colour; });
 
-test('each open group is a rounded tint zone with one hairline around its text-label chip: control height + 4 px, 2 px above and below, 6 px before the chip and 7 px after the tools, tools inside at 7 px', async ({ page }) => {
+test('each open group is a rounded tint zone with one hairline around its text-label chip: control height like a closed chip, centred, 6 px before the chip and 7 px after the tools, tools inside at 7 px', async ({ page }) => {
   await openApp(page, 2048);
   await expect.poll(() => rows(page)).toBe(1);
   const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map((zone, index) => {
@@ -46,10 +46,10 @@ test('each open group is a rounded tint zone with one hairline around its text-l
       tone, control: parseFloat(root.getPropertyValue('--control-height')), small: parseFloat(root.getPropertyValue('--control-sm-height')), row: parseFloat(root.getPropertyValue('--top-row-height')), height: zoneBox.height,
       // Centred in the row, with the same space above and below, and it fits.
       above: zoneBox.top - barBox.top, below: barBox.top + content - zoneBox.bottom, content,
-      // ONE outline: a 1 px hairline drawn as an inset shadow (no border), in the group's line colour at 75%.
+      // ONE outline: a solid 1 px line drawn as an inset shadow (no border), in the toolbar-group line colour.
       radius: style.borderTopLeftRadius + style.borderBottomRightRadius, border: style.borderTopWidth, padding: style.padding, marginLeft: style.marginLeft,
-      hairline: style.boxShadow === probe('box-shadow', `inset 0 0 0 1px color-mix(in oklch, var(--${tone}-line) 75%, transparent)`),
-      bg: style.backgroundColor === probe('background-color', `var(--${tone}-zone)`),
+      hairline: style.boxShadow === probe('box-shadow', `inset 0 0 0 1px var(--${tone}-group-line)`),
+      bg: style.backgroundColor === probe('background-color', `var(--${tone}-group-bg)`),
       inside: nameBox.left >= zoneBox.left && tools.every(tool => tool.right <= zoneBox.right + 0.01),
       centred: [nameBox, ...tools].every(rect => Math.abs(mid(rect) - mid(zoneBox)) <= 0.5),
       chipToFirst: Math.round((tools[0]?.left ?? 0) - nameBox.right), toolGaps: tools.slice(1).map((tool, i) => Math.round(tool.left - tools[i]!.right)), toolHeights: tools.map(tool => tool.height),
@@ -57,17 +57,17 @@ test('each open group is a rounded tint zone with one hairline around its text-l
       // The chip is a text label on the open zone: no fill, no visible border (its 1 px border keeps its width), the group's ink, semibold, control height, 8 px corners.
       name: {
         height: nameBox.height, radius: nameStyle.borderTopLeftRadius, weight: nameStyle.fontWeight, borderWidth: nameStyle.borderTopWidth,
-        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, text: nameStyle.color === probe('color', 'var(--text)'),
+        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, text: nameStyle.color === probe('color', `var(--${tone}-group-ink)`),
         expanded: name.getAttribute('aria-expanded'),
       },
     };
   }));
   expect(report).toHaveLength(4);
   for (const zone of report) {
-    expect(zone, zone.tone).toMatchObject({ height: zone.control + 4, radius: '8px8px', border: '0px', padding: '2px 7px 2px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 2, lastToEdge: 7, firstToEdge: 6 });
-    // 2 px above and below, and it fits inside the row.
-    expect(zone.above, zone.tone).toBe(2);
-    expect(zone.below, zone.tone).toBe(2);
+    expect(zone, zone.tone).toMatchObject({ height: zone.control, radius: '8px8px', border: '0px', padding: '0px 7px 0px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 2, lastToEdge: 7, firstToEdge: 6 });
+    // As tall as a closed chip, centred: the same room above and below, and it fits inside the row.
+    expect(zone.above, zone.tone).toBe((zone.row - zone.height) / 2);
+    expect(zone.below, zone.tone).toBe(zone.above);
     expect(zone.height, zone.tone).toBeLessThanOrEqual(zone.row);
     expect(zone.above + zone.height + zone.below, zone.tone).toBe(zone.content);
     // 4 px between tools inside a set, 10 px between sets (a zero-width spacer with 1 px margins).
@@ -80,22 +80,27 @@ test('each open group is a rounded tint zone with one hairline around its text-l
   }
 });
 
-test('wrapped, the zones sit 6 px apart vertically and never touch, one zone-high line each', async ({ page }) => {
+test('wrapped, every line is one row tall (8 px between groups), lines after the first use the full bar width, and nothing runs under Analysis', async ({ page }) => {
   await openApp(page, 1024);
-  const { zone, inset, content, zones } = await page.evaluate(() => {
+  const { zone, row, inset, content, padLeft, analysis, zones } = await page.evaluate(() => {
     const root = getComputedStyle(document.documentElement);
-    const zone = parseFloat(root.getPropertyValue('--control-height')) + 4;
-    const bar = document.querySelector('.tool-groups')!.parentElement!;
+    const zone = parseFloat(root.getPropertyValue('--control-height')), row = parseFloat(root.getPropertyValue('--top-row-height'));
+    const bar = document.querySelector('.topbar')!;
     const barBox = bar.getBoundingClientRect(), borderBottom = parseFloat(getComputedStyle(bar).borderBottomWidth);
-    const zones = Array.from(document.querySelectorAll('.tool-zone')).map(el => { const rect = el.getBoundingClientRect(); return { top: rect.top - barBox.top, height: rect.height, left: rect.left, right: rect.right }; });
-    return { zone, inset: (parseFloat(root.getPropertyValue('--top-row-height')) - zone) / 2, content: barBox.height - borderBottom, zones };
+    const analysis = document.querySelector('.topbar-analysis')!.getBoundingClientRect();
+    const zones = Array.from(document.querySelectorAll('.tool-zone')).map(el => { const rect = el.getBoundingClientRect(); return { top: rect.top - barBox.top, bottom: rect.bottom - barBox.top, height: rect.height, left: rect.left - barBox.left, right: rect.right - barBox.left }; });
+    return { zone, row, inset: (row - zone) / 2, content: barBox.height - borderBottom, padLeft: parseFloat(getComputedStyle(bar).paddingLeft), analysis: { left: analysis.left - barBox.left, bottom: analysis.bottom - barBox.top }, zones };
   });
   const tops = [...new Set(zones.map(item => item.top))].sort((a, b) => a - b);
   expect(tops.length).toBeGreaterThan(1);
-  // The first line is centred in the row; the next lines follow 6 px below the one before.
-  expect(tops).toEqual(tops.map((_, line) => inset + line * (zone + 6)));
-  expect(content).toBe(inset + tops.length * zone + (tops.length - 1) * 6 + inset);
+  // The first line is centred in the row; every next line is exactly one row lower (8 px between groups).
+  expect(tops).toEqual(tops.map((_, line) => inset + line * row));
+  expect(content).toBe(tops.length * row);
   for (const item of zones) expect(item.height).toBe(zone);
+  // Lines after the first start at the bar's left edge (under the brand): an open zone's chip sits on the bar padding.
+  for (const top of tops.slice(1)) expect(Math.min(...zones.filter(item => item.top === top).map(item => item.left))).toBe(padLeft - 6);
+  // No group overlaps Analysis.
+  for (const item of zones) expect(item.top >= analysis.bottom || item.right <= analysis.left, JSON.stringify(item)).toBe(true);
   // Side by side the open zones are 6 px apart (12 px between the groups, less the 6 px of zone before each chip).
   for (const top of tops) {
     const line = zones.filter(item => item.top === top).sort((a, b) => a.left - b.left);
@@ -103,6 +108,16 @@ test('wrapped, the zones sit 6 px apart vertically and never touch, one zone-hig
   }
 });
 
+test('a group never runs past the bar: in a window narrower than a group, it is capped and its tools scroll inside it', async ({ page }) => {
+  await openApp(page, 480);
+  const report = await page.evaluate(() => {
+    const bar = document.querySelector('.topbar')!.getBoundingClientRect();
+    return Array.from(document.querySelectorAll('.tool-zone.is-open')).map(zone => { const rect = zone.getBoundingClientRect(); const clip = zone.querySelector('.tool-zone__clip')!; return { inside: rect.left >= bar.left && rect.right <= bar.right, scrolls: clip.scrollWidth > clip.clientWidth, overflow: getComputedStyle(clip).overflowX }; });
+  });
+  expect(report.every(zone => zone.inside), JSON.stringify(report)).toBe(true);
+  expect(report.some(zone => zone.scrolls)).toBe(true);
+  expect(report.every(zone => zone.overflow === 'auto')).toBe(true);
+});
 test('only the groups wrap: Analysis stands alone at the right end and Clear All is gone from the top bar', async ({ page }) => {
   await openApp(page, 1024);
   expect(await rows(page)).toBeGreaterThan(1);
@@ -143,14 +158,15 @@ test('Trace is one control with its label inside it, and a group chip keeps the 
   const closed = await read();
   expect(open.box[3]).toBe(control);
   expect(closed).toMatchObject({ box: open.box, label: open.label, chevron: open.chevron, padding: open.padding, fontSize: open.fontSize, borderWidth: open.borderWidth, radius: '8px' });
-  // Open it is a text label: no fill, no visible border, the 8 px top-bar radius, neutral text.
+  // Open it is a text label: no fill, no visible border, the 8 px top-bar radius, the group ink.
   expect(open).toMatchObject({ flipped: true, expanded: 'true', weight: '600', radius: '8px', background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)' });
   expect(closed).toMatchObject({ flipped: false, expanded: 'false' });
   expect(closed.weight).not.toBe('600');
-  // Only the fill, border and weight change; the text stays neutral (the tools carry the group's ink).
+  // Only the colours and weight change: open, the name turns the group ink (the tools are neutral).
   expect(closed.background).not.toBe(open.background);
   expect(closed.border).not.toBe(open.border);
-  expect(closed.color).toBe(open.color);
+  expect(open.color).toBe(await probeStyle(page, 'color', 'var(--lines-group-ink)'));
+  expect(closed.color).not.toBe(open.color);
   // The accessible name is still just the label (the hidden semibold copy is aria-hidden).
   await expect(chip).toHaveAccessibleName('Lines');
 });
@@ -246,40 +262,26 @@ test('every control in an open zone shares one shape (6 px corners, flat); only 
   for (const zone of alignment) expect(zone).toEqual({ chip: zone.tool, tool: zone.chip, size: true });
 });
 
-test('the divider before the groups grows with the row; the fixed clusters stay on the first line', async ({ page }) => {
+test('the divider before the groups stays 20 px; the fixed clusters stay on the first line when the groups wrap', async ({ page }) => {
   const measure = () => page.evaluate(() => {
-    const box = (el: Element) => { const rect = el.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom, mid: rect.top + rect.height / 2, height: rect.height }; };
-    const bar = document.querySelector('.tool-groups')!.parentElement!;
-    const barBox = bar.getBoundingClientRect();
-    const dividers = Array.from(bar.querySelectorAll('[aria-hidden="true"]')).filter(el => getComputedStyle(el).borderLeftWidth === '1px');
+    const box = (el: Element) => { const rect = el.getBoundingClientRect(); return { top: rect.top, mid: rect.top + rect.height / 2, height: rect.height }; };
+    const bar = document.querySelector('.topbar')!;
     const named = (label: string) => Array.from(bar.querySelectorAll('button')).find(button => button.getAttribute('aria-label') === label || button.textContent!.trim() === label)!;
     return {
-      contentHeight: barBox.height - 1,
       lines: new Set(Array.from(document.querySelectorAll('.tool-zone')).map(zone => Math.round(zone.getBoundingClientRect().top))).size,
-      leftDivider: box(dividers[0]!), groupsDivider: box(document.querySelector('[data-testid="topbar-groups-divider"]')!),
+      divider: box(document.querySelector('[data-testid="topbar-groups-divider"]')!),
       mids: { brand: box(document.querySelector('svg[viewBox="0 0 24 24"]')!.parentElement!).mid, left: box(named('Left')).mid, open: box(named('Open')).mid, analysis: box(named('Analysis')).mid, firstZone: box(document.querySelector('.tool-zone')!).mid },
     };
   });
-
-  // One line: the divider keeps its normal height, the same as the Left | Open divider, centred in the row.
   await openApp(page, 2048);
   const one = await measure();
   expect(one.lines).toBe(1);
-  expect(one.groupsDivider.height).toBe(20);
-  expect(one.groupsDivider.height).toBe(one.leftDivider.height);
-  expect(one.groupsDivider.mid).toBe(one.leftDivider.mid);
-
-  // Wrapped: it spans every line, with the same inset above and below, and the Left | Open divider stays short.
+  expect(one.divider.height).toBe(20);
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect.poll(async () => (await measure()).lines).toBeGreaterThan(1);
   const wrapped = await measure();
-  expect(wrapped.leftDivider.height).toBe(20);
-  expect(wrapped.groupsDivider.top).toBe(one.groupsDivider.top);
-  expect(wrapped.contentHeight - wrapped.groupsDivider.bottom).toBe(one.groupsDivider.top);
-  expect(wrapped.groupsDivider.height).toBe(wrapped.contentHeight - 2 * one.groupsDivider.top);
-  expect(wrapped.groupsDivider.height).toBeGreaterThan(2 * one.groupsDivider.height);
-
-  // On both, brand, Left, Open, Analysis and the first line of groups share one centre line (the first line).
+  expect(wrapped.divider).toEqual(one.divider);
+  // Brand, Left, Open, Analysis and the first line of groups share one centre line (the first row), wrapped or not.
   for (const result of [one, wrapped]) {
     const mids = Object.values(result.mids);
     expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(0.5);
@@ -287,7 +289,6 @@ test('the divider before the groups grows with the row; the fixed clusters stay 
   expect(wrapped.mids.brand).toBe(one.mids.brand);
   expect(wrapped.mids.analysis).toBe(one.mids.analysis);
 });
-
 test('top-bar buttons and the open zone use 8 px, controls in an open zone 6 px, selects the control radius; text inputs keep the input radius', async ({ page }) => {
   await openApp(page, 2048);
   const token = (name: string) => page.evaluate(variable => getComputedStyle(document.documentElement).getPropertyValue(variable).trim(), name);
@@ -406,11 +407,11 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   const zone = page.locator('.tool-zone--lines');
   const tools = zone.locator('.tool-zone__tools > :not(.tool-zone__gap)');
   await expect(tools).toHaveCount(2);
-  expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'hidden', open: '0.22s' });
+  expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'auto hidden', open: '0.12s' });
 
-  // Closing: .is-open goes at once, the tools stay (inert) for the 160 ms close, then the track unmounts.
+  // Closing: .is-open goes at once, the tools stay (inert) for the 120 ms close, then the track unmounts.
   const closing = await clickAndRead(page, 'Lines');
-  expect(closing).toMatchObject({ isOpen: false, expanded: 'false', track: true, inert: true, tools: 2, trackTransition: '0.16s', toolsTransition: '0.11s' });
+  expect(closing).toMatchObject({ isOpen: false, expanded: 'false', track: true, inert: true, tools: 2, trackTransition: '0.12s', toolsTransition: '0.09s' });
   await expect(zone.locator('.tool-zone__track')).toHaveCount(0);
   await expect(zone).not.toHaveClass(/is-open/);
   await expect(tools).toHaveCount(0);
@@ -418,11 +419,11 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
 
   // A closed group is just its chip: no side padding or margin, the zone's radius and height, transparent fill and hairline.
   const closed = await zone.evaluate(el => { const style = getComputedStyle(el); return { padding: style.padding, marginLeft: style.marginLeft, radius: style.borderTopLeftRadius, height: el.getBoundingClientRect().height, bg: style.backgroundColor, shadow: style.boxShadow }; });
-  expect(closed).toEqual({ padding: '2px 0px', marginLeft: '0px', radius: '8px', height: parseFloat(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control-height'))) + 4, bg: 'rgba(0, 0, 0, 0)', shadow: 'rgba(0, 0, 0, 0) 0px 0px 0px 1px inset' });
+  expect(closed).toEqual({ padding: '0px', marginLeft: '0px', radius: '8px', height: parseFloat(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control-height'))), bg: 'rgba(0, 0, 0, 0)', shadow: 'rgba(0, 0, 0, 0) 0px 0px 0px 1px inset' });
 
-  // Opening: the track is mounted and .is-open is set before the first frame, so the 220 ms open timing applies.
+  // Opening: the track is mounted and .is-open is set before the first frame, so the 120 ms open timing applies.
   const opening = await clickAndRead(page, 'Lines');
-  expect(opening).toMatchObject({ isOpen: true, expanded: 'true', track: true, inert: false, tools: 2, trackTransition: '0.22s', toolsTransition: '0.2s' });
+  expect(opening).toMatchObject({ isOpen: true, expanded: 'true', track: true, inert: false, tools: 2, trackTransition: '0.12s', toolsTransition: '0.1s' });
   await waitForToolGroups(page);
   await expect(tools).toHaveCount(2);
   for (const box of await tools.evaluateAll(els => els.map(el => el.getBoundingClientRect().width))) expect(box).toBeGreaterThan(0);
@@ -435,18 +436,18 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   await expect(tools).toHaveCount(2);
 });
 
-test('the open chip is a text label: transparent, neutral text, a faint fill on hover that reads as clickable', async ({ page }) => {
+test('the open chip is a text label: transparent, the group ink, a faint fill on hover that reads as clickable', async ({ page }) => {
   await openApp(page, 2048);
   const chip = page.getByRole('button', { name: 'Lines', exact: true });
   await page.mouse.move(0, 0);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
   await chip.hover();
-  const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--lines-zone) 85%, var(--lines-ink))');
+  const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--lines-group-bg) 85%, var(--lines-group-ink))');
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(faint);
-  // Still no visible border, and still neutral text (the tools carry the group's ink).
+  // Still no visible border, and still the group ink (the tools are neutral).
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--text)'));
+  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--lines-group-ink)'));
 });
 
 test('reduced motion: no transitions, and a closing group unmounts its tools at once', async ({ page }) => {
@@ -458,7 +459,7 @@ test('reduced motion: no transitions, and a closing group unmounts its tools at 
     const track = zone.querySelector('.tool-zone__track')!;
     const durations = [getComputedStyle(zone).transitionDuration, getComputedStyle(track).transitionDuration, getComputedStyle(zone.querySelector('.tool-zone__tools')!).transitionDuration];
     chip.click();
-    // Two frames (about 32 ms) are far less than the 160 ms close, so only an immediate unmount passes.
+    // Two frames (about 32 ms) are far less than the 120 ms close, so only an immediate unmount passes.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return { durations, track: zone.querySelectorAll('.tool-zone__track').length };
   });
@@ -477,8 +478,8 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
       return { row: parseFloat(root.getPropertyValue('--top-row-height')), control: parseFloat(root.getPropertyValue('--control-height')), zone: box.height, above: box.top - barBox.top, below: barBox.top + barBox.height - parseFloat(getComputedStyle(bar).borderBottomWidth) - box.bottom, chip: [chipBox.x, chipBox.y, chipBox.width, chipBox.height] };
     });
     const open = await measure();
-    // control height + 4 px, and it fits the row with the same room above and below (2 px) in every size.
-    expect(open.zone).toBe(open.control + 4);
+    // Control height (the same as the closed chip), and it fits the row with the same room above and below in every size.
+    expect(open.zone).toBe(open.control);
     expect(open.zone).toBeLessThanOrEqual(open.row);
     expect([open.above, open.below]).toEqual([(open.row - open.zone) / 2, (open.row - open.zone) / 2]);
     expect(open.chip[3]).toBe(open.control);
@@ -488,7 +489,29 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
   });
 }
 
-test('ink tools: the open name is neutral text, tools are the group ink, and space (not lines) splits the sets', async ({ page }) => {
+test('armed tools fill solid in the group colour; the Focus toggle takes the Slate selected look, so the two read apart', async ({ page }) => {
+  await openApp(page, 2048);
+  const filled = (target: Locator, bg: string, ink: string) => target.evaluate((el, [b, i]) => { const span = document.createElement('span'); span.style.backgroundColor = b!; span.style.color = i!; el.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return style.backgroundColor === out.bg && style.borderTopColor === out.bg && style.color === out.ink; }, [bg, ink]);
+  const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
+  const weight = await vLine.evaluate(el => getComputedStyle(el).fontWeight);
+  const box = await vLine.boundingBox();
+  await vLine.click();
+  await expect(vLine).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(0, 0);
+  await expect.poll(() => filled(vLine, 'oklch(0.50 0.14 var(--lines-hue))', 'oklch(1 0 0)')).toBe(true);
+  // Nothing moves: same weight, same box.
+  expect(await vLine.evaluate(el => getComputedStyle(el).fontWeight)).toBe(weight);
+  expect(await vLine.boundingBox()).toEqual(box);
+  await vLine.click();
+  const focus = page.getByTestId('pane-focus-button');
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(0, 0);
+  await expect.poll(() => focus.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'var(--on-fill)'; span.style.borderTopColor = 'var(--on-line)'; span.style.color = 'var(--on-ink)'; el.appendChild(span); const want = getComputedStyle(span); const style = getComputedStyle(el); const ok = style.backgroundColor === want.backgroundColor && style.borderTopColor === want.borderTopColor && style.color === want.color; span.remove(); return ok; })).toBe(true);
+  await focus.click();
+});
+
+test('neutral tools: the open name is the group ink, tools are neutral text, and space (not lines) splits the sets', async ({ page }) => {
   await openApp(page, 2048);
   const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => {
     const colour = (value: string) => { const span = document.createElement('span'); span.style.color = value; zone.appendChild(span); const out = getComputedStyle(span).color; span.remove(); return out; };
@@ -499,9 +522,9 @@ test('ink tools: the open name is neutral text, tools are the group ink, and spa
     const gaps = [...new Set(boxes.slice(1).map((box, i) => Math.round(box.left - boxes[i]!.right)))].sort((a, b) => a - b);
     return {
       tone: /tool-zone--(\w+)/.exec(zone.className)![1]!,
-      name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--text)'),
-      // Every tool's text, the split button's "+ Marker" part included, is the group ink.
-      ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--zone-ink)')) && Array.from(zone.querySelectorAll('.split-btn__main')).every(part => getComputedStyle(part).color === colour('var(--zone-ink)')),
+      name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--zone-ink)'),
+      // Every tool's text, the split button's "+ Marker" part included, is neutral (an action, design review H1).
+      ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--text)')) && Array.from(zone.querySelectorAll('.split-btn__main')).every(part => getComputedStyle(part).color === colour('var(--text)')),
       sets, gaps,
       lines: zone.querySelectorAll('.tool-zone__sep').length,
     };
@@ -514,18 +537,31 @@ test('ink tools: the open name is neutral text, tools are the group ink, and spa
   ]);
 });
 
-test('high contrast: the open name stays bold text with no box, and every tool is underlined (icons and the Trace value included) instead of boxed', async ({ page }) => {
+test('high contrast: the open name stays bold text with no box, and every tool shows the neutral button border (no underlines)', async ({ page }) => {
   await openApp(page, 2048);
   await page.evaluate(() => { document.documentElement.dataset['contrast'] = 'high'; });
+  // The zone uses the tone's high-contrast set: its tint, and a 1.5 px outline in its line colour.
+  const zone = page.locator('.tool-zone--search');
+  // Polled: switching contrast fades the tint and outline (120 ms).
+  await expect.poll(() => zone.evaluate(el => { const probe = (property: string, value: string) => { const span = document.createElement('span'); span.style.setProperty(property, value); document.body.appendChild(span); const out = getComputedStyle(span).getPropertyValue(property); span.remove(); return out; }; const style = getComputedStyle(el); return { bg: style.backgroundColor === probe('background-color', 'var(--search-zone)'), outline: style.boxShadow === probe('box-shadow', 'inset 0 0 0 1.5px var(--search-line)') }; })).toEqual({ bg: true, outline: true });
   const chip = page.getByRole('button', { name: 'Search', exact: true });
   await page.mouse.move(0, 0);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   expect(await chip.evaluate(el => { const style = getComputedStyle(el); return { border: style.borderTopColor, weight: style.fontWeight }; })).toEqual({ border: 'rgba(0, 0, 0, 0)', weight: '700' });
-  // One 1 px line under the whole content of every tool, drawn in the text colour: it spans icons and the select value.
-  const underlines = await page.locator('.tool-zone.is-open .zone-tool:not(.is-active):not(.is-armed)').evaluateAll(tools => tools.map(tool => {
+  // Every tool shows the neutral high-contrast button border (1.5 px in --border) and no underline (underlines mean links).
+  const border = await probeStyle(page, 'border-top-color', 'var(--border)');
+  // Chrome rounds border widths down to whole device pixels, so compare with a 1.5 px probe border.
+  const width = await page.evaluate(() => { const span = document.createElement('span'); span.style.border = '1.5px solid'; document.body.appendChild(span); const out = getComputedStyle(span).borderTopWidth; span.remove(); return out; });
+  const looks = await page.locator('.tool-zone.is-open .zone-tool:not(.is-active):not(.is-armed)').evaluateAll(tools => tools.map(tool => {
     const style = getComputedStyle(tool);
-    return { image: style.backgroundImage.startsWith('linear-gradient'), size: style.backgroundSize, position: style.backgroundPosition, border: style.borderTopColor, bg: style.backgroundColor };
+    return { image: style.backgroundImage, width: style.borderTopWidth, border: style.borderTopColor, bg: style.backgroundColor };
   }));
-  expect(underlines.length).toBeGreaterThan(0);
-  for (const line of underlines) expect(line).toEqual({ image: true, size: 'calc(100% - 14px) 1px', position: '50% calc(100% - 3px)', border: 'rgba(0, 0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' });
+  expect(looks.length).toBeGreaterThan(0);
+  for (const look of looks) expect(look).toEqual({ image: 'none', width, border, bg: 'rgba(0, 0, 0, 0)' });
+  // Armed keeps the app's solid high-contrast armed fill (the group's armed colour and ink).
+  const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
+  await vLine.click();
+  await expect(vLine).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => vLine.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'var(--armed-fill)'; span.style.color = 'var(--armed-ink)'; el.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return { solid: style.backgroundColor === out.bg, ink: style.color === out.ink }; })).toEqual({ solid: true, ink: true });
+  await vLine.click();
 });

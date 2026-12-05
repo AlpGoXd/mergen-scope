@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openLegacyDemo } from './legacy-demo-helper';
 import type { Locator, Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { acceptImport } from './import-helpers';
@@ -58,8 +59,7 @@ test('a frequency pane whose visible range overlaps the spectrum takes it', asyn
 
 test('at the grid limit (demo) it goes into an empty pane and fits its X to the spectrum', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/app.html');
-  await page.getByRole('button', { name: 'Load demo' }).click();
+  await openLegacyDemo(page);
   await expect(rows(page).first()).toBeVisible();
   await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(4);
   // The limit is a 4 x 4 grid now: fill it so the spectrum cannot get a pane of its own.

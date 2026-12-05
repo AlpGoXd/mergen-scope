@@ -31,7 +31,7 @@ it('edits and removes paneless linked rows independently with undo, and preserve
   await waitFor(()=>expect(workspace.state.lines.refLines.map(line=>line.id)).toEqual([1,2]));
   fireEvent.click(within(screen.getByTestId('ref-line-row-V1')).getByRole('button',{name:'Delete V1'}));
   await waitFor(()=>expect(workspace.state.lines.refLines).toMatchObject([{id:2,value:2,paneIds:[]}]));
-  act(()=>workspace.historyDispatch({type:'change',command:{slice:'panes',limit:4,action:{type:'SET_PANE_TITLE',payload:{paneId:'pane-1',title:'Changed'}}}}));
+  act(()=>workspace.historyDispatch({type:'change',command:{slice:'panes',action:{type:'SET_PANE_SETTINGS',payload:{paneId:'pane-1',patch:{showSampleDots:true}}}}}));
   expect(workspace.state.lines.refLines).toMatchObject([{id:2,value:2,paneIds:[]}]);
   const snapshot=snapshotFromWorkspace(workspace.state);
   expect(snapshot).not.toBeNull();

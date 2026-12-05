@@ -24,9 +24,9 @@ test('landing and demo run under the Pages CSP without external requests', async
   const blocks = await structuredData.allTextContents();
   const json = blocks.map(block => JSON.parse(block) as { '@type': string });
   expect(json.map(block => block['@type'])).toEqual(['SoftwareApplication', 'WebSite', 'FAQPage']);
-  await page.goto('/app.html?demo=1');
-  await expect(page.getByTestId('chart-pane-pane-3')).toBeVisible();
-  await expect(page.getByTestId('chart-pane-pane-2').getByTestId('smith-pane')).toBeVisible();
+  await page.goto('/app.html?demo=vna');
+  await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(2)).toBeVisible();
+  await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(1).getByTestId('smith-pane')).toBeVisible();
   expect(external).toEqual([]);
   expect(violations).toEqual([]);
 });

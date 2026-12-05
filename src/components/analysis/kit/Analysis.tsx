@@ -83,6 +83,7 @@ export function AnalysisCard(p: AnalysisCardProps): ReactElement {
             onClick={(e) => { e.stopPropagation(); p.onRemove?.(); }}><CloseIcon /></button>
         ) : null}
       </div>
+      {p.paneChips ? <div className="an-card__panes">{p.paneChips}</div> : null}
       {p.collapsed ? null : <div className="an-card__body" id={bodyId}>{p.children}</div>}
     </article>
   );

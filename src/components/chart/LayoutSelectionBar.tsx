@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { MaxGrid } from '../../domain/pane-grid';
+import { placeSelectionBar } from '../../domain/pane-layout';
 import type { GridRect, PaneGrid } from '../../types/pane-grid';
 import type { LayoutAction } from '../../stores/workspace/workspace-state';
 import { planXLinkSelection } from '../../domain/x-link';
@@ -19,33 +20,53 @@ function PaneSelectionBar({ scroll, style, label, testId, children, popover }: {
   const area = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [opensUp, setOpensUp] = useState(false);
+  const position = useCallback(() => {
+    const region = scroll.current;
+    const bounds = area.current;
+    const toolbar = bar.current;
+    if (!region || !bounds || !toolbar) return;
+    const visible = region.getBoundingClientRect();
+    const selection = bounds.getBoundingClientRect();
+    const gridBox = bounds.parentElement?.getBoundingClientRect();
+    const regionWidth = region.clientWidth || visible.width;
+    const regionHeight = region.clientHeight || visible.height;
+    toolbar.style.maxWidth = `${Math.max(0, regionWidth - 8)}px`;
+    const size = toolbar.getBoundingClientRect();
+    const headerHeight = toolbar.previousElementSibling?.getBoundingClientRect().height ?? 0;
+    const placement = placeSelectionBar({
+      visible,
+      regionWidth,
+      regionHeight,
+      selection,
+      gridBox,
+      barSize: size,
+      headerHeight,
+    });
+    toolbar.style.left = `${placement.left}px`;
+    toolbar.style.top = `${placement.top}px`;
+    if (placement.docked) toolbar.dataset['docked'] = 'true';
+    else delete toolbar.dataset['docked'];
+    setOpensUp(placement.opensUp);
+  }, [scroll]);
+
+  useLayoutEffect(() => {
+    position();
+  });
+
   useLayoutEffect(() => {
     const region = scroll.current;
     const bounds = area.current;
     const toolbar = bar.current;
     if (!region || !bounds || !toolbar) return;
-    const position = () => {
-      const visible = region.getBoundingClientRect();
-      const selection = bounds.getBoundingClientRect();
-      const gridBox = bounds.parentElement?.getBoundingClientRect();
-      toolbar.style.maxWidth = `${Math.max(0, region.clientWidth - 8)}px`;
-      const size = toolbar.getBoundingClientRect();
-      const left = selection.left + (selection.width - size.width) / 2;
-      const rightLimit = visible.left + region.clientWidth - size.width - 4;
-      const top = selection.top + (toolbar.previousElementSibling?.getBoundingClientRect().height ?? 0);
-      const bottomLimit = visible.top + region.clientHeight - size.height - 4;
-      toolbar.style.left = `${Math.max(visible.left + 4, Math.min(left, rightLimit)) - selection.left}px`;
-      toolbar.style.top = `${Math.max(visible.top + 4, Math.min(top, bottomLimit)) - selection.top}px`;
-      setOpensUp(!!gridBox && selection.top - gridBox.top >= gridBox.height / 2);
-    };
-    position();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(position) : undefined;
     observer?.observe(region);
     observer?.observe(bounds);
+    if (bounds.parentElement) observer?.observe(bounds.parentElement);
     observer?.observe(toolbar);
+    if (toolbar.previousElementSibling) observer?.observe(toolbar.previousElementSibling);
     region.addEventListener('scroll', position);
     return () => { observer?.disconnect(); region.removeEventListener('scroll', position); };
-  }, [scroll, style]);
+  }, [scroll, position]);
 
   return <div ref={area} className="layout-selection-area" style={style}>
     <span className="layout-selection-header-offset" aria-hidden="true" />
@@ -55,13 +76,27 @@ function PaneSelectionBar({ scroll, style, label, testId, children, popover }: {
 }
 
 export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, joining, keeps, hasMerge, maxGrid, growColumnReason,
-  growRowReason, onEdit, onClear }: {
+  growRowReason, onEdit, onClear, onMergePreviewChange }: {
   scroll: RefObject<HTMLDivElement | null>; style: CSSProperties; grid: PaneGrid; rect: GridRect;
   ids: readonly string[]; indices: readonly number[]; joining: number; keeps: string | undefined; hasMerge: boolean; maxGrid: MaxGrid;
   growColumnReason: string | undefined; growRowReason: string | undefined;
-  onEdit: (action: LayoutAction) => void; onClear: () => void;
+  onEdit: (action: LayoutAction) => void; onClear: () => void; onMergePreviewChange?: (preview: boolean) => void;
 }) {
   const [menu, setMenu] = useState<HTMLButtonElement | null>(null);
+  const hovered = useRef(false);
+  const focused = useRef(false);
+  const canPreview = ids.length >= 2 && joining > 0;
+  const syncPreview = useCallback(() => {
+    onMergePreviewChange?.(canPreview && (hovered.current || focused.current));
+  }, [canPreview, onMergePreviewChange]);
+  useEffect(() => {
+    if (!canPreview) {
+      hovered.current = false;
+      focused.current = false;
+    }
+    syncPreview();
+  }, [canPreview, syncPreview]);
+  useEffect(() => () => { onMergePreviewChange?.(false); }, [onMergePreviewChange]);
   const { c0, c1, r0, r1 } = rect;
   const deleteColumnReason = c0 === 0 && c1 === grid.cols - 1 ? 'Keep at least one column' : undefined;
   const deleteRowReason = r0 === 0 && r1 === grid.rows - 1 ? 'Keep at least one row' : undefined;
@@ -86,8 +121,12 @@ export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, jo
           title={reason} aria-disabled={!!reason} onClick={reason ? undefined : run}>{text}</button>)}
       </div>
     </PopoverAt> : undefined}>
-      <span className="t-label">{ids.length} selected</span>
+      <span className="t-label">{canPreview ? `${ids.length} selected · ${joining} more join` : `${ids.length} selected`}</span>
       {ids.length >= 2 && <Btn small data-testid="layout-merge" onClick={() => edit({ type: 'MERGE_RECT', rect, selection: ids })}
+        onMouseEnter={() => { hovered.current = true; syncPreview(); }}
+        onMouseLeave={() => { hovered.current = false; syncPreview(); }}
+        onFocus={() => { focused.current = true; syncPreview(); }}
+        onBlur={() => { focused.current = false; syncPreview(); }}
         title={[keeps, joining ? `${joining} extra ${joining === 1 ? 'pane joins' : 'panes join'} the merge` : undefined].filter(Boolean).join('. ') || undefined}>
         Merge {ids.length + joining} panes
       </Btn>}

@@ -1,19 +1,24 @@
 import { useMemo, useRef } from 'react';
 import { composeSheet, sheetLayout } from './export-sheet';
 import { usePaneState } from '../../../stores/pane-store';
-import { useAnalysisState } from '../../../stores/analysis-store';
 import { useTraceState } from '../../../stores/trace-store';
 import { useMarkerState } from '../../../stores/marker-store';
 import { useRefLineState } from '../../../stores/ref-line-store';
 import { usePaneViews } from '../../../stores/pane-view-store';
 import { useUiState } from '../../../stores/ui-store';
+import { useAnalysisState } from '../../../stores/analysis-store';
+import { useAnalysisContext } from '../../../hooks/use-analysis-context';
 import { useOptionalAggregateWorkspace } from '../../../stores/aggregate-workspace-store';
+import { computeInstance } from '../../../domain/analysis/instances';
+import { buildResultsPaneView, formatResultsCsv } from '../../../domain/analysis/results-pane-view';
+import type { CardUnits } from '../../../domain/analysis/card-view';
 import { linkedPeers } from '../../../domain/x-link';
 import { paneTypeOfMode } from '../../../domain/pane-type-registry';
 import { paneName } from '../../../domain/line-view';
 import { exportGroupLayout, exportTraceName, LATEX_GRID_GAP } from '../../../domain/export-plot';
 import { documentCsv, documentGeometry, latexPreviewGeometry } from '../../../domain/export-document';
-import { fromLegacyPreset, PANE_GAP } from '../../../domain/pane-grid';
+import { PANE_GAP } from '../../../domain/pane-grid';
+import { fromLegacyPreset } from '../../../domain/pane-grid-legacy';
 import { ptToCssPx } from '../../../domain/export-image';
 import type { ExportBox, ExportDocumentOptions, ExportFormat, ExportGeometry } from '../../../domain/export-document';
 import type { ExportImageOptions } from '../../../domain/export-image';
@@ -63,6 +68,7 @@ export function useDocumentExport(renderPane: RenderExportPane) {
   const livePaneViews = usePaneViews();
   const paneViews = Object.keys(livePaneViews).length ? (Object.keys(reducerPaneViews).length ? { ...reducerPaneViews, ...livePaneViews } : livePaneViews) : reducerPaneViews;
   const { theme: appTheme } = useUiState();
+  const analysisCtx = useAnalysisContext();
   const grid = useOptionalAggregateWorkspace()?.state.layout.grid ?? fromLegacyPreset('rows', Math.max(1, panes.length), {});
   // Only one offscreen pane renders at a time. Stale previews exit before taking the renderer.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -85,24 +91,60 @@ export function useDocumentExport(renderPane: RenderExportPane) {
         const traceNames = new Set(traces.map(trace => trace.name));
         const selectedMarkers = markers.flatMap((marker, index) => traceNames.has(marker.trace)
           ? [{ trace: marker.trace, x: marker.freq, y: marker.amp, name: `${marker.type === 'delta' ? 'DM' : 'M'}${index + 1}` }] : []);
-        return { pane, type, traces, eyeSource, selectedMarkers, box: paneBox(pane.id) ?? fallbacks[index] ?? { x: 0, y: 0, width: 800, height: 500 } };
+        const resultsInstance = type === 'results' && pane.resultsSource
+          ? analyses.find(item => item.id === pane.resultsSource)
+          : undefined;
+        return { pane, type, traces, eyeSource, resultsInstance, selectedMarkers, box: paneBox(pane.id) ?? fallbacks[index] ?? { x: 0, y: 0, width: 800, height: 500 } };
       });
       const imageFormat = format === 'png' || format === 'svg' || format === 'pdf';
-      if (!entries.some(entry => entry.traces.length > 0 || (imageFormat && entry.eyeSource))) throw new Error('The selected panes have no traces to export.');
+      if (format === 'latex' && entries.every(entry => entry.type === 'results')) {
+        throw new Error('Choose CSV or an image for a Results pane');
+      }
+      if (!entries.some(entry => entry.traces.length > 0 || (imageFormat && entry.eyeSource) || entry.resultsInstance)) throw new Error('The selected panes have no traces to export.');
 
       if (format === 'csv') {
-        const data = entries.map(({ pane, type, traces, selectedMarkers }) => {
-          const linked = linkedPeers(panes, pane.id).find(id => panes.find(item => item.id === id)?.renderMode === 'cartesian');
-          const local = paneXZooms[pane.id];
-          const peer = linked ? paneXZooms[linked] : null;
-          const manual = linked ? null : type === 'smith' ? pane.settings.smith.range : type === 'polar' ? pane.settings.polar?.range : null;
-          const zoom = local || peer;
-          const range = options.csvRange === 'full' ? null : paneViews[pane.id]?.x ?? (zoom
-            ? [zoom.left, zoom.right] as const : manual ? [manual.startHz, manual.stopHz] as const : null);
-          return { name: paneName(panes, pane.id), traces, range, markers: options.csvMarkers ? selectedMarkers : [] };
-        });
-        const previewRowsPerPane = Math.max(1, Math.floor(24 / data.length));
-        return { kind: 'text', text: documentCsv(data, previewRowsPerPane), makeCsv: () => documentCsv(data) };
+        const formatResultsEntry = (paneId: string, instance: NonNullable<(typeof entries)[number]['resultsInstance']>) => {
+          const line = instance.source.lineId != null ? analysisCtx.refLines.find(item => item.id === instance.source.lineId) : undefined;
+          const sourceTrace = instance.source.traceId ? analysisCtx.traceById.get(instance.source.traceId) : undefined;
+          const units: CardUnits = {
+            x: sourceTrace?.units.x ?? analysisCtx.targetTrace?.units.x ?? 'Hz',
+            y: sourceTrace?.units.y ?? analysisCtx.targetTrace?.units.y,
+          };
+          const result = computeInstance(instance, analysisCtx.inputs);
+          const firstPaneId = sourceTrace ? analysisCtx.tracePaneMap[sourceTrace.name]?.[0] : undefined;
+          const view = buildResultsPaneView(instance, result, units, {
+            paneOrder: analysisCtx.panes.map(item => item.id),
+            paneId: firstPaneId,
+            traceName: sourceTrace ? (sourceTrace.dn || sourceTrace.name) : undefined,
+            lineType: line?.type,
+            paneLabel: id => paneName(analysisCtx.panes, id),
+          });
+          const csv = formatResultsCsv(view);
+          return entries.length > 1 ? `# ${paneName(panes, paneId)}\n${csv}` : csv;
+        };
+        const buildCsv = (previewLimit?: number) => {
+          const parts: string[] = [];
+          const traceEntries = entries.filter(entry => entry.traces.length > 0);
+          if (traceEntries.length > 0) {
+            const data = traceEntries.map(({ pane, type, traces, selectedMarkers }) => {
+              const linked = linkedPeers(panes, pane.id).find(id => panes.find(item => item.id === id)?.renderMode === 'cartesian');
+              const local = paneXZooms[pane.id];
+              const peer = linked ? paneXZooms[linked] : null;
+              const manual = linked ? null : type === 'smith' ? pane.settings.smith.range : type === 'polar' ? pane.settings.polar?.range : null;
+              const zoom = local || peer;
+              const range = options.csvRange === 'full' ? null : paneViews[pane.id]?.x ?? (zoom
+                ? [zoom.left, zoom.right] as const : manual ? [manual.startHz, manual.stopHz] as const : null);
+              return { name: paneName(panes, pane.id), traces, range, markers: options.csvMarkers ? selectedMarkers : [] };
+            });
+            parts.push(documentCsv(data, previewLimit));
+          }
+          for (const entry of entries) {
+            if (entry.resultsInstance) parts.push(formatResultsEntry(entry.pane.id, entry.resultsInstance));
+          }
+          return parts.filter(Boolean).join('\n\n');
+        };
+        const previewRowsPerPane = Math.max(1, Math.floor(24 / entries.length));
+        return { kind: 'text', text: buildCsv(previewRowsPerPane), makeCsv: () => buildCsv() };
       }
 
       const pdf = format === 'pdf';
@@ -146,7 +188,8 @@ export function useDocumentExport(renderPane: RenderExportPane) {
           height: Math.max(1, Math.round(rect.height * layout.plotHeight)),
         };
         const eyeImage = imageFormat && !!entry.eyeSource;
-        const drawing = (eyeImage || entry.traces.length > 0) && (!latex || entry.type === 'chart') ? await renderPane(
+        const hasExportContent = eyeImage || entry.traces.length > 0 || Boolean(entry.resultsInstance);
+        const drawing = hasExportContent && (!latex || entry.type === 'chart') ? await renderPane(
           entry.pane.id, image, latex ? 'latex' : 'svg', settings,
           {
             ...geometry, cssWidth: box.width, cssHeight: box.height,
