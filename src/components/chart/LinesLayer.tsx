@@ -9,7 +9,7 @@ import { oklchHue } from '../../domain/color-hue';
 import type { RefLine } from '../../types/ref-line';
 import { logTicks } from '../../domain/chart/axis-scale';
 
-type AxisScale = ((value: number) => number) & { domain?: () => unknown[] };
+type AxisScale = ((value: number) => number) & { domain?: () => unknown[]; invert?: (pixel: number) => number };
 interface AxisEntry { scale?: AxisScale }
 export interface ChartScaleProps {
   xAxisMap?: Record<string, AxisEntry>;
@@ -36,12 +36,12 @@ export interface LinesLayerProps extends ChartScaleProps {
   onLabelClick: (line: RefLine) => void;
 }
 
-function firstScale(map: Record<string, AxisEntry> | undefined): AxisScale | null {
+export function firstScale(map: Record<string, AxisEntry> | undefined): AxisScale | null {
   const entry = map ? Object.values(map)[0] : undefined;
   return entry?.scale ?? null;
 }
 
-function domainOf(scale: AxisScale | null): readonly [number, number] | null {
+export function domainOf(scale: AxisScale | null): readonly [number, number] | null {
   const d = scale?.domain?.();
   const lo = Number(d?.[0]), hi = Number(d?.[1]);
   return d && d.length >= 2 && Number.isFinite(lo) && Number.isFinite(hi) ? [Math.min(lo, hi), Math.max(lo, hi)] : null;

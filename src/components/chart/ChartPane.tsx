@@ -15,6 +15,8 @@ import { useTraceState } from '../../stores/trace-store';
 import { useChartHover } from '../../hooks/use-chart-hover';
 import { useLegendDodge } from '../../hooks/use-legend-dodge';
 import { dragReducer, idleDragState } from '../../domain/chart/drag-state';
+import { dragEyeBit } from '../../domain/analysis/eye/bit-lines';
+import type { EyeBitDrag } from '../../domain/analysis/eye/bit-lines';
 import {
   computeLogMarkerHitTolerance,
   computeMarkerHitTolerance as markerHitToleranceForPlot,
@@ -29,6 +31,7 @@ import { chartGainView } from '../../domain/chart/gain-view';
 import { ampRangeInX, mergePaneData, paneExtent, plotBuckets } from '../../domain/pane-data';
 import { useTheme } from '../../hooks/use-theme';
 import { usePaneTraces } from '../../hooks/use-pane-data';
+import { usePaneEyeCards } from '../../hooks/use-pane-eye-cards';
 import { useTableView } from '../../hooks/use-table-view';
 import type { TableView } from '../../hooks/use-table-view';
 import { useTraceColors } from '../../hooks/use-trace-colors';
@@ -325,6 +328,7 @@ interface ChartPaneInnerProps {
   activeTraceName: string | null;
   traceNamesInPane: string[];
   sourceTraces: Trace[];
+  eyeCards: readonly AnalysisInstance[];
   paneMembers: Trace[];
   paneVis: Readonly<Record<string, boolean>>;
   hasAnyTraces: boolean;
@@ -362,7 +366,7 @@ interface ChartPaneInnerProps {
 const ChartPaneInner = React.memo(function ChartPaneInner({
   paneId, pane, hideXTicksProp, exportView, paneDisplayTitle, canClose, compactEmpty, isActive,
   hasAggregate, hasImageExport, limit, currentXZoom, currentYZoom, activeTraceName,
-  traceNamesInPane, sourceTraces, paneMembers, paneVis, hasAnyTraces, linkedFit,
+  traceNamesInPane, sourceTraces, eyeCards, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
   hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, huePalette,
   paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', eyeChrome, eyePlot, colors, ask, importFiles,
@@ -649,6 +653,13 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const panStartClientX = panDrag?.startClientX ?? null;
   const draggingMarkerIdx = 'marker' in pointerDrag ? pointerDrag.marker ?? null : null;
   const draggingRefLineId = 'line' in pointerDrag ? pointerDrag.line ?? null : null;
+  const draggingEyeBit = pointerDrag.kind === 'eye-bit' ? pointerDrag.eyeBit : null;
+  const startEyeBitDrag = useCallback((eyeBit: EyeBitDrag) => {
+    if (!hasAggregate || pointerDrag.kind !== 'idle') return false;
+    historyDispatch({ type: 'begin-gesture' });
+    dispatchPointerDrag({ type: 'start-eye-bit', eyeBit });
+    return true;
+  }, [hasAggregate, pointerDrag.kind, historyDispatch]);
   const chartAreaRef = React.useRef<HTMLDivElement | null>(null);
   const [plotHeight, setPlotHeight] = useState(0);
   const [paneDragOver, setPaneDragOver] = useState(false);
@@ -980,6 +991,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [xDomain, xScale, yAxisWidth]);
 
   const handleMouseDown = (e: ChartMouseEvent | undefined, button: number) => {
+    if (draggingEyeBit) return;
     const { activePaneId, refMode, refLines, armed, allTraces } = latestRef.current;
     if (activePaneId !== paneId) {
       paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
@@ -1102,14 +1114,34 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   };
 
   const handleMouseUp = () => {
-    if (zoomDragActive || panStartZoom) return;
+    if (zoomDragActive || panStartZoom || draggingEyeBit) return;
     if ((draggingMarkerIdx !== null || draggingRefLineId !== null) && hasAggregate) historyDispatch({ type: 'commit-gesture' });
     finishPointerDrag('release');
   };
 
+  const resolveEyeDragTime = draggingEyeBit ? resolveClientFreq : null;
   React.useEffect(() => {
-    if (draggingMarkerIdx === null && draggingRefLineId === null) return;
-    const finish = () => { if (hasAggregate) historyDispatch({ type: 'commit-gesture' }); finishPointerDrag('release'); };
+    if (draggingMarkerIdx === null && draggingRefLineId === null && !draggingEyeBit) return;
+    let lastClientX = draggingEyeBit?.startClientX;
+    let lastParams = draggingEyeBit?.card.params;
+    const moveEyeBit = (event: MouseEvent) => {
+      if (!draggingEyeBit || !resolveEyeDragTime || event.clientX === lastClientX) return;
+      lastClientX = event.clientX;
+      const time = resolveEyeDragTime(event.clientX - draggingEyeBit.grabOffset);
+      const params = time === null ? null : dragEyeBit(draggingEyeBit, time);
+      if (!params || (lastParams?.timing === params.timing && lastParams.offsetPs === params.offsetPs
+        && lastParams.bitLengthPs === params.bitLengthPs)) return;
+      lastParams = params;
+      historyDispatch({ type: 'change', command: { slice: 'analysis', action: {
+        type: 'SET_ANALYSIS_PARAMS', payload: { id: draggingEyeBit.card.id, params: { ...params } },
+      } } });
+    };
+    const finish = (event: MouseEvent) => {
+      if (draggingEyeBit && event.button !== 0) return;
+      if (draggingEyeBit) moveEyeBit(event);
+      if (hasAggregate) historyDispatch({ type: 'commit-gesture' });
+      finishPointerDrag('release');
+    };
     const cancel = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (hasAggregate) historyDispatch({ type: 'cancel-gesture' });
@@ -1117,10 +1149,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       event.preventDefault();
       event.stopPropagation();
     };
+    if (draggingEyeBit) window.addEventListener('mousemove', moveEyeBit);
     window.addEventListener('mouseup', finish);
     window.addEventListener('keydown', cancel, true);
-    return () => { window.removeEventListener('mouseup', finish); window.removeEventListener('keydown', cancel, true); };
-  }, [draggingMarkerIdx, draggingRefLineId, hasAggregate, historyDispatch, finishPointerDrag]);
+    return () => {
+      window.removeEventListener('mousemove', moveEyeBit);
+      window.removeEventListener('mouseup', finish);
+      window.removeEventListener('keydown', cancel, true);
+    };
+  }, [draggingMarkerIdx, draggingRefLineId, draggingEyeBit, hasAggregate, historyDispatch, finishPointerDrag, resolveEyeDragTime]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -1138,6 +1175,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   };
 
   const handleContainerMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (draggingEyeBit) return;
     if (!isActive) {
       paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
     }
@@ -1432,6 +1470,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       resolveTraceColor={resolveTraceColor} traceSymbol={traceSymbol} huePalette={huePalette} colorAssignments={paneColorAssignments}
       crosshairX={crosshairX} paneXUnit={paneXUnit} paneMarkers={paneMarkers} selectedMkrIdx={selectedPaneMkrIdx}
       linesLayer={linesLayer}
+      eyeCards={eyeCards} eyeBitTraces={sourceTraces} hideXTicks={hideXTicks} onEyeBitGripDown={startEyeBitDrag}
       paneRefLines={paneRefLines} vDeltaPairs={vDeltaPairs} hDeltaPairs={hDeltaPairs}
       colors={colors} dragStart={dragStart} dragCurrent={dragCurrent} dragBoxY={dragBoxY}
     />
@@ -1761,6 +1800,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   }, [tracePaneMap, paneId]);
 
   const sourceTraces = usePaneTraces(traceNamesInPane);
+  const eyeCards = usePaneEyeCards(sourceTraces, !isExport && pane?.renderMode === 'cartesian');
 
   const prevMembersRef = useRef<Trace[]>(EMPTY_TRACES);
   const paneMembers = useMemo(() => {
@@ -1929,6 +1969,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       activeTraceName={activeTraceName}
       traceNamesInPane={traceNamesInPane}
       sourceTraces={sourceTraces}
+      eyeCards={eyeCards}
       paneMembers={paneMembers}
       paneVis={paneVis}
       hasAnyTraces={hasAnyTraces}

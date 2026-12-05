@@ -160,7 +160,7 @@ test('dragging a created trace leaves its parent in place', async ({ page }) => 
   await threePanes(page);
   await dropCsv(page, 2, 'frequency.csv', frequencyCsv);
   const parent = page.locator('[data-testid^="trace-row-"]').first();
-  await parent.locator('.lp-row').click({ position: { x: 2, y: 8 } });
+  await parent.locator('.lp-trace-grid').click({ position: { x: 2, y: 8 } });
   const card = await addAnalysis(page, 'Smooth');
   await card.getByRole('button', { name: 'Create trace' }).click();
   const created = page.locator('[data-testid^="trace-row-"]').filter({ has: page.locator('.lp-trace__fx') });

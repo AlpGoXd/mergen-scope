@@ -127,7 +127,8 @@
 }
 .lp-pane--eye { background: var(--analysis-tint); color: var(--analysis-ink); border: 1px solid var(--analysis-line); }
 .lp-pane--none { background: transparent; border: 1px dashed var(--warn-line); color: var(--warn-ink); }
-.lp-panes { position: relative; width: 100%; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
+.lp-panes { display: inline-flex; gap: 2px; flex: none; padding: 0; border: 0; background: none; cursor: pointer; }
+.lp-trace-grid .lp-panes { position: relative; width: 100%; height: 18px; }
 .lp-chip {
   flex: none; height: 15px; display: inline-flex; align-items: center; padding: 0 3px; border-radius: 3px;
   border: 1px solid var(--border); background: none; color: var(--text-muted);
@@ -225,8 +226,6 @@
     --lp-child-gap: 2px;
     column-gap: 2px;
   }
-  .lp-trace__child { font-size: 9px; }
-  .lp-trace__fx { font-size: 11px; }
 }
 /* The wide columns and gaps use 44px more. Spread that growth and the indent
    over 64px so every name gains room as the panel widens. */
@@ -269,16 +268,16 @@
 .lp-trace__check { flex: none; width: 12px; height: 12px; margin: 0; accent-color: var(--accent); }
 .lp-swatch { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--trace); }
 .lp-trace.is-hidden .lp-swatch { background: none; border: 1.5px solid var(--trace); }
-.lp-trace__fx { flex: none; width: var(--lp-fx-width, 10px); font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: var(--fw-bold); color: var(--analysis-ink); }
+.lp-trace__fx { flex: none; min-width: var(--lp-fx-width, 10px); font-family: Georgia, 'Times New Roman', serif; font-size: var(--font-caption); font-style: italic; font-weight: var(--fw-bold); color: var(--analysis-ink); }
 .lp-trace__name { min-width: 0; padding: 3px 0; }
 .lp-trace__name--child { padding-left: var(--lp-child-indent, 6px); }
 .lp-trace__title { display: flex; align-items: center; gap: var(--lp-child-gap, 3px); min-width: 0; }
 .lp-trace__title > .lp-name { flex: 1 1 0; min-width: 0; }
 .lp-trace__title > svg { flex: none; width: var(--lp-view-icon-width, 14px); height: var(--lp-view-icon-width, 14px); color: var(--analysis-ink); }
-.lp-trace__child { flex: none; width: var(--lp-child-mark-width, 9px); color: var(--text-muted); }
+.lp-trace__child { flex: none; min-width: var(--lp-child-mark-width, 9px); font-size: var(--font-caption); color: var(--text-muted); }
 .lp-trace__name > .lp-sub { margin: 0; padding: 0; }
 .lp-trace__name--child > .lp-sub { padding-left: 10px; }
-.lp-trace__name--span { grid-column: 1 / 4; display: grid; grid-template-columns: var(--lp-child-mark-width, 9px) var(--lp-view-icon-width, 14px) minmax(0, 1fr); column-gap: var(--lp-child-gap, 3px); }
+.lp-trace__name--span { grid-column: 1 / 4; display: grid; grid-template-columns: minmax(var(--lp-child-mark-width, 9px), max-content) var(--lp-view-icon-width, 14px) minmax(0, 1fr); column-gap: var(--lp-child-gap, 3px); }
 .lp-trace__name--span > .lp-trace__title { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .lp-trace__name--span > .lp-sub { grid-column: 3; padding-left: 0; }
 .lp-trace__fold { flex: none; min-width: 32px; height: 20px; white-space: nowrap; color: var(--text-muted); border: 0; border-radius: 3px; background: transparent; padding: 0 4px; font: inherit; cursor: pointer; }
@@ -406,7 +405,7 @@ button.lp-pane--none { cursor: pointer; }
 .lp-pane-trigger > .ui-menu-root > button { border: 0; background: transparent; height: 18px; width: 100%; }
 .lp-pane-trigger { width: 100%; }
 .lp-pane-trigger__face { gap: 1px; }
-.lp-pane-trigger__face .lp-pane { min-width: 20px; justify-content: center; padding: 0; font-size: min(var(--font-caption), 11px); }
+.lp-pane-trigger__face .lp-pane { min-width: 20px; justify-content: center; padding: 0; }
 .lp-color-control { position: relative; overflow: hidden; }
 .lp-swatch.lp-swatch--symbol, .lp-trace.is-hidden .lp-swatch.lp-swatch--symbol { display: block; position: relative; box-sizing: border-box; flex: 0 0 16px; width: 16px; height: 12px; padding: 0; border-radius: 0; background: transparent; border: 0; overflow: visible; }
 .lp-swatch--symbol > svg { display: block; position: absolute; top: 0; left: 0; width: 16px; height: 12px; max-width: none; overflow: visible; }

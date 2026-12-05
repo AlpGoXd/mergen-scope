@@ -65,10 +65,12 @@ it('aligns the heading, source and view cells on the shared grid and keeps the E
   expect(within(view).getByTitle('Eye diagram · An Eye pane is shown while it is open. Close it from the card or the pane.')).toBe(viewGrid?.firstElementChild);
   const compact = css.split(/@container trace-list \(width <= \d+px\) \{/)[1]?.split('\n}')[0];
   expect(compact).toContain('--lp-child-mark-width: 6px');
+  expect(compact).toContain('--lp-fx-width: 8px');
   expect(compact).toContain('--lp-child-gap: 2px');
   expect(compact).toContain('--lp-view-icon-width: 11px');
-  expect(compact).toContain('.lp-trace__child { font-size: 9px; }');
-  expect(compact).toContain('.lp-trace__fx { font-size: 11px; }');
+  expect(compact).not.toContain('font-size:');
+  expect(css).toMatch(/\.lp-trace__child\s*\{[^}]*font-size:\s*var\(--font-caption\)/);
+  expect(css).toMatch(/\.lp-trace__fx\s*\{[^}]*font-size:\s*var\(--font-caption\)/);
   expect(within(view).queryByRole('checkbox')).toBeNull();
   expect(view.querySelector('.lp-swatch, .lp-trace__interp, .lp-trace__handle')).toBeNull();
   expect(view).not.toHaveAttribute('draggable');

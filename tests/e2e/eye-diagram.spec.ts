@@ -2,8 +2,53 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
+import { armTool, centerOf, dragZoomX, plotView, pointAt, span } from './chart-helpers';
 import { acceptImport } from './import-helpers';
 import { eyeSignal } from '../unit/eye-signal';
+
+test('Source pane bit grips update timing with one Undo and leave marker placement and zoom working', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
+  await acceptImport(page);
+  const card = await addAnalysis(page, 'Eye diagram');
+  const source = page.getByTestId('chart-plot-pane-1');
+  const left = source.getByTestId('eye-bit-line-left');
+  const right = source.getByTestId('eye-bit-line-right');
+  const length = card.getByRole('textbox', { name: 'Bit length', exact: true });
+  const offset = card.getByRole('textbox', { name: 'Offset', exact: true });
+  await expect(left).toHaveAttribute('stroke-width', '1');
+  await expect(right).toHaveAttribute('stroke-width', '1');
+  await expect(right).toHaveAttribute('stroke-opacity', '0.7');
+  await expect(length).toBeDisabled();
+  const initialLength = await length.inputValue();
+  const initialOffset = await offset.inputValue();
+  await expect(source.getByText(`Bit 1 · ${initialLength} ps`, { exact: true })).toBeVisible();
+
+  const grip = await centerOf(source.getByTestId('eye-bit-grip-right'));
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 24, grip.y + 16, { steps: 4 });
+  await expect(length).toBeEnabled();
+  await expect(length).not.toHaveValue(initialLength);
+  await expect(offset).toHaveValue(initialOffset);
+  await expect(right).toHaveAttribute('stroke-width', '1.5');
+  await page.mouse.up();
+
+  await page.keyboard.press('Control+z');
+  await expect(length).toBeDisabled();
+  await expect(length).toHaveValue(initialLength);
+  await expect(right).toHaveAttribute('stroke-width', '1');
+  await expect(source.locator('.recharts-reference-dot')).toHaveCount(0);
+
+  await armTool(page, 'Markers', 'New Marker');
+  const view = await plotView(page);
+  const restoredGrip = await centerOf(source.getByTestId('eye-bit-grip-right'));
+  await page.mouse.click(restoredGrip.x, pointAt(view.box, 0.5, 0.5).y);
+  await expect(page.getByTestId('marker-row-1')).toBeVisible();
+  await dragZoomX(page, view.box, 0.25, 0.75);
+  await expect.poll(async () => span((await plotView(page)).x)).toBeLessThan(span(view.x) * 0.75);
+});
 
 test('Eye diagram owns a locked pane through drops, close, undo and workspace reload', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
