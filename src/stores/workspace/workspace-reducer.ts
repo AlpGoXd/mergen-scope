@@ -405,11 +405,13 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       && existing.kind === 'derived'
       && action.type === 'FREEZE_ANALYSIS_COPY' ? (() => {
         const { analysisId: _analysisId, ...copy } = existing;
+        const dn = `${existing.dn || existing.name} (copy)`;
         return {
           ...copy,
           id,
           name: id,
-          dn: `${existing.dn || existing.name} (copy)`,
+          dn,
+          ...(existing.dn === instance.autoName ? { automaticDisplayName: dn } : {}),
           data: existing.data.map(point => ({ ...point })),
           parameters: { ...existing.parameters, analysisFrozen: true },
         };
@@ -637,7 +639,11 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       const derivedTraces = next.traces.derivedTraces.map(trace => {
         if (trace.kind !== 'derived' || (trace.analysisId !== removedId && trace.id !== removed.outputTraceId)) return trace;
         const { analysisId: _analysisId, ...frozen } = trace;
-        return { ...frozen, parameters: { ...trace.parameters, analysisFrozen: true } };
+        return {
+          ...frozen,
+          ...(trace.dn === removed.autoName ? { automaticDisplayName: trace.dn } : {}),
+          parameters: { ...trace.parameters, analysisFrozen: true },
+        };
       });
       if (derivedTraces.some((trace, index) => trace !== next.traces.derivedTraces[index])) {
         next = { ...next, traces: { ...next.traces, derivedTraces } };

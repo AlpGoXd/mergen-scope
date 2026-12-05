@@ -16,7 +16,9 @@ test('a parent and its child reorder as one block and cannot be split', async ({
   await card.getByRole('button', { name: 'Create trace' }).click();
   await expect(rows).toHaveCount(count + 1);
   await expect(rows.first()).toHaveAttribute('data-testid', parentId ?? '');
-  await expect(rows.nth(1).locator('.lp-trace__child')).toBeVisible();
+  await expect(rows.nth(1)).toHaveAttribute('aria-level', '2');
+  await expect(rows.nth(1).locator('.lp-trace--inset')).toHaveCSS('margin-left', '14px');
+  await expect(rows.nth(1).locator('.lp-sub')).toHaveCount(0);
   await expect(rows.nth(1).locator('.lp-trace__fx')).toHaveText('ƒ');
 
   const childId = await rows.nth(1).getAttribute('data-testid');

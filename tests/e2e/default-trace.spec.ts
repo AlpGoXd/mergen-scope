@@ -7,8 +7,8 @@ test('analysis and marker default to the first visible trace', async ({ page }) 
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   const first = page.locator('[data-testid^="trace-row-"]').first();
-  const name = await first.locator('.lp-trace').getAttribute('title');
-  if (!name) throw new Error('The first trace row has no name tooltip.');
+  await expect(first.locator('.lp-trace')).toHaveAttribute('title', 'cascade_ip3_-12dBm.DAT');
+  const name = 'cascade_ip3_-12dBm Tr1';
   const card = await addAnalysis(page, 'Range Statistics');
   await expect(card.locator('.an-select').first()).toContainText(name);
   await page.locator('body').click({ position: { x: 1, y: 1 } });

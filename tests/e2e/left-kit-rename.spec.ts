@@ -8,6 +8,7 @@ test('trace rename preserves placement and marker association and is undoable', 
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   const row = page.locator('[data-testid^="trace-row-"]').first();
   const original = await row.getAttribute('data-testid');
+  await expect(row.locator('.lp-trace')).toHaveAttribute('title', 'cascaded chain.s2p');
   await page.getByRole('button', { name: 'New Marker', exact: true }).click();
   await page.getByTestId('chart-plot-pane-1').click({ position: { x: 100, y: 100 } });
   await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(1);
@@ -15,8 +16,7 @@ test('trace rename preserves placement and marker association and is undoable', 
   await row.getByTestId('trace-name-input').fill('Renamed trace');
   await row.getByTestId('trace-name-input').press('Enter');
   await expect(row.locator('.lp-name')).toHaveText('Renamed trace');
-  await expect(row.locator('.lp-sub')).toContainText('S11');
-  await expect(row.locator('.lp-sub')).toContainText('dB');
+  await expect(row.locator('.lp-sub')).toHaveText('S11 · dB');
   await expect(row).toHaveAttribute('data-testid', original!);
   await expect(row.getByTitle('Show in panes')).toContainText('P1');
   await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(1);
@@ -47,6 +47,7 @@ test('derived trace rename is undoable and keeps its identity', async ({ page })
   const id = await initial.getAttribute('data-testid');
   const row = page.getByTestId(id!);
   await expect(row.getByRole('button', { name: /^Trace menu: / })).toHaveCount(0);
+  await expect(row.locator('.lp-sub')).toHaveCount(0);
   await row.locator('.lp-name').click();
   if (!(await row.getByTestId('trace-name-input').isVisible())) await row.locator('.lp-name').click();
   await row.getByTestId('trace-name-input').fill('Custom derived');

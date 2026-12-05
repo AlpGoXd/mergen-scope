@@ -14,15 +14,16 @@ export function TraceColumnsHeader(): ReactElement {
       <span />
       <span />
       <span>Name</span>
-      <span className="lp-colhead__interp"><span className="lp-trace-wide">Interp</span><span className="lp-trace-narrow">Int.</span></span>
+      <span className="lp-colhead__interp">Interp</span>
       <span className="lp-colhead__pane">Pane</span>
       <span className="lp-colhead__end" />
     </div>
   );
 }
 
-function TraceNameLabel({ name, onDoubleClick, onRename }: {
+function TraceNameLabel({ name, tooltip = name, onDoubleClick, onRename }: {
   name: string;
+  tooltip?: string;
   onDoubleClick?: MouseEventHandler<HTMLSpanElement>;
   onRename?: () => void;
 }): ReactElement {
@@ -30,7 +31,7 @@ function TraceNameLabel({ name, onDoubleClick, onRename }: {
   if (!onRename) return <span ref={ref} className="lp-name" onDoubleClick={onDoubleClick}>{shown}</span>;
 
   return <span ref={ref} className="lp-name lp-name--editable is-strong" role="button" tabIndex={-1}
-    title={`${name} · Click to rename`} onClick={event => { event.stopPropagation(); onRename(); }}>
+    title={`${tooltip} · Click to rename`} onClick={event => { event.stopPropagation(); onRename(); }}>
     <span className="lp-name__text">{shown}</span>
     <svg className="lp-name__pencil" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M11.5 1.8 14.2 4.5 5.4 13.3 2 14l.7-3.4z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
@@ -58,10 +59,8 @@ export function TraceSecondaryOutputLink({ outputName, count, title, onSelect }:
   </button>;
 }
 
-export function TraceNameCell({ name, child, span, icon, label, subtitle, outputs, tooltip, secondaryOutputLink }: {
+export function TraceNameCell({ name, icon, label, subtitle, outputs, tooltip, secondaryOutputLink }: {
   name: string;
-  child?: boolean;
-  span?: boolean;
   icon?: ReactNode;
   label?: ReactNode;
   subtitle?: string;
@@ -69,62 +68,63 @@ export function TraceNameCell({ name, child, span, icon, label, subtitle, output
   tooltip?: string;
   secondaryOutputLink?: ReactNode;
 }): ReactElement {
-  return <div className={`lp-trace__name${child ? ' lp-trace__name--child' : ''}${span ? ' lp-trace__name--span' : ''}`} title={tooltip}>
+  const inlineLink = !subtitle && secondaryOutputLink;
+  return <div className="lp-trace__name" title={tooltip}>
     <div className="lp-trace__title" title={tooltip ? undefined : name}>
-      {child && <span className="lp-trace__child" aria-hidden="true">└</span>}
       {icon}
-      {label ?? <TraceNameLabel name={name} />}
-    </div>
-    {(subtitle || outputs || secondaryOutputLink) && <div className="lp-sub">
-      <span className="lp-sub__text" title={tooltip ? undefined : subtitle}>{subtitle}</span>
-      {secondaryOutputLink}
+      <span className="lp-trace__label" data-fit-name={outputs || inlineLink ? name : undefined}>
+        {label ?? <TraceNameLabel name={name} />}
+      </span>
       {outputs && <button type="button" className="lp-trace__fold" aria-expanded={!outputs.folded}
         aria-label={`${outputs.folded ? 'Unfold' : 'Fold'} ${outputs.count} output${outputs.count === 1 ? '' : 's'}`}
         onClick={event => { event.stopPropagation(); outputs.onToggle(); }}>
         {outputs.folded ? '▸' : '▾'} {outputs.count}
       </button>}
+      {inlineLink}
+    </div>
+    {subtitle && <div className="lp-sub">
+      <span className="lp-sub__text" title={tooltip ? undefined : subtitle}>{subtitle}</span>
+      {secondaryOutputLink}
     </div>}
   </div>;
 }
 
 export function PaneBadgeFace({ numbers }: { numbers: readonly number[] }): ReactElement {
-  const wide = splitPaneBadges(numbers, 3);
-  const narrow = splitPaneBadges(numbers, 2);
+  const { visible, overflow } = splitPaneBadges(numbers, 2);
   return <span className="lp-pane-trigger__face" aria-hidden="true">
-    {wide.visible.map((number, index) => <span className={`lp-pane${index >= narrow.visible.length ? ' lp-trace-wide' : ''}`} key={number}>P{number}</span>)}
-    {wide.overflow.length > 0 && <span className="lp-pane lp-trace-wide">+{wide.overflow.length}</span>}
-    {narrow.overflow.length > 0 && <span className="lp-pane lp-trace-narrow">+{narrow.overflow.length}</span>}
+    {visible.map(number => <span className="lp-pane" key={number}>P{number}</span>)}
+    {overflow.length > 0 && <span className="lp-pane">+{overflow.length}</span>}
     {numbers.length === 0 && <span className="lp-pane lp-pane--none">—</span>}
   </span>;
 }
 
 export function TraceRow(p: TraceRowProps): ReactElement {
   const unplaced = p.panes.length === 0;
-  const subtitle = unplaced ? [p.subline, 'not in a pane, drag onto one'].filter(Boolean).join(' · ') : p.subline;
-  const cls = ['lp-trace', p.selected ? 'is-selected lp-selected' : '', p.visible ? '' : 'is-hidden', unplaced ? 'is-unplaced' : '', p.created ? 'is-created' : ''].join(' ').replace(/\s+/g, ' ').trim();
+  const fullName = p.editName ?? p.name;
+  const cls = ['lp-trace', p.child ? 'lp-trace--inset' : '', p.selected ? 'is-selected lp-selected' : '', p.visible ? '' : 'is-hidden', unplaced ? 'is-unplaced' : '', p.created ? 'is-created' : ''].join(' ').replace(/\s+/g, ' ').trim();
   return (
-    <div className={cls} style={p.color ? ({ ['--trace' as string]: p.color } as CSSProperties) : hueStyle(p.hue)} onClick={p.onSelect} title={p.name}>
+    <div className={cls} style={p.color ? ({ ['--trace' as string]: p.color } as CSSProperties) : hueStyle(p.hue)} onClick={p.onSelect} title={p.tooltip ?? p.name}>
       <div className="lp-trace-grid">
         <span className="lp-trace__show">
           <span className="lp-trace__handle" aria-hidden="true" />
-          <input className="lp-trace__check" type="checkbox" checked={p.visible} aria-label={p.visible ? `Hide ${p.name}` : `Show ${p.name}`}
+          <input className="lp-trace__check" type="checkbox" checked={p.visible} aria-label={p.visible ? `Hide ${fullName}` : `Show ${fullName}`}
             onClick={(e) => e.stopPropagation()} onChange={(e) => p.onVisible(e.currentTarget.checked)} />
         </span>
         {p.swatch ?? <span className="lp-swatch" aria-hidden="true" />}
-        <TraceNameCell name={p.name} child={p.child} subtitle={subtitle} outputs={p.outputs} secondaryOutputLink={p.secondaryOutputLink}
+        <TraceNameCell name={p.name} tooltip={p.tooltip} subtitle={p.subline} outputs={p.outputs} secondaryOutputLink={p.secondaryOutputLink}
           icon={p.created ? <span className="lp-trace__fx" aria-hidden="true">ƒ</span> : undefined}
-          label={p.editingName ? <input className="lp-name" aria-label="Trace name" data-testid="trace-name-input" defaultValue={p.name} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : p.selected
-            ? <TraceNameLabel name={p.name} onRename={p.onRename} />
+          label={p.editingName ? <input className="lp-name" aria-label="Trace name" data-testid="trace-name-input" defaultValue={fullName} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : p.selected
+            ? <TraceNameLabel name={p.name} tooltip={p.tooltip} onRename={p.onRename} />
             : <TraceNameLabel name={p.name} onDoubleClick={e => { e.stopPropagation(); p.onRename(); }} />} />
         {p.interpControl ?? <button type="button" className="lp-chip" title={`Interpolation: ${p.interp}`} aria-haspopup="menu"
           onClick={(e) => { e.stopPropagation(); p.onInterp(e.currentTarget); }}>{p.interp}</button>}
         {p.panesControl ?? <button type="button" className="lp-panes" aria-haspopup="menu" aria-label={unplaced ? 'Not in a pane' : `Show in: ${p.panes.map(number => `P${number}`).join(', ')}`}
-          title={unplaced ? 'Not in a pane: drag onto one, or choose' : 'Show in…'}
+          title={unplaced ? 'Not in a pane: drag onto one, or choose' : `Show in: ${p.panes.map(number => `P${number}`).join(', ')}`}
           onClick={(e) => { e.stopPropagation(); p.onPanes(e.currentTarget); }}>
           <PaneBadgeFace numbers={p.panes} />
         </button>}
         <span className="lp-trace__actions">{p.actionsControl}
-          <button type="button" className="lp-icon-btn" aria-label={`Remove ${p.name}`} onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
+          <button type="button" className="lp-icon-btn" aria-label={`Remove ${fullName}`} onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
         </span>
       </div>
     </div>

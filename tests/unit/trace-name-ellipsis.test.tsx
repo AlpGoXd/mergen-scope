@@ -42,18 +42,20 @@ it('measures the available name slot after shortening and only remeasures when i
     <TraceRow {...rowProps} child created />,
     <TraceRow {...rowProps} selected />,
     <TraceRow {...rowProps} child created selected />,
-    <TraceNameCell name={name} child span icon={<svg aria-hidden="true" />} />,
+    <TraceRow {...rowProps} selected outputs={{ count: 2, folded: false, onToggle: vi.fn() }} />,
+    <TraceNameCell name={name} />,
   ];
 
   for (const row of labels) {
     const { container, unmount } = render(row);
-    const label = container.querySelector('.lp-trace__title > .lp-name');
+    const label = container.querySelector('.lp-trace__title .lp-name');
     const resize = label && observers.get(label);
     if (!resize) throw new Error('Expected the observer to watch the outer name slot');
 
     expect(label).toHaveTextContent(name);
     act(() => resize(92));
     expect(label).toHaveTextContent(/^eye-prbs…me\.csv$/);
+    expect(label?.closest('[title]')?.getAttribute('title')).toContain(name);
     const callsAfterShortening = measureText.mock.calls.length;
 
     act(() => resize(92));

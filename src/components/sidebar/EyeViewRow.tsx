@@ -53,9 +53,10 @@ export function EyeViewRow({ card, name, paneNumber, active, sourceName, rowKey,
         activate();
       }
     }}>
-    <div className={`lp-trace lp-trace--view${active ? ' is-active' : ''}`}>
+    <div className={`lp-trace lp-trace--inset lp-trace--view${active ? ' is-active' : ''}`}>
       <div className="lp-trace-grid">
-        <TraceNameCell name={name} child span icon={<PaneTypeIcon name="eye" size={14} />} subtitle={subtitle} tooltip={viewRowTooltip(name, paneTypeName)} />
+        <span className="lp-trace__view-icon"><PaneTypeIcon name="eye" size={14} /></span>
+        <TraceNameCell name={name} subtitle={subtitle} tooltip={viewRowTooltip(name, paneTypeName)} />
         <span />
         {paneId ? <span className="lp-pane lp-pane--eye" role="img" aria-label={badgeTitle} title={badgeTitle}
           onClick={event => event.stopPropagation()}>P{paneNumber}</span>

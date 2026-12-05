@@ -2,14 +2,16 @@
 import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Sidebar } from '../../src/components/layout/Sidebar';
+import { PaneBadgeFace, TraceRow } from '../../src/components/left-panel/Rows';
 import css from '../../src/components/left-panel/left-panel.css?raw';
+import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from '../../src/domain/dataset-builders';
 import { createDerivedTrace } from '../../src/domain/trace-model';
 import { traceView } from '../../src/domain/workspace/workspace-trace-view';
 import { StoreRoot } from '../../src/stores/StoreRoot';
 import { useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
 import { makeTestTrace } from './helpers';
 
-function mountTraces(fullGrid = false, secondSource = false) {
+function mountTraces(fullGrid = false, secondSource = false, secondName = 'CH2') {
   let current: ReturnType<typeof useAggregateWorkspace> | undefined;
   function Harness() {
     current = useAggregateWorkspace();
@@ -21,12 +23,21 @@ function mountTraces(fullGrid = false, secondSource = false) {
   };
   render(<StoreRoot><Harness /></StoreRoot>);
   const trace = makeTestTrace({
-    id: 'ch1', name: 'CH1', dn: 'CH1', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' },
+    id: 'ch1', name: 'CH1', dn: 'CH1', file: 'scope.csv', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' },
+  });
+  const traces = secondSource ? [trace, { ...trace, id: 'ch2', name: 'CH2', dn: secondName }] : [trace];
+  const datasets = traces.map(trace => buildSeriesDatasetFromTrace(trace, 'waveform', 'source', 'scope.csv'));
+  const displayTraces = traces.map((trace, index) => {
+    const dataset = datasets[index];
+    const series = dataset?.series[0];
+    if (!dataset || !series) throw new Error('Missing source series');
+    return { ...buildScalarDisplayTraceFromSeriesDataset(dataset, series, trace), id: trace.id };
   });
   act(() => {
     workspace().dispatch({ slice: 'files', action: {
-      type: 'ADD_PARSED_FILE', payload: { id: 'source', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: secondSource
-        ? [trace, { ...trace, id: 'ch2', name: 'CH2', dn: 'CH2' }] : [trace] } },
+      type: 'ADD_PARSED_FILE', payload: {
+        id: 'source', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces, datasets, displayTraces },
+      },
     } });
     workspace().dispatch({ slice: 'panes', action: {
       type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: 'pane-1', allTraces: [trace] },
@@ -39,37 +50,133 @@ function mountTraces(fullGrid = false, secondSource = false) {
   return workspace;
 }
 
-it('aligns the heading, source and view cells on the shared grid and keeps the Eye badge on its view', () => {
+it('aligns the trailing columns of the heading, source, created trace and Eye view', () => {
+  const workspace = mountTraces(false, true);
+  const output = addMath(workspace)();
+  const source = screen.getByTestId('trace-row-CH1');
+  const heading = source.closest('.lp-traces-list')?.querySelector('.lp-colhead');
+  const cards = [source, screen.getByTestId(`trace-row-${output.name}`), screen.getByTestId(/^view-output-/)]
+    .map(row => row.querySelector('.lp-trace'));
+  const grids = [heading, ...cards.map(card => card?.querySelector('.lp-trace-grid'))];
+  const stylesheet = document.createElement('style');
+  stylesheet.textContent = css;
+  document.head.append(stylesheet);
+  try {
+    expect(heading).toHaveTextContent(/^NameInterpPane$/);
+    for (const width of [220, 420]) {
+      // jsdom doesn't lay out grids. Resolve the flexible track from the computed
+      // CSS, the card's margins and the available width.
+      const layouts = grids.map((grid, index) => {
+        if (!grid) throw new Error('Missing grid');
+        const style = getComputedStyle(grid);
+        const box = getComputedStyle(cards[index - 1] ?? grid);
+        const inset = Number.parseFloat(box.marginLeft) || 0;
+        const left = inset + (Number.parseFloat(box.borderLeftWidth) || 0) + Number.parseFloat(box.paddingLeft);
+        const right = width - Number.parseFloat(box.paddingRight) - (Number.parseFloat(box.borderRightWidth) || 0);
+        const gap = Number.parseFloat(style.columnGap);
+        expect(style.display).toBe('grid');
+        expect(style.gridTemplateColumns).toBe('22px 16px minmax(0, 1fr) 36px 44px 14px');
+        const tracks = style.gridTemplateColumns.replace('minmax(0, 1fr)', '0px').split(' ').map(Number.parseFloat);
+        const nameWidth = right - left - tracks.reduce((sum, track) => sum + track, 0) - gap * (tracks.length - 1);
+        tracks[2] = nameWidth;
+        let x = left;
+        const positions = tracks.map(track => {
+          const start = x;
+          x += track + gap;
+          return start;
+        });
+        return { inset, nameWidth, trailing: positions.slice(3) };
+      });
+      const [header, parent, child, view] = layouts;
+      if (!header || !parent || !child || !view) throw new Error('Missing row layout');
+      expect(parent.inset).toBe(0);
+      for (const inset of [child, view]) {
+        expect(inset.inset).toBe(14);
+        expect(inset.nameWidth).toBe(parent.nameWidth - 14);
+        expect(inset.trailing).toEqual(parent.trailing);
+      }
+      expect(header.trailing).toEqual(parent.trailing);
+    }
+    const viewIcon = grids.at(-1)?.firstElementChild;
+    if (!viewIcon) throw new Error('Missing Eye icon slot');
+    expect(getComputedStyle(viewIcon).gridColumn).toBe('span 2');
+  } finally {
+    stylesheet.remove();
+  }
+});
+
+it.each([undefined, 'CH1'])('gives rows with subtitle %s the same height with and without a fold button', subline => {
+  const props = {
+    name: 'scope.csv', hue: 270, interp: 'Auto', visible: true, panes: [1], subline,
+    onVisible: vi.fn(), onSelect: vi.fn(), onInterp: vi.fn(), onPanes: vi.fn(), onRename: vi.fn(), onRemove: vi.fn(),
+  } as const;
+  const { container } = render(<div className="lp">
+    <style>{css}</style>
+    <TraceRow {...props} />
+    <TraceRow {...props} outputs={{ count: 1, folded: false, onToggle: vi.fn() }} />
+  </div>);
+  const cards = Array.from(container.querySelectorAll('.lp-trace'), card => getComputedStyle(card));
+  // jsdom computes the CSS declarations while the browser resolves the density variables.
+  expect(cards.map(card => card.height)).toEqual(Array(2).fill(subline ? 'calc(28px + var(--lh-caption))' : 'var(--row-height)'));
+  expect(cards.map(card => card.boxSizing)).toEqual(['border-box', 'border-box']);
+  expect(Array.from(container.querySelectorAll('.lp-trace__title'), title => getComputedStyle(title).minHeight))
+    .toEqual(['20px', '20px']);
+  const fold = getComputedStyle(screen.getByRole('button', { name: 'Fold 1 output' }));
+  expect([fold.minWidth, fold.height]).toEqual(['32px', '20px']);
+});
+
+it('displays the CSV column when a series name starts with its file name', () => {
+  mountTraces(false, true, 'Scope.csv signal_1khz');
+  expect(screen.getByTestId('trace-row-CH1').querySelector('.lp-sub__text')).toHaveTextContent(/^CH1$/);
+  expect(screen.getByTestId('trace-row-CH2').querySelector('.lp-sub__text')).toHaveTextContent(/^signal_1khz$/);
+});
+
+it('shows the smoothing operation while keeping the full edit name and frozen tooltip', () => {
+  const workspace = mountTraces();
+  act(() => workspace().dispatch({ slice: 'analysis', action: {
+    type: 'ADD_ANALYSIS', payload: { toolId: 'smooth', source: { traceId: 'ch1' } },
+  } }));
+  const card = workspace().state.analysis.analyses.at(-1);
+  if (!card) throw new Error('Missing Smooth card');
+  act(() => workspace().dispatch({ slice: 'analysis', action: {
+    type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: card.id },
+  } }));
+  const output = workspace().state.traces.derivedTraces.at(-1);
+  if (!output) throw new Error('Missing smoothed trace');
+  const row = screen.getByTestId(`trace-row-${output.name}`);
+  const name = () => row.querySelector('.lp-name');
+  expect(name()).toHaveTextContent('Smoothed · MA 11');
+  expect(row.querySelector('.lp-trace')).toHaveAttribute('title', output.dn);
+  const rename = (value: string) => {
+    fireEvent.doubleClick(name() ?? row);
+    const input = within(row).getByRole('textbox', { name: 'Trace name' });
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+  };
+  rename('Smoothed custom');
+  expect(name()).toHaveTextContent('Smoothed custom');
+  rename('');
+  expect(name()).toHaveTextContent('Smoothed · MA 11');
+  fireEvent.doubleClick(name() ?? row);
+  const input = within(row).getByRole('textbox', { name: 'Trace name' });
+  expect(input).toHaveValue(output.dn);
+  fireEvent.blur(input);
+  act(() => workspace().dispatch({ slice: 'analysis', action: {
+    type: 'FREEZE_ANALYSIS_COPY', payload: { id: card.id },
+  } }));
+  const copy = workspace().state.traces.derivedTraces.at(-1);
+  if (!copy) throw new Error('Missing frozen copy');
+  const frozen = screen.getByTestId(`trace-row-${copy.name}`);
+  expect(frozen.querySelector('.lp-name')).toHaveTextContent(/^Smoothed · MA 11$/);
+  expect(frozen.querySelector('.lp-trace')).toHaveAttribute('title', `${output.dn} (copy) · Frozen copy`);
+});
+
+it('keeps the Eye badge on the view and the fold button on the single-trace parent’s name line', () => {
   const workspace = mountTraces();
   const source = screen.getByTestId('trace-row-CH1');
   const view = screen.getByTestId(/^view-output-/);
   expect(source.nextElementSibling).toBe(view);
-  const viewGrid = view.querySelector('.lp-trace-grid');
-  const grids = [source.closest('.lp-traces-list')?.querySelector('.lp-colhead'), source.querySelector('.lp-trace-grid'), viewGrid];
-  const stylesheet = document.createElement('style');
-  // jsdom can inspect the shared declaration but does not evaluate the container query.
-  stylesheet.textContent = css.match(/\.lp-trace-grid\s*\{[^}]+\}/)?.[0] ?? '';
-  document.head.append(stylesheet);
-  try {
-    for (const grid of grids) {
-      if (!grid) throw new Error('Missing grid');
-      expect(grid.children).toHaveLength(grid === viewGrid ? 4 : 6);
-      expect(getComputedStyle(grid).display).toBe('grid');
-      expect(getComputedStyle(grid).gridTemplateColumns).toBe('22px 16px minmax(0, 1fr) var(--lp-interp-width) var(--lp-pane-width) 14px');
-    }
-  } finally {
-    stylesheet.remove();
-  }
-
-  expect(viewGrid?.firstElementChild).toHaveClass('lp-trace__name--span');
-  expect(within(view).getByTitle('Eye diagram · An Eye pane is shown while it is open. Close it from the card or the pane.')).toBe(viewGrid?.firstElementChild);
-  const compact = css.split(/@container trace-list \(width <= \d+px\) \{/)[1]?.split('\n}')[0];
-  expect(compact).toContain('--lp-child-mark-width: 6px');
-  expect(compact).toContain('--lp-fx-width: 8px');
-  expect(compact).toContain('--lp-child-gap: 2px');
-  expect(compact).toContain('--lp-view-icon-width: 11px');
-  expect(compact).not.toContain('font-size:');
-  expect(css).toMatch(/\.lp-trace__child\s*\{[^}]*font-size:\s*var\(--font-caption\)/);
+  expect(within(view).getByTitle('Eye diagram · An Eye pane is shown while it is open. Close it from the card or the pane.')).toHaveClass('lp-trace__name');
   expect(css).toMatch(/\.lp-trace__fx\s*\{[^}]*font-size:\s*var\(--font-caption\)/);
   expect(within(view).queryByRole('checkbox')).toBeNull();
   expect(view.querySelector('.lp-swatch, .lp-trace__interp, .lp-trace__handle')).toBeNull();
@@ -97,6 +204,9 @@ it('aligns the heading, source and view cells on the shared grid and keeps the E
   expect(workspace().state.ui.showRightPanel).toBe(true);
   const fold = within(source).getByRole('button', { name: 'Fold 1 output' });
   expect(fold).toHaveClass('lp-trace__fold');
+  expect(source.querySelector('.lp-sub')).toBeNull();
+  expect(source.querySelector('.lp-trace__title')).toContainElement(fold);
+  expect(fold.previousElementSibling).toHaveTextContent('scope.csv');
   expect(css).toMatch(/\.lp-trace__fold\s*\{[^}]*min-width: 32px; height: 20px;/);
   expect(fold).toHaveAttribute('aria-expanded', 'true');
   fireEvent.click(fold);
@@ -107,6 +217,14 @@ it('aligns the heading, source and view cells on the shared grid and keeps the E
   expect(workspace().state.panes.panes[1]?.renderMode).toBe('eye');
   fireEvent.click(fold);
   expect(screen.getByTestId(/^view-output-/)).toBeVisible();
+});
+
+it('shows two pane badges or the lowest pane and an overflow count', () => {
+  const { container, rerender } = render(<PaneBadgeFace numbers={[3, 1]} />);
+  const badges = () => [...container.querySelectorAll('.lp-pane')].map(badge => badge.textContent);
+  expect(badges()).toEqual(['P1', 'P3']);
+  rerender(<PaneBadgeFace numbers={[4, 3, 1]} />);
+  expect(badges()).toEqual(['P1', '+2']);
 });
 
 it.each(['pointerUp', 'pointerCancel'] as const)('unblocks trace dragging after %s outside the row', release => {
@@ -158,7 +276,7 @@ it('keeps both Eye views under a hidden source and reflects a renamed card', () 
   act(() => workspace().dispatch({ slice: 'analysis', action: {
     type: 'SET_EYE_CARD_NAME', payload: { id: second.id, name: renamedCard },
   } }));
-  fireEvent.click(within(source).getByRole('checkbox', { name: 'Hide CH1' }));
+  fireEvent.click(within(source).getByRole('checkbox', { name: 'Hide scope.csv' }));
   expect(screen.getAllByTestId(/^view-output-/)).toEqual(views);
   const view = screen.getByTestId(`view-output-${second.id}`);
   expect(within(view).getByTitle(`${renamedCard} · An Eye pane is shown while it is open. Close it from the card or the pane.`)).toHaveTextContent(renamedCard);
@@ -177,9 +295,11 @@ it('removes a card’s view, keeps its trace outputs frozen and restores ownersh
   act(() => workspace().dispatch({ slice: 'traces', action: { type: 'ADD_DERIVED', payload: output } }));
   const row = screen.getByTestId(`trace-row-${output.name}`);
   expect(row.previousElementSibling).toBe(screen.getByTestId(`view-output-${card.id}`));
+  expect(row.querySelector('.lp-sub')).toBeNull();
   act(() => workspace().dispatch({ slice: 'analysis', action: { type: 'REMOVE_ANALYSIS', payload: { id: card.id } } }));
   expect(screen.queryByTestId(`view-output-${card.id}`)).toBeNull();
-  expect(row).toHaveTextContent('Frozen copy');
+  expect(row.querySelector('.lp-trace')).toHaveAttribute('title', `${output.dn} · Frozen copy`);
+  expect(row.querySelector('.lp-sub')).toBeNull();
   expect(workspace().state.traces.derivedTraces[0]).toMatchObject({ sourceTraceIds: [source.id], parameters: { analysisFrozen: true } });
   act(() => workspace().historyDispatch({ type: 'undo' }));
   expect(row.previousElementSibling).toBe(screen.getByTestId(`view-output-${card.id}`));
@@ -321,6 +441,9 @@ it('selects a secondary source’s output, unfolds the first source and scrolls 
   const output = addMath(workspace)();
   const first = screen.getByTestId('trace-row-CH1');
   const second = screen.getByTestId('trace-row-CH2');
+  expect(first.querySelector('.lp-name')).toHaveTextContent('scope.csv');
+  expect(first.querySelector('.lp-sub__text')).toHaveTextContent(/^CH1$/);
+  expect(second.querySelector('.lp-sub__text')).toHaveTextContent(/^CH2$/);
   fireEvent.click(within(first).getByRole('button', { name: 'Fold 2 outputs' }));
   const name = output.dn || output.name;
   const link = within(second).getByRole('button', { name: `↳ ƒ ${name}` });
@@ -333,6 +456,9 @@ it('selects a secondary source’s output, unfolds the first source and scrolls 
     fireEvent.click(link);
     const row = screen.getByTestId(`trace-row-${output.name}`);
     expect(row).toBeVisible();
+    expect(row.querySelector('.lp-name')).toHaveTextContent('A − B');
+    expect(row.querySelector('.lp-trace')).toHaveAttribute('title', name);
+    expect(row.querySelector('.lp-sub')).toHaveTextContent(/^with CH2$/);
     expect(scroll.mock.contexts[0]).toBe(row);
     expect(workspace().state.ui.selectedTraceName).toBe(output.name);
     expect(first).toHaveAttribute('aria-expanded', 'true');

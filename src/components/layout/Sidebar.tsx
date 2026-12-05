@@ -14,8 +14,7 @@ import { useTraceColors } from '../../hooks/use-trace-colors';
 import { planMatrixAdd } from '../../domain/matrix-add';
 import type { MatrixTrace } from '../../domain/matrix-add';
 import { countTraceListRows, frozenSiblingsById, secondarySourceOutputs, traceListGroups, traceListRowKey, visibleTraceListRows } from '../../domain/trace-order';
-import { eyeCardNames } from '../../domain/analysis/instances';
-import { getAnalysisTool } from '../../domain/analysis/tool-registry';
+import { createdTraceOperationLabel, eyeCardNames } from '../../domain/analysis/instances';
 import { useListReorder } from '../../hooks/use-list-reorder';
 import { defaultTraceForPane } from '../../domain/default-trace';
 import { paneName } from '../../domain/line-view';
@@ -779,8 +778,20 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   }
                 );
               };
-              const sourceFile = displayTraceLocation ? files.find(file => String(file.id) === displayTraceLocation.fileId) : undefined;
-              const rowName = sourceFile && trace.dn.startsWith(sourceFile.fileName) ? sourceFile.fileName : trace.dn;
+              const sourceFile = trace.kind === 'raw' ? files.find(file => displayTraceLocation
+                ? String(file.id) === displayTraceLocation.fileId
+                : file.traces.some(item => item.id === trace.id)) : undefined;
+              const rowName = trace.kind === 'raw' && trace.dn === automaticName
+                ? sourceFile?.fileName || trace.file || trace.dn
+                : trace.dn;
+              const displayName = trace.kind === 'derived' && trace.dn === automaticName
+                ? createdTraceOperationLabel(trace)
+                : rowName;
+              const fileName = sourceFile?.fileName || trace.file;
+              const columnName = fileName && trace.dn.toLowerCase().startsWith(`${fileName.toLowerCase()} `)
+                ? trace.dn.slice(fileName.length).trim() || trace.dn
+                : trace.dn;
+              const fileTraceCount = sourceFile?.displayTraces?.length ?? sourceFile?.traces.length ?? 0;
               return (
                 <TraceRow
                   key={rowKey}
@@ -791,7 +802,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   dropTarget={siblingTarget ? childReorder.target(trace.id) : undefined}
                   onReorderStart={row.depth === 0 || siblingTarget ? event => reorder.start(event, trace.id) : undefined}
                   onDragEnd={reorder.clear}
-                  displayName={rowName}
+                  displayName={displayName}
+                  editName={rowName}
                   secondaryOutputLink={secondaryOutputLink}
                   child={row.depth === 1}
                   outputs={row.kind === 'trace' && row.outputCount > 0 ? {
@@ -800,17 +812,12 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   } : undefined}
                   subtitle={(() => {
                     if (trace.kind === 'derived') {
-                      const tool = row.kind === 'trace-output' ? row.analysis?.toolId : undefined;
-                      const sourceIds = trace.sourceTraceIds;
-                      const title = getAnalysisTool(tool ?? trace.operationType)?.meta.title
-                        ?? (sourceIds.length > 1 ? 'Trace math' : 'Created trace');
-                      const from = sourceIds.map(id => {
-                        const input = knownById.get(id);
-                        return input ? `${input.kind === 'derived' ? 'ƒ ' : ''}${input.dn || input.name}` : 'Missing trace';
-                      }).join(' and ');
-                      const axes = trace.units.y ? `${trace.units.y} vs ${trace.units.x}` : trace.units.x;
-                      return [title, axes, from && `from ${from}`, trace.parameters?.['analysisFrozen'] === true && 'Frozen copy'].filter(Boolean).join(' · ');
+                      const [, otherSourceId] = trace.sourceTraceIds;
+                      if (!otherSourceId) return undefined;
+                      const otherSource = knownById.get(otherSourceId);
+                      return `with ${otherSource ? otherSource.dn || otherSource.name : 'missing trace'}`;
                     }
+                    if (fileTraceCount < 2) return undefined;
                     const source = displayForName?.source;
                     return source?.sourceType === 'network-parameter'
                       ? `${source.parameterFamily}${source.row + 1}${source.col + 1} · ${({
@@ -828,7 +835,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                         'stability-mu2': 'mu2',
                         'stability-muprime': 'mu-prime'
                       } as const)[source.component]}`
-                      : source?.sourceType === 'series' ? trace.dn : undefined;
+                      : source?.sourceType === 'series' ? columnName : undefined;
                   })()}
                   isVisible={!!vis[trace.name]}
                   isSelected={selectedTraceName === trace.name}
@@ -862,6 +869,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   traceColor={traceColor}
                   onSelect={() => selectTrace(trace.name)}
                   onRename={(value) => {
+                    if (value.trim() === rowName) return;
                     const label = value.trim() || automaticName;
                     if (label === trace.dn) return;
                     if (trace.kind === 'derived') {

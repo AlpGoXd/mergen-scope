@@ -8,7 +8,7 @@ test('trace names edit in place and reset', async ({ page }) => {
   const row = page.locator('[data-testid^="trace-row-"]').first();
   const name = row.locator('.lp-name');
   const trace = row.locator('.lp-trace');
-  const original = 'cascade_ip3_-12dBm Tr1';
+  const original = 'cascade_ip3_-12dBm.DAT';
   await expect(trace).toHaveAttribute('title', original);
   await name.click();
   if (!(await row.getByTestId('trace-name-input').isVisible())) await name.click();
@@ -43,7 +43,7 @@ test('a math output rename is shared with the trace list', async ({ page }) => {
   await card.locator('.an-output__name').dblclick();
   await card.getByTestId('trace-name-input').fill('Smoothed custom');
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-testid^="trace-row-"]').filter({ hasText: 'Smoothed custom' })).toBeVisible();
+  await expect(page.locator('[data-testid^="trace-row-"] .lp-trace[title="Smoothed custom"]')).toBeVisible();
   await card.getByRole('textbox').first().fill('7');
   await card.getByRole('textbox').first().press('Enter');
   await expect(card.locator('.an-output__name')).toHaveText('Smoothed custom');

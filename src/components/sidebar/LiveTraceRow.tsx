@@ -24,6 +24,7 @@ export function TraceRow(props: {
   onReorderStart?: (event: DragEvent<HTMLDivElement>) => void;
   onDragEnd: () => void;
   displayName: string;
+  editName: string;
   subtitle?: string;
   secondaryOutputLink?: ReactNode;
   child: boolean;
@@ -75,7 +76,7 @@ export function TraceRow(props: {
     swatch.style.background = traceColor;
     const name = document.createElement('span');
     name.className = 'lp-name';
-    name.textContent = displayName;
+    name.textContent = props.editName;
     preview.append(swatch, name);
     event.currentTarget.append(preview);
     event.dataTransfer.setDragImage(preview, 8, 10);
@@ -102,7 +103,9 @@ export function TraceRow(props: {
   const paneNumbers = panes.flatMap((pane, index) => pane.type !== 'eye' && paneIds.includes(pane.id) ? [index + 1] : []);
   const paneLabels = paneNumbers.map(number => `P${number}`);
   const fullList = paneNumbers.length > 1 ? `${paneNumbers.slice(0, -1).join(', ')} and ${paneNumbers.at(-1)}` : paneNumbers[0];
-  const paneTooltip = fullList ? `Shown in Pane ${fullList}` : 'Not in a pane';
+  const paneTooltip = fullList ? `Shown in Pane ${fullList}` : 'Not in a pane: drag onto one, or choose';
+  const tooltip = trace.parameters?.['analysisFrozen'] === true ? `${props.editName} · Frozen copy`
+    : displayName !== props.editName ? props.editName : undefined;
   const panesControl = <span className="lp-pane-trigger" title="Show in panes" onClick={event => event.stopPropagation()}>
     <Popover label={paneLabels.join(' ') || '—'} title={paneTooltip}>
       <KitMenu label="Show in" title="Show in" style={{ width: 220 }} checklist entries={[
@@ -132,7 +135,7 @@ export function TraceRow(props: {
         window.addEventListener('pointercancel', clearDragBlock, { capture: true, once: true });
       }
     }} title={removeLabel}>
-    <KitTrace hue={270} color={traceColor} name={displayName} subline={subtitle} secondaryOutputLink={props.secondaryOutputLink} interp={labels[interpolation] as 'Auto' | 'Exact' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc'} panes={paneNumbers} visible={isVisible} selected={isSelected} created={trace.kind === 'derived'} child={props.child} outputs={props.outputs} onVisible={onToggle} onSelect={onSelect} onInterp={() => {}} onPanes={() => {}} onRename={() => setEditing(true)} editingName={editing} onCommitName={value => { setEditing(false); onRename(value); }} onCancelName={() => setEditing(false)} onRemove={onRemove} interpControl={interpControl} panesControl={panesControl}
+    <KitTrace hue={270} color={traceColor} name={displayName} editName={props.editName} subline={subtitle} tooltip={tooltip} secondaryOutputLink={props.secondaryOutputLink} interp={labels[interpolation] as 'Auto' | 'Exact' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc'} panes={paneNumbers} visible={isVisible} selected={isSelected} created={trace.kind === 'derived'} child={props.child} outputs={props.outputs} onVisible={onToggle} onSelect={onSelect} onInterp={() => {}} onPanes={() => {}} onRename={() => setEditing(true)} editingName={editing} onCommitName={value => { setEditing(false); onRename(value); }} onCancelName={() => setEditing(false)} onRemove={onRemove} interpControl={interpControl} panesControl={panesControl}
       swatch={<span className={`lp-swatch lp-color-control${symbol !== null ? ' lp-swatch--symbol' : ''}`} style={symbol === null ? { background: isVisible ? traceColor : 'transparent', border: isVisible ? undefined : `1.5px solid ${traceColor}` } : undefined}>{symbol !== null && <svg width="16" height="12" viewBox="-8 -6 16 12" style={{ overflow: 'visible' }}><line x1="-8" y1="0" x2="8" y2="0" stroke={traceColor} strokeWidth={assignment ? traceWidth(assignment) : 1.5} opacity={isVisible ? 1 : 0.4} /><TraceSymbol kind={symbol} color={traceColor} background="var(--panel)" hollow={forcesHollowTraceSymbol(trace.kind, huePalette)} /></svg>}<input type="color" value={cssColorToHex(traceColor) ?? '#000000'} title="Trace color" onClick={event => event.stopPropagation()} onChange={event => onColorChange(event.target.value)} /></span>} />
   </div>;
 }
