@@ -3,7 +3,6 @@ import {
   dragEyeBit, eyeBitGeometry, eyeBitTagPositions, eyeTraceTimeSpan, foundEyeBitParams, hitEyeBitGrip,
 } from '../../src/domain/analysis/eye/bit-lines';
 import type { EyeBitLines } from '../../src/domain/analysis/eye/bit-lines';
-import { eyeFoldWindow } from '../../src/domain/analysis/eye/signal';
 import { dragReducer, idleDragState } from '../../src/domain/chart/drag-state';
 
 const ps = (value: number) => value / 1e12;
@@ -11,7 +10,6 @@ const card: EyeBitLines = {
   id: 'first',
   params: { timing: 'manual', offsetPs: 1070, bitLengthPs: 100 },
   span: [ps(1000), ps(2000)],
-  xSpanUI: eyeFoldWindow(2),
 };
 
 function geometry(left = 1000, right = 2000, width = 1000, lines = card) {
@@ -47,14 +45,6 @@ describe('Eye bit lines', () => {
       const last = lines?.ticks[i - 1];
       if (last !== undefined) expect(x - last).toBeGreaterThanOrEqual(5.999999);
     }
-  });
-
-  it('projects odd and even fold spans around the same Bit 1 grips', () => {
-    const odd = { ...card, xSpanUI: eyeFoldWindow(3) };
-    expect(geometry()?.foldSpan).toEqual([expect.closeTo(70), expect.closeTo(270)]);
-    expect(geometry(1000, 2000, 1000, odd)?.foldSpan).toEqual([expect.closeTo(120), expect.closeTo(420)]);
-    expect(geometry(1100, 1300, 200, odd)?.foldSpan).toEqual([expect.closeTo(50), expect.closeTo(250)]);
-    expect(geometry(1000, 2000, 1000, odd)?.grips).toEqual(geometry()?.grips);
   });
 
   it('thins by pixel distance on a log axis', () => {

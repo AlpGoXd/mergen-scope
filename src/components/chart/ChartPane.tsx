@@ -1533,6 +1533,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       ) : (
         <PaneHeader data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
           name={paneDisplayTitle} target={isActive}
+          eyeSourceName={isEye ? eyeSourceName : undefined}
           count={isEye ? eyeChrome?.count : shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
           legend={eyeChrome?.legend}
           overlayToggles={eyeChrome?.overlayToggles}
@@ -1561,7 +1562,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
           )}
           chip={fit => (
             <PaneChartTypeControl
-              fit={fit} icon={paneTypes[currentType].iconKey} label={isEye ? `Eye · ${eyeSourceName}` : paneTypes[currentType].title}
+              fit={fit} icon={paneTypes[currentType].iconKey} label={paneTypes[currentType].title} sourceName={isEye ? eyeSourceName : undefined}
               anchor={typeAnchor} buttonRef={typeButtonRef} menuRef={typeMenuRef} getNote={typeNote}
               onToggle={() => { setTypeChange(null); returnToTileRef.current = null; setSettingsAnchor(null); setHoveredType(null); setFocusedType(null); typeTriggerRef.current = typeAnchor ? null : typeButtonRef.current; setTypeAnchor(typeAnchor ? null : typeButtonRef.current); }}
               onClose={() => { setTypeChange(null); returnToTileRef.current = null; setHoveredType(null); setFocusedType(null); setTypeAnchor(null); typeTriggerRef.current?.focus({ preventScroll: true }); typeTriggerRef.current = null; }}
@@ -1572,7 +1573,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
                 current: currentType,
                 tiles: panePickerTiles(Object.values(paneTypes)),
                 pending: pendingType ?? undefined,
-                lockedNote: isEye ? `${paneDisplayTitle} is an Eye pane. It shows the eye from Eye diagram on ${eyeSourceName}, so it can't become another type. Traces can't be dropped on it.` : undefined,
+                lockedNote: isEye ? `${paneDisplayTitle} is an Eye pane. It shows the eye from Eye diagram on ${shortName(eyeSourceName)}, so it can't become another type. Traces can't be dropped on it.` : undefined,
                 onGoToCard: eyeOwner ? () => {
                   setTypeAnchor(null);
                   uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
@@ -1991,7 +1992,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       paneColorAssignments={paneColorAssignments}
       tableView={tableView}
       eyeOwner={eyeOwner}
-      eyeSourceName={eyeSource ? shortName(eyeSource.dn || eyeSource.name) : undefined}
+      eyeSourceName={eyeSource ? eyeSource.dn || eyeSource.name : undefined}
       eyeChrome={eyeChrome}
       eyePlot={eyePlot}
       colors={colors}

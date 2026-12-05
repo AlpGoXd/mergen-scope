@@ -8,12 +8,7 @@ import './pane-chrome.css';
  * 1 scale text, 2 trace count, 3 the "Chart type" prefix, 4 the type name (icon stays), 5 Samples as an icon.
  * The pane name is always first and the settings button never hides.
  */
-export type PaneHeaderLevel = 0 | 1 | 2 | 3 | 4 | 5;
-const MAX_LEVEL = 5;
-
-export function chipFitForLevel(level: number): ChartTypeChipFit {
-  return level >= 4 ? 'icon' : level >= 3 ? 'value' : 'full';
-}
+const STANDARD_STEPS = ['scale', 'count', 'chip-prefix', 'chip-label', 'samples-label'] as const;
 
 /** Samples state: off, on, or on but too dense to draw at this zoom. */
 export type SamplesState = 'off' | 'on' | 'dense';
@@ -49,7 +44,8 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
   readonly chip: (fit: ChartTypeChipFit) => ReactNode;
   /** "1 trace", or null when the pane has none. */
   readonly count: ReactNode;
-  /** Eye density key and overlay controls. Give these up before the standard header items. */
+  /** Eye panes shorten the type chip before giving up the density key or overlay controls. */
+  readonly eyeSourceName?: string;
   readonly legend?: ReactNode;
   readonly overlayToggles?: ReactNode;
   /** "X 200 k/div · Y 50/div", or null. */
@@ -70,15 +66,25 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
  * It never wraps and never overlaps. A measured priority list decides what shows: after each change of
  * width or content the header starts from everything and drops one step at a time until its content fits.
  */
-export function PaneHeader({ name, target, chip, count, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
+export function PaneHeader({ name, target, chip, count, eyeSourceName, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState('');
   const [fit, setFit] = useState<{ key: string; step: number }>({ key: '', step: 0 });
-  const legendSteps = legend ? 1 : 0;
-  const extraSteps = legendSteps + (overlayToggles ? 1 : 0);
-  const key = `${size}|${name}|${typeof count === 'string' ? count : Boolean(count)}|${scale ?? ''}|${samples ? 1 : 0}|${link ? 1 : 0}|${legendSteps}|${extraSteps}`;
+  const priority = [
+    ...(eyeSourceName !== undefined ? ['chip-source'] as const : []),
+    ...(legend ? ['legend'] as const : []),
+    ...(overlayToggles ? ['overlay-toggles'] as const : []),
+    ...STANDARD_STEPS,
+  ];
+  const key = JSON.stringify([
+    size, name, typeof count === 'string' ? count : Boolean(count), scale, Boolean(samples), Boolean(link),
+    eyeSourceName, eyeSourceName === undefined ? null : target, priority,
+  ]);
   const step = fit.key === key ? fit.step : 0;
-  const level = Math.max(0, step - extraSteps);
+  const dropped = priority.slice(0, step);
+  const level = Math.max(0, step - (priority.length - STANDARD_STEPS.length));
+  const chipFit = dropped.includes('chip-label') ? 'icon'
+    : dropped.includes('chip-prefix') || dropped.includes('chip-source') ? 'value' : 'full';
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -91,19 +97,19 @@ export function PaneHeader({ name, target, chip, count, legend, overlayToggles, 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (el.scrollWidth > el.clientWidth && level < MAX_LEVEL) setFit({ key, step: step + 1 });
+    if (el.scrollWidth > el.clientWidth && step < priority.length) setFit({ key, step: step + 1 });
     else if (fit.key !== key) setFit({ key, step });
   });
 
   return (
     <div ref={ref} {...rest} className={`ph${target ? ' is-target' : ''} ${className}`.trim()} data-level={level}>
       <span className="ph-title t-card-title" title={name}>{name}</span>
-      {chip(chipFitForLevel(level))}
-      {count && level < 2 && <span className="ph-count t-caption">{count}</span>}
-      {step === 0 && legend}
-      {step <= legendSteps && overlayToggles}
+      {chip(chipFit)}
+      {count && !dropped.includes('count') && <span className="ph-count t-caption">{count}</span>}
+      {!dropped.includes('legend') && legend}
+      {!dropped.includes('overlay-toggles') && overlayToggles}
       <span className="ph-spacer" />
-      {scale && level < 1 && (onScaleClick ? (
+      {scale && !dropped.includes('scale') && (onScaleClick ? (
         <button
           type="button"
           className="ph-scale ph-scale--btn t-readout"
@@ -116,7 +122,7 @@ export function PaneHeader({ name, target, chip, count, legend, overlayToggles, 
         <span className="ph-scale t-readout">{scale}</span>
       ))}
       {link?.(false)}
-      {samples?.(level >= 5)}
+      {samples?.(dropped.includes('samples-label'))}
       {children}
     </div>
   );

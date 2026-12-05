@@ -11,6 +11,7 @@ interface PaneChartTypeControlProps {
   fit: ChartTypeChipFit;
   icon: ComponentProps<typeof PaneTypeChip>['icon'];
   label: string;
+  sourceName?: string;
   menu: Omit<ComponentProps<typeof PaneTypeMenu>, 'note'>;
   getNote: () => string | undefined;
   onToggle: () => void;
@@ -20,11 +21,11 @@ interface PaneChartTypeControlProps {
 }
 
 export function PaneChartTypeControl({
-  buttonRef, menuRef, anchor, fit, icon, label, menu, getNote, onToggle, onClose, onTileHover, onTileFocus,
+  buttonRef, menuRef, anchor, fit, icon, label, sourceName, menu, getNote, onToggle, onClose, onTileHover, onTileFocus,
 }: PaneChartTypeControlProps) {
   return (
     <>
-      <PaneTypeChip ref={buttonRef} icon={icon} label={label} open={!!anchor} fit={fit} locked={!!menu.lockedNote} onClick={onToggle} />
+      <PaneTypeChip ref={buttonRef} icon={icon} label={label} sourceName={sourceName} open={!!anchor} fit={fit} locked={!!menu.lockedNote} onClick={onToggle} />
       {anchor && (
         <PopoverAt label="Chart type" at={anchor} onClose={onClose}>
           <div

@@ -44,7 +44,6 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 - In **Manual**, the user types Offset and Bit length, or drags two vertical lines in the **source pane**: the left line is the start of bit 1 (offset), the right line is its end (offset + bit length). Every later bit repeats it.
 - The lines are solid, 1.5 px, in the **Analysis ink** (not the trace colour, not dashed: dashes mean reference lines), with a light Analysis-tint band between them, an 8 × 14 px grip at the top of each line (`ew-resize` cursor), a tag above the band ("Bit 1 · 100 ps") and each line's time as a tag on the X axis ("70 ps", "170 ps").
 - Later bit boundaries show as faint ticks (Analysis ink, 50 %) along the top and bottom edges of the plot, so the user can check the timing still lines up far into the capture.
-- A thin Analysis-ink line near the top marks the fold window in source time, using the start of Bit 1 as 0 UI. The grips still set the offset and length of Bit 1.
 - In **Auto**, the same lines show the found timing, thinner (1 px, 70 %). Dragging one switches the card to Manual. The note under the fields says "Found from 642 edges. Drag a line in Pane 1 to switch to Manual."
 - The lines are drawn only while the card exists and only in panes that show the source trace. They are outlines of the tool, never markers (Measure rule).
 
@@ -78,7 +77,7 @@ Neutral, thin status border, coloured icon (SC-3). Results never guess: when a v
 
 ## 4. The Eye pane
 
-- **Header** (the normal pane header): `Pane 2` · locked type button `Eye · CH1` · "1 284 UI folded" · density legend · Opening and Crossings toggles · (spacer) · scale "X 0.25 UI/div · Y 200 mV/div" · settings (sliders). Narrow headers hide the legend first, then the toggles, which remain available in pane settings. The header then drops the scale and UI count as needed, and the type button becomes icon-only. Settings stays visible.
+- **Header** (the normal pane header): `Pane 2` · locked type button `Eye · CH1` · "1 284 UI folded" · density legend · Opening and Crossings toggles · (spacer) · scale "X 0.25 UI/div · Y 200 mV/div" · settings (sliders). As the header narrows, the type button shortens to `Eye` and keeps the source name in its tooltip and accessible name. The legend goes next, then the toggles, which remain available in pane settings. The header then drops the scale and UI count as needed, and the type button becomes icon-only. Settings stays visible.
 - **Plot:** the X axis shows UI with 0 at a crossing, ticks every 0.5 UI at fit and the unit at the end of the axis. The Time option shows ps. The Y axis uses the trace's unit above the ticks. The grid uses a "3 3" dash. The fitted window is `UI shown` wide and centred at `floor((UI shown − 1) / 2) + 0.5` UI. It starts at 0 UI for odd widths and −0.5 UI for even widths.
 - **Shading:** a 2-D histogram of how often the signal passed through each point, drawn with the chosen colour map (section 5). Density scale **Log** by default (pane setting: Log · Linear). The header legend reads "rare [ramp] often" with a 40 × 8 px ramp.
 - **Overlays** (pane setting Overlay › Show: Opening · Crossings · Mask · Legend, all on):

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
@@ -20,6 +20,16 @@ async function openNoisyEye(page: Page) {
   return { card, eye, pane: page.getByTestId('chart-pane-pane-2') };
 }
 
+function headerFits(header: Locator) {
+  return header.evaluate(element => {
+    const outer = element.getBoundingClientRect();
+    const children = Array.from(element.children, child => child.getBoundingClientRect()).filter(rect => rect.width > 0);
+    return element.scrollWidth <= element.clientWidth && children.every((rect, i) =>
+      rect.top >= outer.top && rect.bottom <= outer.bottom && rect.right <= outer.right
+      && rect.left >= (children[i - 1]?.right ?? outer.left));
+  });
+}
+
 test('Source pane bit grips update timing with one Undo and leave marker placement and zoom working', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html');
@@ -32,6 +42,7 @@ test('Source pane bit grips update timing with one Undo and leave marker placeme
   const length = card.getByRole('textbox', { name: 'Bit length', exact: true });
   const offset = card.getByRole('textbox', { name: 'Offset', exact: true });
   await expect(left).toHaveAttribute('stroke-width', '1');
+  await expect(page.getByTestId('eye-bit-fold-span')).toHaveCount(0);
   await expect(right).toHaveAttribute('stroke-width', '1');
   await expect(right).toHaveAttribute('stroke-opacity', '0.7');
   await expect(length).toBeDisabled();
@@ -290,12 +301,16 @@ test('Eye pane paints density and shares one shading change with the card', asyn
 
 test('Eye pane header toggles follow the overlay settings', async ({ page }) => {
   test.setTimeout(20_000);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1420, height: 900 });
   const { eye, pane } = await openNoisyEye(page);
   const header = pane.getByTestId('chart-pane-header-pane-2');
   const opening = header.getByRole('button', { name: 'Opening', exact: true });
   const crossings = header.getByRole('button', { name: 'Crossings', exact: true });
   await expect(header.locator('.eye-legend')).toHaveText('rare often');
+  await expect(header.locator('.eye-legend')).toBeVisible();
+  await expect(opening).toBeVisible();
+  await expect(crossings).toBeVisible();
+  await expect.poll(() => headerFits(header)).toBe(true);
   await expect(eye.locator('.eye-legend')).toHaveCount(0);
   await expect(eye.getByRole('button', { name: /^(Opening|Crossings)$/ })).toHaveCount(0);
   await expect(eye.getByTestId('eye-opening').first()).toBeVisible();
@@ -354,7 +369,7 @@ test('Eye view keeps the opening centred at 1 and 3 UI', async ({ page }) => {
   }
 });
 
-test('Eye header fits a 2 × 2 grid and gives up the legend before the toggles', async ({ page }) => {
+test('Eye header fits a 2 × 2 grid and gives up the source name, legend and toggles in order', async ({ page }) => {
   test.setTimeout(20_000);
   await page.setViewportSize({ width: 2200, height: 900 });
   const { pane } = await openNoisyEye(page);
@@ -362,6 +377,10 @@ test('Eye header fits a 2 × 2 grid and gives up the legend before the toggles',
   const header = pane.getByTestId('chart-pane-header-pane-2');
   const legend = header.locator('.eye-legend');
   const opening = header.getByRole('button', { name: 'Opening', exact: true });
+  const crossings = header.getByRole('button', { name: 'Crossings', exact: true });
+  const chip = header.getByRole('button', { name: /^Eye · .+\. Locked chart type$/ });
+  const label = chip.locator('.ptc-label');
+  const scale = header.locator('.ph-scale');
   const settings = header.getByRole('button', { name: 'Pane settings', exact: true });
   await expect(legend).toBeVisible();
   await expect(opening).toBeVisible();
@@ -377,28 +396,55 @@ test('Eye header fits a 2 × 2 grid and gives up the legend before the toggles',
     await page.mouse.move(x + dx, y, { steps: 4 });
     await page.mouse.up();
   };
-  const shrinkPastLegend = await header.evaluate(element => {
-    const style = getComputedStyle(element);
-    const children = Array.from(element.children);
-    const used = children.reduce((sum, child) => sum
-      + (child.classList.contains('ph-spacer') ? 0 : child.getBoundingClientRect().width), 0)
-      + parseFloat(style.columnGap) * (children.length - 1)
-      + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    return element.clientWidth - used + (element.querySelector('.eye-legend')?.getBoundingClientRect().width ?? 0) / 2;
+  const shrinkPast = async (savedWidth: number) => {
+    const spareWidth = await header.evaluate(element => {
+      const style = getComputedStyle(element);
+      const children = Array.from(element.children);
+      const used = children.reduce((sum, child) => sum
+        + (child.classList.contains('ph-spacer') ? 0 : child.getBoundingClientRect().width), 0)
+        + parseFloat(style.columnGap) * (children.length - 1)
+        + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      return element.clientWidth - used;
+    });
+    await dragGap(-Math.round(spareWidth + savedWidth / 2));
+  };
+
+  await dragGap(200);
+  await expect(label).toHaveText(/^Eye · /);
+  const sourceWidth = await label.evaluate(element => {
+    const text = element.firstChild;
+    if (!text) throw new Error('Missing Eye type label');
+    const typeText = document.createRange();
+    typeText.setStart(text, 0);
+    typeText.setEnd(text, 'Eye'.length);
+    return element.getBoundingClientRect().width - typeText.getBoundingClientRect().width;
   });
-  await dragGap(-shrinkPastLegend);
+  await shrinkPast(sourceWidth);
+  await expect(label).toHaveText('Eye');
+  await expect(chip).toHaveAttribute('title', /^Eye · eye-prbs7-nrz-noisy/);
+  await expect(legend).toBeVisible();
+  await expect(opening).toBeVisible();
+  await expect(crossings).toBeVisible();
+  await expect.poll(() => headerFits(header)).toBe(true);
+
+  await shrinkPast((await legend.boundingBox())?.width ?? 0);
   await expect(legend).toHaveCount(0);
   await expect(opening).toBeVisible();
+  await expect(crossings).toBeVisible();
+  await expect.poll(() => headerFits(header)).toBe(true);
+
+  await shrinkPast((await header.locator('.eye-header-toggles').boundingBox())?.width ?? 0);
+  await expect(opening).toHaveCount(0);
+  await expect(crossings).toHaveCount(0);
+  await expect(scale).toBeVisible();
+  await expect.poll(() => headerFits(header)).toBe(true);
+
   await gap.press('Home');
   await expect.poll(async () => (await pane.boundingBox())?.width).toBeCloseTo(160, 0);
   await expect(opening).toHaveCount(0);
+  await expect(scale).toHaveCount(0);
   await expect(settings).toBeVisible();
-  await expect.poll(() => header.evaluate(element => {
-    const outer = element.getBoundingClientRect();
-    const children = Array.from(element.children, child => child.getBoundingClientRect()).filter(rect => rect.width > 0);
-    return element.scrollWidth <= element.clientWidth && children.every((rect, i) =>
-      rect.top >= outer.top && rect.bottom <= outer.bottom && rect.left >= (children[i - 1]?.right ?? outer.left));
-  })).toBe(true);
+  await expect.poll(() => headerFits(header)).toBe(true);
   await settings.click();
   const popover = page.locator('.ui-popover').filter({ has: page.getByText(/^Pane \d+ · Eye$/) });
   await expect(popover.getByRole('button', { name: 'Opening', exact: true })).toBeVisible();
