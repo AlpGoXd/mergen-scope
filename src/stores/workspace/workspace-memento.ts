@@ -9,6 +9,7 @@ import { analysisReducer } from '../analysis-store';
 import type { AnalysisState } from '../analysis-store';
 import type { UiState } from '../ui-store';
 import type { WorkspaceState } from './workspace-state';
+import { refreshRestoredEyeOutputs } from './workspace-analysis';
 
 /** A history entry retains real immutable slices, without browser preferences or transient tools. */
 export interface WorkspaceMemento {
@@ -58,7 +59,7 @@ export function sameWorkspaceMemento(a: WorkspaceMemento, b: WorkspaceMemento): 
 }
 
 export function restoreWorkspaceMemento(state: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
-  return {
+  return refreshRestoredEyeOutputs({
     ...state,
     files: {
       ...memento.files,
@@ -87,7 +88,7 @@ export function restoreWorkspaceMemento(state: WorkspaceState, memento: Workspac
     },
     layout: memento.layout,
     revision: state.revision + 1,
-  };
+  });
 }
 
 /** Recursive comparison short-circuits structurally shared samples and handles no-op wrapper copies. */

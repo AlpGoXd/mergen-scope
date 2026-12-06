@@ -1,8 +1,8 @@
-import { computeEye } from './index';
-import { foldEye } from './signal';
-import type { EyeRaster } from './signal';
-import type { EyeFold, EyeHistogram, EyeResult } from './types';
-import type { prepareEyeCompute } from '../tools/eye-diagram';
+import { computeEye } from '../domain/analysis/eye';
+import { foldEye } from '../domain/analysis/eye/signal';
+import type { EyeRaster } from '../domain/analysis/eye/signal';
+import type { EyeFold, EyeHistogram, EyeResult } from '../domain/analysis/eye/types';
+import type { prepareEyeCompute } from '../domain/analysis/tools/eye-diagram';
 
 export type EyeWorkerRequest =
   | ({ type: 'build' } & NonNullable<ReturnType<typeof prepareEyeCompute>>)

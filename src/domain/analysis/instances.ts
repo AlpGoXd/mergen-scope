@@ -8,12 +8,19 @@ import { computeBinaryTraceMathData } from '../trace-ops';
 import type { BinaryOp } from '../trace-ops';
 import { alignAndCompute, describeStimulus } from './trace-math-align';
 import type { MathFill, MathPoints } from './trace-math-align';
-import { derived } from './tools/shared';
+import { derived, sourceVisibleRange } from './tools/shared';
 import { eyeAnalysisOutputs, shouldDeferEye } from './tools/eye-diagram';
 import type { EyeResult } from './eye';
 import { traceMathUnit } from '../trace-math-units';
 
 export type InstanceResult = { readonly outputs: readonly AnalysisOutput[]; readonly reason?: never } | { readonly outputs?: never; readonly reason: string };
+
+export const BUILDING_EYE_REASON = 'Building eye…';
+
+function unavailableSourceReason(trace: Trace | undefined): string | undefined {
+  const reason = trace?.parameters?.['outputReason'];
+  return trace?.data.length === 0 && typeof reason === 'string' ? reason : undefined;
+}
 
 export function namedTraceOutputs(toolId: string) {
   const outputs: readonly AnalysisOutputDeclaration[] = getAnalysisTool(toolId)?.outputs ?? [];
@@ -68,6 +75,8 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
   const second = inputs.traces.find(trace => trace.id === instance.source.secondTraceId);
   if (!primary && instance.toolId !== 'line-crossings' && instance.toolId !== 'ip3') return { reason: 'Select a source trace.' };
   if (instance.source.secondTraceId && !second) return { reason: 'Select a second source trace.' };
+  const unavailable = tool.kind === 'math' ? unavailableSourceReason(primary) ?? unavailableSourceReason(second) : undefined;
+  if (unavailable) return { reason: unavailable };
   if (primary) { const capability = toolAppliesTo(tool, primary); if (!capability.allowed) return { reason: capability.reason }; }
   if (second) { const capability = toolAppliesTo(tool, second); if (!capability.allowed) return { reason: capability.reason }; }
   if (instance.toolId === 'ip3' && !primary && inputs.markers) {
@@ -212,6 +221,27 @@ export function createdTraceOperationLabel(trace: DerivedTrace): string {
   return operation ? operation.charAt(0).toUpperCase() + operation.slice(1) : dn;
 }
 
+export interface EyeOutputInputs {
+  readonly params: AnalysisInstance['params'];
+  readonly source: Trace;
+  readonly range: ReturnType<typeof sourceVisibleRange>;
+}
+
+export interface EyeOutputDelivery {
+  readonly instance: AnalysisInstance;
+  readonly source: Trace;
+  readonly range: EyeOutputInputs['range'];
+  readonly result: InstanceResult;
+}
+
+function sameEyeOutputInputs(a: EyeOutputInputs, b: EyeOutputInputs): boolean {
+  if (a.source !== b.source || a.range?.left !== b.range?.left || a.range?.right !== b.range?.right) return false;
+  if (a.params === b.params) return true;
+  // Shading affects the rendered pane only.
+  const keys = new Set([...Object.keys(a.params), ...Object.keys(b.params)]);
+  return [...keys].every(key => key === 'shading' || Object.is(a.params[key], b.params[key]));
+}
+
 export interface AnalysisOutputState {
   readonly analyses: readonly AnalysisInstance[];
   readonly traces: readonly Trace[];
@@ -219,7 +249,8 @@ export interface AnalysisOutputState {
   /** What the panes show, for outputs whose Range is Visible (FFT). */
   readonly view?: Pick<AnalysisInputs, 'paneRanges' | 'tracePaneMap'>;
   readonly deferLargeEyes?: boolean;
-  readonly eyeResult?: { readonly id: string; readonly result: InstanceResult };
+  readonly eyeOutputInputs?: ReadonlyMap<string, EyeOutputInputs>;
+  readonly eyeResult?: EyeOutputDelivery;
 }
 
 /** Pane x ranges from the charts' reported views, for `AnalysisInputs.paneRanges`. */
@@ -280,9 +311,10 @@ export function visibleOutputSourceChanged(
   return false;
 }
 
-export function recomputeOutputs(state: AnalysisOutputState): { analyses: AnalysisInstance[]; derivedTraces: Trace[] } {
+export function recomputeOutputs(state: AnalysisOutputState) {
   const analyses = [...state.analyses];
   const derivedTraces = [...state.derivedTraces];
+  const eyeOutputInputs = new Map<string, EyeOutputInputs>();
   const sources = new Map(state.traces.map(trace => [trace.id, trace]));
   for (const trace of derivedTraces) sources.set(trace.id, trace);
   const owners = new Map(analyses.flatMap((instance, index) => analysisOutputIds(instance).map(id => [id, index] as const)));
@@ -314,20 +346,41 @@ export function recomputeOutputs(state: AnalysisOutputState): { analyses: Analys
       const traces = [...sources.values()];
       const inputs = { traces, ...state.view, traceOutputKeys: named.map(([key]) => key) };
       const source = instance.source.traceId ? sources.get(instance.source.traceId) : undefined;
-      const delivered = state.eyeResult?.id === instance.id ? state.eyeResult.result : undefined;
-      const deferred = state.deferLargeEyes && instance.toolId === 'eye-diagram'
-        && shouldDeferEye(source, inputs, instance.params['range']);
-      const result = delivered ?? (deferred ? undefined : computeInstance(instance, inputs));
+      let result: InstanceResult;
+      if (state.deferLargeEyes && instance.toolId === 'eye-diagram' && source
+        && shouldDeferEye(source, inputs, instance.params['range'])) {
+        const range = instance.params['range'] === 'visible' ? sourceVisibleRange(inputs, source) : null;
+        const current = { params: instance.params, source, range };
+        const delivery = state.eyeResult;
+        const previous = state.eyeOutputInputs?.get(instance.id);
+        if (delivery?.instance.id === instance.id && sameEyeOutputInputs(current, {
+          params: delivery.instance.params, source: delivery.source, range: delivery.range,
+        })) {
+          eyeOutputInputs.set(instance.id, previous && sameEyeOutputInputs(current, previous) ? previous : current);
+          result = delivery.result;
+        } else if (previous && sameEyeOutputInputs(current, previous)) {
+          eyeOutputInputs.set(instance.id, previous);
+          visiting.delete(index);
+          done.add(index);
+          return;
+        } else {
+          result = { reason: BUILDING_EYE_REASON };
+        }
+      } else {
+        result = computeInstance(instance, inputs);
+      }
+      const unavailable = unavailableSourceReason(source)
+        ?? unavailableSourceReason(sources.get(instance.source.secondTraceId ?? ''));
       for (const [key, id] of live) {
         const outputIndex = traceIndices.get(id);
         if (outputIndex === undefined) continue;
         const old = derivedTraces[outputIndex];
         if (old?.kind !== 'derived') continue;
-        if (!result) continue;
         const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
-        const metadata = output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace : key === undefined ? null : {
-          ...old, data: [], parameters: { transform: old.parameters?.['transform'], outputReason: result.reason ?? 'No data is available.' },
-        };
+        const metadata = output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace
+          : key === undefined && !unavailable ? null : {
+            ...old, data: [], parameters: { transform: old.parameters?.['transform'], outputReason: result.reason ?? 'No data is available.' },
+          };
         if (!metadata) continue;
         const data = metadata.data;
         const unchanged = data === old.data || (data.length === old.data.length
@@ -351,5 +404,8 @@ export function recomputeOutputs(state: AnalysisOutputState): { analyses: Analys
     done.add(index);
   };
   analyses.forEach((_, index) => visit(index));
-  return { analyses, derivedTraces };
+  const previous = state.eyeOutputInputs;
+  const sameInputs = (previous?.size ?? 0) === eyeOutputInputs.size
+    && [...eyeOutputInputs].every(([id, inputs]) => previous?.get(id) === inputs);
+  return { analyses, derivedTraces, eyeOutputInputs: sameInputs ? previous : eyeOutputInputs.size ? eyeOutputInputs : undefined };
 }

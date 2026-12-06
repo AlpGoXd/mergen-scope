@@ -1,18 +1,20 @@
-import EyeWorker from '../domain/analysis/eye/eye.worker?worker&inline';
+import EyeWorker from './eye.worker?worker&inline';
 import { unavailableEye } from '../domain/analysis/eye';
 import { eyeAnalysisOutputs, eyeDiagramTool, prepareEyeCompute } from '../domain/analysis/tools/eye-diagram';
 import { validateToolParameters } from '../domain/analysis/tool-contract';
 import { toolAppliesTo } from '../domain/analysis/tool-registry';
 import type { EyeRaster } from '../domain/analysis/eye/signal';
-import type { EyeWorkerReply, EyeWorkerRequest } from '../domain/analysis/eye/eye.worker';
-import type { EyeHistogram } from '../domain/analysis/eye';
-import type { EyeResult } from '../domain/analysis/eye';
+import type { EyeWorkerReply, EyeWorkerRequest } from './eye.worker';
+import type { EyeHistogram, EyeResult } from '../domain/analysis/eye';
+import { computeInstance } from '../domain/analysis/instances';
 import type { InstanceResult } from '../domain/analysis/instances';
 import type { AnalysisInstance } from '../types/analysis-instance';
 import type { AnalysisInputs } from '../types/registry-contract';
 
 type RasterListener = (histogram: EyeHistogram | null) => void;
 export type RasterEye = (raster: EyeRaster, receive: RasterListener) => () => void;
+
+const EYE_BUILD_TIMEOUT_MS = 10_000;
 
 export function buildEyeInWorker(
   instance: AnalysisInstance, inputs: AnalysisInputs, complete: (result: InstanceResult, rasterEye?: RasterEye) => void,
@@ -31,22 +33,45 @@ export function buildEyeInWorker(
   const finish = (result: EyeResult, rasterEye?: RasterEye) =>
     complete({ outputs: eyeAnalysisOutputs(trace, result, inputs.traceOutputKeys) }, rasterEye);
   let worker: Worker | undefined;
+  let buildTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  let built = false;
   let nextId = 0;
   const rasterListeners = new Map<number, RasterListener>();
+  const clearBuildTimer = () => {
+    clearTimeout(buildTimer);
+    buildTimer = undefined;
+  };
   const stop = () => {
+    stopped = true;
+    clearBuildTimer();
     worker?.terminate();
     worker = undefined;
     rasterListeners.clear();
   };
+  const fallback = () => {
+    if (stopped) return;
+    stop();
+    // The worker owns the transferred buffers. Re-read the original trace.
+    let result: InstanceResult;
+    try {
+      result = computeInstance(instance, inputs);
+    } catch {
+      finish(unavailableEye({ code: 'worker-failed' }));
+      return;
+    }
+    complete(result);
+  };
   const rasterEye: RasterEye = (raster, receive) => {
+    if (!worker) return () => {};
     const id = ++nextId;
     rasterListeners.set(id, receive);
-    worker?.postMessage({ type: 'raster', id, raster } satisfies EyeWorkerRequest);
+    try {
+      worker.postMessage({ type: 'raster', id, raster } satisfies EyeWorkerRequest);
+    } catch {
+      fallback();
+    }
     return () => { rasterListeners.delete(id); };
-  };
-  const fail = () => {
-    stop();
-    finish(unavailableEye({ code: 'worker-failed' }));
   };
   try {
     const request = prepareEyeCompute(trace, inputs, params.values);
@@ -58,6 +83,9 @@ export function buildEyeInWorker(
     worker.onmessage = ({ data }: MessageEvent<EyeWorkerReply>) => {
       if (!worker) return;
       if (data.type === 'built') {
+        if (built) return;
+        built = true;
+        clearBuildTimer();
         if (!data.result.foldBounds) stop();
         finish(data.result, data.result.foldBounds ? rasterEye : undefined);
       } else {
@@ -66,11 +94,15 @@ export function buildEyeInWorker(
         listener?.(data.histogram);
       }
     };
-    worker.onerror = fail;
-    worker.onmessageerror = fail;
+    worker.onerror = event => {
+      event.preventDefault();
+      fallback();
+    };
+    worker.onmessageerror = fallback;
+    buildTimer = setTimeout(fallback, EYE_BUILD_TIMEOUT_MS);
     worker.postMessage({ type: 'build', ...request } satisfies EyeWorkerRequest, [request.samples.time.buffer, request.samples.value.buffer]);
   } catch {
-    fail();
+    fallback();
   }
   return stop;
 }

@@ -146,7 +146,8 @@ export default defineConfig(({ mode }) => ({
     ...(mode === "production" ? [lazyPaperPdf(), viteSingleFile({ inlinePattern: ["app-*.js", "*.css"] }), copyRuntimeAssets()] : []),
   ],
   base: mode === "production" ? "./" : "/",
-  worker: { format: "es" },
+  // Use a classic inline worker for the offline app's opaque file origin.
+  worker: { format: "iife" },
   build: {
     outDir: "dist",
     sourcemap: mode !== "production",
