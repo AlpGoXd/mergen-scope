@@ -56,6 +56,8 @@ export interface DemoGridSpec {
 export interface DemoPaneSpec {
   readonly mode: PaneRenderMode;
   readonly traces?: readonly TraceMatcher[];
+  /** Initial X window in the trace's X unit. */
+  readonly xZoom?: { readonly left: number; readonly right: number };
   /** For mode === 'results', references DemoAnalysisSpec.key. */
   readonly resultsCardKey?: string;
   /** For mode === 'eye', references the card that owns the pane. */
@@ -386,8 +388,8 @@ const eyeCapture: TraceMatcher = { kind: 'file-trace', fileName: 'prbs7_pcie_2g5
 export const EYE_RECIPE: DemoRecipe = {
   id: 'eye',
   title: 'Serial link (eye diagram)',
-  description: 'A 2.5 Gb/s PRBS7 transmitter capture folded into an eye with the PCIe 1.x mask, jitter measurements and a bathtub plot.',
-  tags: ['Eye diagram', 'PCIe mask', 'Jitter'],
+  description: 'A 2.5 GT/s PRBS7 transmitter capture folded into an eye with the PCIe 1.x mask, jitter measurements and a level histogram.',
+  tags: ['Eye diagram', 'PCIe mask', 'Jitter', 'Level histogram'],
   files: [{ path: 'eye/prbs7_pcie_2g5.csv', fileName: eyeCapture.fileName }],
   grid: {
     cols: 2,
@@ -396,7 +398,7 @@ export const EYE_RECIPE: DemoRecipe = {
     rowWeights: [1, 1.6],
   },
   panes: [
-    { mode: 'cartesian', traces: [eyeCapture] },
+    { mode: 'cartesian', traces: [eyeCapture], xZoom: { left: 0, right: 4e-9 } },
     { mode: 'cartesian', traces: [{ kind: 'analysis-output', cardKey: 'eye' }] },
     { mode: 'eye', eyeCardKey: 'eye' },
   ],
@@ -405,8 +407,8 @@ export const EYE_RECIPE: DemoRecipe = {
       key: 'eye',
       toolId: 'eye-diagram',
       source: eyeCapture,
-      params: { mask: 'pcie-1', maskTestPoint: 'tx' },
-      createOutput: 'bathtub',
+      params: { mask: 'pcie-1', maskTestPoint: 'tx', shading: 'inferno' },
+      createOutput: 'level-histogram',
     },
   ],
   markers: [],

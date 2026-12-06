@@ -177,14 +177,13 @@ function removeTraceFromAllPanes(state: WorkspaceState, traceName: string): Work
 }
 
 /** Move a pane appended by an analysis action into its recipe slot, keeping its settings. */
-function placeAppendedPane(state: WorkspaceState, recipe: DemoRecipe, paneId: string, targetIndex: number): WorkspaceState {
-  const target = state.panes.panes[targetIndex];
-  if (!target || state.panes.panes.length !== recipe.panes.length + 1 || state.panes.panes.at(-1)?.id !== paneId) {
-    throw new Error(`Demo recipe '${recipe.id}' could not place the new analysis pane at index ${targetIndex}`);
+function placeAppendedPane(state: WorkspaceState, recipe: DemoRecipe, paneId: string, targetPaneId: string | undefined): WorkspaceState {
+  if (!targetPaneId || state.panes.panes.length !== recipe.panes.length + 1) {
+    throw new Error(`Demo recipe '${recipe.id}' could not place the new analysis pane in its recipe slot`);
   }
   const swapped = workspaceReducer(state, {
     slice: 'layout',
-    action: { type: 'SWAP_PANES', sourcePaneId: paneId, targetPaneId: target.id },
+    action: { type: 'SWAP_PANES', sourcePaneId: paneId, targetPaneId },
   });
   return workspaceReducer(swapped, {
     slice: 'layout',
@@ -346,6 +345,7 @@ export function buildDemoSnapshot(
   for (const analysisSpec of recipe.analyses) {
     const sourceTrace = resolveTrace(state, analysisSpec.source, outputTraceIdByCardKey);
     const beforeCardIds = new Set(state.analysis.analyses.map((a) => a.id));
+    const panesBeforeCard = state.panes.panes;
     state = workspaceReducer(state, {
       slice: 'analysis',
       action: {
@@ -366,12 +366,13 @@ export function buildDemoSnapshot(
 
     const eyePaneIndex = recipe.panes.findIndex(pane => pane.mode === 'eye' && pane.eyeCardKey === analysisSpec.key);
     if (eyePaneIndex >= 0 && addedCard.ownedPaneId) {
-      state = placeAppendedPane(state, recipe, addedCard.ownedPaneId, eyePaneIndex);
+      state = placeAppendedPane(state, recipe, addedCard.ownedPaneId, panesBeforeCard[eyePaneIndex]?.id);
     }
 
     if (analysisSpec.createOutput) {
       const outputKey = analysisSpec.createOutput === true ? undefined : analysisSpec.createOutput;
       const beforeDerivedIds = new Set(state.traces.derivedTraces.map((t) => t.id));
+      const panesBeforeOutput = state.panes.panes;
       state = workspaceReducer(state, {
         slice: 'analysis',
         action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: addedCard.id, key: outputKey } },
@@ -384,15 +385,17 @@ export function buildDemoSnapshot(
         );
       }
       outputTraceIdByCardKey.set(analysisSpec.key, createdTrace.id);
-      if (outputKey !== undefined && state.panes.panes.length > recipe.panes.length) {
+      if (state.panes.panes.length > panesBeforeOutput.length) {
         const outputPaneIndex = recipe.panes.findIndex(pane => pane.traces?.some(
           matcher => matcher.kind === 'analysis-output' && matcher.cardKey === analysisSpec.key,
         ));
-        const outputPaneId = state.panes.tracePaneMap[createdTrace.name]?.[0];
+        const outputPaneId = state.panes.tracePaneMap[createdTrace.name]?.find(
+          paneId => !panesBeforeOutput.some(pane => pane.id === paneId),
+        );
         if (!outputPaneId) {
-          throw new Error(`Demo recipe '${recipe.id}' could not find the pane for analysis output '${outputKey}'`);
+          throw new Error(`Demo recipe '${recipe.id}' could not find the new pane for analysis '${analysisSpec.key}'`);
         }
-        state = placeAppendedPane(state, recipe, outputPaneId, outputPaneIndex);
+        state = placeAppendedPane(state, recipe, outputPaneId, panesBeforeOutput[outputPaneIndex]?.id);
       }
     }
   }
@@ -497,7 +500,16 @@ export function buildDemoSnapshot(
     }
   }
 
-  // 9. Configure Link X groups.
+  // 9. Configure X zoom and Link X groups after all pane slots are settled.
+  for (const [index, paneSpec] of recipe.panes.entries()) {
+    const pane = state.panes.panes[index];
+    if (!pane || !paneSpec.xZoom) continue;
+    state = workspaceReducer(state, {
+      slice: 'panes',
+      action: { type: 'SET_PANE_ZOOM', payload: { paneId: pane.id, zoom: paneSpec.xZoom } },
+    });
+  }
+
   for (const groupIndices of recipe.linkXGroups ?? []) {
     const paneIds = groupIndices.map((idx) => {
       const pane = state.panes.panes[idx];

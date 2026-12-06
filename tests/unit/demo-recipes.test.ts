@@ -291,7 +291,7 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
     }
   });
 
-  it('builds the PCIe eye below the time capture and Bathtub trace', () => {
+  it('builds the Inferno PCIe eye below the zoomed capture and level histogram', () => {
     const snapshot = buildDemoSnapshot(EYE_RECIPE, loadRecipeFiles(EYE_RECIPE));
     expect(snapshot.layout.grid).toMatchObject({
       cols: 2,
@@ -301,21 +301,25 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
     const [topWeight, bottomWeight] = snapshot.layout.grid?.rowWeights ?? [];
     expect((bottomWeight ?? NaN) / (topWeight ?? NaN)).toBeCloseTo(1.6, 2);
     expect(snapshot.panes.map(pane => pane.renderMode)).toEqual(['cartesian', 'cartesian', 'eye']);
-    const [timePane, bathtubPane, eyePane] = snapshot.panes;
-    expect(snapshot.activePaneId).toBe(eyePane?.id);
-    expect(bathtubPane?.settings.axes?.y).toBe('log');
+    const [timePane, histogramPane, eyePane] = snapshot.panes;
+    if (!timePane || !histogramPane || !eyePane) throw new Error('Eye demo panes missing');
+    expect(snapshot.activePaneId).toBe(eyePane.id);
+    const captureZoom = { left: 0, right: 4e-9 };
+    expect(snapshot.xZoomState.paneXZooms[timePane.id]).toEqual(captureZoom);
 
     const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshot)));
     if (!migrated) throw new Error('Eye demo did not pass v5 validation');
     const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated, false);
     if (!restored) throw new Error('Eye demo did not restore');
+    expect(restored.panes.paneXZooms[timePane.id]).toEqual(captureZoom);
+    expect(restored.panes.paneYZooms[timePane.id] ?? null).toBeNull();
     expect(restored.analysis.analyses).toHaveLength(1);
     const [card] = restored.analysis.analyses;
     if (!card) throw new Error('Eye card missing');
     expect(card).toMatchObject({
       toolId: 'eye-diagram',
-      ownedPaneId: eyePane?.id,
-      params: { mask: 'pcie-1', maskTestPoint: 'tx' },
+      ownedPaneId: eyePane.id,
+      params: { mask: 'pcie-1', maskTestPoint: 'tx', shading: 'inferno' },
     });
 
     const view = traceView(restored.files, restored.traces);
@@ -326,14 +330,15 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
     expect(capture.data[0]?.freq).toBe(0);
     expect(capture.data[1]?.freq).toBeCloseTo(26e-12, 20);
     expect(capture.data.at(-1)?.freq).toBeCloseTo(799_994e-12, 16);
-    expect(restored.panes.tracePaneMap[capture.name]).toEqual([timePane?.id]);
+    expect(restored.panes.tracePaneMap[capture.name]).toEqual([timePane.id]);
     expect(restored.traces.derivedTraces).toHaveLength(1);
-    const [bathtub] = restored.traces.derivedTraces;
-    if (!bathtub) throw new Error('Bathtub trace missing');
-    expect(bathtub.id).toBe(card.outputTraceIds?.['bathtub']);
-    expect(bathtub.units).toEqual({ x: 'UI', y: 'BER' });
-    expect(bathtub.data.length).toBeGreaterThan(0);
-    expect(restored.panes.tracePaneMap[bathtub.name]).toEqual([bathtubPane?.id]);
+    const [histogram] = restored.traces.derivedTraces;
+    if (!histogram) throw new Error('Level histogram trace missing');
+    expect(card.outputTraceIds).toEqual({ 'level-histogram': histogram.id });
+    expect(histogram.units).toEqual({ x: 'V', y: 'count' });
+    expect(histogram.data.length).toBeGreaterThan(0);
+    expect(snapshot.traceAssignments[histogram.name]).toEqual([histogramPane.id]);
+    expect(restored.panes.tracePaneMap[histogram.name]).toEqual([histogramPane.id]);
 
     const inputs = {
       traces: view.allKnownTraces,
