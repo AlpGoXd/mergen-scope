@@ -41,12 +41,12 @@ describe('Eye mask templates', () => {
     const mask = savedMask();
     const id = `user:${mask.id}`;
     const copy = JSON.stringify(mask);
-    expect(resolveEyeMask(id, 'rx', '', copy)).toEqual({
+    expect(resolveEyeMask(id, 'rx', '', undefined, copy)).toEqual({
       name: mask.name, amplitude: mask.amplitude, reference: mask.note,
       test: { rule: { type: 'zero-hits' }, regions: maskTemplateRegions(mask) },
     });
     expect(resolveEyeMask(id, 'tx', '')).toBeUndefined();
-    expect(resolveEyeMask('user:other-id', 'tx', '', copy)).toBeUndefined();
+    expect(resolveEyeMask('user:other-id', 'tx', '', undefined, copy)).toBeUndefined();
     expect(eyeMaskName(id, copy)).toBe(mask.name);
     expect(eyeMaskReference(id, copy)).toBe(mask.note);
     expect(eyeMaskReference(id, JSON.stringify({ ...mask, note: undefined }))).toBe('Made with New mask');

@@ -112,7 +112,11 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   const high = levels.at(-1) ?? NaN;
   const voltsToTrace = settings.mask?.voltsToTrace;
   const middleVolts = (low + (high - low) / 2) / (voltsToTrace ?? 1);
-  const mask = settings.mask && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv, settings.mask.userMask, middleVolts);
+  const resolvedMask = settings.mask
+    && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv, bitRate, settings.mask.userMask, middleVolts);
+  const mask = resolvedMask && 'test' in resolvedMask ? resolvedMask : undefined;
+  const maskInfo = resolvedMask && 'reason' in resolvedMask
+    ? resolvedMask : mask?.limits ? { limits: mask.limits } : undefined;
   const maskResult = mask && measureEyeMask(fold, mask, crossingUI, low, high, voltsToTrace);
   const count = estimates.length;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
@@ -131,6 +135,7 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     statistics,
     overlay: closedEyeCount === count - 1 ? null : { openings },
     ...(maskResult ? { mask: maskResult } : {}),
+    ...(settings.mask && maskInfo ? { maskInfo: { id: settings.mask.id, ...maskInfo } } : {}),
     messages,
     ...(traceOutputKeys.length ? { traceData: {
       ...(traceOutputKeys.includes('level-histogram') ? { 'level-histogram': levelHistogramTrace(centres) } : {}),

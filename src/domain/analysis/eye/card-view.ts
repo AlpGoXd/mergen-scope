@@ -207,6 +207,7 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
   const margin = mask?.marginPercent === Infinity ? 'Unlimited'
     : mask && !mask.passes && mask.marginPercent > -0.005 ? '−0.00 %' : scalar(mask?.marginPercent, '%');
   const reference = eyeMaskReference(maskId, userMask);
+  const maskInfo = result?.maskInfo?.id === maskId ? result?.maskInfo : undefined;
   groups.push({
     id: 'mask', label: 'Mask',
     summary: mask ? compact(mask.name, eyeMaskHitsText(mask.hits), margin) : name ?? 'no mask',
@@ -216,6 +217,9 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
       { label: 'Margin', value: margin },
       { label: 'Result', value: mask ? mask.passes ? 'Pass' : 'Fail' : DASH,
         ...(mask ? { tone: mask.passes ? 'success' : 'danger' } : {}) },
+      ...(maskInfo ? ['limits' in maskInfo
+        ? { label: 'Limits', value: maskInfo.limits }
+        : { label: 'Applicability', value: maskInfo.reason }] : []),
       ...(reference ? [{ label: 'Reference', value: reference }] : []),
     ] : [],
   });

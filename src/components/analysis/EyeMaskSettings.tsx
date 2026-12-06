@@ -128,7 +128,7 @@ function MaskMenu({ selection, saved, masks, pick }: {
       && matches([preset.name, preset.group, preset.rate, ...preset.aliases ?? []].join(' ')));
     if (!presets.length) continue;
     entries.push({ heading: group }, ...presets.map(preset => ({
-      label: preset.name, note: preset.rate, noteBelow: true,
+      label: preset.name, note: preset.menuNote ? `${preset.rate} · ${preset.menuNote}` : preset.rate, noteBelow: true,
       hint: [preset.reference, preset.hint].filter(Boolean).join(' '),
       checked: selection === preset.id, onSelect: () => pick(preset.id),
     })));

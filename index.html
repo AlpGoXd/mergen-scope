@@ -261,8 +261,8 @@
 
 <div class="live" data-live>
 <div class="live-frame" data-live-frame>
-<img class="poster poster-light" src="landing-assets/img/app-embed-light.webp" width="2880" height="1800" decoding="async" alt="The Mergen Scope demo workspace: S11 and S21 of a three-stage RF chain with a 3 dB band, markers M1 and DM2 and line H1; S11 of a horn antenna on a Smith chart; a two-channel scope capture; and a two-tone IP3 spectrum with four markers">
-<img class="poster poster-dark" src="landing-assets/img/app-embed-dark.webp" width="2880" height="1800" decoding="async" loading="lazy" alt="The Mergen Scope demo workspace: S11 and S21 of a three-stage RF chain with a 3 dB band, markers M1 and DM2 and line H1; S11 of a horn antenna on a Smith chart; a two-channel scope capture; and a two-tone IP3 spectrum with four markers">
+<img class="poster poster-light" src="landing-assets/img/app-embed-light.webp" width="2880" height="1800" decoding="async" alt="A Mergen Scope workspace: S11 and S21 of a three-stage RF chain with a 3 dB band, markers M1 and DM2 and line H1; S11 of a horn antenna on a Smith chart; a two-channel scope capture; and a two-tone IP3 spectrum with four markers">
+<img class="poster poster-dark" src="landing-assets/img/app-embed-dark.webp" width="2880" height="1800" decoding="async" loading="lazy" alt="A Mergen Scope workspace: S11 and S21 of a three-stage RF chain with a 3 dB band, markers M1 and DM2 and line H1; S11 of a horn antenna on a Smith chart; a two-channel scope capture; and a two-tone IP3 spectrum with four markers">
 </div>
 <p class="live-caption live-wide">Move your pointer over a pane.</p>
 <p class="live-caption live-narrow">Open it on a laptop or desktop to try it</p>
@@ -292,11 +292,11 @@ Detector;AUTOPEAK;</pre>
 </div>
 <div class="row">
 <div class="row-head"><span class="ext mono">.s1p … .sNp</span><h3>S-parameters from any VNA</h3><p>Touchstone files of any port count, from .s1p and .s2p up (versions 1.x, 2.0 and 2.1; Y, Z, H and G files convert to S). S, Y, Z, ABCD; dB, magnitude, phase; Z/Y Smith chart.</p></div>
-<pre class="raw">#  HZ   S   RI   R     50.00
-! freq[Hz]  re:S11  im:S11  re:S21  im:S21 …
- 1.000000000000000E4  1.062620232310890 …</pre>
+<pre class="raw"># MHz S dB R 50
+! Freq(MHz)  S11 dB  S11 deg  S21 dB  S21 deg …
+    .3000   -2.633631E-003 -5.027599E-002 …</pre>
 <svg class="arrow" width="28" height="16" viewBox="0 0 28 16" aria-hidden="true"><path d="M2 8h22M18 3l6 5-6 5"/></svg>
-<ul class="chips" aria-label="What the app reads"><li>2 ports</li><li>201 points</li><li>10 kHz – 8.5 GHz</li><li>50 Ω</li><li>S11 S21 S12 S22</li></ul>
+<ul class="chips" aria-label="What the app reads"><li>2 ports</li><li>393 points</li><li>300 kHz – 3 GHz</li><li>50 Ω</li><li>S11 S21 S12 S22</li></ul>
 </div>
 <div class="row">
 <div class="row-head"><span class="ext mono">.csv · .txt · .tsv</span><h3>Oscilloscope captures and columns</h3><p>Waveform and sweep exports in CSV, TXT or TSV: each channel against time or frequency, with real units. Any other columns too.</p></div>
@@ -327,12 +327,12 @@ Detector;AUTOPEAK;</pre>
 <div class="section wrap">
 <div class="sub">
 <h2 id="an-title">Numbers, not just curves.</h2>
-<p class="body">Each analysis is a card on the trace you pick. It updates as you zoom, and a maths result becomes a trace of its own. These are the demo's.</p>
+<p class="body">Each analysis is a card on the trace you pick. It updates as you zoom, and a maths result becomes a trace of its own. These come from the demos.</p>
 </div>
 <div class="cards">
-<div class="card"><span class="card-k">Bandwidth · 3 dB · S21</span><span class="card-v">359.9 <small>MHz</small></span><span class="card-d mono">1.226 → 1.586 GHz · centre 1.406 GHz</span></div>
-<div class="card"><span class="card-k">IP3 · two-tone .dat</span><span class="card-v">29.55 <small>dBm OIP3</small></span><span class="card-d mono">lower 29.37 · upper 29.73 dBm</span></div>
-<div class="card"><span class="card-k">Smooth · moving average 11</span><span class="card-v">→ <span class="card-trace mono">ƒ S21 magnitude-db · smoothed · MA 11</span></span><span class="card-d mono">a new trace in pane 1, follows its input</span></div>
+<div class="card"><span class="card-k">Bandwidth · 3 dB · S21</span><span class="card-v">414.2 <small>MHz</small></span><span class="card-d mono">1.231 → 1.645 GHz · centre 1.438 GHz</span></div>
+<div class="card"><span class="card-k">IP3 · two-tone .dat</span><span class="card-v">30.37 <small>dBm OIP3</small></span><span class="card-d mono">lower 30.11 · upper 30.64 dBm</span></div>
+<div class="card"><span class="card-k">FFT · Blackman-Harris · scope .csv</span><span class="card-v">→ <span class="card-trace mono">ƒ spectrum of the 1 kHz capture</span></span><span class="card-d mono">a new trace in pane 2, follows its input</span></div>
 </div>
 <div class="groups">
 <div><h3>Measure</h3><p>Bandwidth · Ripple and flatness · IP3 / TOI · Channel power · Occupied bandwidth · Noise density · Peak table · Threshold crossings</p></div>
@@ -351,7 +351,7 @@ Detector;AUTOPEAK;</pre>
 <section id="export" class="section wrap" aria-labelledby="export-title">
 <div class="sub">
 <h2 id="export-title">Export a plot, not a screenshot.</h2>
-<p class="body">Each export is drawn again for print: legend below, symbols on every trace. Both of these came out of the demo's first pane.</p>
+<p class="body">Each export is drawn again for print: legend below, symbols on every trace. Both of these came out of one chart pane.</p>
 </div>
 <div class="exports">
 <figure class="ex-svg">
@@ -383,7 +383,7 @@ Detector;AUTOPEAK;</pre>
 <div class="netpanel mono" aria-hidden="true">
 <div class="np-tabs"><span class="on">Network</span><span>Fetch/XHR</span><span>Doc</span><span>WS</span></div>
 <div class="np-cols"><span class="np-name">Name</span><span class="np-w">Status</span><span class="np-w np-r">Size</span></div>
-<div class="np-empty">No requests after opening<br>cascaded chain.s2p</div>
+<div class="np-empty">No requests after opening<br>ZX75BP-1450.s2p</div>
 <div class="np-foot">0 requests · 0 B transferred</div>
 </div>
 </div>
