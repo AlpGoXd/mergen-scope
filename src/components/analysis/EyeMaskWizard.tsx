@@ -1,10 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
-  defaultMaskTemplate, MASK_NAME_LIMIT, MASK_NOTE_LIMIT, MASK_SHAPES, maskSizeDimension,
+  defaultMaskTemplate, MASK_NOTE_LIMIT, MASK_SHAPES, maskSizeDimension,
   maskSizeFields, maskTemplateRegions, summarizeMask, validateMaskSize,
 } from '../../domain/analysis/eye/mask-templates';
 import type { MaskShape, MaskSizeField, MaskTemplate, SavedEyeMask } from '../../domain/analysis/eye/mask-templates';
-import { SAVED_MASK_LIMIT, savedMaskNameTaken } from '../../domain/analysis/eye/saved-masks';
+import { SAVED_MASK_LIMIT, validateSavedMaskName } from '../../domain/analysis/eye/saved-masks';
 import { Btn } from '../shared/Btn';
 import { Dialog } from '../shared/Controls';
 import { CardMsg } from './kit/Analysis';
@@ -38,15 +38,18 @@ function sizeField(shape: MaskShape, normalized: boolean, field: MaskSizeField):
     case 'y1': return {
       label: normalized ? 'Y1' : 'Y1 (V)',
       hint: shape === 'octagon'
-        ? normalized ? 'Level of the bottom edge.' : 'Bottom edge level relative to the middle.'
-        : normalized ? 'Distance from the middle as a fraction of the level gap.' : 'Distance from the middle to the edge.',
+        ? normalized ? 'Level of the bottom edge, measured from the low level (0).'
+          : 'Level of the bottom edge, measured from the middle (0 V).'
+        : normalized ? 'Half the mask height, measured from the middle as a fraction of the level gap.'
+          : 'Half the mask height, measured from the middle.',
     };
     case 'y2': return { label: normalized ? 'Y2' : 'Y2 (V)',
-      hint: normalized ? 'Level of the lower shoulder.' : 'Lower shoulder level relative to the middle.' };
+      hint: normalized ? 'Level of the lower shoulder, measured from the low level (0).'
+        : 'Level of the lower shoulder, measured from the middle (0 V).' };
     case 'upper': return normalized ? { label: 'Top margin', hint: 'Fraction of the level gap above the high level.' }
-      : { label: 'Top limit (V)', hint: 'Absolute voltage of the top bar.' };
+      : { label: 'Top limit (V from middle)', hint: 'Measured from the eye middle, like the inner mask.' };
     case 'lower': return normalized ? { label: 'Bottom margin', hint: 'Fraction of the level gap below the low level.' }
-      : { label: 'Bottom limit (V)', hint: 'Absolute voltage of the bottom bar.' };
+      : { label: 'Bottom limit (V from middle)', hint: 'Measured from the eye middle, like the inner mask.' };
   }
 }
 
@@ -67,9 +70,7 @@ export function EyeMaskWizard({ masks, onClose, onSave }: {
   const [saveError, setSaveError] = useState<string>();
   const { template, errors } = validateDraft(draft);
   const normalized = draft.amplitude === 'normalized';
-  const nameError = !name.trim() ? 'Enter a name.' : name.trim().length > MASK_NAME_LIMIT
-    ? `Use ${MASK_NAME_LIMIT} characters or fewer.`
-    : savedMaskNameTaken(masks, name) ? 'A saved mask already has this name.' : undefined;
+  const nameError = validateSavedMaskName(masks, name);
   const noteError = note.length > MASK_NOTE_LIMIT ? `Use ${MASK_NOTE_LIMIT} characters or fewer.` : undefined;
   const full = masks.length >= SAVED_MASK_LIMIT;
 
@@ -195,7 +196,7 @@ function EyeMaskPreview({ template, focused }: { template: MaskTemplate; focused
   const dimension = focused ? maskSizeDimension(template, focused) : undefined;
   return <svg viewBox="0 0 320 132" className="eye-mask-wizard__preview" role="img" aria-label="Eye mask preview">
     <g fill="none" stroke="var(--grid)" strokeDasharray="3 3">
-      <path d={`M36 ${high}H284 M36 ${low}H284 M36 12V108 M160 12V108 M284 12V108`} />
+      <path d={`M36 ${high}H284 M36 ${middle}H284 M36 ${low}H284 M36 12V108 M160 12V108 M284 12V108`} />
     </g>
     <path d={`M36 ${middle}C66 ${high} 82 ${high} 111 ${high}H209C238 ${high} 254 ${high} 284 ${middle}
       M36 ${middle}C66 ${low} 82 ${low} 111 ${low}H209C238 ${low} 254 ${low} 284 ${middle}`}
@@ -219,6 +220,7 @@ function EyeMaskPreview({ template, focused }: { template: MaskTemplate; focused
     </g>}
     <g fill="var(--text-muted)" fontSize={10}>
       <text x={32} y={high} textAnchor="end" dominantBaseline="central">{normalized ? '1' : '0.5 V'}</text>
+      <text x={32} y={middle} textAnchor="end" dominantBaseline="central">{normalized ? '0.5' : '0 V'}</text>
       <text x={32} y={low} textAnchor="end" dominantBaseline="central">{normalized ? '0' : '−0.5 V'}</text>
       <text x={36} y={124}>0 UI</text><text x={284} y={124} textAnchor="end">1 UI</text>
     </g>

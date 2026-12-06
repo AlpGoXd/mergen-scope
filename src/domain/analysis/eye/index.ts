@@ -111,9 +111,8 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   const low = levels[0] ?? NaN;
   const high = levels.at(-1) ?? NaN;
   const voltsToTrace = settings.mask?.voltsToTrace;
-  const middleVolts = (low + (high - low) / 2) / (voltsToTrace ?? 1);
   const resolvedMask = settings.mask
-    && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv, bitRate, settings.mask.userMask, middleVolts);
+    && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv, bitRate, settings.mask.userMask);
   const mask = resolvedMask && 'test' in resolvedMask ? resolvedMask : undefined;
   const maskInfo = resolvedMask && 'reason' in resolvedMask
     ? resolvedMask : mask?.limits ? { limits: mask.limits } : undefined;

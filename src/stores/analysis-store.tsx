@@ -7,6 +7,9 @@ import type { RippleResult } from '../domain/analysis/ripple';
 import type { AnalysisOpenState } from '../types/analysis';
 import { setAnalysisOpenState, clearAllAnalysisOpenState, getDefaultAnalysisOpenState } from '../domain/analysis/registry';
 import { createInstance, moveInstance, setCollapsed, updateParams } from '../domain/analysis/instances';
+import { readEyeMaskCopy } from '../domain/analysis/eye/mask-templates';
+import type { SavedEyeMask } from '../domain/analysis/eye/mask-templates';
+import { isSameSavedMask } from '../domain/analysis/eye/saved-masks';
 import type { AnalysisInstance, EyeResultGroupId } from '../types/analysis-instance';
 import type { ParameterValue } from '../types/registry-contract';
 
@@ -29,6 +32,10 @@ export type AnalysisAction =
   | { type: 'REMOVE_ANALYSIS'; payload: { id: string } }
   | { type: 'SHOW_EYE_PANE'; payload: { id: string; paneId?: string } }
   | { type: 'SET_ANALYSIS_PARAMS'; payload: { id: string; params: Record<string, ParameterValue> } }
+  | { type: 'RENAME_EYE_MASK_COPIES'; payload: {
+    mask: SavedEyeMask;
+    names: ReadonlyMap<string, { previous: string; next: string }>;
+  } }
   | { type: 'SET_ANALYSIS_SOURCE'; payload: { id: string; source: AnalysisInstance['source'] } }
   | { type: 'SET_ANALYSIS_COLLAPSED'; payload: { id: string; collapsed: boolean } }
   | { type: 'SET_EYE_CARD_NAME'; payload: { id: string; name: string } }
@@ -91,6 +98,17 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
     }
     case 'SET_ANALYSIS_PARAMS': {
       const analyses = state.analyses.map(instance => instance.id === action.payload.id ? updateParams(instance, action.payload.params) : instance);
+      return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
+    }
+    case 'RENAME_EYE_MASK_COPIES': {
+      const { mask, names } = action.payload;
+      const analyses = state.analyses.map(instance => {
+        const name = names.get(instance.id);
+        if (!name || instance.toolId !== 'eye-diagram') return instance;
+        const copy = readEyeMaskCopy(instance.params['mask'], instance.params['userMask']);
+        if (!copy || copy.name !== name.previous || !isSameSavedMask(copy, mask)) return instance;
+        return updateParams(instance, { userMask: JSON.stringify({ ...copy, name: name.next }) });
+      });
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
     case 'SET_ANALYSIS_SOURCE': {

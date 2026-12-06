@@ -7,7 +7,7 @@ import {
 import type { MaskAmplitude } from '../../domain/analysis/eye/masks';
 import { MASK_SHAPES, readEyeMaskCopy, savedMaskReference } from '../../domain/analysis/eye/mask-templates';
 import type { SavedEyeMask } from '../../domain/analysis/eye/mask-templates';
-import { addSavedMask, getSavedMasks, subscribeSavedMasks } from '../../domain/analysis/eye/saved-masks';
+import { addSavedMask, getSavedMasks, subscribeSavedMasks } from './saved-masks-storage';
 import { Menu } from '../left-panel/Menu';
 import type { MenuEntry } from '../left-panel/Menu';
 import { Btn } from '../shared/Btn';

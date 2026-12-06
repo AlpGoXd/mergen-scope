@@ -94,7 +94,7 @@ export function validateMaskSize(
   };
 }
 
-export function maskTemplateRegions({ shape, amplitude, params, bars }: MaskTemplate, originVolts = 0) {
+export function maskTemplateRegions({ shape, amplitude, params, bars }: MaskTemplate) {
   const middle = amplitude === 'normalized' ? 0.5 : 0;
   const { x1, x2, y1, y2 } = params;
   let points: MaskPolygon;
@@ -121,8 +121,8 @@ export function maskTemplateRegions({ shape, amplitude, params, bars }: MaskTemp
     polygon, { kind: 'upper' as const, limit: 1 + bars.upper, rail: 1 },
     { kind: 'lower' as const, limit: -bars.lower, rail: 0 },
   ] : [
-    polygon, { kind: 'upper' as const, limit: bars.upper - originVolts, rail: -originVolts },
-    { kind: 'lower' as const, limit: bars.lower - originVolts, rail: -originVolts },
+    polygon, { kind: 'upper' as const, limit: bars.upper, rail: 0 },
+    { kind: 'lower' as const, limit: bars.lower, rail: 0 },
   ];
 }
 
@@ -162,7 +162,7 @@ export function summarizeMask({ shape, amplitude, params, bars }: MaskTemplate):
     const value = params[field];
     return `${field.toUpperCase()} ${value}${field.startsWith('x') ? ' UI' : yUnit}`;
   });
-  if (bars) sizes.push(amplitude === 'normalized' ? `Bars +${bars.upper} / −${bars.lower}` : `Bars ${bars.upper} / ${bars.lower} V`);
+  if (bars) sizes.push(amplitude === 'normalized' ? `Bars +${bars.upper} / −${bars.lower}` : `Bars ${bars.upper} / ${bars.lower} V from middle`);
   return sizes.join(' · ');
 }
 

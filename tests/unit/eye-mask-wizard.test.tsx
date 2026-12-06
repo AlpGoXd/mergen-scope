@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useState } from 'react';
+import { useReducer } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,23 +7,42 @@ import { EyeMaskSettings } from '../../src/components/analysis/EyeMaskSettings';
 import { EyeMaskWizard } from '../../src/components/analysis/EyeMaskWizard';
 import { defaultMaskTemplate } from '../../src/domain/analysis/eye/mask-templates';
 import type { SavedEyeMask } from '../../src/domain/analysis/eye/mask-templates';
-import { addSavedMask, getSavedMasks, SAVED_MASKS_KEY, writeSavedMasks } from '../../src/domain/analysis/eye/saved-masks';
+import { addSavedMask, getSavedMasks, SAVED_MASKS_KEY, writeSavedMasks } from '../../src/components/analysis/saved-masks-storage';
+import {
+  AnalysisDispatchContext, AnalysisStateContext, analysisReducer, defaultAnalysisState, useAnalysisDispatch, useAnalysisState,
+} from '../../src/stores/analysis-store';
 import { ToastProvider } from '../../src/stores/toast-store';
 import type { AnalysisInstance } from '../../src/types/analysis-instance';
 
 const firstMask: SavedEyeMask = { id: 'hex', name: 'My hex', note: 'From our lab', ...defaultMaskTemplate('hexagon', 'normalized') };
 const secondMask: SavedEyeMask = { id: 'rectangle', name: 'My rectangle', ...defaultMaskTemplate('rectangle', 'normalized') };
 
-function MaskCard({ id, mask }: { id: string; mask?: SavedEyeMask }) {
-  const [params, setParams] = useState<AnalysisInstance['params']>(() => mask
-    ? { mask: `user:${mask.id}`, userMask: JSON.stringify(mask) } : {});
-  const instance: AnalysisInstance = {
-    id, params, toolId: 'eye-diagram', source: { traceId: null }, collapsed: false, outputTraceId: null,
-  };
+function MaskCards({ cards }: { cards: { id: string; mask?: SavedEyeMask }[] }) {
+  const [state, dispatch] = useReducer(analysisReducer, cards, entries => ({
+    ...defaultAnalysisState,
+    analyses: entries.map(({ id, mask }): AnalysisInstance => ({
+      id, toolId: 'eye-diagram', source: { traceId: null }, collapsed: false, outputTraceId: null,
+      params: mask ? { mask: `user:${mask.id}`, userMask: JSON.stringify(mask) } : {},
+    })),
+  }));
+  return <ToastProvider>
+    <AnalysisStateContext.Provider value={state}>
+      <AnalysisDispatchContext.Provider value={dispatch}>
+        {cards.map(({ id }) => <MaskCard key={id} id={id} />)}
+      </AnalysisDispatchContext.Provider>
+    </AnalysisStateContext.Provider>
+  </ToastProvider>;
+}
+
+function MaskCard({ id }: { id: string }) {
+  const { analyses } = useAnalysisState();
+  const dispatch = useAnalysisDispatch();
+  const instance = analyses.find(card => card.id === id);
+  if (!instance) throw new Error(`Missing card ${id}`);
   return <section aria-label={id}>
     <EyeMaskSettings instance={instance} before={[]} after={{
       id: 'shading', label: 'Shading', control: { type: 'select', value: 'Trace hue', onOpen: () => undefined },
-    }} onParams={patch => setParams(current => ({ ...current, ...patch }))} />
+    }} onParams={params => dispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id, params } })} />
   </section>;
 }
 
@@ -80,9 +99,9 @@ describe('New mask wizard', () => {
     });
   });
 
-  it('shows absolute voltage bar fields only when enabled and closes on Escape', async () => {
+  it('shows voltage limits from the eye middle only when bars are enabled and closes on Escape', async () => {
     const user = userEvent.setup();
-    render(<ToastProvider><MaskCard id="first" /></ToastProvider>);
+    render(<MaskCards cards={[{ id: 'first' }]} />);
     const mask = screen.getByRole('button', { name: 'Mask', exact: true });
     await user.click(mask);
     await user.click(screen.getByRole('menuitem', { name: 'New mask…' }));
@@ -93,8 +112,10 @@ describe('New mask wizard', () => {
     const bars = screen.getByRole('checkbox', { name: 'Top and bottom bars' });
     expect(bars).not.toBeChecked();
     await user.click(bars);
-    expect(screen.getByRole('spinbutton', { name: 'Top limit (V)' })).toHaveValue(0.7);
-    expect(screen.getByRole('spinbutton', { name: 'Bottom limit (V)' })).toHaveValue(-0.7);
+    const top = screen.getByRole('spinbutton', { name: 'Top limit (V from middle)' });
+    expect(top).toHaveValue(0.7);
+    expect(top).toHaveAccessibleDescription('Measured from the eye middle, like the inner mask.');
+    expect(screen.getByRole('spinbutton', { name: 'Bottom limit (V from middle)' })).toHaveValue(-0.7);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(mask).toHaveFocus();
@@ -105,7 +126,7 @@ describe('New mask wizard', () => {
 describe('My masks', () => {
   it('selects a wizard mask in its opening card and makes it searchable by note in other cards', async () => {
     const user = userEvent.setup();
-    render(<ToastProvider><MaskCard id="first" /><MaskCard id="second" /></ToastProvider>);
+    render(<MaskCards cards={[{ id: 'first' }, { id: 'second' }]} />);
     const first = within(screen.getByRole('region', { name: 'first' }));
     const second = within(screen.getByRole('region', { name: 'second' }));
     await user.click(first.getByRole('button', { name: 'Mask', exact: true }));
@@ -126,7 +147,7 @@ describe('My masks', () => {
     const user = userEvent.setup();
     addSavedMask(firstMask);
     addSavedMask(secondMask);
-    render(<ToastProvider><MaskCard id="first" mask={firstMask} /><MaskCard id="second" /></ToastProvider>);
+    render(<MaskCards cards={[{ id: 'first', mask: firstMask }, { id: 'second' }]} />);
     const first = within(screen.getByRole('region', { name: 'first' })).getByRole('button', { name: 'Mask', exact: true });
     const second = within(screen.getByRole('region', { name: 'second' })).getByRole('button', { name: 'Mask', exact: true });
     await user.click(second);
@@ -148,7 +169,7 @@ describe('My masks', () => {
   it('keeps the card copy checked when another tab updates a mask with the same ID', async () => {
     const user = userEvent.setup();
     addSavedMask(firstMask);
-    render(<ToastProvider><MaskCard id="first" mask={firstMask} /></ToastProvider>);
+    render(<MaskCards cards={[{ id: 'first', mask: firstMask }]} />);
     writeSavedMasks([{ ...firstMask, note: 'Changed note' }]);
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SAVED_MASKS_KEY })); });
     const trigger = screen.getByRole('button', { name: 'Mask', exact: true });
@@ -156,5 +177,63 @@ describe('My masks', () => {
     await user.click(trigger);
     expect(screen.getByRole('menuitemcheckbox', { name: /not in My masks/ })).toBeChecked();
     expect(screen.getByRole('menuitemcheckbox', { name: /^My hex\s*Hexagon$/ })).not.toBeChecked();
+  });
+
+  it('renames the library and matching cards with Enter, keeps different geometry, and undoes the rename', async () => {
+    const user = userEvent.setup();
+    addSavedMask(firstMask);
+    render(<MaskCards cards={[
+      { id: 'first', mask: firstMask }, { id: 'second', mask: firstMask },
+      { id: 'detached', mask: { ...firstMask, params: { ...firstMask.params, x1: 0.16 } } },
+    ]} />);
+    const trigger = (id: string) => within(screen.getByRole('region', { name: id }))
+      .getByRole('button', { name: 'Mask', exact: true });
+    await user.click(trigger('detached'));
+    expect(screen.getByRole('menuitemcheckbox', { name: /not in My masks/ })).toBeChecked();
+    await user.click(screen.getByRole('menuitem', { name: 'Manage my masks…' }));
+    await user.click(screen.getByRole('button', { name: 'Rename My hex' }));
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename My hex' });
+    expect(field).toHaveFocus();
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, firstMask.name.length]);
+    await user.keyboard('  Hex 2  ');
+    await user.keyboard('{Enter}');
+    expect(getSavedMasks()).toEqual([{ ...firstMask, name: 'Hex 2' }]);
+    expect(trigger('first')).toHaveTextContent('Hex 2');
+    expect(trigger('second')).toHaveTextContent('Hex 2');
+    expect(trigger('first')).toHaveAttribute('title', firstMask.note);
+    expect(trigger('detached')).toHaveTextContent('My hex');
+    expect(screen.getByText('Renamed to Hex 2')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(getSavedMasks()).toEqual([firstMask]);
+    expect(trigger('first')).toHaveTextContent('My hex');
+    expect(trigger('second')).toHaveTextContent('My hex');
+  });
+
+  it('keeps a duplicate open on blur, lets Escape cancel, and saves a valid rename on blur', async () => {
+    const user = userEvent.setup();
+    addSavedMask(firstMask);
+    addSavedMask(secondMask);
+    render(<MaskCards cards={[{ id: 'first' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Mask', exact: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'Manage my masks…' }));
+    const rename = screen.getByRole('button', { name: 'Rename My hex' });
+    await user.click(rename);
+    const field = screen.getByRole('textbox', { name: 'Rename My hex' });
+    await user.keyboard('  MY RECTANGLE ');
+    await user.keyboard('{Enter}');
+    expect(field).toHaveAccessibleDescription('A saved mask already has this name.');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(field).toBeVisible();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(getSavedMasks()).toEqual([firstMask, secondMask]);
+    await user.keyboard('{Escape}');
+    expect(field).not.toBeInTheDocument();
+    expect(rename).toHaveFocus();
+    expect(getSavedMasks()).toEqual([firstMask, secondMask]);
+    await user.click(rename);
+    await user.keyboard('Hex 2');
+    await user.tab();
+    expect(getSavedMasks()).toEqual([{ ...firstMask, name: 'Hex 2' }, secondMask]);
+    expect(screen.getByText('Renamed to Hex 2')).toBeVisible();
   });
 });

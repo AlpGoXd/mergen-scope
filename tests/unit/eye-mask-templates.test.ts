@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
 import { EYE_MASK_PRESETS, eyeMaskName, eyeMaskReference, resolveEyeMask } from '../../src/domain/analysis/eye/masks';
 import {
-  defaultMaskTemplate, maskTemplateRegions, parseSavedEyeMask, validateMaskSize,
+  defaultMaskTemplate, maskSizeDimension, maskTemplateRegions, parseSavedEyeMask, validateMaskSize,
 } from '../../src/domain/analysis/eye/mask-templates';
-import { readSavedMasks, SAVED_MASK_LIMIT, writeSavedMasks } from '../../src/domain/analysis/eye/saved-masks';
+import { parseSavedMasks, renameSavedMask, SAVED_MASK_LIMIT } from '../../src/domain/analysis/eye/saved-masks';
+import { readSavedMasks, writeSavedMasks } from '../../src/components/analysis/saved-masks-storage';
 import { eyeSignal } from './eye-signal';
 
 const savedMask = (index = 0) => ({
@@ -52,18 +53,30 @@ describe('Eye mask templates', () => {
     expect(eyeMaskReference(id, JSON.stringify({ ...mask, note: undefined }))).toBe('Made with New mask');
   });
 
-  it('keeps voltage bars absolute on a shifted capture with millivolt units', () => {
+  it('uses the HDMI TP1 bar convention and follows the eye middle on a shifted capture', () => {
     const { time, value } = eyeSignal({ symbols: 256, samplesPerUI: 16 });
     const saved = {
-      ...savedMask(), ...defaultMaskTemplate('rectangle', 'volts'), bars: { upper: 2, lower: -0.5 },
+      ...savedMask(), ...defaultMaskTemplate('rectangle', 'volts'), bars: { upper: 0.78, lower: -0.78 },
     };
+    const tp1 = EYE_MASK_PRESETS.find(preset => preset.id === 'hdmi-tmds-tp1');
+    expect(maskTemplateRegions(saved).slice(1)).toEqual(tp1?.testPoints.tx?.regions.slice(1));
     const result = computeEye({ time, value: value.map(v => (v + 1) * 1000) }, {
       mask: { id: `user:${saved.id}`, point: 'tx', csv: '', userMask: JSON.stringify(saved), voltsToTrace: 1000 },
     });
     const upper = result.mask?.regions.find(region => region.kind === 'upper');
     const lower = result.mask?.regions.find(region => region.kind === 'lower');
-    expect(upper?.limit).toBeCloseTo(2000);
-    expect(lower?.limit).toBeCloseTo(-500);
+    expect(upper?.limit).toBeCloseTo(1780, -1);
+    expect(lower?.limit).toBeCloseTo(220, -1);
+  });
+
+  it('marks normalized Octagon levels from zero and half-heights from the middle', () => {
+    const octagon = defaultMaskTemplate('octagon', 'normalized');
+    expect(maskSizeDimension(octagon, 'y1')).toEqual([0.5, 0, 0.5, 0.25]);
+    expect(maskSizeDimension(octagon, 'y2')).toEqual([0.4, 0, 0.4, 0.28]);
+    for (const shape of ['hexagon', 'rectangle'] as const) {
+      const template = defaultMaskTemplate(shape, 'normalized');
+      expect(maskSizeDimension(template, 'y1')).toEqual([0.5, 0.5, 0.5, 0.5 - template.params.y1]);
+    }
   });
 });
 
@@ -79,8 +92,8 @@ describe('Saved eye mask storage', () => {
   });
 
   it('handles corrupt keys and storage errors', () => {
-    expect(readSavedMasks({ getItem: () => '{' })).toEqual([]);
-    expect(readSavedMasks({ getItem: () => JSON.stringify({ version: 2, masks: [savedMask()] }) })).toEqual([]);
+    expect(parseSavedMasks('{')).toEqual([]);
+    expect(parseSavedMasks(JSON.stringify({ version: 2, masks: [savedMask()] }))).toEqual([]);
     const throws = () => { throw new Error('Storage unavailable'); };
     expect(readSavedMasks({ getItem: throws })).toEqual([]);
     expect(() => writeSavedMasks([savedMask()], { setItem: throws })).not.toThrow();
@@ -92,7 +105,29 @@ describe('Saved eye mask storage', () => {
       { ...savedMask(), params: { x1: 0.5, y1: 0.25 } }, null];
     const duplicate = { ...savedMask(), id: 'duplicate', name: 'MY HEX 0' };
     const raw = JSON.stringify({ version: 1, masks: [...invalid, savedMask(), duplicate, ...valid] });
-    expect(readSavedMasks({ getItem: () => raw })).toEqual(valid.slice(0, SAVED_MASK_LIMIT));
+    expect(parseSavedMasks(raw)).toEqual(valid.slice(0, SAVED_MASK_LIMIT));
     expect(parseSavedEyeMask({ ...savedMask(), name: '  My hex  ' })?.name).toBe('My hex');
+  });
+});
+
+describe('Saved eye mask rename', () => {
+  const first = savedMask();
+  const second = savedMask(1);
+  const masks = [first, second];
+
+  it('trims names, allows a case-only change, and preserves the list order, geometry and note', () => {
+    const renamed = { ...first, name: first.name.toUpperCase() };
+    expect(renameSavedMask(masks, first.id, `  ${renamed.name}  `))
+      .toEqual({ masks: [renamed, second], previous: first, renamed });
+    expect(renameSavedMask(masks, first.id, first.name).masks).toBe(masks);
+    expect(renameSavedMask(masks, first.id, 'x'.repeat(40)).renamed?.name).toHaveLength(40);
+    expect(masks).toEqual([savedMask(), savedMask(1)]);
+  });
+
+  it('rejects blank, long, and duplicate names and missing IDs', () => {
+    expect(renameSavedMask(masks, first.id, '  ').error).toBe('Enter a name.');
+    expect(renameSavedMask(masks, first.id, 'x'.repeat(41)).error).toBeDefined();
+    expect(renameSavedMask(masks, first.id, `  ${second.name.toUpperCase()}  `).error).toBe('A saved mask already has this name.');
+    expect(renameSavedMask(masks, 'missing', 'New name').error).toBe('This mask is no longer saved.');
   });
 });

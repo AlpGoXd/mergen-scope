@@ -266,12 +266,12 @@ export function eyeMaskReference(id: unknown, copy?: unknown): string | undefine
 }
 
 export function resolveEyeMask(
-  id: string, point: MaskTestPoint, csv: string, bitRate?: number, copy?: string, originVolts = 0,
+  id: string, point: MaskTestPoint, csv: string, bitRate?: number, copy?: string,
 ): EyeMask | { reason: string } | undefined {
   const saved = readEyeMaskCopy(id, copy);
   if (saved) return {
     name: saved.name, amplitude: saved.amplitude, reference: savedMaskReference(saved),
-    test: { rule: zeroHits, regions: maskTemplateRegions(saved, originVolts) },
+    test: { rule: zeroHits, regions: maskTemplateRegions(saved) },
   };
   const preset = EYE_MASK_PRESETS.find(preset => preset.id === id);
   if (preset) {
