@@ -61,17 +61,33 @@ test('?demo=scope opens the scope demo directly', async ({ page }) => {
   await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(2)).toContainText('Harmonics');
 });
 
-test('?demo=eye opens three panes and renders the eye diagram', async ({ page }) => {
+test('?demo=eye opens the PCIe eye below the time capture and Bathtub plot', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html?demo=eye');
   await expect(page).toHaveURL(/\/app\.html$/);
-  const eye = page.getByTestId('eye-pane');
-  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
   const panes = page.locator('[data-testid^="chart-pane-pane-"]');
   await expect(panes).toHaveCount(3);
-  for (const pane of await panes.all()) {
-    await expect(pane).toBeVisible();
-  }
+  const [timePane, bathtubPane, eyePane] = [panes.nth(0), panes.nth(1), panes.nth(2)];
+  await expect(timePane.locator('.recharts-line').first()).toBeVisible();
+  await expect(bathtubPane.locator('.recharts-line').first()).toBeVisible();
+  await expect(eyePane).toHaveAttribute('data-pane-target', '');
+  const eye = eyePane.getByTestId('eye-pane');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
+  const card = page.getByRole('article', { name: 'Eye diagram' });
+  await expect(card.getByRole('button', { name: 'TX', pressed: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: /^Mask PCIe 1\.x.*0 hits/ })).toBeVisible();
+
+  const [timeBox, bathtubBox, eyeBox] = await Promise.all([
+    timePane.boundingBox(), bathtubPane.boundingBox(), eyePane.boundingBox(),
+  ]);
+  if (!timeBox || !bathtubBox || !eyeBox) throw new Error('Missing demo pane bounds');
+  expect(timeBox.y).toBeCloseTo(bathtubBox.y, 0);
+  expect(timeBox.x).toBeLessThan(bathtubBox.x);
+  expect(eyeBox.y).toBeGreaterThan(timeBox.y);
+  expect(eyeBox.height).toBeGreaterThan(timeBox.height);
+  expect(eyeBox.x).toBeCloseTo(timeBox.x, 0);
+  expect(eyeBox.x + eyeBox.width).toBeCloseTo(bathtubBox.x + bathtubBox.width, 0);
 });
 
 test('opening a demo over a loaded file asks replace-or-cancel', async ({ page }) => {

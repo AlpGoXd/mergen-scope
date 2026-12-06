@@ -291,15 +291,17 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
     }
   });
 
-  it('builds the eye recipe with an open STM-16 eye, a time capture and a Bathtub trace', () => {
+  it('builds the PCIe eye below the time capture and Bathtub trace', () => {
     const snapshot = buildDemoSnapshot(EYE_RECIPE, loadRecipeFiles(EYE_RECIPE));
     expect(snapshot.layout.grid).toMatchObject({
-      cols: 3,
+      cols: 2,
       rows: 2,
-      merges: [{ c0: 0, r0: 0, c1: 1, r1: 1 }],
+      merges: [{ c0: 0, r0: 1, c1: 1, r1: 1 }],
     });
-    expect(snapshot.panes.map(pane => pane.renderMode)).toEqual(['eye', 'cartesian', 'cartesian']);
-    const [eyePane, timePane, bathtubPane] = snapshot.panes;
+    const [topWeight, bottomWeight] = snapshot.layout.grid?.rowWeights ?? [];
+    expect((bottomWeight ?? NaN) / (topWeight ?? NaN)).toBeCloseTo(1.6, 2);
+    expect(snapshot.panes.map(pane => pane.renderMode)).toEqual(['cartesian', 'cartesian', 'eye']);
+    const [timePane, bathtubPane, eyePane] = snapshot.panes;
     expect(snapshot.activePaneId).toBe(eyePane?.id);
     expect(bathtubPane?.settings.axes?.y).toBe('log');
 
@@ -310,12 +312,20 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
     expect(restored.analysis.analyses).toHaveLength(1);
     const [card] = restored.analysis.analyses;
     if (!card) throw new Error('Eye card missing');
-    expect(card).toMatchObject({ toolId: 'eye-diagram', ownedPaneId: eyePane?.id, params: { mask: 'stm-16' } });
+    expect(card).toMatchObject({
+      toolId: 'eye-diagram',
+      ownedPaneId: eyePane?.id,
+      params: { mask: 'pcie-1', maskTestPoint: 'tx' },
+    });
 
     const view = traceView(restored.files, restored.traces);
     const capture = view.allKnownTraces.find(trace => trace.id === card.source.traceId);
     if (!capture) throw new Error('Eye source capture missing');
     expect(capture.domain).toBe('time');
+    expect(capture.units).toEqual({ x: 's', y: 'V' });
+    expect(capture.data[0]?.freq).toBe(0);
+    expect(capture.data[1]?.freq).toBeCloseTo(26e-12, 20);
+    expect(capture.data.at(-1)?.freq).toBeCloseTo(799_994e-12, 16);
     expect(restored.panes.tracePaneMap[capture.name]).toEqual([timePane?.id]);
     expect(restored.traces.derivedTraces).toHaveLength(1);
     const [bathtub] = restored.traces.derivedTraces;
@@ -325,19 +335,42 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
     expect(bathtub.data.length).toBeGreaterThan(0);
     expect(restored.panes.tracePaneMap[bathtub.name]).toEqual([bathtubPane?.id]);
 
-    const result = computeInstance(card, {
+    const inputs = {
       traces: view.allKnownTraces,
       markers: restored.markers.markers,
       refLines: restored.lines.refLines,
       files: restored.files.files,
-    });
+    };
+    const result = computeInstance(card, inputs);
     const eye = result.outputs?.find(output => output.type === 'eye');
     if (!eye || eye.type !== 'eye') throw new Error('Eye result missing');
-    expect(eye.result.timing?.bitRate).toBeCloseTo(2.48832e9, -6);
-    expect(eye.result.measurements?.amplitude.eyeHeightV).toBeCloseTo(0.587, 2);
-    expect(eye.result.measurements?.timing.eyeWidthUI).toBeCloseTo(0.91, 2);
+    expect(eye.result.timing?.bitRate).toBeCloseTo(2.5e9, -4);
+
+    const measurements = eye.result.measurements;
+    if (!measurements) throw new Error('Eye measurements missing');
+    const { eyeHeightV, eyeAmplitudeV } = measurements.amplitude;
+    const relativeEyeHeight = (eyeHeightV ?? NaN) / (eyeAmplitudeV ?? NaN);
+    expect(eyeAmplitudeV).toBeCloseTo(1.2, 2);
+    expect(relativeEyeHeight).toBeGreaterThanOrEqual(0.8);
+    expect(relativeEyeHeight).toBeLessThanOrEqual(0.85);
+    expect(measurements.amplitude.overshootPercent).toBeGreaterThan(8);
+    expect(measurements.timing.eyeWidthUI).toBeGreaterThanOrEqual(0.78);
+    expect(measurements.timing.eyeWidthUI).toBeLessThanOrEqual(0.82);
+    expect(measurements.timing.jitterRmsS).toBeGreaterThan(11e-12);
+    expect(measurements.timing.jitterRmsS).toBeLessThan(14e-12);
+    expect(measurements.timing.jitterPeakToPeakS).toBeGreaterThan(72e-12);
+    expect(measurements.timing.jitterPeakToPeakS).toBeLessThan(88e-12);
+    expect(measurements.timing.riseTimeS).toBeCloseTo(59e-12, 11);
+    expect(measurements.timing.fallTimeS).toBeCloseTo(59e-12, 11);
     expect(eye.result.mask).toMatchObject({ passes: true, hits: 0 });
-    expect(eye.result.mask?.marginPercent).toBeGreaterThan(0);
+    expect(eye.result.mask?.marginPercent).toBeGreaterThanOrEqual(0);
+    expect(eye.result.mask?.marginPercent).toBeLessThanOrEqual(15);
+
+    const rx = computeInstance({ ...card, params: { ...card.params, maskTestPoint: 'rx' } }, inputs);
+    const rxEye = rx.outputs?.find(output => output.type === 'eye');
+    if (!rxEye || rxEye.type !== 'eye') throw new Error('RX eye result missing');
+    expect(rxEye.result.mask).toMatchObject({ passes: true, hits: 0 });
+    expect(rxEye.result.mask?.marginPercent).toBeGreaterThan(0);
   });
 
   it('fails loudly when a recipe trace matcher finds nothing', () => {

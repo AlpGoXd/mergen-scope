@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Deterministic generator for synthetic demo data files.
-// Writes the 4-port hybrid coupler S4P and the STM-16-rate PRBS7 NRZ CSV.
+// Writes the 4-port hybrid coupler S4P and the PCIe Gen1-rate PRBS7 NRZ CSV.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -123,41 +123,59 @@ export function generateHybridCouplerS4p() {
   return `${lines.join("\n")}\n`;
 }
 
+/** Seeded Gaussian draws matching tests/unit/eye-signal.ts. */
+function gaussianNoise(seed) {
+  let state = seed;
+  const uniform = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return (state + 0.5) / 2 ** 32;
+  };
+  return () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+}
+
 export function generatePrbs7NrzCsv() {
-  const rng = createRng(0x50524253); // "PRBS"
-  const gaussian = () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
-  const bitRate = 2_488_320_000;
-  const samplesPerBit = 9;
-  const periodLength = 127;
-  // 14 periods give about 896 crossings, enough for the Bathtub tail fit.
-  const periods = 14;
-  const symbols = [];
+  // Scale the noisy eye fixture to PCIe Gen1 and store integer ps and mV.
+  const uiPs = 400;
+  const sampleIntervalPs = 26; // A free-running sample phase across UIs.
+  const bitCount = 2000;
+  const railMv = 600;
+  const offsetUI = 0.31;
+  const rampUI = 0.16;
+  const lowPassUI = 0.085;
+  const jitterRmsUI = 0.03;
+  const noiseRmsMv = 37.5;
+  const jitter = gaussianNoise(0x521c);
+  const noise = gaussianNoise(0x37ac);
+
+  // Include the next symbol for interpolation at the end of the capture.
+  const levels = new Float64Array(bitCount + 1);
+  const edgeTimesUI = new Float64Array(levels.length);
   let register = 0x7f;
   // PRBS7 polynomial x^7 + x^6 + 1, MSB first.
-  for (let bit = 0; bit < periodLength; bit++) {
+  for (let bit = 0; bit < levels.length; bit++) {
     const msb = register >> 6;
-    symbols.push(msb ? 0.4 : -0.4);
+    levels[bit] = msb ? railMv : -railMv;
+    edgeTimesUI[bit] = offsetUI + bit + jitterRmsUI * jitter();
     const feedback = msb ^ ((register >> 5) & 1);
     register = ((register << 1) & 0x7f) | feedback;
   }
 
-  // A one-symbol postcursor adds pattern-dependent ISI to the target levels.
-  const levels = symbols.map((symbol, bit) =>
-    0.94 * symbol + 0.06 * symbols[(bit + periodLength - 1) % periodLength]);
-  const lines = ["Time (s),CH1 (V)"];
-  for (let bit = 0; bit < periods * periodLength; bit++) {
-    const previous = levels[(bit + periodLength - 1) % periodLength];
-    const target = levels[bit % periodLength];
-    const edgeCenter = 0.2 + 0.012 * gaussian();
-    const edgeDuration = 0.28;
-    for (let sample = 0; sample < samplesPerBit; sample++) {
-      const phase = sample / samplesPerBit;
-      const progress = Math.max(0, Math.min(1, (phase - edgeCenter) / edgeDuration + 0.5));
-      const edge = (1 - Math.cos(Math.PI * progress)) / 2;
-      const voltage = previous + (target - previous) * edge + 0.016 * gaussian();
-      const time = (bit * samplesPerBit + sample) / (bitRate * samplesPerBit);
-      lines.push(`${time.toExponential(5)},${fmt(voltage, 2).replace(/^(-?)0\./, "$1.")}`);
-    }
+  const decay = Math.exp(-sampleIntervalPs / uiPs / lowPassUI);
+  // Normalize the noise innovations to keep the desired RMS after filtering.
+  const innovationRmsMv = noiseRmsMv * Math.sqrt(1 - decay ** 2);
+  let noiseMv = noiseRmsMv * noise();
+  let filteredMv = -railMv;
+  let next = 0;
+  const lines = ["Time (ps),Differential (mV)"];
+  for (let timePs = 0; timePs < bitCount * uiPs; timePs += sampleIntervalPs) {
+    const timeUI = timePs / uiPs;
+    while (timeUI > edgeTimesUI[next] + rampUI / 2) next++;
+    const blend = Math.max(0, Math.min(1, (timeUI - edgeTimesUI[next]) / rampUI + 0.5));
+    const from = levels[next - 1] ?? -railMv;
+    const idealMv = from + blend * (levels[next] - from);
+    filteredMv += (1 - decay) * (idealMv - filteredMv);
+    noiseMv = decay * noiseMv + innovationRmsMv * noise();
+    lines.push(`${timePs},${Math.round(filteredMv + noiseMv)}`);
   }
   return `${lines.join("\n")}\n`;
 }
@@ -174,6 +192,6 @@ export function writeDemoData(outPath = resolve(REPO_ROOT, "demo-assets/s-matrix
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   console.log(`Wrote ${writeDemoData()}`);
-  const eyePath = resolve(REPO_ROOT, "demo-assets/eye/prbs7_nrz_2g5.csv");
+  const eyePath = resolve(REPO_ROOT, "demo-assets/eye/prbs7_pcie_2g5.csv");
   console.log(`Wrote ${writeDemoFile(eyePath, generatePrbs7NrzCsv())}`);
 }

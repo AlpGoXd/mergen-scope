@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('demo recipe loader', () => {
   it.each([
     ['vna', 'vna/ZX75BP-1450.s2p'],
-    ['eye', 'eye/prbs7_nrz_2g5.csv'],
+    ['eye', 'eye/prbs7_pcie_2g5.csv'],
   ] as const)('fetches %s recipe data over HTTP and builds a v5 snapshot', async (id, path) => {
     const text = readFileSync(join(DEMO_ASSETS_DIR, path), 'utf8');
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, text: async () => text });

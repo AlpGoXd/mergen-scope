@@ -1,4 +1,4 @@
 # Keep the generator and its byte-checked demo fixture on LF on Windows.
 /scripts/make-demo-data.mjs text eol=lf
 /demo-assets/s-matrix/hybrid_coupler.s4p text eol=lf
-/demo-assets/eye/prbs7_nrz_2g5.csv text eol=lf
+/demo-assets/eye/prbs7_pcie_2g5.csv text eol=lf

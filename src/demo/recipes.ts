@@ -381,35 +381,36 @@ export const ANTENNA_RECIPE: DemoRecipe = {
   openAnalysisPanel: true,
 };
 
-const eyeCapture: TraceMatcher = { kind: 'file-trace', fileName: 'prbs7_nrz_2g5.csv', index: 0 };
+const eyeCapture: TraceMatcher = { kind: 'file-trace', fileName: 'prbs7_pcie_2g5.csv', index: 0 };
 
 export const EYE_RECIPE: DemoRecipe = {
   id: 'eye',
   title: 'Serial link (eye diagram)',
-  description: 'A PRBS7 capture folded into an eye with an STM-16 mask, jitter measurements and a bathtub plot.',
-  tags: ['Eye diagram', 'Mask', 'Jitter'],
-  files: [{ path: 'eye/prbs7_nrz_2g5.csv', fileName: eyeCapture.fileName }],
+  description: 'A 2.5 Gb/s PRBS7 transmitter capture folded into an eye with the PCIe 1.x mask, jitter measurements and a bathtub plot.',
+  tags: ['Eye diagram', 'PCIe mask', 'Jitter'],
+  files: [{ path: 'eye/prbs7_pcie_2g5.csv', fileName: eyeCapture.fileName }],
   grid: {
-    cols: 3,
+    cols: 2,
     rows: 2,
-    merges: [{ c0: 0, r0: 0, c1: 1, r1: 1 }],
+    merges: [{ c0: 0, r0: 1, c1: 1, r1: 1 }],
+    rowWeights: [1, 1.6],
   },
   panes: [
-    { mode: 'eye', eyeCardKey: 'eye' },
     { mode: 'cartesian', traces: [eyeCapture] },
     { mode: 'cartesian', traces: [{ kind: 'analysis-output', cardKey: 'eye' }] },
+    { mode: 'eye', eyeCardKey: 'eye' },
   ],
   analyses: [
     {
       key: 'eye',
       toolId: 'eye-diagram',
       source: eyeCapture,
-      params: { mask: 'stm-16' },
+      params: { mask: 'pcie-1', maskTestPoint: 'tx' },
       createOutput: 'bathtub',
     },
   ],
   markers: [],
-  activePaneIndex: 0,
+  activePaneIndex: 2,
   openAnalysisPanel: true,
 };
 

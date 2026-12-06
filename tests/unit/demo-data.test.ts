@@ -13,7 +13,7 @@ const EXPECTED_FILES = [
   "scope/scope_1khz_sine_100ksps.csv",
   "antenna/antenna_horn.s1p",
   "antenna/antenna-far-field-azimuth.csv",
-  "eye/prbs7_nrz_2g5.csv",
+  "eye/prbs7_pcie_2g5.csv",
 ] as const;
 
 function collectFiles(dir: string): string[] {
@@ -125,7 +125,7 @@ describe("demo data assets (SPEC 3)", () => {
     };
     const assets = [
       ["s-matrix/hybrid_coupler.s4p", mod.generateHybridCouplerS4p],
-      ["eye/prbs7_nrz_2g5.csv", mod.generatePrbs7NrzCsv],
+      ["eye/prbs7_pcie_2g5.csv", mod.generatePrbs7NrzCsv],
     ] as const;
     for (const [path, generate] of assets) {
       const generated = generate();
@@ -139,6 +139,6 @@ describe("demo data assets (SPEC 3)", () => {
     expect(files.length).toBe(EXPECTED_FILES.length);
     const totalBytes = files.reduce((sum, file) => sum + statSync(file).size, 0);
     expect(totalBytes).toBeLessThanOrEqual(BUDGET_BYTES);
-    expect(statSync(join(DEMO_ASSETS_DIR, "eye/prbs7_nrz_2g5.csv")).size).toBeLessThanOrEqual(250_000);
+    expect(statSync(join(DEMO_ASSETS_DIR, "eye/prbs7_pcie_2g5.csv")).size).toBeLessThanOrEqual(350_000);
   });
 });
