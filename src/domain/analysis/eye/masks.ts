@@ -27,6 +27,7 @@ interface MaskPreset {
   aliases?: readonly string[];
   hint?: string;
   menuNote?: string;
+  limits?: string;
   testPoints: Readonly<Partial<Record<MaskTestPoint, MaskTest>>>;
   testAt?: (bitRate: number) => RateMaskTest;
 }
@@ -34,6 +35,13 @@ interface MaskPreset {
 const g957 = 'ITU-T G.957 (03/2006), Figure 2/G.957, transmitter at point S.';
 const zeroHits: MaskRule = { type: 'zero-hits' };
 const equalizedHint = 'Checks an already-equalized signal (TP2_EQ). Mergen Scope does not apply the reference equalizer.';
+const usb2Reference = 'Universal Serial Bus Specification Revision 2.0, §7.1.2.2';
+const usb3Reference = 'Universal Serial Bus 3.2 Specification Revision 1.1 (June 2022), §6.6.1 Figure 6-17 and §6.7.3 Table 6-20.';
+const usb2Aliases = ['USB 2.0', 'High-speed', 'HS'];
+const usb3Aliases = ['USB 3.0', 'USB 3.1', 'SuperSpeed', 'SuperSpeed+', '5 Gb/s', '10 Gb/s'];
+const usb2TxHint = 'The 475 mV limit for UIs that do not follow a transition is not checked.';
+const usb2RxHint = 'The eye a receiver must accept at this point.';
+const usb3WidthHint = 'Eye width is 1 − TJ (Table 6-20).';
 const heightFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const widthFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const frlLimits = [
@@ -85,6 +93,17 @@ function opticalTest(points: MaskPolygon, bar: number): MaskTest {
     regions: [
       { kind: 'polygon', points },
       { kind: 'upper', limit: 1 + bar, rail: 1 },
+      { kind: 'lower', limit: -bar, rail: 0 },
+    ],
+  };
+}
+
+function usbHighSpeedTest(points: MaskPolygon, bar: number): MaskTest {
+  return {
+    rule: zeroHits,
+    regions: [
+      { kind: 'polygon', points },
+      { kind: 'upper', limit: bar, rail: 0 },
       { kind: 'lower', limit: -bar, rail: 0 },
     ],
   };
@@ -167,6 +186,74 @@ export const EYE_MASK_PRESETS: readonly MaskPreset[] = [
         rule: zeroHits,
         allowPolygonBoundary: true,
         regions: [{ kind: 'polygon', points: [[0.30, 0], [0.5, -0.0875], [0.70, 0], [0.5, 0.0875]] }],
+      },
+    },
+  },
+  {
+    id: 'usb2-hs-template-1', name: 'USB 2.0 HS Template 1', group: 'USB', rate: '480 Mb/s',
+    aliases: usb2Aliases, amplitude: 'volts',
+    reference: `${usb2Reference}, Figure 7-13. Transmit eye for a hub at TP2 or a device without a captive cable at TP3.`,
+    hint: usb2TxHint,
+    testPoints: { tx: usbHighSpeedTest([[0.075, 0], [0.375, 0.300], [0.625, 0.300], [0.925, 0], [0.625, -0.300], [0.375, -0.300]], 0.525) },
+  },
+  {
+    id: 'usb2-hs-template-2', name: 'USB 2.0 HS Template 2', group: 'USB', rate: '480 Mb/s',
+    aliases: usb2Aliases, amplitude: 'volts',
+    reference: `${usb2Reference}, Figure 7-14. Transmit eye for a device with a captive cable at TP2.`,
+    hint: usb2TxHint,
+    testPoints: { tx: usbHighSpeedTest([[0.125, 0], [0.35, 0.175], [0.65, 0.175], [0.875, 0], [0.65, -0.175], [0.35, -0.175]], 0.525) },
+  },
+  {
+    id: 'usb2-hs-template-3', name: 'USB 2.0 HS Template 3', group: 'USB', rate: '480 Mb/s',
+    aliases: usb2Aliases, amplitude: 'volts',
+    reference: `${usb2Reference}, Figure 7-15. Receiver sensitivity for a device with a captive cable, measured at TP2.`,
+    hint: usb2RxHint,
+    testPoints: { rx: usbHighSpeedTest([[0.10, 0], [0.40, 0.275], [0.60, 0.275], [0.90, 0], [0.60, -0.275], [0.40, -0.275]], 0.575) },
+  },
+  {
+    id: 'usb2-hs-template-4', name: 'USB 2.0 HS Template 4', group: 'USB', rate: '480 Mb/s',
+    aliases: usb2Aliases, amplitude: 'volts',
+    reference: `${usb2Reference}, Figure 7-16. Receiver sensitivity for a device without a captive cable at TP3 or a hub at TP2.`,
+    hint: usb2RxHint,
+    testPoints: { rx: usbHighSpeedTest([[0.15, 0], [0.35, 0.150], [0.65, 0.150], [0.85, 0], [0.65, -0.150], [0.35, -0.150]], 0.575) },
+  },
+  {
+    id: 'usb2-hs-template-5', name: 'USB 2.0 HS Template 5', group: 'USB', rate: '480 Mb/s',
+    aliases: usb2Aliases, amplitude: 'volts',
+    reference: `${usb2Reference}, Figure 7-17. Transmit eye for a hub transceiver at TP1 or a device transceiver at TP4.`,
+    hint: usb2TxHint,
+    testPoints: { tx: usbHighSpeedTest([[0.05, 0], [0.35, 0.300], [0.65, 0.300], [0.95, 0], [0.65, -0.300], [0.35, -0.300]], 0.525) },
+  },
+  {
+    id: 'usb2-hs-template-6', name: 'USB 2.0 HS Template 6', group: 'USB', rate: '480 Mb/s',
+    aliases: usb2Aliases, amplitude: 'volts',
+    reference: `${usb2Reference}, Figure 7-18. Receiver sensitivity for a device transceiver at TP4 or a hub transceiver at TP1.`,
+    hint: usb2RxHint,
+    testPoints: { rx: usbHighSpeedTest([[0.20, 0], [0.40, 0.150], [0.60, 0.150], [0.80, 0], [0.60, -0.150], [0.40, -0.150]], 0.575) },
+  },
+  {
+    id: 'usb3-gen1-tp4', name: 'USB 3.2 Gen 1 (TP4, after EQ)', group: 'USB', rate: '5 GT/s',
+    aliases: usb3Aliases, amplitude: 'volts', reference: usb3Reference,
+    hint: `Checks an already-equalized transmitter signal at TP4. Mergen Scope does not apply the reference CTLE. ${usb3WidthHint}`,
+    limits: '≥ 100 mV, ≥ 0.34 UI',
+    testPoints: {
+      tx: {
+        rule: zeroHits,
+        allowPolygonBoundary: true,
+        regions: [{ kind: 'polygon', points: [[0.33, 0], [0.45, -0.05], [0.55, -0.05], [0.67, 0], [0.55, 0.05], [0.45, 0.05]] }],
+      },
+    },
+  },
+  {
+    id: 'usb3-gen2-tp4', name: 'USB 3.2 Gen 2 (TP4, after EQ)', group: 'USB', rate: '10 GT/s',
+    aliases: usb3Aliases, amplitude: 'volts', reference: usb3Reference,
+    hint: `Checks an already-equalized transmitter signal at TP4. Mergen Scope does not apply the reference CTLE or 1-tap DFE. ${usb3WidthHint}`,
+    limits: '≥ 70 mV, ≥ 0.329 UI',
+    testPoints: {
+      tx: {
+        rule: zeroHits,
+        allowPolygonBoundary: true,
+        regions: [{ kind: 'polygon', points: [[0.3355, 0], [0.45, -0.035], [0.55, -0.035], [0.6645, 0], [0.55, 0.035], [0.45, 0.035]] }],
       },
     },
   },

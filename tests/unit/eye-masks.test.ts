@@ -109,6 +109,44 @@ describe('Eye mask presets', () => {
       reason: 'FRL rates are 3, 6, 8, 10 and 12 Gb/s; this eye is 5.0 Gb/s.',
     });
   });
+
+  it.each([
+    [1, 'tx', 13, 0.525, [[0.075, 0], [0.375, 0.300], [0.625, 0.300], [0.925, 0], [0.625, -0.300], [0.375, -0.300]]],
+    [2, 'tx', 14, 0.525, [[0.125, 0], [0.35, 0.175], [0.65, 0.175], [0.875, 0], [0.65, -0.175], [0.35, -0.175]]],
+    [3, 'rx', 15, 0.575, [[0.10, 0], [0.40, 0.275], [0.60, 0.275], [0.90, 0], [0.60, -0.275], [0.40, -0.275]]],
+    [4, 'rx', 16, 0.575, [[0.15, 0], [0.35, 0.150], [0.65, 0.150], [0.85, 0], [0.65, -0.150], [0.35, -0.150]]],
+    [5, 'tx', 17, 0.525, [[0.05, 0], [0.35, 0.300], [0.65, 0.300], [0.95, 0], [0.65, -0.300], [0.35, -0.300]]],
+    [6, 'rx', 18, 0.575, [[0.20, 0], [0.40, 0.150], [0.60, 0.150], [0.80, 0], [0.60, -0.150], [0.40, -0.150]]],
+  ] as const)('implements USB 2.0 HS Template %s at the exact limits', (template, point, figure, bar, points) => {
+    const id = `usb2-hs-template-${template}`;
+    const preset = EYE_MASK_PRESETS.find(item => item.id === id);
+    expect(preset).toMatchObject({
+      name: `USB 2.0 HS Template ${template}`, group: 'USB', rate: '480 Mb/s', amplitude: 'volts',
+      aliases: ['USB 2.0', 'High-speed', 'HS'], reference: expect.stringContaining(`§7.1.2.2, Figure 7-${figure}`),
+    });
+    const test = { rule: { type: 'zero-hits' }, regions: [
+      { kind: 'polygon', points }, { kind: 'upper', rail: 0, limit: bar }, { kind: 'lower', rail: 0, limit: -bar },
+    ] };
+    expect(preset?.testPoints).toEqual({ [point]: test });
+    expect(maskFor(id).test).toEqual(test);
+  });
+
+  it.each([
+    [1, '5 GT/s', '≥ 100 mV, ≥ 0.34 UI', [[0.33, 0], [0.45, -0.05], [0.55, -0.05], [0.67, 0], [0.55, 0.05], [0.45, 0.05]]],
+    [2, '10 GT/s', '≥ 70 mV, ≥ 0.329 UI', [[0.3355, 0], [0.45, -0.035], [0.55, -0.035], [0.6645, 0], [0.55, 0.035], [0.45, 0.035]]],
+  ] as const)('implements the USB 3.2 Gen %s TP4 minimum opening', (generation, rate, limits, points) => {
+    const id = `usb3-gen${generation}-tp4`;
+    const preset = EYE_MASK_PRESETS.find(item => item.id === id);
+    expect(preset).toMatchObject({
+      name: `USB 3.2 Gen ${generation} (TP4, after EQ)`, group: 'USB', rate,
+      aliases: ['USB 3.0', 'USB 3.1', 'SuperSpeed', 'SuperSpeed+', '5 Gb/s', '10 Gb/s'],
+      hint: expect.stringContaining('Eye width is 1 − TJ (Table 6-20).'),
+    });
+    expect(maskFor(id)).toMatchObject({
+      amplitude: 'volts', limits, reference: expect.stringContaining('§6.6.1 Figure 6-17 and §6.7.3 Table 6-20'),
+      test: { rule: { type: 'zero-hits' }, allowPolygonBoundary: true, regions: [{ kind: 'polygon', points }] },
+    });
+  });
 });
 
 describe('Counting hits and measuring margin', () => {
@@ -150,6 +188,26 @@ describe('Counting hits and measuring margin', () => {
     const samples = fold([[0.5, -0.4], [0.5, 0.4], [0.125, 0], [0.875, 0]]);
     expect(measureEyeMask(samples, mask, 0, -0.4, 0.4)).toMatchObject({ hits: 0, passes: true, marginPercent: 0 });
     expect(measureEyeMask(fold([[0.5, 0.399]]), mask, 0, -0.4, 0.4)).toMatchObject({ hits: 1, passes: false });
+  });
+
+  it('passes a 480 Mb/s volts eye just outside USB Template 1 and fails one just inside it', () => {
+    const { time, value } = eyeSignal({ symbols: 512, samplesPerUI: 32 });
+    const mask = { id: 'usb2-hs-template-1', point: 'tx', csv: '' } as const;
+    const at = (rail: number) => computeEye({
+      time: time.map(t => t * (10e9 / 480e6)), value: value.map(sample => sample * 2 * rail),
+    }, { mask }).mask;
+    expect(at(0.301)).toMatchObject({ passes: true, hits: 0 });
+    const inside = at(0.299);
+    expect(inside?.passes).toBe(false);
+    expect(inside?.hits).toBeGreaterThan(0);
+  });
+
+  it('accepts the USB 3.2 Gen 1 boundary at 0.45 UI and counts samples just inside it', () => {
+    const mask = maskFor('usb3-gen1-tp4');
+    const boundary = fold([[0.45, -0.05], [0.45, 0.05]]);
+    expect(measureEyeMask(boundary, mask, 0, -0.05, 0.05)).toMatchObject({ hits: 0, passes: true, marginPercent: 0 });
+    const inside = fold([[0.45, -0.049], [0.45, 0.049]]);
+    expect(measureEyeMask(inside, mask, 0, -0.05, 0.05)).toMatchObject({ hits: 2, passes: false });
   });
 
   it('centres absolute preset coordinates at the mid level and preserves their voltages as swing changes', () => {
