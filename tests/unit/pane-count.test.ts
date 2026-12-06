@@ -80,6 +80,27 @@ it('restores ten panes, closes one, shrinks by one, and saves and reloads the ei
   expect(reloaded.lines.refLines).toEqual(shrunk.lines.refLines);
 });
 
+it('restores pane identity, memberships, lines and merged grid after one close undo', () => {
+  const merged = workspaceReducer(resize(initialWorkspaceState(), 2, 2), {
+    slice: 'layout', action: { type: 'MERGE_RECT', rect: { c0: 0, r0: 0, c1: 0, r1: 1 } },
+  });
+  const present = addLine(withTraces(merged, { keep: 'pane-1', move: 'pane-4' }), 1, 'pane-4');
+  const closed = workspaceEngineReducer({ ...initialWorkspaceEngine(), present }, {
+    type: 'change', command: { slice: 'remove-pane', targetPaneId: 'pane-4', expectedRevision: present.revision, confirmed: true },
+  });
+  expect(closed.history.past).toHaveLength(1);
+  expect(closed.present.layout.paneOrder).toEqual(['pane-1', 'pane-2']);
+  expect(closed.present.layout.grid.merges).not.toEqual(present.layout.grid.merges);
+  expect(closed.present.panes.tracePaneMap.move).not.toContain('pane-4');
+  expect(closed.present.lines.refLines[0]?.paneIds).not.toContain('pane-4');
+
+  const undone = workspaceEngineReducer(closed, { type: 'undo' });
+  expect(undone.history.past).toHaveLength(0);
+  expect(undone.present.layout).toEqual(present.layout);
+  expect(undone.present.panes).toEqual(present.panes);
+  expect(undone.present.lines.refLines).toEqual(present.lines.refLines);
+});
+
 it('drops removed zooms and never reuses a removed id', () => {
   let state = resize(initialWorkspaceState(), 1, 3);
   state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-3', zoom: { left: 1, right: 2 } } } });

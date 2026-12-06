@@ -191,10 +191,30 @@ describe('Eye pane ownership', () => {
     expect(closed.present.analysis.analyses[0]?.ownedPaneId).toBeNull();
     expect(closed.present.panes.panes).toHaveLength(1);
     expect(closed.toastMessage).toBe('Eye pane closed. Show it again from the Eye card or drag the card onto a pane.');
-    expect(undo(closed).present.analysis.analyses[0]?.ownedPaneId).toBe('pane-2');
+    const restored = undo(closed).present;
+    expect(restored.analysis.analyses[0]?.ownedPaneId).toBe('pane-2');
+    expect(restored.layout).toEqual(added.present.layout);
+    expect(restored.panes).toEqual(added.present.panes);
     const shown = change(closed, { slice: 'analysis', action: { type: 'SHOW_EYE_PANE', payload: { id: 'analysis-1' } } });
     expect(shown.present.analysis.analyses[0]?.ownedPaneId).toBe('pane-3');
     expect(shown.present.panes.panes[1]?.renderMode).toBe('eye');
+  });
+
+  it('clears the last Eye pane in place and restores ownership on undo', () => {
+    const added = addEye(setup());
+    const onlyEye = change(added, { slice: 'remove-pane', targetPaneId: 'pane-1', expectedRevision: added.present.revision, confirmed: true });
+    expect(onlyEye.present.panes.panes).toHaveLength(1);
+    expect(onlyEye.present.panes.panes[0]).toMatchObject({ id: 'pane-2', renderMode: 'eye' });
+
+    const closed = change(onlyEye, { slice: 'remove-pane', targetPaneId: 'pane-2', expectedRevision: onlyEye.present.revision, confirmed: true });
+    expect(closed.history.past).toHaveLength(onlyEye.history.past.length + 1);
+    expect(closed.present.layout).toEqual(onlyEye.present.layout);
+    expect(closed.present.panes.panes).toHaveLength(1);
+    expect(closed.present.panes.panes[0]).toMatchObject({ id: 'pane-2', renderMode: 'cartesian', typed: false });
+    expect(closed.present.analysis.analyses[0]?.ownedPaneId).toBeNull();
+    const restored = undo(closed).present;
+    expect(restored.panes).toEqual(onlyEye.present.panes);
+    expect(restored.analysis.analyses[0]?.ownedPaneId).toBe('pane-2');
   });
 
   it('shows a closed Eye in the existing empty pane chosen by the picker or drop', () => {

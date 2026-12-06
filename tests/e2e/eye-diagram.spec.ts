@@ -722,7 +722,8 @@ for (const [theme, contrast, size, neutral, tintedDarkBackground] of [
       localStorage.setItem('mergen-theme-preference', prefs.theme);
       localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: prefs.contrast, size: prefs.size, neutral: prefs.neutral }));
     }, { theme, contrast, size, neutral });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    // This width keeps the Eye legend in the header at the large size now that it also has a Close button.
+    await page.setViewportSize({ width: 1680, height: 900 });
     const { eye, pane, card } = await openNoisyEye(page);
     await eyeSection(card, 'View');
     const raster = eye.locator('.eye-raster');

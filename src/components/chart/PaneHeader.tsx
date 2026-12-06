@@ -6,7 +6,7 @@ import './pane-chrome.css';
 /**
  * What the header has given up to fit, in this order:
  * 1 scale text, 2 trace count, 3 the "Chart type" prefix, 4 the type name (icon stays), 5 Samples as an icon.
- * The pane name is always first and the settings button never hides.
+ * The pane name is always first. Settings and Close never hide.
  */
 const STANDARD_STEPS = ['scale', 'count', 'chip-prefix', 'chip-label', 'samples-label'] as const;
 
@@ -61,6 +61,7 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
   readonly samples: ((iconOnly: boolean) => ReactNode) | null;
   /** The settings button and anything that must stay at the end. */
   readonly children: ReactNode;
+  readonly closeButton?: ReactNode;
 }
 
 /**
@@ -68,7 +69,7 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
  * It never wraps and never overlaps. A measured priority list decides what shows: after each change of
  * width or content the header starts from everything and drops one step at a time until its content fits.
  */
-export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSourceName, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, className = '', ...rest }: PaneHeaderProps) {
+export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSourceName, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, closeButton, className = '', ...rest }: PaneHeaderProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState('');
   const [fit, setFit] = useState<{ key: string; step: number }>({ key: '', step: 0 });
@@ -80,7 +81,7 @@ export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSou
   ];
   const key = JSON.stringify([
     size, name, typeof count === 'string' ? count : Boolean(count), scale, Boolean(samples), Boolean(link), Boolean(afterChip),
-    eyeSourceName, eyeSourceName === undefined ? null : target, priority,
+    eyeSourceName, eyeSourceName === undefined ? null : target, Boolean(closeButton), priority,
   ]);
   const step = fit.key === key ? fit.step : 0;
   const dropped = priority.slice(0, step);
@@ -127,6 +128,7 @@ export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSou
       {link?.(false)}
       {samples?.(dropped.includes('samples-label'))}
       {children}
+      {closeButton}
     </div>
   );
 }

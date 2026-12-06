@@ -228,11 +228,15 @@ test('empty pane close control fits the compact header', async ({ page }) => {
 test('closing an empty pane removes that pane and can be undone', async ({ page }) => {
   await page.goto('/app.html');
   await addPane(page);
+  const survivingHeader = page.getByTestId('chart-pane-header-pane-2');
+  await survivingHeader.locator('.ph-title').click();
+  await expect(survivingHeader).toHaveClass(/is-target/);
   await page.getByTestId('chart-pane-header-pane-1').getByRole('button', { name: 'Close Pane 1' }).click();
   await expect(page.getByTestId('chart-pane-pane-1')).toHaveCount(0);
   await expect(page.getByTestId('chart-pane-pane-2')).toBeVisible();
   await page.keyboard.press('Control+z');
   await expect(page.getByTestId('chart-pane-pane-1')).toBeVisible();
+  await expect(survivingHeader).toHaveClass(/is-target/);
 });
 
 test('cancelling an empty-pane close preserves an unplaceable reference line', async ({ page }) => {
@@ -250,8 +254,10 @@ test('cancelling an empty-pane close preserves an unplaceable reference line', a
   await page.getByTestId('topbar-workspace-input').setInputFiles({ name: 'workspace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(workspace)) });
   await answerAppDialog(page, 'Replace');
   await expect(page.getByTestId('ref-line-row-V99')).toBeVisible();
-  await page.getByTestId('chart-pane-header-pane-2').getByRole('button', { name: 'Close Pane 2' }).click();
+  const close = page.getByTestId('chart-pane-header-pane-2').getByRole('button', { name: 'Close Pane 2', exact: true });
+  await close.click();
   expect(await answerAppDialog(page, 'Cancel')).toContain('V99 → not in a pane');
+  await expect(close).toBeFocused();
   await expect(page.getByTestId('chart-pane-pane-2')).toBeVisible();
   await expect(page.getByTestId('ref-line-row-V99')).toBeVisible();
 });
