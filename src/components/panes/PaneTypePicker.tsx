@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Tooltip } from '../shared/Controls';
 import { PaneTypeIcon } from './pane-type-icons';
 import type { PaneTypeIconName } from './pane-type-icons';
@@ -23,7 +23,7 @@ export interface PickerTile {
 
 /**
  * Default tiles in display order. The pane owner maps registry availability onto `state`/`reason`.
- * Eye is deliberately absent: an Eye pane is only ever opened by Analysis › Eye diagram.
+ * An Eye pane belongs to a specific Analysis card, so it has no generic type tile.
  * This file is UTF-8 (… › ’). Keep it UTF-8 when editing, or these turn into "?".
  */
 export const PICKER_TILES: readonly PickerTile[] = [
@@ -38,12 +38,13 @@ export const PICKER_TILES: readonly PickerTile[] = [
 const ICON_SIZE = { L: 24, M: 22, S: 16, I: 16 } as const;
 const CAPTION: Record<PickerTileState, string> = { available: '', later: 'later', 'needs-data': 'needs data' };
 
-export function PaneTypePicker({ tiles = PICKER_TILES, onPick, onOpenFile, measureCards = [], onPickResultsCard }: {
+export function PaneTypePicker({ tiles = PICKER_TILES, onPick, onOpenFile, measureCards = [], onPickResultsCard, children }: {
   tiles?: readonly PickerTile[];
   onPick: (id: PickerTileId) => void;
   onOpenFile: () => void;
   measureCards?: readonly MeasureCardChoice[];
   onPickResultsCard?: (instanceId: string) => void;
+  children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -150,6 +151,7 @@ export function PaneTypePicker({ tiles = PICKER_TILES, onPick, onOpenFile, measu
             <button type="button" className="ptp-open-btn" onClick={onOpenFile}><PaneTypeIcon name="open" size={14} /><span>Open file{'…'}</span></button>
           </div>
         )}
+        {children}
       </div>
     </div>
   );

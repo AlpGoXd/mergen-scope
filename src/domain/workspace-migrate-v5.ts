@@ -993,15 +993,15 @@ function repairEyePanes(snapshot: WorkspaceSnapshotV5): WorkspaceSnapshotV5 {
       return instance;
     }
     const id = item.ownedPaneId;
-    const closedEyeGroups = item.closedEyeGroups ?? [];
-    if (!id || !eyeIds.has(id) || owned.has(id)) return { ...item, ownedPaneId: null, closedEyeGroups };
+    // A missing closedEyeGroups stays missing: the card then opens only its first group.
+    if (!id || !eyeIds.has(id) || owned.has(id)) return { ...item, ownedPaneId: null };
     owned.add(id);
     const zoom = paneXZooms[id];
     const [min, max] = eyeFoldWindow(item.params['uiShown']);
     if (zoom && (zoom.left < min || zoom.right > max)) {
       paneXZooms[id] = zoom.right - zoom.left < max - min ? panXDomain(zoom, 0, 0, { min, max }) : { left: min, right: max };
     }
-    return { ...item, closedEyeGroups };
+    return item;
   });
   const panes = snapshot.panes.map(pane => {
     if (!eyeIds.has(pane.id)) return pane;

@@ -19,13 +19,12 @@ import { ManageEyeMasks } from './ManageEyeMasks';
 
 const importLabel = 'Import mask…';
 const newLabel = 'New mask…';
+const customLabel = 'Custom points…';
 const manageLabel = 'Manage my masks…';
 const menuGroups = [...new Set(EYE_MASK_PRESETS.map(preset => preset.group))];
 
-export function EyeMaskSettings({ instance, before, after, onParams }: {
+export function EyeMaskSettings({ instance, onParams }: {
   instance: AnalysisInstance;
-  before: ParamField[];
-  after: ParamField;
   onParams: (patch: AnalysisInstance['params']) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -40,12 +39,16 @@ export function EyeMaskSettings({ instance, before, after, onParams }: {
   const preset = EYE_MASK_PRESETS.find(preset => preset.id === selection);
   const closeMenu = () => setAnchor(null);
   const selectSaved = (mask: SavedEyeMask) => onParams({ mask: `user:${mask.id}`, userMask: JSON.stringify(mask) });
+  const openImport = () => {
+    setDialog(undefined);
+    fileInput.current?.click();
+  };
   const pick = (id: string, mask?: SavedEyeMask) => {
     requestId.current++;
     setImportError(undefined);
     closeMenu();
     anchor?.focus({ preventScroll: true });
-    if (id === 'import') fileInput.current?.click();
+    if (id === 'import') openImport();
     else if (id === 'new' || id === 'manage') setDialog(id);
     else if (mask) selectSaved(mask);
     else if (id !== selection) onParams({ mask: id, userMask: '' });
@@ -89,7 +92,7 @@ export function EyeMaskSettings({ instance, before, after, onParams }: {
     },
   });
   return <>
-    <Params cardId={instance.id} fields={[...before, ...fields, after]} />
+    <Params cardId={instance.id} fields={fields} />
     <input type="file" ref={fileInput} hidden aria-label="Import mask CSV" accept=".csv,text/csv" onChange={event => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = '';
@@ -101,7 +104,7 @@ export function EyeMaskSettings({ instance, before, after, onParams }: {
     }}>
       <MaskMenu selection={selection} saved={saved} masks={masks} pick={pick} />
     </PopoverAt>}
-    {dialog === 'new' && createPortal(<EyeMaskWizard masks={masks} onClose={() => setDialog(undefined)} onSave={mask => {
+    {dialog === 'new' && createPortal(<EyeMaskWizard masks={masks} onImport={openImport} onClose={() => setDialog(undefined)} onSave={mask => {
       const error = addSavedMask(mask);
       if (error) return error;
       selectSaved(mask);
@@ -123,7 +126,24 @@ function MaskMenu({ selection, saved, masks, pick }: {
   const phrase = terms.join(' ');
   const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term));
   const entries: MenuEntry[] = [];
+  if (matches(newLabel)) entries.push({ label: newLabel, command: true, onSelect: () => pick('new') });
+  if (matches(importLabel)) entries.push({ label: importLabel, command: true, onSelect: () => pick('import') });
+  if (matches(customLabel)) entries.push({ label: customLabel, checked: selection === 'custom', onSelect: () => pick('custom') });
   if (matches('None')) entries.push({ label: 'None', checked: selection === 'none', onSelect: () => pick('none') });
+  if (selection === 'imported' && matches('Imported mask')) entries.push({ label: 'Imported mask', checked: true, onSelect: () => pick('imported') });
+  const libraryCopy = saved && masks.find(mask => mask.id === saved.id);
+  const matchesLibrary = !!libraryCopy && JSON.stringify(libraryCopy) === JSON.stringify(saved);
+  const matchesSaved = (mask: SavedEyeMask) => matches([mask.name, MASK_SHAPES[mask.shape].label, mask.note].join(' '));
+  const myMasks: MenuEntry[] = masks.filter(matchesSaved).map(mask => ({
+    id: `user:${mask.id}`, label: mask.name, note: MASK_SHAPES[mask.shape].label, noteBelow: true, hint: mask.note,
+    checked: matchesLibrary && mask.id === saved?.id, onSelect: () => pick(`user:${mask.id}`, mask),
+  }));
+  if (saved && !matchesLibrary && matchesSaved(saved)) myMasks.unshift({
+    id: 'saved-copy', label: `${saved.name} (not in My masks)`, note: MASK_SHAPES[saved.shape].label,
+    noteBelow: true, hint: saved.note, checked: true, onSelect: () => pick(selection),
+  });
+  if (masks.length && matches(manageLabel)) myMasks.push({ label: manageLabel, command: true, onSelect: () => pick('manage') });
+  if (myMasks.length) entries.push({ heading: 'My masks' }, ...myMasks);
   for (const group of menuGroups) {
     const candidates = EYE_MASK_PRESETS.filter(preset => preset.group === group);
     const searchFields = (preset: (typeof EYE_MASK_PRESETS)[number]) =>
@@ -137,23 +157,6 @@ function MaskMenu({ selection, saved, masks, pick }: {
       checked: selection === preset.id, onSelect: () => pick(preset.id),
     })));
   }
-  const libraryCopy = saved && masks.find(mask => mask.id === saved.id);
-  const matchesLibrary = !!libraryCopy && JSON.stringify(libraryCopy) === JSON.stringify(saved);
-  const matchesSaved = (mask: SavedEyeMask) => matches([mask.name, MASK_SHAPES[mask.shape].label, mask.note].join(' '));
-  const myMasks: MenuEntry[] = masks.filter(matchesSaved).map(mask => ({
-    id: `user:${mask.id}`, label: mask.name, note: MASK_SHAPES[mask.shape].label, noteBelow: true, hint: mask.note,
-    checked: matchesLibrary && mask.id === saved?.id, onSelect: () => pick(`user:${mask.id}`, mask),
-  }));
-  if (saved && !matchesLibrary && matchesSaved(saved)) myMasks.unshift({
-    id: 'saved-copy', label: `${saved.name} (not in My masks)`, note: MASK_SHAPES[saved.shape].label,
-    noteBelow: true, hint: saved.note, checked: true, onSelect: () => pick(selection),
-  });
-  if (myMasks.length) entries.push({ heading: 'My masks' }, ...myMasks);
-  if (matches('Custom')) entries.push({ label: 'Custom…', checked: selection === 'custom', onSelect: () => pick('custom') });
-  if (selection === 'imported' && matches('Imported mask')) entries.push({ label: 'Imported mask', checked: true, onSelect: () => pick('imported') });
-  if (matches(importLabel)) entries.push({ label: importLabel, command: true, onSelect: () => pick('import') });
-  if (matches(newLabel)) entries.push({ label: newLabel, command: true, onSelect: () => pick('new') });
-  if (masks.length && matches(manageLabel)) entries.push({ label: manageLabel, command: true, onSelect: () => pick('manage') });
   return <div className="an-eye-mask-menu">
     <label className="an-menu__search">
       <input type="search" data-autofocus aria-label="Search masks" placeholder="Search masks" value={query}

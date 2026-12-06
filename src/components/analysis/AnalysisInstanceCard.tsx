@@ -9,8 +9,10 @@ import { AnalysisCard, CardMsg, CreateRow, CrossingsList, KeyValues, Params, Res
 import type { AnalysisCardProps } from './kit/types';
 import type { ParamField } from './kit/types';
 import { EyeDiagramSettings } from './EyeDiagramSettings';
-import type { CardOption } from './EyeDiagramSettings';
+import type { CardOption, EyeSetupSection } from './EyeDiagramSettings';
 import { EyeDiagramResults } from './EyeDiagramResults';
+import { EyeCardTabs, EyeKeyStrip } from './EyeCardTabs';
+import { EqualizerSettings } from './EqualizerSettings';
 import { EyePaneChoice, useEyePanePlacement } from './EyePaneChoice';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
@@ -37,7 +39,7 @@ import { newResultsPaneOutcome, resultsPaneTargetOutcome } from '../../domain/re
 import { getLastKnownAnalysisCardTitle } from '../panes/ResultsPaneContainer';
 import { formatCrossingValue, significantStep } from '../../domain/analysis/crossing-rows';
 import { oklchHue } from '../../domain/color-hue';
-import { describeEyeCard, eyeResultsText } from '../../domain/analysis/eye/card-view';
+import { describeEyeCard, eyeKeyNumbers, eyeKeySummary, eyeResultsText } from '../../domain/analysis/eye/card-view';
 import { sourceVisiblePaneId } from '../../domain/analysis/tools/shared';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import { parseEngInput } from '../../domain/units';
@@ -117,11 +119,14 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const [currentRow, setCurrentRow] = useState<string | null>(null);
   const [eyePaneChoice, setEyePaneChoice] = useState<string | null>(null);
   const [eyePaneAnchor, setEyePaneAnchor] = useState<HTMLElement | null>(null);
+  const [openedMaskGroup, setOpenedMaskGroup] = useState(false);
+  const [eyeSetupOpen, setEyeSetupOpen] = useState<readonly EyeSetupSection[]>(['signal']);
 
   const tool = getAnalysisTool(instance.toolId) as unknown as AnalysisTool<ParameterSchema> | undefined;
   const source = instance.source.traceId ? ctx.traceById.get(instance.source.traceId) : undefined;
   const { theme } = useUiState();
   const isEye = instance.toolId === 'eye-diagram';
+  const isEqualizer = instance.toolId === 'equalizer';
   const eyeNames = useMemo(() => eyeCardNames(analyses), [analyses]);
   const eyePlacement = useEyePanePlacement(instance.id, isEye && !instance.ownedPaneId);
   const eyeHue = isEye && source ? oklchHue(ctx.resolveTraceColor(source, 'palette-a')) ?? 0 : 0;
@@ -184,7 +189,17 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const setParam = (key: string, value: ParameterValue) => setParams({ [key]: value });
   const berField = eyeDiagramTool.params.targetBer;
   const targetBer = String(instance.params['targetBer'] ?? berField.defaultValue);
-  const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
+  const eyeNumbers = isEye ? eyeKeyNumbers(eyeResult, source?.units.y ?? 'V', targetBer,
+    String(instance.params['levels'] ?? 'auto'), String(instance.params['customLevels'] ?? '')) : [];
+  // A card whose groups were never toggled starts with every group closed (the key numbers strip shows the main values).
+  const savedClosedEyeGroups = instance.closedEyeGroups ?? eyeGroups.map(group => group.id);
+  const maskStartsClosed = (instance.params['mask'] ?? 'none') === 'none' && !openedMaskGroup;
+  const closedEyeGroups = maskStartsClosed && !savedClosedEyeGroups.includes('mask')
+    ? [...savedClosedEyeGroups, 'mask' as const] : savedClosedEyeGroups;
+  const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => {
+    setOpenedMaskGroup(!groups.includes('mask'));
+    analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
+  };
   const renameEye = (name: string) => analysisDispatch({ type: 'SET_EYE_CARD_NAME', payload: { id: instance.id, name } });
 
   const unitFor = (key: string): string | undefined => {
@@ -232,7 +247,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
       }
     );
   }
-  for (const [key, field] of Object.entries(isEye ? {} : tool.params)) {
+  for (const [key, field] of Object.entries(isEye || isEqualizer ? {} : tool.params)) {
     // A setting of one choice only (Kaiser β, Impedance for dBm …) shows while that choice is picked.
     if (field.shownWhen) {
       const owner = tool.params[field.shownWhen.key];
@@ -337,7 +352,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     }
   }
 
-  const view = !isEye && (tool.kind === 'measure' || hasNumbers)
+  const view = !isEye && !isEqualizer && (tool.kind === 'measure' || hasNumbers)
     ? describeInstance(
       instance,
       result,
@@ -403,8 +418,12 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const disabledReason = instance.toolId === 'trace-math' && (!source || !second) ? 'Pick trace A and trace B.' : result.reason ?? (!source ? 'Pick a trace.' : undefined);
   const mathWarning = instance.toolId === 'trace-math' && source && second ? traceMathAdvice((instance.params['operation'] ?? 'add') as TraceMathOp, source, second) : undefined;
   // FFT names its trace before it exists and makes it in a frequency pane; its refusal reads once, on the Create row.
-  const createNote = instance.toolId === 'fft' ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'FFT', note: 'Adds the spectrum in a frequency pane.' } : undefined;
-  const summary = eyeGroups.find(group => group.summary !== '—' && group.summary !== 'no mask')?.summary ?? numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
+  const createNote = instance.toolId === 'fft'
+    ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'FFT', note: 'Adds the spectrum in a frequency pane.' }
+    : isEqualizer
+      ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'EQ', note: 'Creates the equalized trace.' }
+      : undefined;
+  const summary = (isEye ? eyeKeySummary(eyeNumbers) : undefined) ?? numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
 
   const peakTable = instance.toolId === 'peak-table' ? result.outputs?.find(item => item.type === 'table') : undefined;
   const peakRows = peakTable?.type === 'table'
@@ -445,6 +464,42 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     if (analysisCount <= 1) uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: false } });
   };
   const pickTrace = (anchor: HTMLElement) => openSelect(anchor, 'Trace', traceOptions, source?.id ?? '', value => setSource({ traceId: value }));
+
+  const eyeTraces = isEye ? (
+    <section aria-label="Create trace" className="an-eye-create">
+      <div>Create trace</div>
+      <div className="an-eye-create__buttons">
+        {namedOutputs.map(({ key, title, trace }) => <Btn key={key} small variant="slate" active={!!trace}
+          aria-pressed={!!trace} disabled={!trace && !source} onClick={() => createNamedOutput(key)}>
+          {trace && <CheckIcon />}{title}
+        </Btn>)}
+      </div>
+      {namedOutputs.map(({ key, title, trace }) => {
+        if (!trace) return null;
+        const panes = ctx.tracePaneMap[trace.name] ?? [];
+        const reason = trace.parameters?.['outputReason'];
+        const noRoom = aggregate && !appendPaneSlot(aggregate.state.layout.grid, maxGrid).added.length;
+        return <div key={key} data-testid={`eye-output-${key}`}>
+          <div className="an-output">
+            <span className="an-output__fx" aria-hidden="true">ƒ</span>
+            <span className="an-output__swatch" style={{ background: ctx.resolveTraceColor(trace) }} />
+            <span className="an-output__name" title={traceLabel(trace)}>{traceLabel(trace)}</span>
+            {panes.length ? panes.map(id => <span className="an-pane-badge" key={id} title={paneTitle(id)}>{paneBadge(id)}</span>)
+              : <span className="an-output__note" title={noRoom ? gridLimitMessage(maxGrid) : undefined}>Not in a pane</span>}
+            {renderOutputActions(trace, key)}
+            <button type="button" className="lp-icon-btn" aria-label={`Remove ${title}`} onClick={() => {
+              aggregate?.historyDispatch({
+                type: 'change', command: { slice: 'deleteTrace', traceId: trace.id },
+                toastKind: 'delete', toastMessage: `Removed ${traceLabel(trace)}`,
+              });
+            }}><CloseIcon /></button>
+          </div>
+          {!panes.length && noRoom && <CardMsg tone="info" text={`${title} · ${gridLimitMessage(maxGrid)}.`} />}
+          {typeof reason === 'string' && <CardMsg tone="warning" text={`${title} · ${reason}`} />}
+        </div>;
+      })}
+    </section>
+  ) : null;
 
   return (
     <>
@@ -507,18 +562,23 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         })() : null}
         onToggle={() => analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: !instance.collapsed } })}
         onMenu={anchor => { setMenuView('main'); setMenu(anchor); }} onRemove={remove}>
-        {isEye ? <EyeDiagramSettings key={source?.id} instance={instance} result={eyeResult} source={source} sourcePane={eyeSourcePane}
-          traceField={traceField} hue={eyeHue} theme={theme === 'light' ? 'light' : 'dark'} openSelect={openSelect} onParams={setParams} />
+        {isEye ? null
+          : isEqualizer ? <EqualizerSettings instance={instance} source={source} traceField={traceField} openSelect={openSelect} onParams={setParams} />
           : fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
-        <Results>
         {isEye && <>
-          <EyeDiagramResults instance={instance} groups={eyeGroups} result={eyeResult} sourcePane={eyeSourcePane}
-            reason={result.reason} onGroups={setClosedEyeGroups}
-            targetBer={{ id: 'targetBer', label: berField.title, control: {
-              type: 'select', value: targetBer,
-              onOpen: anchor => openSelect(anchor, berField.title, berField.options.map(value => ({ label: value, value })),
-                targetBer, value => setParam('targetBer', value)),
-            } }} />
+          <EyeKeyStrip numbers={eyeNumbers} />
+          <EyeCardTabs cardId={instance.id} hasSource={!!source} traceCount={namedOutputs.filter(output => output.trace).length}
+            results={<EyeDiagramResults instance={instance} groups={eyeGroups} result={eyeResult} sourcePane={eyeSourcePane}
+              reason={result.reason} closed={closedEyeGroups} onGroups={setClosedEyeGroups} onParams={setParams}
+              targetBer={{ id: 'targetBer', label: berField.title, control: {
+                type: 'select', value: targetBer,
+                onOpen: anchor => openSelect(anchor, berField.title, berField.options.map(value => ({ label: value, value })),
+                  targetBer, value => setParam('targetBer', value)),
+              } }} />}
+            setup={<EyeDiagramSettings key={source?.id} instance={instance} result={eyeResult} source={source} sourcePane={eyeSourcePane}
+              traceField={traceField} hue={eyeHue} theme={theme === 'light' ? 'light' : 'dark'} openSelect={openSelect} onParams={setParams}
+              openSections={eyeSetupOpen} onSections={setEyeSetupOpen} />}
+            traces={eyeTraces} />
           {newEyePlan && !newEyePlan.ok && source && <div data-message-code={newEyePlan.code}>
             <CardMsg tone="info" text="No pane is free.">
               <div className="an-eye-placement">
@@ -531,39 +591,6 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
               </div>
             </CardMsg>
           </div>}
-          <section aria-label="Create trace" className="an-eye-create">
-            <div>Create trace</div>
-            <div className="an-eye-create__buttons">
-              {namedOutputs.map(({ key, title, trace }) => <Btn key={key} small variant="slate" active={!!trace}
-                aria-pressed={!!trace} disabled={!trace && !source} onClick={() => createNamedOutput(key)}>
-                {trace && <CheckIcon />}{title}
-              </Btn>)}
-            </div>
-            {namedOutputs.map(({ key, title, trace }) => {
-              if (!trace) return null;
-              const panes = ctx.tracePaneMap[trace.name] ?? [];
-              const reason = trace.parameters?.['outputReason'];
-              const noRoom = aggregate && !appendPaneSlot(aggregate.state.layout.grid, maxGrid).added.length;
-              return <div key={key} data-testid={`eye-output-${key}`}>
-                <div className="an-output">
-                  <span className="an-output__fx" aria-hidden="true">ƒ</span>
-                  <span className="an-output__swatch" style={{ background: ctx.resolveTraceColor(trace) }} />
-                  <span className="an-output__name" title={traceLabel(trace)}>{traceLabel(trace)}</span>
-                  {panes.length ? panes.map(id => <span className="an-pane-badge" key={id} title={paneTitle(id)}>{paneBadge(id)}</span>)
-                    : <span className="an-output__note" title={noRoom ? gridLimitMessage(maxGrid) : undefined}>Not in a pane</span>}
-                  {renderOutputActions(trace, key)}
-                  <button type="button" className="lp-icon-btn" aria-label={`Remove ${title}`} onClick={() => {
-                    aggregate?.historyDispatch({
-                      type: 'change', command: { slice: 'deleteTrace', traceId: trace.id },
-                      toastKind: 'delete', toastMessage: `Removed ${traceLabel(trace)}`,
-                    });
-                  }}><CloseIcon /></button>
-                </div>
-                {!panes.length && noRoom && <CardMsg tone="info" text={`${title} · ${gridLimitMessage(maxGrid)}.`} />}
-                {typeof reason === 'string' && <CardMsg tone="warning" text={`${title} · ${reason}`} />}
-              </div>;
-            })}
-          </section>
           <div className="an-output an-eye-output">
             <span className="an-output__arrow" aria-hidden="true">→</span>
             {instance.ownedPaneId ? <>
@@ -579,6 +606,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             <button type="button" className="an-link an-eye-output__copy" onClick={() => copy(eyeResultsText(eyeGroups))}>Copy results</button>
           </div>
         </>}
+        <Results>
         {numbers?.facts ? <div className="an-result__note" data-testid="analysis-facts">{numbers.facts}</div> : null}
         {instance.toolId === 'fft' && result.reason === UNEVEN_SAMPLES && source
           ? <CardMsg
@@ -606,7 +634,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           : null}
         {mathWarning ? <CardMsg tone="warning" text={mathWarning} /> : null}
         {ip3Note ? <CardMsg tone="warning" text={ip3Note} /> : null}
-        {!isEye && (view?.message ?? result.reason) && !(createNote && !output)
+        {!isEye && !isEqualizer && (view?.message ?? result.reason) && !(createNote && !output)
           ? <CardMsg
             tone="warning"
             text={view?.message ?? result.reason ?? ''}
@@ -646,42 +674,64 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             onCopy={() => copy(crossingsCsv(crossings?.groups ?? [], paneBadge, valueLabel))} />
         ) : null}
         {tool.kind === 'math' ? (
-          output
-            ? <div className="an-output" tabIndex={0} onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); event.stopPropagation(); setEditingOutput(true); } }}>
-                <span className="an-output__arrow" aria-hidden="true">→</span><span
-                  className="an-output__swatch is-created"
-                  style={{ '--h': hueOf(output.name) } as CSSProperties}
-                /><span className="an-output__fx" aria-hidden="true">ƒ</span>
-                {editingOutput
-                  ? <input
-                    className="an-output__name"
-                    aria-label="Trace name"
-                    data-testid="trace-name-input"
-                    defaultValue={traceLabel(output)}
-                    ref={el => {
-                      if (el && document.activeElement !== el) { el.focus(); el.select(); }
-                    }}
-                    onBlur={event => {
-                      renameOutput(event.currentTarget.value);
-                      setEditingOutput(false);
-                    }}
-                    onKeyDown={event => {
-                      event.stopPropagation();
-                      if (event.key === 'Enter') event.currentTarget.blur();
-                      if (event.key === 'Escape') { event.preventDefault(); setEditingOutput(false); }
-                    }}
-                  />
-                  : <span className="an-output__name" onDoubleClick={() => setEditingOutput(true)}>
-                    {traceLabel(output)}
-                  </span>}
-                {(ctx.tracePaneMap[output.name] ?? []).map(paneBadge).map(pane => <span key={pane} className="an-pane-badge">{pane}</span>)}<span className="an-output__note">follows inputs</span>
-                {renderOutputActions(output)}
+          <>
+            {output
+              ? <div className="an-output" tabIndex={0} onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); event.stopPropagation(); setEditingOutput(true); } }}>
+                  <span className="an-output__arrow" aria-hidden="true">→</span><span
+                    className="an-output__swatch is-created"
+                    style={{ '--h': hueOf(output.name) } as CSSProperties}
+                  /><span className="an-output__fx" aria-hidden="true">ƒ</span>
+                  {editingOutput
+                    ? <input
+                      className="an-output__name"
+                      aria-label="Trace name"
+                      data-testid="trace-name-input"
+                      defaultValue={traceLabel(output)}
+                      ref={el => {
+                        if (el && document.activeElement !== el) { el.focus(); el.select(); }
+                      }}
+                      onBlur={event => {
+                        renameOutput(event.currentTarget.value);
+                        setEditingOutput(false);
+                      }}
+                      onKeyDown={event => {
+                        event.stopPropagation();
+                        if (event.key === 'Enter') event.currentTarget.blur();
+                        if (event.key === 'Escape') { event.preventDefault(); setEditingOutput(false); }
+                      }}
+                    />
+                    : <span className="an-output__name" onDoubleClick={() => setEditingOutput(true)}>
+                      {traceLabel(output)}
+                    </span>}
+                  {(ctx.tracePaneMap[output.name] ?? []).map(paneBadge).map(pane => <span key={pane} className="an-pane-badge">{pane}</span>)}<span className="an-output__note">follows inputs</span>
+                  {renderOutputActions(output)}
+                </div>
+              : <CreateRow
+                {...(disabledReason ? { disabledReason } : {})}
+                {...createNote}
+                onCreate={() => analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id } })}
+              />}
+            {isEqualizer && (
+              <div className="an-eq-actions">
+                <Btn
+                  small
+                  disabled={!!disabledReason}
+                  title={disabledReason ?? 'Add an Eye diagram card on the equalized output'}
+                  onClick={() => analysisDispatch({ type: 'EQUALIZER_ADD_EYE', payload: { id: instance.id } })}
+                >
+                  Add Eye card
+                </Btn>
+                <Btn
+                  small
+                  disabled={!!disabledReason}
+                  title={disabledReason ?? 'Open Eye panes for the source and equalized output side by side'}
+                  onClick={() => analysisDispatch({ type: 'EQUALIZER_COMPARE_EYES', payload: { id: instance.id } })}
+                >
+                  Compare eyes
+                </Btn>
               </div>
-            : <CreateRow
-              {...(disabledReason ? { disabledReason } : {})}
-              {...createNote}
-              onCreate={() => analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id } })}
-            />
+            )}
+          </>
         ) : null}
         </Results>
       </AnalysisCard>
@@ -698,6 +748,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                 option => ({
                   id: option.value,
                   label: option.label,
+                  hint: option.hint,
                   note: option.note ?? option.disabledReason,
                   noteBelow: true,
                   swatch: option.swatch,

@@ -40,7 +40,8 @@ export function createInstance(id: string, toolId: string, source: AnalysisInsta
   return {
     id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null,
     ...(namedTraceOutputs(toolId).length ? { outputTraceIds: {} } : {}),
-    ...(toolId === 'eye-diagram' ? { ownedPaneId: null, closedEyeGroups: [] } : {}),
+    // closedEyeGroups stays unset until the user toggles a group; the card then opens only its first group.
+    ...(toolId === 'eye-diagram' ? { ownedPaneId: null } : {}),
   };
 }
 
@@ -185,6 +186,7 @@ export function autoOutputName(instance: AnalysisInstance, traces: readonly Trac
     return `${a} ${traceMathSymbol(instance.params['operation'])} ${second?.dn || second?.name || 'Trace'}`;
   }
   if (instance.toolId === 'fft') return `FFT · ${source ? shortTraceLabel(source) : 'Trace'}`;
+  if (instance.toolId === 'equalizer') return `EQ · ${source ? shortTraceLabel(source) : 'Trace'}`;
   if (instance.toolId === 'resample') return `${source ? shortTraceLabel(source) : 'Trace'} · resampled`;
   if (instance.toolId === 'smooth') {
     const method = instance.params['method'];

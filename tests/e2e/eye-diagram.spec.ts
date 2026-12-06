@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
+import { addAnalysis, analysisCard, eyeGroup, eyeSection, eyeTab, openAnalysisPanel } from './analysis-helpers';
 import { armTool, centerOf, dragZoomX, plotView, pointAt, span } from './chart-helpers';
 import { acceptImport } from './import-helpers';
 import { setGrid } from './pane-grid-helpers';
@@ -20,9 +20,97 @@ async function openNoisyEye(page: Page) {
   return { card, eye, pane: page.getByTestId('chart-pane-pane-2') };
 }
 
+async function dragEyeOntoPane(page: Page, source: Locator, target: Locator) {
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent('dragstart', { dataTransfer });
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await expect(target.getByText('Show Eye diagram here', { exact: true })).toBeVisible();
+  await target.dispatchEvent('drop', { dataTransfer });
+  await source.dispatchEvent('dragend', { dataTransfer });
+  await dataTransfer.dispose();
+}
+
+test('a closed Eye can be shown in an empty pane by dragging its card', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { card, eye, pane } = await openNoisyEye(page);
+  await pane.getByRole('button', { name: /^Eye · .+\. Locked chart type$/ }).click();
+  await page.locator('.ui-popover[aria-label="Chart type"]').getByRole('button', { name: 'Close eye', exact: true }).click();
+  await expect(eye).toHaveCount(0);
+  const toast = page.locator('.ui-toast').filter({ hasText: 'Eye pane closed. Show it again from the Eye card or drag the card onto a pane.' });
+  await expect(toast.getByTestId('toast-undo')).toBeVisible();
+
+  await setGrid(page, 2, 1);
+  const target = page.getByTestId('chart-pane-pane-3');
+  const picker = target.getByRole('button', { name: 'Show Eye diagram · Eye diagram', exact: true });
+  await expect(picker).toBeVisible();
+  const handle = card.getByTestId(/^analysis-drag-handle-/);
+  await dragEyeOntoPane(page, handle, target);
+  await expect(target.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(card.locator('.an-eye-output')).toHaveText(/Shown in\s*P2\s*Eye pane/);
+
+  await page.keyboard.press('Control+z');
+  await expect(picker).toBeVisible();
+  await picker.click();
+  await expect(target.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+});
+
+test('dragging the Eye row from the Traces list shows and moves its pane', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { eye, pane } = await openNoisyEye(page);
+  const viewRow = page.getByTestId(/^view-output-/);
+  const badge = viewRow.getByRole('img', { name: /^Pane \d+ is the Eye pane/ });
+  await pane.getByRole('button', { name: /^Eye · .+\. Locked chart type$/ }).click();
+  await page.locator('.ui-popover[aria-label="Chart type"]').getByRole('button', { name: 'Close eye', exact: true }).click();
+  await expect(eye).toHaveCount(0);
+  await expect(viewRow).toHaveAttribute('draggable', 'true');
+  await expect(viewRow.locator('.lp-trace--view')).toHaveCSS('cursor', 'grab');
+
+  await setGrid(page, 2, 2);
+  const first = page.getByTestId('chart-pane-pane-3');
+  const second = page.getByTestId('chart-pane-pane-4');
+  await expect(first.getByRole('button', { name: 'Show Eye diagram · Eye diagram', exact: true })).toBeVisible();
+  await dragEyeOntoPane(page, viewRow, first);
+  await expect(first.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(badge).toHaveText('P2');
+
+  await expect(second.getByTestId('empty-trace-pane-dropzone')).toBeVisible();
+  await dragEyeOntoPane(page, viewRow, second);
+  await expect(second.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(first.getByTestId('empty-trace-pane-dropzone')).toBeVisible();
+  await expect(badge).toHaveText('P3');
+  await expect(eye).toHaveCount(1);
+
+  await page.keyboard.press('Control+z');
+  await expect(first.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(second.getByTestId('empty-trace-pane-dropzone')).toBeVisible();
+  await expect(badge).toHaveText('P2');
+});
+
+test('dragging the Eye header swaps it with the chart and updates the card pane badge', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { card, eye, pane } = await openNoisyEye(page);
+  const header = pane.getByTestId('chart-pane-header-pane-2');
+  const chart = page.getByTestId('chart-pane-pane-1');
+  await expect(header).toHaveAttribute('title', 'Drag to swap with another pane');
+  await expect(header).toHaveCSS('cursor', 'grab');
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await header.dispatchEvent('dragstart', { dataTransfer });
+  await chart.dispatchEvent('dragover', { dataTransfer });
+  await expect(chart.getByText('⇄ Swap with Pane 1', { exact: true })).toBeVisible();
+  await chart.dispatchEvent('drop', { dataTransfer });
+  await header.dispatchEvent('dragend', { dataTransfer });
+
+  await expect(header.locator('.ph-title')).toHaveText('Pane 1');
+  await expect(chart.locator('.ph-title')).toHaveText('Pane 2');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await expect(chart.getByTestId('chart-plot-pane-1')).toBeVisible();
+  await expect(card.locator('.an-eye-output')).toHaveText(/Shown in\s*P1\s*Eye pane/);
+});
+
 test('searches for STM-16 and hides its overlay independently of the results', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye, pane } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search masks' }).fill('OC-48');
   const preset = page.getByRole('menuitemcheckbox', { name: /STM-16/ });
@@ -45,6 +133,7 @@ test('searches for STM-16 and hides its overlay independently of the results', a
 test('redraws the PCIe 1.x mask when switching from TX to RX', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search masks' }).fill('PCI Express 1.1');
   await page.getByRole('menuitemcheckbox', { name: /^PCIe 1\.x/ }).click();
@@ -64,6 +153,7 @@ test('redraws the PCIe 1.x mask when switching from TX to RX', async ({ page }) 
 test('applies the HDMI 1.4 TMDS transmitter mask', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   const preset = page.getByRole('menuitemcheckbox', { name: /^HDMI 1\.4 TMDS \(TP1\)/ });
   await expect(preset).toHaveAttribute('title', /ST AN5121 Rev 3, Figure 4/);
@@ -76,6 +166,7 @@ test('applies the HDMI 1.4 TMDS transmitter mask', async ({ page }) => {
 test('finds all six USB 2.0 HS masks and measures Template 1', async ({ page }) => {
   test.setTimeout(19_000);
   const { card } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search masks' }).fill('USB 2');
   const menu = page.getByRole('menu', { name: 'Mask', exact: true });
@@ -92,6 +183,7 @@ test('finds all six USB 2.0 HS masks and measures Template 1', async ({ page }) 
 test('applies the HDMI 2.1 FRL limits to a 10 Gb/s eye', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   const preset = page.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL .*after equalizer/ });
   await expect(preset).toHaveAttribute('title', /ST AN5121 Rev 3, Figure 6.*Checks an already-equalized signal/);
@@ -106,6 +198,7 @@ test('applies the HDMI 2.1 FRL limits to a 10 Gb/s eye', async ({ page }) => {
 test('shows why HDMI 2.0 TP2_EQ cannot be applied to a 10 Gb/s eye', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL/ }).click();
   await expect(eye.getByTestId('eye-mask')).toBeVisible();
@@ -122,8 +215,9 @@ test('shows why HDMI 2.0 TP2_EQ cannot be applied to a 10 Gb/s eye', async ({ pa
 test('applies typed Custom mask points', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'Custom…', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Custom points…', exact: true }).click();
   await card.getByRole('textbox', { name: 'Polygon 1' }).fill('0.15,-0.1\n0.85,-0.1\n0.85,1.1\n0.15,1.1');
   await card.getByRole('button', { name: 'Apply mask', exact: true }).click();
   await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
@@ -131,16 +225,20 @@ test('applies typed Custom mask points', async ({ page }) => {
   await expect(card.getByText('Custom points', { exact: true })).toBeVisible();
 });
 
-test('imports a mask CSV from the Eye card', async ({ page }) => {
+test('imports a mask CSV from the New mask wizard', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New mask…', exact: true }).click();
+  const wizard = page.getByRole('dialog', { name: 'New mask', exact: true });
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('menuitem', { name: 'Import mask…', exact: true }).click();
+  await wizard.getByRole('button', { name: 'Import CSV…', exact: true }).click();
   await (await chooser).setFiles({
     name: 'lab-mask.csv', mimeType: 'text/csv',
     buffer: Buffer.from('# amplitude: volts\npolygon,time_ui,amplitude\na,0.3,-0.1\na,0.7,-0.1\na,0.5,0.15'),
   });
+  await expect(wizard).toHaveCount(0);
   await expect(eye.getByTestId('eye-mask')).toBeVisible();
   await expect(card.getByText('Imported CSV', { exact: true })).toBeVisible();
 });
@@ -161,6 +259,7 @@ test('Source pane bit grips update timing with one Undo and leave marker placeme
   await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
+  await eyeTab(card, 'Setup');
   const source = page.getByTestId('chart-plot-pane-1');
   const left = source.getByTestId('eye-bit-line-left');
   const right = source.getByTestId('eye-bit-line-right');
@@ -266,6 +365,10 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await expect(card).toBeFocused();
 
   const amplitude = card.getByRole('button', { name: /^Amplitude/ });
+  await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
+  await amplitude.click();
+  await expect(amplitude).toHaveAttribute('aria-expanded', 'true');
+  await expect(card.getByText('Eye height', { exact: true })).toBeVisible();
   await amplitude.click();
   await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
   await expect(card.getByText('Eye height', { exact: true })).toHaveCount(0);
@@ -300,7 +403,8 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
 
   const row = page.locator('[data-testid^="trace-row-"]').first();
   const viewRow = row.locator('xpath=following-sibling::*[1]').and(page.getByTestId(/^view-output-/));
-  await expect(viewRow).toContainText('Eye pane · 2 UI · PLL');
+  await expect(viewRow).toContainText('Eye pane · 2 UI · Receiver');
+  await expect(viewRow.getByTitle('Eye diagram · Drag onto a pane to show or move the eye. Click to select its pane.', { exact: true })).toBeVisible();
   const badge = viewRow.getByTitle('Pane 2 is the Eye pane of this card. Close it from the card.', { exact: true });
   await expect(badge).toHaveText('P2');
   await expect(viewRow.locator('.lp-trace__view-icon svg')).toBeVisible();
@@ -342,10 +446,11 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
   await expect(eye).toHaveCount(0);
   await expect(badge).toHaveCount(0);
   await expect(viewRow).toContainText('Not shown · closed');
+  await expect(viewRow.getByTitle('Eye diagram · Not shown. Drag onto a pane, or use — to pick one.', { exact: true })).toBeVisible();
   await expect(card).toBeVisible();
   const showView = viewRow.getByRole('button', { name: 'Show in a pane', exact: true });
   await expect(showView).toHaveText('—');
-  await showView.click();
+  await showView.press('Enter');
   await page.getByRole('menu', { name: 'Show in a pane' }).getByRole('menuitemcheckbox', { name: 'New Eye pane' }).click();
   await expect(eye).toBeVisible();
 
@@ -361,6 +466,7 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
 
 test('Shading closes when its control is clicked again in the card and pane settings', async ({ page }) => {
   const { card, pane } = await openNoisyEye(page);
+  await eyeSection(card, 'View');
   const cardShading = card.getByRole('button', { name: 'Shading: Trace hue' });
   const cardMaps = page.getByRole('menu', { name: 'Shading', exact: true });
   await cardShading.click();
@@ -384,6 +490,7 @@ test('Shading closes when its control is clicked again in the card and pane sett
 test('Eye pane paints density and shares one shading change with the card', async ({ page }) => {
   test.setTimeout(20_000);
   const { eye, pane, card } = await openNoisyEye(page);
+  await eyeSection(card, 'View');
   const canvas = eye.getByTestId('eye-density');
   await expect.poll(() => canvas.evaluate(element => {
     if (!(element instanceof HTMLCanvasElement) || !element.width || !element.height) return 0;
@@ -485,7 +592,9 @@ test('Eye view keeps the opening centred at 1 and 3 UI', async ({ page }) => {
   await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
-  await card.getByRole('button', { name: 'Constant', exact: true }).click();
+  await eyeSection(card, 'Clock');
+  await card.getByRole('button', { name: 'Steady', exact: true }).click();
+  await eyeSection(card, 'View');
   const uiShown = card.getByRole('textbox', { name: 'UI shown', exact: true });
   const eye = page.getByTestId('eye-pane');
   const bars = eye.getByTestId('eye-opening').locator('path').first();
@@ -615,6 +724,7 @@ for (const [theme, contrast, size, neutral, tintedDarkBackground] of [
     }, { theme, contrast, size, neutral });
     await page.setViewportSize({ width: 1440, height: 900 });
     const { eye, pane, card } = await openNoisyEye(page);
+    await eyeSection(card, 'View');
     const raster = eye.locator('.eye-raster');
     const cartesian = page.getByTestId('chart-plot-pane-1');
     const paneBackground = await cartesian.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -705,8 +815,11 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
     localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: 'high', neutral: 'moss' }));
   });
   const { pane, card } = await openNoisyEye(page);
+  await eyeSection(card, 'View');
   await card.getByRole('button', { name: 'Shading: Trace hue', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true }).click();
+  await eyeTab(card, 'Results');
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /STM-16/ }).click();
   const settingsButton = pane.getByRole('button', { name: 'Pane settings', exact: true });
@@ -739,29 +852,34 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
   expect(readFileSync(path).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
 });
 
-test('Eye card measures with the USB Gen 1 PLL and a first-order Custom PLL', async ({ page }) => {
+test('Eye card measures with USB Gen 1 and Custom receiver tracking', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await eyeSection(card, 'Clock');
   const clock = card.getByRole('group', { name: 'Clock', exact: true });
-  const preset = card.getByRole('button', { name: 'PLL', exact: true }).and(card.locator('[aria-haspopup="menu"]'));
-  await clock.getByRole('button', { name: 'Constant', exact: true }).click();
+  const preset = card.getByRole('button', { name: 'Receiver', exact: true });
+  await clock.getByRole('button', { name: 'Steady', exact: true }).click();
+  await expect(clock).toHaveAccessibleDescription('One fixed clock for the whole capture. Slow drift counts as jitter.');
   await expect(preset).toHaveCount(0);
-  await clock.getByRole('button', { name: 'PLL', exact: true }).click();
+  await clock.getByRole('button', { name: 'Like a receiver', exact: true }).click();
   await preset.click();
-  await page.getByRole('menuitemcheckbox', { name: 'USB 3.2 Gen 1', exact: true }).click();
-  const bandwidth = card.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
-  await expect(bandwidth).toHaveValue('10');
-  await expect(bandwidth.locator('..').getByText('MHz', { exact: true })).toBeVisible();
-  await expect(bandwidth).toHaveAttribute('readonly', '');
-  await expect(card.getByRole('textbox', { name: 'Order', exact: true })).toHaveValue('2nd');
-  const damping = card.getByRole('textbox', { name: 'Damping ζ', exact: true });
-  await expect(damping).toHaveValue('0.707');
+  await page.getByRole('menuitemcheckbox', { name: /^USB 3\.2 Gen 1/ }).click();
+  const bandwidth = card.getByRole('textbox', { name: 'Follows drift up to', exact: true });
+  const damping = card.getByRole('textbox', { name: 'Damping', exact: true });
+  const tracking = card.getByRole('group', { name: 'Tracking', exact: true });
+  await expect(preset).toHaveAccessibleDescription('Follows drift slower than 10 MHz.');
+  await expect(bandwidth).toHaveCount(0);
+  await expect(damping).toHaveCount(0);
+  await expect(tracking).toHaveCount(0);
 
   await preset.click();
-  await page.getByRole('menuitemcheckbox', { name: 'Custom', exact: true }).click();
-  await card.getByRole('button', { name: '1st', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^Custom…/ }).click();
+  await expect(bandwidth).toBeEditable();
+  await expect(damping).toBeEditable();
+  await tracking.getByRole('button', { name: 'Simple', exact: true }).click();
   await expect(damping).toHaveCount(0);
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await eyeGroup(card, 'Timing');
   await expect(card.getByText('RMS jitter', { exact: true }).locator('xpath=following-sibling::dd[1]')).toContainText('ps');
 });
 
@@ -774,25 +892,34 @@ test('Eye card updates measurements and display when Clock, Levels and UI shown 
   const card = await addAnalysis(page, 'Eye diagram');
   const eye = page.getByTestId('eye-pane');
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await eyeSection(card, 'Signal');
   await expect(card.getByText('Found 2 levels → NRZ')).toBeVisible();
 
+  await eyeGroup(card, 'Timing');
   const jitter = card.getByText('RMS jitter', { exact: true }).locator('xpath=following-sibling::dd[1]');
   await expect(jitter).toContainText('ps');
   const pllJitter = await jitter.innerText();
-  await card.getByRole('button', { name: 'Constant', exact: true }).click();
-  await expect(card.getByRole('textbox', { name: 'Loop bandwidth' })).toHaveCount(0);
+  await eyeSection(card, 'Clock');
+  await card.getByRole('button', { name: 'Steady', exact: true }).click();
+  await expect(card.getByRole('textbox', { name: 'Follows drift up to', exact: true })).toHaveCount(0);
+  await eyeTab(card, 'Results');
   await expect(jitter).not.toHaveText(pllJitter);
   await expect(jitter).toContainText('ps');
 
+  await eyeSection(card, 'View');
   const uiShown = card.getByRole('textbox', { name: 'UI shown', exact: true });
   await uiShown.fill('4');
   await uiShown.press('Enter');
   await expect(card.locator('.an-eye-output')).toContainText('Eye pane · 4 UI');
   await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,3.5');
 
+  await eyeSection(card, 'Signal');
   await card.getByRole('button', { name: 'Levels', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /^PAM4/ }).click();
+  await eyeTab(card, 'Results');
   await expect(card.getByRole('button', { name: /^Eyes/ })).toBeVisible();
+  await eyeGroup(card, 'Eyes');
+  await eyeGroup(card, 'PAM4');
   await expect(card.getByText('Eye 3', { exact: true })).toBeVisible();
   await expect(card.getByText('Level spacing (min / mean)', { exact: true })).toBeVisible();
   await expect(card.getByText('Eye width', { exact: true })).toHaveCount(0);
@@ -805,13 +932,16 @@ test('PAM4 draws three eyes and accepts custom voltages', async ({ page }) => {
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
   const eye = page.getByTestId('eye-pane');
+  await eyeSection(card, 'Signal');
   await expect(card.getByText('Found 4 levels → PAM4')).toBeVisible();
   await expect(eye.getByTestId('eye-opening')).toHaveCount(3);
   await expect(eye.getByTestId('eye-crossing')).toHaveCount(6);
+  await eyeTab(card, 'Results');
   const eyes = card.getByRole('button', { name: /^Eyes/ });
   await expect(eyes).toContainText('Worst: eye');
   await expect(card.getByRole('button', { name: /^PAM4/ })).toBeVisible();
 
+  await eyeSection(card, 'Signal');
   await card.getByRole('button', { name: 'Levels', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /^Custom…/ }).click();
   const voltages = card.getByRole('textbox', { name: 'Custom levels', exact: true });

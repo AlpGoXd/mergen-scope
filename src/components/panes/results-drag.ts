@@ -5,6 +5,7 @@ export const ANALYSIS_DRAG_MIME = 'application/x-mergen-analysis';
 export interface ActiveAnalysisDrag {
   readonly id: string;
   readonly title: string;
+  readonly kind: 'eye' | 'results';
 }
 
 let activeCard: ActiveAnalysisDrag | null = null;

@@ -38,7 +38,7 @@
 }
 .an-btn:hover:not(:disabled) { border-color: var(--border-strong); }
 .an-btn:focus-visible, .an-icon-btn:focus-visible, .an-card__head:focus-visible, .an-cross__row:focus-visible,
-.an-menu__item:focus-visible, .an-input:focus, .an-select:focus-visible, .an-seg__item:focus-visible {
+.an-menu__item:focus-visible, .an-menu__fold:focus-visible, .an-input:focus, .an-select:focus-visible, .an-seg__item:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 .an-btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -186,6 +186,9 @@
 .an-eye-group__values { padding: 2px 4px 5px 18px; }
 .an-eye-group__values dt { white-space: normal; }
 .an-eye-group__detail { color: var(--text-muted); }
+.an-eye-equalize { display: flex; align-items: center; gap: 6px; padding: 2px 4px 5px 18px; }
+.an-eye-equalize > span { flex: 1; min-width: 0; color: var(--text-muted); }
+.an-eye-equalize > button { flex: none; }
 .an-eye-chip {
   display: inline-block; padding: 0 4px; border: 1px solid var(--eye-chip-line); border-radius: var(--radius-badge);
   color: var(--eye-chip-ink);
@@ -242,14 +245,16 @@
   border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--raised); color: var(--text-muted);
 }
 .an-menu__search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; }
-.an-menu__filters { flex: none; display: flex; gap: 4px; padding: 6px 2px; }
-.an-menu__filter {
-  height: var(--control-sm-height); padding: 0 8px; display: inline-flex; align-items: center; gap: 3px;
-  border: 1px solid var(--border); border-radius: var(--radius-badge); background: var(--raised); color: var(--text);
-  font: inherit; font-size: var(--font-caption); cursor: pointer;
-}
-.an-menu__filter[aria-pressed='true'] { background: var(--on-fill); color: var(--on-ink); border-color: var(--on-line); font-weight: var(--fw-semibold); }
 .an-menu__list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.an-menu__options { display: flex; flex-direction: column; }
+.an-menu__sep { flex: none; height: 1px; margin: 6px 2px 2px; background: var(--border); }
+.an-menu__fold {
+  flex: none; display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--control-sm-height); padding: 0 8px; box-sizing: border-box;
+  border: 0; border-radius: var(--radius-input); background: none; color: var(--text-muted); font: inherit; font-size: var(--font-caption); text-align: left; cursor: pointer;
+}
+.an-menu__fold:hover { background: var(--on-fill); }
+.an-menu__fold svg { flex: none; transition: transform 0.12s; transform: rotate(-90deg); }
+.an-menu__fold[aria-expanded='true'] svg { transform: none; }
 .an-menu__heading { padding: 6px 8px 2px; font-size: var(--font-caption); font-weight: var(--fw-bold); color: var(--text-muted); }
 .an-menu__item {
   /* flex: none: the list scrolls; shrinking items would squash their two lines onto the next item */
@@ -268,7 +273,7 @@
 .an-menu__check { flex: none; display: inline-flex; align-items: center; color: var(--accent); font-size: var(--font-caption); }
 .an-menu__none { padding: 10px 8px; font-size: var(--font-caption); color: var(--text-muted); }
 
-@media (prefers-reduced-motion: reduce) { .an-card, .an-menu { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .an-card, .an-menu, .an-menu__fold svg { transition: none; animation: none; } }
 
 /* trace colour from a hue: components put style="--h: 270" on swatches and rows.
    The app's shared colour resolver may set --trace directly instead; that wins. */

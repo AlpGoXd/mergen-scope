@@ -14,9 +14,8 @@ import { refusalGuidance, traceAlreadyInPane } from '../../domain/pane-drop-hint
 import { parseTabularFile } from '../../domain/parsers/tabular';
 import { parseBinaryWithConfig } from '../../domain/parsers/raw-binary';
 import { autoOutputName, makeAnalysisOutput, namedTraceOutputs, visibleOutputSourceChanged } from '../../domain/analysis/instances';
-import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
+import { getAnalysisTool } from '../../domain/analysis/tool-registry';
 import { canShowInResultsPane } from '../../domain/analysis/results-pane-view';
-import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import { DEFAULT_EYE_SETTINGS, defaultPaneSettings } from '../../types/pane';
 import { defaultTitle, renumberTitles } from '../../domain/pane-layout';
 import {
@@ -27,7 +26,7 @@ import type { MaxGrid, PaneChange } from '../../domain/pane-grid';
 import type { WorkspaceState, WorkspaceAction, LayoutAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
 import { workspaceFromSnapshot } from './workspace-snapshot';
-import { planEyePaneReplacement, planGridPaneChange, planMerge, planNewEyePane } from '../../domain/workspace/workspace-pane-removal';
+import { eyePaneSourceCapability, planGridPaneChange, planMerge, planNewEyePane, planShowEyeInPane } from '../../domain/workspace/workspace-pane-removal';
 import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
 import { analysisView, placeOnOwnAxis, refreshAnalysisOutputs, refreshRestoredEyeOutputs } from './workspace-analysis';
@@ -76,17 +75,21 @@ function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = 
 
 function showEyePane(state: WorkspaceState, id: string, maxGrid: MaxGrid, targetPaneId?: string): WorkspaceState {
   const instance = state.analysis.analyses.find(item => item.id === id);
-  if (!instance || instance.toolId !== 'eye-diagram' || instance.ownedPaneId) return state;
-  const source = traceView(state.files, state.traces).allKnownTraces.find(trace => trace.id === instance.source.traceId);
-  if (!source || !toolAppliesTo(eyeDiagramTool, source).allowed) return state;
+  if (!instance || instance.toolId !== 'eye-diagram') return state;
+  const formerIndex = state.panes.panes.findIndex(pane => pane.id === instance.ownedPaneId && pane.renderMode === 'eye');
+  const former = state.panes.panes[formerIndex];
   let next: WorkspaceState;
   let paneId: string | undefined;
   if (targetPaneId) {
-    const plan = planEyePaneReplacement(state, targetPaneId);
-    if (!plan.ok) return state;
+    const plan = planShowEyeInPane(state, instance, targetPaneId);
+    if (!plan?.ok) return state;
     next = applyGridChange(state, plan.change, true, undefined, plan.index);
+    if (former) next = applyGridChange(next, plan.change, true, undefined, formerIndex);
     paneId = targetPaneId;
   } else {
+    if (instance.ownedPaneId) return state;
+    const source = traceView(state.files, state.traces).allKnownTraces.find(trace => trace.id === instance.source.traceId);
+    if (!eyePaneSourceCapability(source).allowed) return state;
     const plan = planNewEyePane(state, maxGrid);
     if (!plan.ok) return state;
     const { change } = plan;
@@ -95,14 +98,20 @@ function showEyePane(state: WorkspaceState, id: string, maxGrid: MaxGrid, target
   }
   if (!paneId || next === state) return state;
   const target = paneId;
+  const xZoom = former && state.panes.paneXZooms[former.id];
+  const yZoom = former && state.panes.paneYZooms[former.id];
   return {
     ...next,
     analysis: { ...next.analysis, analyses: next.analysis.analyses.map(item => item.id === id ? { ...item, ownedPaneId: target } : item) },
     panes: {
       ...next.panes,
-      panes: next.panes.panes.map(pane => pane.id === target
-        ? { ...pane, renderMode: 'eye', typed: true, xLinkGroup: null, resultsSource: null, settings: { ...defaultPaneSettings(), eye: DEFAULT_EYE_SETTINGS } }
-        : pane),
+      paneXZooms: xZoom ? { ...next.panes.paneXZooms, [target]: xZoom } : next.panes.paneXZooms,
+      paneYZooms: yZoom ? { ...next.panes.paneYZooms, [target]: yZoom } : next.panes.paneYZooms,
+      panes: next.panes.panes.map(pane => {
+        if (pane.id === former?.id) return { ...pane, renderMode: 'cartesian', typed: false, settings: defaultPaneSettings() };
+        if (pane.id !== target) return pane;
+        return { ...pane, renderMode: 'eye', typed: true, xLinkGroup: null, resultsSource: null, settings: former?.settings ?? { ...defaultPaneSettings(), eye: DEFAULT_EYE_SETTINGS } };
+      }),
     },
   };
 }
@@ -463,14 +472,14 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         ...state.panes,
         tracePaneMap: {
           ...state.panes.tracePaneMap,
-          [id]: placement || otherAxis ? [] : [...(paneSource ? state.panes.tracePaneMap[paneSource.name] ?? [] : [])],
+          [id]: [],
         },
       },
     };
     const maxGrid = command.maxGrid ?? 4;
-    return placement || otherAxis
-      ? placeOnOwnAxis(added, output, maxGrid, workspaceReducer, placement, source)
-      : added;
+    return placeOnOwnAxis(added, output, maxGrid, workspaceReducer, {
+      placement, source: paneSource, preferActive: Boolean(created), inheritSourcePanes: !placement && !otherAxis,
+    });
   }
   let next = state;
   switch (command.slice) {
@@ -511,6 +520,44 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       const { action } = command;
       if (action.type === 'SHOW_EYE_PANE') {
         next = showEyePane(state, action.payload.id, command.maxGrid ?? 4, action.payload.paneId);
+        break;
+      }
+      if (action.type === 'EQUALIZER_ADD_EYE' || action.type === 'EQUALIZER_COMPARE_EYES') {
+        const eq = state.analysis.analyses.find(item => item.id === action.payload.id && item.toolId === 'equalizer');
+        if (!eq) break;
+        const maxGrid = command.maxGrid ?? 4;
+        let current = state;
+        if (!eq.outputTraceId) {
+          current = workspaceReducer(current, {
+            slice: 'analysis',
+            action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: eq.id } },
+            maxGrid,
+          });
+        }
+        const updatedEq = current.analysis.analyses.find(item => item.id === eq.id);
+        const outId = updatedEq?.outputTraceId;
+        if (!outId) {
+          next = current;
+          break;
+        }
+        const ensureEyeFor = (ws: WorkspaceState, traceId: string): WorkspaceState => {
+          const existing = ws.analysis.analyses.find(
+            item => item.toolId === 'eye-diagram' && item.source.traceId === traceId,
+          );
+          if (existing) {
+            return existing.ownedPaneId ? ws : showEyePane(ws, existing.id, maxGrid);
+          }
+          return workspaceReducer(ws, {
+            slice: 'analysis',
+            action: { type: 'ADD_ANALYSIS', payload: { toolId: 'eye-diagram', source: { traceId } } },
+            maxGrid,
+          });
+        };
+        if (action.type === 'EQUALIZER_COMPARE_EYES' && eq.source.traceId) {
+          current = ensureEyeFor(current, eq.source.traceId);
+        }
+        current = ensureEyeFor(current, outId);
+        next = current;
         break;
       }
       const analysis = analysisReducer(state.analysis, action);

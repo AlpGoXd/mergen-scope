@@ -76,6 +76,7 @@ describe('Eye workspace ownership', () => {
     state = workspaceReducer(state, { slice: 'panes', action: {
       type: 'ADD_MEMBERSHIP', payload: { trace: source, allTraces: [source], targetPaneId: 'pane-1' },
     } });
+    state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_ACTIVE_PANE', payload: 'pane-2' } });
     for (const key of ['level-histogram', 'jitter-histogram', 'pulse-response', 'tie', 'jitter-spectrum']) {
       state = workspaceReducer(state, { slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key } } });
     }
@@ -198,14 +199,16 @@ describe('Eye workspace ownership', () => {
     expect(migrateWorkspaceV5({ ...snapshot, panes: invalid })).toBeNull();
   });
 
-  it('round trips collapsed Eye groups and defaults older cards to open', () => {
+  it('round trips collapsed Eye groups and older cards keep no saved groups (the card opens only its first group)', () => {
     const snapshot = savedEyeWorkspace();
     const oldAnalyses = snapshot.analyses?.map(({ closedEyeGroups: _groups, ...instance }) => instance);
     const migrated = migrateWorkspaceV5({ ...snapshot, analyses: oldAnalyses });
-    expect(migrated?.analyses?.[0]?.closedEyeGroups).toEqual([]);
+    expect(migrated?.analyses?.[0]?.closedEyeGroups).toBeUndefined();
     if (!migrated) throw new Error('Missing migrated workspace');
     const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
     if (!restored) throw new Error('Missing restored workspace');
+    const untouched = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(restored))));
+    expect(untouched?.analyses?.[0]?.closedEyeGroups).toBeUndefined();
     const collapsed = workspaceReducer(restored, { slice: 'analysis', action: {
       type: 'SET_CLOSED_EYE_GROUPS', payload: { id: 'analysis-1', groups: ['timing', 'eyes'] },
     } });
@@ -298,6 +301,7 @@ it('round trips the target BER, contour setting and live Bathtub', () => {
   state = workspaceReducer(state, { slice: 'analysis', action: {
     type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { targetBer: '1e-9' } },
   } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_ACTIVE_PANE', payload: 'pane-2' } });
   state = workspaceReducer(state, { slice: 'analysis', action: {
     type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key: 'bathtub' },
   } });

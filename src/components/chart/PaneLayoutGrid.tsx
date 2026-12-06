@@ -116,7 +116,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const tooSmall = layoutArmed && viewport.width > 0 && viewport.height > 0 && (minWidth > viewport.width || minHeight > viewport.height);
   const smallest = tooSmall ? smallestPaneSize(grid, viewport.width, viewport.height) : undefined;
   const activeAnalysisDrag = useActiveAnalysisDrag();
-  const showResultsDrag = !layoutArmed && !linkArmed && activeAnalysisDrag !== null;
+  const showResultsDrag = !layoutArmed && !linkArmed && activeAnalysisDrag?.kind === 'results';
   const newResultsOutcome = showResultsDrag ? newResultsPaneOutcome(saved, maxGrid) : null;
   return <div ref={regionRef} className="pane-layout-region">
     <LayoutFocusHandler gridRef={gridRef} layoutArmed={layoutArmed} linkArmed={linkArmed} onHistoryDispatch={historyDispatch} />

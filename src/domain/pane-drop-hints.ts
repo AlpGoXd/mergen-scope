@@ -4,10 +4,20 @@ import type { DisplayTrace } from '../types/display';
 import { canRenderInPane, checkPaneAssignment, eyeDropReason, planEmptyPaneType, traceXGroup } from './pane-placement';
 import type { PaneMemberships } from './pane-placement';
 import { createPaneTypeRegistry, paneTypeOfMode } from './pane-type-registry';
+import type { WorkspaceState } from '../stores/workspace/workspace-state';
+import { planShowEyeInPane } from './workspace/workspace-pane-removal';
 
 type Drag = { kind: 'trace'; traceName: string; add?: boolean } | { kind: 'file' } | { kind: 'pane'; paneId: string };
 export interface DropHintInput { drag: Drag; pane: Pane; panes: readonly Pane[]; traces: readonly Trace[]; memberships: PaneMemberships; displays: readonly DisplayTrace[] }
 export interface DropHint { kind: 'move' | 'already' | 'refused' | 'open' | 'swap' | 'none'; text: string; reason?: string }
+
+export function eyePaneDropHint(state: WorkspaceState, instanceId: string, paneId: string): DropHint {
+  const card = state.analysis.analyses.find(item => item.id === instanceId);
+  const plan = card && planShowEyeInPane(state, card, paneId);
+  if (!plan) return { kind: 'none', text: '' };
+  if (!plan.ok) return { kind: 'refused', text: plan.reason, reason: plan.reason };
+  return { kind: 'move', text: 'Show Eye diagram here' };
+}
 
 type TraceDropPlan = { kind: 'none' | 'already' }
   | { kind: 'refused'; text: string; reason: string }

@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { Sidebar } from '../../src/components/layout/Sidebar';
 import { PaneBadgeFace, TraceRow } from '../../src/components/left-panel/Rows';
 import css from '../../src/components/left-panel/left-panel.css?raw';
+import { ANALYSIS_DRAG_MIME, endAnalysisCardDrag, getActiveAnalysisDrag } from '../../src/components/panes/results-drag';
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from '../../src/domain/dataset-builders';
 import { createDerivedTrace } from '../../src/domain/trace-model';
 import { traceView } from '../../src/domain/workspace/workspace-trace-view';
@@ -187,15 +188,14 @@ it('keeps the Eye badge on the view and the fold button on the single-trace pare
   const source = screen.getByTestId('trace-row-CH1');
   const view = screen.getByTestId(/^view-output-/);
   expect(source.nextElementSibling).toBe(view);
-  expect(within(view).getByTitle('Eye diagram · An Eye pane is shown while it is open. Close it from the card or the pane.')).toHaveClass('lp-trace__name');
+  expect(within(view).getByTitle('Eye diagram · Drag onto a pane to show or move the eye. Click to select its pane.')).toHaveClass('lp-trace__name');
   expect(css).toMatch(/\.lp-trace__fx\s*\{[^}]*font-size:\s*var\(--font-caption\)/);
   expect(within(view).queryByRole('checkbox')).toBeNull();
   expect(view.querySelector('.lp-swatch, .lp-trace__interp, .lp-trace__handle')).toBeNull();
-  expect(view).not.toHaveAttribute('draggable');
   expect(within(view).getByRole('img', { name: 'Pane 2 is the Eye pane of this card. Close it from the card.' })).toHaveTextContent('P2');
   const traces = screen.getByRole('region', { name: 'Traces' });
   expect(within(traces).getByRole('button', { name: 'Traces 1 · 1 view' })).toBeVisible();
-  expect(view).toHaveTextContent('Eye pane · 2 UI · PLL');
+  expect(view).toHaveTextContent('Eye pane · 2 UI · Receiver');
   expect(source.querySelector('.lp-pane--eye')).toBeNull();
   expect(within(source).getByTitle('Shown in Pane 1')).toBeInTheDocument();
   fireEvent.click(within(source).getByTitle('Shown in Pane 1'));
@@ -258,10 +258,42 @@ it.each(['pointerUp', 'pointerCancel'] as const)('unblocks trace dragging after 
   fireEvent.dragEnd(source);
 });
 
+it.each(['shown', 'closed'])('drags the %s Eye row as an analysis card', state => {
+  const workspace = mountTraces(state === 'closed');
+  const card = workspace().state.analysis.analyses[0];
+  if (!card) throw new Error('Missing Eye card');
+  const view = screen.getByTestId(`view-output-${card.id}`);
+  const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: 'none' };
+  expect(view).toHaveAttribute('draggable', 'true');
+  const onDocumentDragEnd = vi.fn();
+  document.addEventListener('dragend', onDocumentDragEnd);
+  try {
+    fireEvent.dragStart(within(view).getByText('Eye diagram', { exact: true }), { dataTransfer });
+    expect(dataTransfer.setData.mock.calls).toEqual([[ANALYSIS_DRAG_MIME, card.id]]);
+    expect(dataTransfer.effectAllowed).toBe('move');
+    expect(dataTransfer.setDragImage).toHaveBeenCalledWith(view, 8, 10);
+    expect(getActiveAnalysisDrag()).toEqual({ id: card.id, title: 'Eye diagram', kind: 'eye' });
+    fireEvent.dragEnd(view, { dataTransfer });
+    expect(getActiveAnalysisDrag()).toBeNull();
+    expect(onDocumentDragEnd).toHaveBeenCalledOnce();
+  } finally {
+    document.removeEventListener('dragend', onDocumentDragEnd);
+    endAnalysisCardDrag();
+  }
+
+  dataTransfer.setData.mockClear();
+  const source = screen.getByTestId('trace-row-CH1');
+  fireEvent.dragStart(source, { dataTransfer });
+  expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-mergen-trace', 'CH1');
+  expect(dataTransfer.setData).not.toHaveBeenCalledWith(ANALYSIS_DRAG_MIME, card.id);
+  fireEvent.dragEnd(source);
+});
+
 it('opens a closed Eye pane from its row and confirms a replacement when the layout is full', () => {
   const workspace = mountTraces(true);
   const view = screen.getByTestId(/^view-output-/);
   expect(view).toHaveTextContent('Not shown · all panes in use');
+  expect(within(view).getByTitle('Eye diagram · Not shown. Drag onto a pane, or use — to pick one.')).toHaveClass('lp-trace__name');
   const badge = within(view).getByRole('button', { name: 'Show in a pane' });
   expect(badge).toHaveTextContent('—');
   fireEvent.click(badge);
@@ -290,7 +322,7 @@ it('keeps both Eye views under a hidden source and reflects a renamed card', () 
   fireEvent.click(within(source).getByRole('checkbox', { name: 'Hide scope.csv' }));
   expect(screen.getAllByTestId(/^view-output-/)).toEqual(views);
   const view = screen.getByTestId(`view-output-${second.id}`);
-  expect(within(view).getByTitle(`${renamedCard} · An Eye pane is shown while it is open. Close it from the card or the pane.`)).toHaveTextContent(renamedCard);
+  expect(within(view).getByTitle(`${renamedCard} · Drag onto a pane to show or move the eye. Click to select its pane.`)).toHaveTextContent(renamedCard);
   expect(within(view).getByRole('button', { name: `Go to the ${renamedCard} card` })).toBeVisible();
   expect(workspace().state.panes.panes.filter(pane => pane.renderMode === 'eye')).toHaveLength(2);
 });

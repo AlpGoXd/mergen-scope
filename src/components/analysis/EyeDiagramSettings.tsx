@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { EyeMaskSettings } from './EyeMaskSettings';
+import { Params } from './kit/Analysis';
 import type { ParamField } from './kit/types';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import {
-  eyeAutoBandwidthText, eyeBitRateText, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
-  eyeTimingInput, eyeTimingParams,
+  eyeAutoBandwidthText, eyeBitRateText, eyeClockSummary, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
+  eyePllPresetLabels, eyePllPresetNote, eyeSignalSummary, eyeTimingInput, eyeTimingParams, eyeViewSummary,
 } from '../../domain/analysis/eye/card-view';
 import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
 import { EYE_PLL_PRESETS, pllPeakingDb, resolveEyePll, USB_PLL_SOURCE } from '../../domain/analysis/eye/clock';
@@ -21,6 +21,7 @@ export interface CardOption {
   label: string;
   disabledReason?: string;
   note?: string;
+  hint?: string;
   swatch?: RampSwatchStyle;
 }
 
@@ -35,14 +36,15 @@ const levelOptions: CardOption[] = [
 ];
 const { params } = eyeDiagramTool;
 const pllOptions: CardOption[] = [
-  { value: 'default', label: 'Default (bit rate ÷ 1667)' },
-  { value: 'usb-gen1', label: 'USB 3.2 Gen 1' },
-  { value: 'usb-gen2', label: 'USB 3.2 Gen 2' },
-  { value: 'custom', label: 'Custom' },
+  { value: 'default', label: eyePllPresetLabels.default, note: 'Bit rate ÷ 1667, the usual choice' },
+  { value: 'usb-gen1', label: eyePllPresetLabels['usb-gen1'], note: '10 MHz, from the USB spec', hint: USB_PLL_SOURCE },
+  { value: 'usb-gen2', label: eyePllPresetLabels['usb-gen2'], note: '15 MHz, from the USB spec', hint: USB_PLL_SOURCE },
+  { value: 'custom', label: `${eyePllPresetLabels.custom}…`, note: 'Set the tracking yourself' },
 ];
-const orderOptions: CardOption[] = [{ value: 'first', label: '1st' }, { value: 'second', label: '2nd' }];
+const orderOptions: CardOption[] = [{ value: 'first', label: 'Simple' }, { value: 'second', label: 'Standard' }];
 type NumericKey = 'offsetPs' | 'bitLengthPs' | 'pllBandwidthMHz' | 'pllDamping' | 'uiShown';
 type ChoiceKey = 'levels' | 'timing' | 'clock' | 'pllPreset' | 'pllOrder' | 'range' | 'shading';
+export type EyeSetupSection = 'signal' | 'clock' | 'view';
 
 interface EyeDiagramSettingsProps {
   instance: AnalysisInstance;
@@ -54,9 +56,11 @@ interface EyeDiagramSettingsProps {
   theme: Theme;
   openSelect: (anchor: HTMLElement, title: string, options: CardOption[], value: string, onPick: (value: string) => void) => void;
   onParams: (patch: AnalysisInstance['params']) => void;
+  openSections: readonly EyeSetupSection[];
+  onSections: (open: readonly EyeSetupSection[]) => void;
 }
 
-export function EyeDiagramSettings({ instance, result, source, sourcePane, traceField, hue, theme, openSelect, onParams }: EyeDiagramSettingsProps) {
+export function EyeDiagramSettings({ instance, result, source, sourcePane, traceField, hue, theme, openSelect, onParams, openSections, onSections }: EyeDiagramSettingsProps) {
   const [invalid, setInvalid] = useState<NumericKey | null>(null);
   const [customError, setCustomError] = useState<string>();
   const data = source?.data;
@@ -77,8 +81,7 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
     pllPreset: preset, pllOrder: choice('pllOrder') === 'first' ? 'first' : 'second',
     pllDamping: number('pllDamping'), pllBandwidthHz: bandwidth ? bandwidth * 1e6 : undefined,
   }, result?.timing?.bitRate ?? NaN);
-  const bandwidthValue = eyeTimingInput(customPll ? bandwidth || undefined : model.bandwidthHz / 1e6);
-  const pllSource = preset === 'usb-gen1' || preset === 'usb-gen2' ? USB_PLL_SOURCE : undefined;
+  const bandwidthValue = eyeTimingInput(bandwidth || undefined);
   const customLevels = String(instance.params['customLevels'] ?? params.customLevels.defaultValue);
 
   const picker = (key: ChoiceKey, options: CardOption[], note?: string): ParamField => {
@@ -154,7 +157,7 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       },
     },
   };
-  const fields = [
+  const signalFields = [
     traceField,
     picker('levels', levelOptions, choice('levels') === 'auto' ? eyeFoundLevelsText(result?.levels) : undefined),
     ...(choice('levels') === 'custom' ? [customField] : []),
@@ -169,29 +172,66 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       unit: 'ps', disabled: auto, placeholder: '—', suffix: eyeBitRateText(period),
       note: auto && found ? eyeFoundTimingText(found, sourcePane) : undefined,
     }),
-    segmented('clock', [{ value: 'constant', label: 'Constant' }, { value: 'pll', label: 'PLL' }]),
+  ];
+  const clockFields = [
+    {
+      ...segmented('clock', [{ value: 'constant', label: 'Steady' }, { value: 'pll', label: 'Like a receiver' }]),
+      note: pll ? 'Follows slow drift the way a receiver does. Only faster jitter counts.'
+        : 'One fixed clock for the whole capture. Slow drift counts as jitter.',
+    },
     ...(pll ? [
-      picker('pllPreset', pllOptions),
-      customPll ? segmented('pllOrder', orderOptions, pllOrder => {
-        setInvalid(null);
-        onParams({ pllOrder });
-      }) : {
-        id: 'pllOrder', label: params.pllOrder.title,
-        control: { type: 'number' as const, value: '2nd', readOnly: true, title: pllSource },
-      },
-      numeric('pllBandwidthMHz', bandwidthValue, {
-        unit: bandwidthValue ? 'MHz' : undefined, placeholder: eyeAutoBandwidthText(result?.timing),
-        readOnly: !customPll, title: pllSource, note: 'Slow wander is followed, not counted as jitter.',
-      }),
-      ...(model.order === 'second' ? [numeric('pllDamping', eyeTimingInput(model.damping), {
-        readOnly: !customPll, title: pllSource, suffix: `Peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`,
-      })] : []),
+      picker('pllPreset', pllOptions, eyePllPresetNote(preset, result?.timing)),
+      ...(customPll ? [
+        {
+          ...segmented('pllOrder', orderOptions, pllOrder => {
+            setInvalid(null);
+            onParams({ pllOrder });
+          }),
+          note: 'Standard is what specs use.',
+        },
+        numeric('pllBandwidthMHz', bandwidthValue, {
+          unit: 'MHz', placeholder: eyeAutoBandwidthText(result?.timing),
+          note: 'Drift slower than this is followed, not counted as jitter.',
+        }),
+        ...(model.order === 'second' ? [numeric('pllDamping', eyeTimingInput(model.damping), {
+          suffix: `Peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`,
+          note: '0.707 is standard. Lower = more peaking.',
+        })] : []),
+      ] : []),
     ] : []),
+  ];
+  const viewFields = [
     numeric('uiShown', String(number('uiShown'))),
     picker('range', [
       { value: 'all', label: 'Whole trace' },
       { value: 'visible', label: sourcePane ? `${sourcePane} view` : 'Pane view', disabledReason: sourcePane ? undefined : 'Show the trace in a pane first.' },
     ]),
+    picker('shading', ramps),
   ];
-  return <EyeMaskSettings instance={instance} before={fields} after={picker('shading', ramps)} onParams={onParams} />;
+  const sections: { id: EyeSetupSection; label: string; summary: string; fields: ParamField[] }[] = [
+    { id: 'signal', label: 'Signal', summary: eyeSignalSummary(result, choice('levels'), customLevels), fields: signalFields },
+    { id: 'clock', label: 'Clock', fields: clockFields, summary: eyeClockSummary({
+      clock: choice('clock'), pllPreset: preset, pllOrder: choice('pllOrder'), pllDamping: number('pllDamping'), pllBandwidthMHz: bandwidth,
+    }, result?.timing?.bitRate) },
+    { id: 'view', label: 'View', fields: viewFields, summary: eyeViewSummary({
+      uiShown: number('uiShown'), range: choice('range'), shading: choice('shading'),
+    }, sourcePane) },
+  ];
+  return <>
+    {sections.map(section => {
+      const open = openSections.includes(section.id);
+      const id = `${instance.id}-eye-setup-${section.id}`;
+      return <div className="an-eye-group" key={section.id}>
+        <button className="an-eye-group__head" type="button" aria-expanded={open} aria-controls={id}
+          onClick={() => onSections(open ? openSections.filter(item => item !== section.id) : [...openSections, section.id])}>
+          <span className="an-eye-group__caret" aria-hidden="true">{open ? '▾' : '›'}</span>
+          <span>{section.label}</span>{' '}
+          <span className="an-eye-group__summary">{section.summary}</span>
+        </button>
+        <div id={id} className="an-eye-setup__body" hidden={!open}>
+          {open && <Params cardId={instance.id} fields={section.fields} />}
+        </div>
+      </div>;
+    })}
+  </>;
 }

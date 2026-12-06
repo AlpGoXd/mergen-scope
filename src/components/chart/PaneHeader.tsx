@@ -36,7 +36,7 @@ export function SlidersIcon() {
   );
 }
 
-export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'children'> {
+export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   /** "Pane 1": always first, never hidden. */
   readonly name: string;
   readonly target: boolean;
@@ -105,7 +105,7 @@ export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSou
 
   return (
     <div ref={ref} {...rest} className={`ph${target ? ' is-target' : ''} ${className}`.trim()} data-level={level}>
-      <span className="ph-title t-card-title" title={name}>{name}</span>
+      <span className="ph-title t-card-title" title={eyeSourceName === undefined ? name : rest.title ?? name}>{name}</span>
       {chip(chipFit)}
       {afterChip}
       {count && !dropped.includes('count') && <span className="ph-count t-caption">{count}</span>}

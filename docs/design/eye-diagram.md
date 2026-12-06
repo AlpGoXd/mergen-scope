@@ -33,13 +33,13 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 | Bit timing | Auto · Manual | Auto | See 3.2. |
 | Offset | number, ps | found | Start of bit 1, measured from the start of the capture. Disabled (45 %) in Auto, showing the found value. |
 | Bit length | number, ps | found | Shown with the bit rate it implies ("= 10.000 Gb/s"). Disabled in Auto. |
-| Clock | Constant · PLL | PLL | PLL offers Default (bit rate ÷ 1667), USB 3.2 Gen 1, USB 3.2 Gen 2 and Custom. The loop bandwidth in MHz is the −3 dB corner of the clock-recovery response. Custom offers 1st and 2nd order, and 2nd order shows Damping ζ (0.3–2, default 0.707) and calculated peaking. Fixed presets show their settings read-only. The card says "Slow wander is followed, not counted as jitter." Clock recovery affects jitter, eye width and TIE. |
+| Clock | Steady · Like a receiver (PLL) | Like a receiver | Steady uses a fixed clock for the whole capture. Like a receiver follows slow drift. The Receiver picker offers Standard (bit rate ÷ 1667), USB 3.2 Gen 1, USB 3.2 Gen 2 and Custom…. Presets show the drift rate they follow. Custom offers Tracking (Simple or Standard, meaning first or second order) and Follows drift up to (the −3 dB loop bandwidth in MHz). Standard tracking also shows Damping (ζ, 0.3–2, default 0.707) and calculated peaking. Clock recovery affects jitter, eye width and TIE. |
 | UI shown | number field | 2 | 1 – 8. More UI shows pattern effects. |
 | Range | Whole trace · Pane N view | Whole trace | "Pane N view" uses only the samples visible in the source pane. |
 | Mask | searchable menu + TX / RX | None | See 3.3. |
 | Shading | menu with a ramp swatch | Trace hue | The same setting as the Eye pane's Display › Shading (section 5). |
 
-Standard PLL presets require sourced settings. USB 3.2 Gen 1 and Gen 2 both use 2nd order and ζ = 0.707, with a 10 MHz corner for Gen 1 and a 15 MHz corner for Gen 2. The card cites the USB 3.2 Specification Rev. 1.1 (June 2022), §6.5.2, Equations 1–3 and Figures 6-14/6-15. Default retains the existing second-order loop, and older explicit bandwidths open as Custom with their original damping. [USB 3.2 specification](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
+PLL presets based on a specification require sourced settings. USB 3.2 Gen 1 and Gen 2 both use 2nd order and ζ = 0.707, with a 10 MHz corner for Gen 1 and a 15 MHz corner for Gen 2. The USB options cite the USB 3.2 Specification Rev. 1.1 (June 2022), §6.5.2, Equations 1–3 and Figures 6-14/6-15. The Standard preset retains the existing second-order loop, and older explicit bandwidths open as Custom with their original damping. [USB 3.2 specification](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
 ### 3.2 Bit timing and the bit lines
 
@@ -184,7 +184,7 @@ Placement order: a pane with the same X and Y unit → a new pane → "Not in a 
 - **Level histogram:** 200 equal-width bins over the span of the samples at the eye centre. Each sample contributes one count.
 - **Jitter histogram:** 200 equal-width bins from minus to plus the largest observed crossing error. Use the same crossing errors as the eye width and jitter results. If all errors are zero, show one bin at zero.
 - **Pulse response:** the averaged response to a lone 1 (0 1 0). Resample complete windows from −2 to +5 UI at 16 points per UI, with the high bit's centre at 0 UI. Show the cursors h−1, h0, h+1, h+2 as hollow dots and label the side cursors as a percentage of h0.
-- **TIE:** measured crossing time minus the nearest recovered clock crossing, plotted at each detected edge. Constant keeps slow wander. The PLL follows wander within its loop bandwidth.
+- **TIE:** measured crossing time minus the nearest recovered clock crossing, plotted at each detected edge. Steady counts slow drift as jitter. Like a receiver (PLL) follows drift within its loop bandwidth.
 - **Jitter spectrum:** linearly interpolate TIE between detected edges onto a uniform grid, spaced one bit length apart and aligned to the first ideal crossing. Subtract the mean, apply a Hann window and compute the one-sided FFT through half the bit rate. Each bin is RMS jitter. The sum of the squared bins equals the mean square after windowing, so it includes the Hann window's loss.
 
 ## 8. Chart additions this needs
@@ -218,18 +218,14 @@ Shading was already excluded from the card's compute cache. Shading and density 
 
 Sourced masks now include STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48, 10GBASE-SR / LR / ER, HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL at TP2_EQ for already-equalized traces, PCIe 1.x at TX and RX, USB 2.0 HS Templates 1–6, and USB 3.2 Gen 1 and Gen 2 at TP4 after EQ. [USB 2.0 Specification Revision 2.0, §7.1.2.2, Figures 7-13 to 7-18](https://www.usb.org/document-library/usb-20-specification), [USB 3.2 Specification Revision 1.1 (June 2022), §6.6.1 Figure 6-17 and §6.7.3 Table 6-20](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
-### Future work: the Equalizer card
+### The Equalizer card (stage E1 built; E2–E4 future work)
 
-A Math card (like Trace math or FFT) that takes a raw capture and outputs the same signal after a receiver-style equalizer; the output gets its own Eye card, so the eye before and after equalization can be compared side by side, and the TP2_EQ masks give a real verdict on a raw capture. Without it, those masks need a trace that is already equalized (simulation, scope equalizer, or a capture after the receiver).
+A Math card (like Trace math or FFT) that takes a raw time-domain capture and outputs an equalized trace (`EQ · <source name>`). The output can get its own Eye card (**Add Eye card** or **Compare eyes** side by side), so the eye before and after equalization can be compared and after-equalizer masks (such as HDMI 2.0 / 2.1 FRL at TP2_EQ and USB 3.2 at TP4) give a real verdict on a raw capture.
 
-How the user enters each stage (order CTLE → FFE → DFE, each optional):
-
-- **CTLE:** DC gain and peaking frequency (the standard one-zero, two-pole response, drawn as a frequency plot on the card); or zero and pole frequencies typed directly; or a **measured response** taken from a trace (a Touchstone S21 or a CSV of gain and phase against frequency). Spec reference curves only where a public source gives them (PCIe 3.0+ curves are members-only).
-- **FFE:** pre- and post-cursor tap count and weights (e.g. c−1 = −0.1, c0 = 0.75, c+1 = −0.15), spaced one UI at the Eye card's bit rate; a de-emphasis shortcut (−3.5 dB, −6 dB).
-- **DFE:** tap weights typed, or **Auto** from the measured pulse response (cancels h+1, h+2 …). It works on bit decisions at the bit centres, so it may be an "eye after DFE" option in the Eye card rather than a filtered trace.
-- **Auto-optimise:** try the CTLE steps and FFE presets and keep the setting with the largest eye height, as compliance tools do.
-
-Build order and effort: (1) CTLE + FFE and the card, about one Eye stage, low risk; the care points are the capture's start and end, filter delay, and non-uniform sample spacing; (2) Auto-optimise, medium (many eye computations: cap samples or show progress); (3) DFE, medium and the trickiest.
+- **E1 (built):** CTLE → FFE signal chain, each stage independently toggleable and collapsed by default with a one-line summary; Auto or manual bit rate (using the Eye card's clock detection); CTLE in three forms (Peaking, Zero and poles, and Poles and zeros list up to 8 poles/zeros with complex conjugate pairs and form-switching conversion), sourced USB 3.2 Gen 1 (Eq. 13, Fig. 6-27) and Gen 2 (Eq. 14, Fig. 6-28) presets, bilinear transform SOS IIR filtering with pre-warping and settling UI exclusion; FFE with 0–4 pre-cursor and 0–8 post-cursor taps (up to 16), 1 UI or ½ UI spacing with linear fractional-delay interpolation, Σ|c| = 1 normalization, and generic de-emphasis/preshoot shortcuts; uneven-sample resampling; 80 px combined analytical `|H(f)|` response plot with Nyquist marker; **Add Eye card** and **Compare eyes** actions.
+- **E2 (future work):** CTLE from a trace — apply a measured transfer function from a Touchstone S21 or CSV response trace.
+- **E3 (future work):** DFE — manual taps plus Auto from the measured pulse response (cancels h+1, h+2 …), including the USB 3.2 Gen 2 one-tap reference DFE (`d1` from 0 to 50 mV, USB 3.2 Specification Rev. 1.1, §6.8.2.2.2, Equation 15).
+- **E4 (future work):** Auto-optimise — sweep CTLE steps and FFE presets and keep the setting with the largest eye height, as compliance tools do (with sample capping or progress feedback on large captures).
 
 Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
 
@@ -237,5 +233,5 @@ Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (pu
 
 - **Mask presets:** only presets whose geometry comes from a public, citable source ship (see section 9 for the list and sources). Anything else is entered with New mask…, Custom… or Import mask….
 - **Markers in an Eye pane:** not added. Hovering the Eye pane already reads time, level and density ("N passes here"), which is what a marker would have shown.
-- **PLL model:** Default (bit rate ÷ 1667), USB 3.2 Gen 1 / Gen 2 golden PLLs, or Custom (1st or 2nd order, damping, peaking shown). Other standards' PLLs are added only with a public source.
+- **Receiver presets (PLL):** Standard (bit rate ÷ 1667), USB 3.2 Gen 1 / Gen 2 golden PLLs, or Custom (Simple or Standard tracking, with damping and peaking for Standard tracking). Other standards' PLLs are added only with a public source.
 - **Long captures:** eye builds for 200 k samples or more run in an inline worker, with a main-thread fallback (section 8).

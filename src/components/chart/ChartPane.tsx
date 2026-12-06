@@ -46,7 +46,7 @@ import type { PaneTypeDefinition } from '../../types/registry-contract';
 import type { TypeChangePlan } from '../panes/PaneTypeMenu';
 import type { PickerTileId } from '../panes/PaneTypePicker';
 import { ResultsSourceChip } from '../panes/ResultsPaneContainer';
-import { ANALYSIS_DRAG_MIME, endAnalysisCardDrag } from '../panes/results-drag';
+import { ANALYSIS_DRAG_MIME, endAnalysisCardDrag, getActiveAnalysisDrag } from '../panes/results-drag';
 import { paneTypeCompatibilityNote, summarizePaneTypeChange } from '../../domain/pane-type-change-summary';
 import { formatAdaptiveXAxisValue, formatPerDivision, jitterYAxisQuantity, makeYAxisTickFormatter, traceXAxisFormat, uiPicosecondFactor } from '../../domain/format';
 import { placeMarker } from '../../domain/markers';
@@ -105,7 +105,7 @@ import type { DropHintInput } from '../../domain/pane-drop-hints';
 import type { TableVisibleRange } from '../../domain/table-view';
 import { usePaneDrag } from './use-pane-drag';
 import { PaneDragOverlay } from './PaneDragOverlay';
-import { planTraceDrop } from '../../domain/pane-drop-hints';
+import { eyePaneDropHint, planTraceDrop } from '../../domain/pane-drop-hints';
 import { eyeDropReason } from '../../domain/pane-placement';
 
 export interface ChartPaneProps {
@@ -387,6 +387,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [hasAggregate, historyDispatch, paneId]);
 
   const drag = usePaneDrag(pane.id, getDropHintInput, swapPanes);
+  const eyeDropPreview = useRef<{ state: NonNullable<ChartPaneLatest['aggregate']>['state']; id: string; hint: ReturnType<typeof eyePaneDropHint> } | null>(null);
   useEffect(() => {
     if (!paneDropWarning) return;
     drag.showRefusal(paneDropWarning);
@@ -1281,6 +1282,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
 
   const handlePaneDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (e.dataTransfer.types.includes(ANALYSIS_DRAG_MIME)) {
+      const card = getActiveAnalysisDrag();
+      const state = latestRef.current.aggregate?.state;
+      if (card?.kind === 'eye' && state) {
+        const preview = eyeDropPreview.current;
+        const hint = preview?.state === state && preview.id === card.id ? preview.hint : eyePaneDropHint(state, card.id, paneId);
+        if (preview?.hint !== hint) eyeDropPreview.current = { state, id: card.id, hint };
+        drag.over(e, hint);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -1302,6 +1312,14 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       setPaneDragOver(false);
       const instanceId = e.dataTransfer.getData(ANALYSIS_DRAG_MIME);
       endAnalysisCardDrag();
+      drag.leave();
+      const workspace = latestRef.current.aggregate;
+      if (workspace?.state.analysis.analyses.some(card => card.id === instanceId && card.toolId === 'eye-diagram')) {
+        const hint = eyePaneDropHint(workspace.state, instanceId, paneId);
+        if (hint.kind === 'move') workspace.dispatch({ slice: 'analysis', action: { type: 'SHOW_EYE_PANE', payload: { id: instanceId, paneId } } });
+        else if (hint.kind === 'refused') drag.showRefusal(hint.text);
+        return;
+      }
       if (instanceId) paneDispatch({ type: 'SHOW_RESULTS_IN_PANE', payload: { paneId, instanceId } });
       return;
     }
@@ -1563,14 +1581,14 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     >
       <PaneDragOverlay hint={drag.hint} />
       {displayState === 'picker' ? (
-        <div data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={`ph${isActive ? ' is-target' : ''}${drag.dragging ? ' pane-header-dragging' : ''}`}>
+        <div data-testid={`chart-pane-header-${paneId}`} title="Drag to swap with another pane" draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={`ph${isActive ? ' is-target' : ''}${drag.dragging ? ' pane-header-dragging' : ''}`}>
           <span className="ph-title t-card-title" title={paneDisplayTitle}>{paneDisplayTitle}</span>
           <span className="t-caption">Empty</span>
           <span className="ph-spacer" />
           {canClose && <button type="button" className="lp-icon-btn ph-close" aria-label={`Close ${paneDisplayTitle}`} onClick={event => { event.stopPropagation(); closePane(); }}><CloseIcon /></button>}
         </div>
       ) : (
-        <PaneHeader data-testid={`chart-pane-header-${paneId}`} draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
+        <PaneHeader data-testid={`chart-pane-header-${paneId}`} title="Drag to swap with another pane" draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
           name={paneDisplayTitle} target={isActive}
           afterChip={ResultsRenderer ? <ResultsSourceChip paneId={paneId} sourceId={pane.resultsSource ?? null} /> : null}
           eyeSourceName={isEye ? eyeSourceName : undefined}
