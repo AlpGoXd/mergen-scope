@@ -386,7 +386,8 @@ export function MessageBar({ status, children }: { status: 'danger' | 'warning' 
   </div>;
 }
 
-export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose, secondary, danger = false }: {
+export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose, secondary,
+  danger = false, confirmDisabled = false, hideCancel = false }: {
   open: boolean;
   title: string;
   children: React.ReactNode;
@@ -394,7 +395,9 @@ export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose
   onConfirm: () => void;
   onClose: () => void;
   secondary?: { label: string; onClick: () => void };
-  danger?: boolean
+  danger?: boolean;
+  confirmDisabled?: boolean;
+  hideCancel?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null); const titleId = useId();
   useEffect(() => {
@@ -430,7 +433,7 @@ export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose
             && !(e.target instanceof HTMLButtonElement)
             && !(e.target instanceof HTMLSelectElement)
             && !(e.target instanceof HTMLElement && e.target.isContentEditable)
-        ) { e.preventDefault(); onConfirm(); } else if (e.key === 'Tab') {
+        ) { e.preventDefault(); if (!confirmDisabled) onConfirm(); } else if (e.key === 'Tab') {
           const nodes = ref.current ? tabbables(ref.current) : [];
           if (!nodes.length) { e.preventDefault(); return; }
           const first = nodes[0];
@@ -442,9 +445,9 @@ export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose
       <h2 id={titleId}>{title}</h2>
       <div>{children}</div>
       <div className="ui-dialog-actions">
-        <Btn onClick={onClose}>Cancel</Btn>
+        {!hideCancel && <Btn onClick={onClose}>Cancel</Btn>}
         {secondary && <Btn variant="secondary" onClick={secondary.onClick}>{secondary.label}</Btn>}
-        <Btn variant="solid" danger={danger} onClick={onConfirm}>{confirmLabel}</Btn>
+        <Btn variant="solid" danger={danger} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Btn>
       </div>
     </div>
   </div>;

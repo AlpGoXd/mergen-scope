@@ -17,6 +17,7 @@ import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance, namedTraceOutputs } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
 import { parseEyeMaskCsv } from './analysis/eye/masks';
+import { isUserMaskId, readEyeMaskCopy } from './analysis/eye/mask-templates';
 import { DEFAULT_EYE_BER } from './analysis/eye/statistics';
 import { eyeFoldWindow, parseCustomEyeLevels } from './analysis/eye/signal';
 import { panXDomain } from './chart/plot-coords';
@@ -79,7 +80,7 @@ function migrateEyeAnalyses(value: unknown): unknown {
       ...item,
       ...(Array.isArray(groups) ? { closedEyeGroups: groups.map((group: unknown) => group === 'pam4' ? 'pam' : group) } : {}),
       ...(params ? {
-        params: { mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', targetBer: DEFAULT_EYE_BER, ...params,
+        params: { mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', userMask: '', targetBer: DEFAULT_EYE_BER, ...params,
           ...(custom ? { customLevels: custom.join(', ') } : {}) },
       } : {}),
     };
@@ -127,6 +128,8 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
       && item.params.customLevels !== '' && !parseCustomEyeLevels(item.params.customLevels).levels) return false;
     if (item.toolId === 'eye-diagram' && [item.params.customMask, item.params.importedMask].some(csv =>
       typeof csv === 'string' && csv !== '' && !parseEyeMaskCsv(csv).mask)) return false;
+    if (item.toolId === 'eye-diagram' && typeof item.params.mask === 'string' && isUserMaskId(item.params.mask)
+      && !readEyeMaskCopy(item.params.mask, item.params.userMask)) return false;
     if (tool.kind === 'math') {
       if (item.outputTraceId !== null) {
         if (

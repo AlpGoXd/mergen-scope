@@ -13,6 +13,7 @@ import type { WorkspaceSnapshotV5 } from '../../src/types/workspace-v5';
 import { makeTestTrace } from './helpers';
 import { DEFAULT_CHART_AXES, DEFAULT_EYE_SETTINGS } from '../../src/types/pane';
 import { EYE_SHADINGS } from '../../src/domain/analysis/eye/colour-maps';
+import { defaultMaskTemplate } from '../../src/domain/analysis/eye/mask-templates';
 import type { DataPoint } from '../../src/types/trace';
 import { eyeSignal } from './eye-signal';
 
@@ -224,6 +225,7 @@ describe('Eye workspace ownership', () => {
     const restored = old && workspaceFromSnapshot(initialWorkspaceState(), old);
     if (!restored) throw new Error('Missing restored workspace');
     expect(restored.analysis.analyses[0]?.params['mask']).toBe('none');
+    expect(restored.analysis.analyses[0]?.params['userMask']).toBe('');
     expect(restored.analysis.analyses[0]?.params['targetBer']).toBe('1e-12');
     const customMask = '# amplitude: normalized\npolygon,time_ui,amplitude\n1,0.4,0.2\n1,0.6,0.2\n1,0.5,0.8';
     const importedMask = customMask.replace('normalized', 'volts');
@@ -240,6 +242,20 @@ describe('Eye workspace ownership', () => {
     expect(saved?.panes[1]?.settings.eye?.overlays.mask).toBe(false);
     expect(migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
       ...card, params: { ...card.params, importedMask: 'untrusted broken CSV' },
+    })) })).toBeNull();
+  });
+
+  it('validates and round trips a saved mask copy without access to My masks', () => {
+    const snapshot = savedEyeWorkspace();
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), snapshot);
+    const userMask = JSON.stringify({ id: 'lab', name: 'Lab limit', ...defaultMaskTemplate('hexagon', 'normalized') });
+    const edited = workspaceReducer(restored, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { mask: 'user:lab', userMask } },
+    } });
+    const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(edited))));
+    expect(saved?.analyses?.[0]?.params).toMatchObject({ mask: 'user:lab', userMask });
+    expect(migrateWorkspaceV5({ ...saved, analyses: saved?.analyses?.map(card => ({
+      ...card, params: { ...card.params, mask: 'user:different-mask' },
     })) })).toBeNull();
   });
 });

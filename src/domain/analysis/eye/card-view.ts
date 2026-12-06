@@ -116,7 +116,7 @@ export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showSta
   }
 }
 
-export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels = 'auto', customLevels = '', maskId?: unknown): EyeCardGroup[] {
+export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels = 'auto', customLevels = '', maskId?: unknown, userMask?: unknown): EyeCardGroup[] {
   const measured = result?.measurements;
   const amplitude = measured?.amplitude;
   const timing = measured?.timing;
@@ -202,11 +202,11 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
         ] },
     );
   }
-  const name = eyeMaskName(maskId) ?? result?.mask?.name;
+  const name = eyeMaskName(maskId, userMask) ?? result?.mask?.name;
   const mask = result?.mask?.name === name ? result?.mask : undefined;
   const margin = mask?.marginPercent === Infinity ? 'Unlimited'
     : mask && !mask.passes && mask.marginPercent > -0.005 ? '−0.00 %' : scalar(mask?.marginPercent, '%');
-  const reference = eyeMaskReference(maskId);
+  const reference = eyeMaskReference(maskId, userMask);
   const maskInfo = result?.maskInfo?.id === maskId ? result?.maskInfo : undefined;
   groups.push({
     id: 'mask', label: 'Mask',
