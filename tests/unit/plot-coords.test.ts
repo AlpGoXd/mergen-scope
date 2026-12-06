@@ -63,6 +63,15 @@ describe('linear plot coordinates', () => {
     expect(pixelToAxisValue(pixel, plot.left, plot.width, min, max)).toBe(frequency);
     expect(axisValueToPixel(frequency, plot.left, plot.width, min, max)).toBe(pixel);
   });
+
+  it('projects log-scale values and rejects non-positive inputs', () => {
+    const midPixel = plot.left + plot.width / 2;
+    expect(axisValueToPixel(100, plot.left, plot.width, 10, 1000, false, 'log')).toBeCloseTo(midPixel, 10);
+    expect(axisValueToPixel(100, plot.top, plot.height, 10, 1000, true, 'log')).toBeCloseTo(plot.top + plot.height / 2, 10);
+    expect(axisValueToPixel(0, plot.left, plot.width, 10, 1000, false, 'log')).toBeNull();
+    expect(axisValueToPixel(-5, plot.left, plot.width, 10, 1000, false, 'log')).toBeNull();
+    expect(axisValueToPixel(100, plot.left, plot.width, 0, 1000, false, 'log')).toBeNull();
+  });
 });
 
 describe('X drag domains', () => {

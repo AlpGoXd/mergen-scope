@@ -4,7 +4,6 @@ import {
   CartesianGrid, Customized, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine,
   ResponsiveContainer, Tooltip,
 } from 'recharts';
-import { sampleDotsVisible, visibleSampleCount } from '../../domain/dots-and-symbols';
 import { PAPER_LINE_PT, ptToCssPx } from '../../domain/export-image';
 import { formatAdaptiveXAxisValue, formatScalarWithUnit } from '../../domain/format';
 import type { XAxisFormat } from '../../domain/format';
@@ -13,7 +12,6 @@ import type { MergedPaneRow } from '../../domain/pane-data';
 import { computeHorizontalIntersections, computeVerticalIntersections } from '../../domain/ref-lines';
 import { traceWidth } from '../../domain/trace-palette';
 import { placeMarker } from '../../domain/markers';
-import { isEnvelopeTrace } from '../../domain/trace-model';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { TraceColorAssignment } from '../../domain/trace-palette';
 import type { useTraceSymbols } from '../../hooks/use-trace-symbols';
@@ -48,7 +46,8 @@ export interface ChartMouseEvent {
 interface ChartPanePlotProps {
   paneId: string;
   plotData: MergedPaneRow[];
-  plotView: PlotView | null;
+  plotBox: PlotView['plot'] | null;
+  sampleDotTraces: ReadonlySet<string>;
   lineChartRef: RefObject<ComponentRef<typeof LineChart> | null>;
   mouseEvents: {
     onMouseDown: (event: ChartMouseEvent | undefined) => void;
@@ -84,9 +83,6 @@ interface ChartPanePlotProps {
   vDeltaPairs: readonly [RefLine, RefLine][];
   hDeltaPairs: readonly [RefLine, RefLine][];
   colors: ThemeColors | null;
-  dragStart: number | null;
-  dragCurrent: number | null;
-  dragBoxY: readonly [number, number] | null;
 }
 
 /** Non-color glyph shape per marker type (normal = circle, delta = diamond, peak = triangle). */
@@ -102,11 +98,11 @@ function markerGlyphPolygonPoints(type: 'normal' | 'delta' | 'peak', cx: number,
 }
 
 export const ChartPanePlot = React.memo(function ChartPanePlot({
-  paneId, plotData, plotView, lineChartRef, mouseEvents, settings, exportView, axisInfo, xAxis, yAxis,
+  paneId, plotData, plotBox, sampleDotTraces, lineChartRef, mouseEvents, settings, exportView, axisInfo, xAxis, yAxis,
   paneTraces, xFormat, visibleXSpan, resolveTraceColor, traceSymbol, huePalette, colorAssignments,
   crosshairX, paneXUnit, paneMarkers, selectedMkrIdx, linesLayer, paneRefLines,
   eyeCards, eyeBitTraces, hideXTicks, onEyeBitGripDown,
-  vDeltaPairs, hDeltaPairs, colors, dragStart, dragCurrent, dragBoxY, axisSettings, displayTraces, logRows,
+  vDeltaPairs, hDeltaPairs, colors, axisSettings, displayTraces, logRows,
 }: ChartPanePlotProps) {
   const isExport = exportView !== undefined;
   const appearance = exportView?.appearance;
@@ -144,9 +140,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
       {displayTraces.map((trace) => (
         <Line key={trace.name} className={trace.kind === 'derived' ? 'trace-created' : 'trace-source'} type="linear" dataKey={trace.name} name={trace.dn || trace.name} stroke={resolveTraceColor(trace.name)}
           data={logRows.get(trace.name)}
-          dot={settings.showSampleDots && !isEnvelopeTrace(trace) && traceSymbol(trace.id) === null && plotView
-            && sampleDotsVisible(visibleSampleCount(trace.data, plotView.x), plotView.plot.width)
-            ? <MeasuredSampleDot data={trace.data} /> : false} activeDot={false} isAnimationActive={false} connectNulls={!logRows.has(trace.name)} strokeWidth={exportView?.paper ? ptToCssPx(appearance?.paperLine ?? PAPER_LINE_PT) : colorAssignments.get(trace.id) ? traceWidth(colorAssignments.get(trace.id) as NonNullable<ReturnType<typeof colorAssignments.get>>) : 1.5} />
+          dot={sampleDotTraces.has(trace.id) ? <MeasuredSampleDot data={trace.data} /> : false} activeDot={false} isAnimationActive={false} connectNulls={!logRows.has(trace.name)} strokeWidth={exportView?.paper ? ptToCssPx(appearance?.paperLine ?? PAPER_LINE_PT) : colorAssignments.get(trace.id) ? traceWidth(colorAssignments.get(trace.id) as NonNullable<ReturnType<typeof colorAssignments.get>>) : 1.5} />
       ))}
       {crosshairX != null && <ReferenceLine x={crosshairX} stroke="color-mix(in oklch, var(--accent) 60%, var(--plot))" strokeDasharray="4 4" strokeWidth={1} />}
       {!isExport && <Customized component={<GhostCrosshair paneId={paneId} xUnit={paneXUnit} active={crosshairX !== null} />} />}
@@ -154,7 +148,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
         <ReferenceDot key={`${trace.id}-pulse-${x}`} x={x} y={y} r={4} isFront
           shape={({ cx, cy }: { readonly cx?: number; readonly cy?: number }) => {
             if (cx === undefined || cy === undefined || !Number.isFinite(cx) || !Number.isFinite(cy)) return <g />;
-            const plot = plotView?.plot;
+            const plot = plotBox;
             if (plot && (cx - 5 < plot.left || cx + 5 > plot.left + plot.width || cy - 5 < plot.top || cy + 5 > plot.top + plot.height)) return <g />;
             const color = resolveTraceColor(trace.name);
             return <g pointerEvents="none" data-testid="pulse-cursor">
@@ -332,37 +326,6 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
       {settings.showReferenceLines && (
         <Customized component={<CrossingsLayer points={crossingPoints} />} />
       )}
-      {/* Zoom indicators ignore the pointer: on Linux and macOS contextmenu fires while the right button is down, and it must reach the line label underneath. */}
-      {dragStart !== null && dragCurrent !== null && dragBoxY !== null && dragStart !== dragCurrent && (
-        <ReferenceArea
-          x1={Math.min(dragStart, dragCurrent)}
-          x2={Math.max(dragStart, dragCurrent)}
-          y1={Math.min(dragBoxY[0], dragBoxY[1])}
-          y2={Math.max(dragBoxY[0], dragBoxY[1])}
-          ifOverflow="hidden"
-          shape={(props: { x?: number; y?: number; width?: number; height?: number }) => {
-            const x = Number(props.x), y = Number(props.y), w = Number(props.width), h = Number(props.height);
-            if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) return <g />;
-            return (
-              <rect
-                data-testid="chart-zoom-box"
-                x={w < 0 ? x + w : x}
-                y={h < 0 ? y + h : y}
-                width={Math.abs(w)}
-                height={Math.abs(h)}
-                fill="var(--accent)"
-                fillOpacity={0.14}
-                stroke="var(--accent)"
-                strokeWidth={1.25}
-                strokeDasharray="4 2"
-                pointerEvents="none"
-              />
-            );
-          }}
-        />
-      )}
-      {dragStart !== null && dragCurrent !== null && dragBoxY === null && <ReferenceLine x={dragStart} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />}
-      {dragStart !== null && dragCurrent !== null && dragBoxY === null && <ReferenceLine x={dragCurrent} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />}
       {!logY && <ReferenceLine y={0} stroke="var(--dim)" strokeWidth={0.5} />}
       {eyeCards.length > 0 && (
         <Customized component={<EyeBitLinesLayer cards={eyeCards} sourceTraces={eyeBitTraces} hideXTicks={hideXTicks} onGripDown={onEyeBitGripDown} />} />

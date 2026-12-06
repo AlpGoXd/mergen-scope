@@ -740,4 +740,47 @@ describe('ChartPane render isolation', () => {
 
     view.unmount();
   });
+
+  it('keeps window drag listeners stable across mousemoves during right-drag zoom and linked Ctrl+drag pan', async () => {
+    const { view } = await mountEightPanes(true, { left: 20e6, right: 80e6 });
+    const plot1 = view.getByTestId('chart-plot-pane-1');
+    const addSpy = vi.spyOn(window, 'addEventListener');
+
+    act(() => {
+      fireEvent.mouseDown(plot1, { button: 2, clientX: 200, clientY: 80 });
+    });
+    const zoomMoveListenersBefore = addSpy.mock.calls.filter(([type]) => type === 'mousemove').length;
+    expect(zoomMoveListenersBefore).toBe(1);
+
+    act(() => {
+      fireEvent(window, new MouseEvent('mousemove', { bubbles: true, clientX: 240, clientY: 110 }));
+      fireEvent(window, new MouseEvent('mousemove', { bubbles: true, clientX: 280, clientY: 140 }));
+      fireEvent(window, new MouseEvent('mousemove', { bubbles: true, clientX: 320, clientY: 160 }));
+    });
+    expect(addSpy.mock.calls.filter(([type]) => type === 'mousemove').length).toBe(zoomMoveListenersBefore);
+
+    act(() => {
+      fireEvent(window, new MouseEvent('mouseup', { bubbles: true, button: 2, clientX: 320, clientY: 160 }));
+    });
+
+    addSpy.mockClear();
+    act(() => {
+      fireEvent.mouseDown(plot1, { button: 0, ctrlKey: true, clientX: 300, clientY: 120 });
+    });
+    const panMoveListenersBefore = addSpy.mock.calls.filter(([type]) => type === 'mousemove').length;
+    expect(panMoveListenersBefore).toBe(1);
+
+    act(() => {
+      fireEvent(window, new MouseEvent('mousemove', { bubbles: true, clientX: 280, clientY: 120 }));
+      fireEvent(window, new MouseEvent('mousemove', { bubbles: true, clientX: 260, clientY: 120 }));
+    });
+    expect(addSpy.mock.calls.filter(([type]) => type === 'mousemove').length).toBe(panMoveListenersBefore);
+
+    act(() => {
+      fireEvent(window, new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 260, clientY: 120 }));
+    });
+
+    addSpy.mockRestore();
+    view.unmount();
+  });
 });

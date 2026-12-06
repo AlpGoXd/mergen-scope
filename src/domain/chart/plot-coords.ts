@@ -17,10 +17,14 @@ export function pixelToAxisValue(
   return reversed ? max - distance : min + distance;
 }
 
-/** Project a linear axis value to a pixel. Off-plot values retain their distance from the edge. */
+/** Project a linear or log axis value to a pixel. Off-plot values retain their distance from the edge. */
 export function axisValueToPixel(
-  value: number, origin: number, length: number, min: number, max: number, reversed = false,
+  value: number, origin: number, length: number, min: number, max: number, reversed = false, scale: AxisScale = 'linear',
 ): number | null {
+  if (scale === 'log') {
+    if (!(value > 0) || !(min > 0) || !(max > 0)) return null;
+    return axisValueToPixel(Math.log10(value), origin, length, Math.log10(min), Math.log10(max), reversed);
+  }
   if (length <= 0 || max <= min) return null;
   const fraction = (value - min) / (max - min);
   return origin + (reversed ? 1 - fraction : fraction) * length;

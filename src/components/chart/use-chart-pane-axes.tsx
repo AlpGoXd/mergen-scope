@@ -114,7 +114,12 @@ export function useChartPaneAxes({
     });
   }, [exportOnPlot, plotView, axes, appearance, exportXTitle, exportYTitle, exportXUnit, xAxisLabelText, yAxisLabelText, xTickValues, exportYTicks, xScale, yScale, xFormat]);
 
-  const xAxis = (
+  const tikzStyle = exportView?.tikzStyle;
+  const labelPx = exportView?.labelPx;
+  const exportPaper = exportView?.paper;
+  const activeYUnit = activePaneTrace?.units.y;
+
+  const xAxis = useMemo(() => (
     <XAxis
       dataKey="fs"
       type="number"
@@ -125,29 +130,30 @@ export function useChartPaneAxes({
       {...(hideXTicks ? { tick: false, height: 0 } : {})}
       stroke="var(--muted)"
       fontSize={'var(--font-label)'}
-      tickSize={exportView?.tikzStyle ? -4 : undefined}
-      tickMargin={exportView?.tikzStyle ? 12 : undefined}
+      tickSize={tikzStyle ? -4 : undefined}
+      tickMargin={tikzStyle ? 12 : undefined}
       tickFormatter={(value) => xScale === 'log' && !xFormat.psFactor ? logTickLabel(Number(value)) : appearance && axes ? exportTick(axes.x, Number(value)) : xTickLabelMap.get(Number(value)) ?? formatAdaptiveXAxisValue(Number(value), visibleXSpan, xFormat)}
       label={hideXTicks || (appearance && !exportXTitle) ? undefined : { value: appearance ? exportXTitle : xAxisLabelText, position: 'insideBottom', offset: -5, style: { fontSize: 'var(--font-label)', fill: 'var(--muted)', textAnchor: 'middle' } }}
     />
-  );
-  const yAxis = (
+  ), [xScale, xDomain, xTickValues, hideXTicks, tikzStyle, xFormat, appearance, axes, xTickLabelMap, visibleXSpan, exportXTitle, xAxisLabelText]);
+
+  const yAxis = useMemo(() => (
     <YAxis
       scale={yScale === 'log' ? 'log' : 'auto'}
       domain={yDomain}
       allowDataOverflow={Array.isArray(yDomain) && yDomain[0] !== 'auto'}
       ticks={appearance ? exportYTicks ?? yTickValues : yTickValues}
       // Keep the floor labeled when Recharts skips decades on a short BER pane.
-      interval={yScale === 'log' && normalizeUnitName(activePaneTrace?.units.y) === 'ber' ? 'preserveStartEnd' : undefined}
+      interval={yScale === 'log' && normalizeUnitName(activeYUnit) === 'ber' ? 'preserveStartEnd' : undefined}
       stroke="var(--muted)"
-      tickSize={exportView?.tikzStyle ? -4 : undefined}
-      tickMargin={exportView?.tikzStyle ? 12 : undefined}
+      tickSize={tikzStyle ? -4 : undefined}
+      tickMargin={tikzStyle ? 12 : undefined}
       fontSize={'var(--font-label)'}
       width={yAxisWidth}
       tickFormatter={value => yScale !== 'log' && appearance && axes ? exportTick(axes.y, Number(value)) : formatYTick(Number(value))}
 
-      label={appearance && !exportYTitle ? undefined : { value: appearance ? fitAxisTitle(exportYTitle, labelRoom, (exportView?.labelPx ?? 12) * (exportView?.paper ? 0.5 : 0.58)) : fittedYLabel, angle: -90, position: 'insideLeft', offset: 10, style: { fontSize: 'var(--font-label)', fill: 'var(--muted)', textAnchor: 'middle' } }}
+      label={appearance && !exportYTitle ? undefined : { value: appearance ? fitAxisTitle(exportYTitle, labelRoom, (labelPx ?? 12) * (exportPaper ? 0.5 : 0.58)) : fittedYLabel, angle: -90, position: 'insideLeft', offset: 10, style: { fontSize: 'var(--font-label)', fill: 'var(--muted)', textAnchor: 'middle' } }}
     />
-  );
+  ), [yScale, yDomain, appearance, exportYTicks, yTickValues, activeYUnit, tikzStyle, yAxisWidth, axes, formatYTick, exportYTitle, labelRoom, labelPx, exportPaper, fittedYLabel]);
   return { xAxis, yAxis };
 }

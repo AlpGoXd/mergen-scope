@@ -25,7 +25,7 @@ import {
   pickPlacementTraceIndex,
   withinXAxisTolerance,
 } from '../../domain/chart/marker-placement';
-import { centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, wheelAxisDomain } from '../../domain/chart/plot-coords';
+import { axisValueToPixel, centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, wheelAxisDomain } from '../../domain/chart/plot-coords';
 import { chartAxisData, isPhase, logTickLabel, logTicks, logXReason, logYReason, positiveDomain, suggestLog } from '../../domain/chart/axis-scale';
 import { chartGainView } from '../../domain/chart/gain-view';
 import { ampRangeInX, mergePaneData, paneExtent, plotBuckets } from '../../domain/pane-data';
@@ -53,7 +53,7 @@ import { placeMarker } from '../../domain/markers';
 import { nextLineLabel } from '../../domain/ref-lines';
 import { makeNiceTicks, NICE_TICK_COUNT } from '../../domain/trace-math';
 import { isEnvelopeTrace } from '../../domain/trace-model';
-import { sampleDotsZoomFactor, visibleSampleCount } from '../../domain/dots-and-symbols';
+import { sampleDotsVisible, sampleDotsZoomFactor, visibleSampleCount } from '../../domain/dots-and-symbols';
 import { formatCount } from '../../domain/import-wizard';
 import { allocateTraceColors } from '../../domain/trace-palette';
 import type { TraceColorAssignment, TraceSymbol as SymbolKind } from '../../domain/trace-palette';
@@ -121,6 +121,7 @@ const CHART_X_AXIS_HEIGHT = 35; // approximate height for x-axis ticks + label
 const ENVELOPE_SAMPLES_TITLE = 'This trace is a display envelope, not measured samples. Re-import with Keep all to see samples.';
 
 const EMPTY_STRING_ARRAY: string[] = [];
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_TRACES: Trace[] = [];
 const EMPTY_VIS: Readonly<Record<string, boolean>> = {};
 const EMPTY_PANE_MARKERS: readonly { marker: Marker; index: number }[] = [];
@@ -1359,75 +1360,150 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     }
   };
 
+  const panDragActive = panStartZoom !== null && panStartClientX !== null;
+  const dragSessionRef = useRef({
+    zoomDragActive, panDragActive, dragStart, dragCurrent, dragStartY, dragCurrentY, dragStartClientY,
+    panStartZoom, panStartClientX, linkedFit, paneDataBounds, paneDispatch, paneId,
+    resolveClientAmp, resolveClientFreq, finishPointerDrag, xScale, yScale, phaseMode: configuredAxes.phase,
+  });
+  dragSessionRef.current = {
+    zoomDragActive, panDragActive, dragStart, dragCurrent, dragStartY, dragCurrentY, dragStartClientY,
+    panStartZoom, panStartClientX, linkedFit, paneDataBounds, paneDispatch, paneId,
+    resolveClientAmp, resolveClientFreq, finishPointerDrag, xScale, yScale, phaseMode: configuredAxes.phase,
+  };
+
   React.useEffect(() => {
-    if (!zoomDragActive && !(panStartZoom && panStartClientX != null)) return;
+    if (!zoomDragActive && !panDragActive) return;
+
+    let rafId: number | null = null;
+    let pendingZoomMove: { clientX: number; clientY: number } | null = null;
+    let pendingPanClientX: number | null = null;
+
+    const applyZoomMove = (clientX: number, clientY: number) => {
+      const s = dragSessionRef.current;
+      if (!s.zoomDragActive || s.dragStart === null) return;
+      const freq = s.resolveClientFreq(clientX);
+      if (freq != null && Number.isFinite(freq)) {
+        const amp = s.resolveClientAmp(clientY);
+        dispatchPointerDrag({
+          type: 'move',
+          current: freq,
+          ...(amp != null && Number.isFinite(amp) ? { currentY: amp } : {}),
+          currentClientY: clientY,
+        });
+      }
+    };
+
+    const applyPanMove = (clientX: number) => {
+      const s = dragSessionRef.current;
+      if (!s.panStartZoom || s.panStartClientX == null) return;
+      const anchorFreq = s.resolveClientFreq(s.panStartClientX, s.panStartZoom);
+      const currentFreq = s.resolveClientFreq(clientX, s.panStartZoom);
+      if (anchorFreq == null || currentFreq == null) return;
+      // A linked pane pans within the data of its whole group.
+      const next = panXDomain(s.panStartZoom, anchorFreq, currentFreq, s.linkedFit ?? s.paneDataBounds, s.xScale);
+      s.paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId: s.paneId, zoom: next } });
+    };
+
+    const scheduleFrame = () => {
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (pendingZoomMove) {
+          const move = pendingZoomMove;
+          pendingZoomMove = null;
+          applyZoomMove(move.clientX, move.clientY);
+          scheduleFrame();
+          return;
+        }
+        if (pendingPanClientX !== null) {
+          const clientX = pendingPanClientX;
+          pendingPanClientX = null;
+          applyPanMove(clientX);
+          scheduleFrame();
+        }
+      });
+    };
+
+    const cancelFrame = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      pendingZoomMove = null;
+      pendingPanClientX = null;
+    };
 
     const handleWindowMouseMove = (ev: MouseEvent) => {
       lastPointerClientXRef.current = ev.clientX;
       lastPointerClientYRef.current = ev.clientY;
+      const s = dragSessionRef.current;
 
-      if (zoomDragActive && dragStart !== null) {
-        const freq = resolveClientFreq(ev.clientX);
-        if (freq != null && Number.isFinite(freq)) {
-          const amp = resolveClientAmp(ev.clientY);
-          dispatchPointerDrag({
-            type: 'move',
-            current: freq,
-            ...(amp != null && Number.isFinite(amp) ? { currentY: amp } : {}),
-            currentClientY: ev.clientY,
-          });
+      if (s.zoomDragActive && s.dragStart !== null) {
+        if (rafId === null) {
+          applyZoomMove(ev.clientX, ev.clientY);
+          scheduleFrame();
+        } else {
+          pendingZoomMove = { clientX: ev.clientX, clientY: ev.clientY };
         }
         return;
       }
 
-      if (panStartZoom && panStartClientX != null) {
+      if (s.panStartZoom && s.panStartClientX != null) {
         const middle = middlePress.current;
         if (middle && !middle.moved) {
-          if (Math.hypot(ev.clientX - panStartClientX, ev.clientY - middle.y) < 4) return;
+          if (Math.hypot(ev.clientX - s.panStartClientX, ev.clientY - middle.y) < 4) return;
           middle.moved = true;
         }
-        const anchorFreq = resolveClientFreq(panStartClientX, panStartZoom);
-        const currentFreq = resolveClientFreq(ev.clientX, panStartZoom);
-        if (anchorFreq == null || currentFreq == null) return;
-        // A linked pane pans within the data of its whole group.
-        const next = panXDomain(panStartZoom, anchorFreq, currentFreq, linkedFit ?? paneDataBounds, xScale);
-        paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: next } });
+        if (rafId === null) {
+          applyPanMove(ev.clientX);
+          scheduleFrame();
+        } else {
+          pendingPanClientX = ev.clientX;
+        }
       }
     };
 
     const handleWindowMouseUp = (ev: MouseEvent) => {
+      const s = dragSessionRef.current;
+      const flushedPanX = pendingPanClientX;
+      cancelFrame();
+      if (flushedPanX !== null) {
+        applyPanMove(flushedPanX);
+      }
       const middle = middlePress.current;
       if (ev.button === 1 && middle && !middle.moved) {
-        paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } });
-        paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } });
+        s.paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId: s.paneId, zoom: null } });
+        s.paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId: s.paneId, zoom: null } });
       }
-      if (zoomDragActive && dragStart !== null) {
-        const endFreq = resolveClientFreq(ev.clientX) ?? dragCurrent ?? dragStart;
-        const endAmp = resolveClientAmp(ev.clientY) ?? dragCurrentY;
-        const box = dragZoomBox(dragStart, endFreq, dragStartY, endAmp, dragStartClientY, ev.clientY, xScale, yScale);
+      if (s.zoomDragActive && s.dragStart !== null) {
+        const endFreq = s.resolveClientFreq(ev.clientX) ?? s.dragCurrent ?? s.dragStart;
+        const endAmp = s.resolveClientAmp(ev.clientY) ?? s.dragCurrentY;
+        const box = dragZoomBox(s.dragStart, endFreq, s.dragStartY, endAmp, s.dragStartClientY, ev.clientY, s.xScale, s.yScale);
         if (box) {
           const { left, right } = box.x;
-          paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: box.x } });
+          s.paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId: s.paneId, zoom: box.x } });
           if (box.y) {
-            paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: box.y } });
+            s.paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId: s.paneId, zoom: box.y } });
           } else {
             // Flat horizontal right-drag: auto-fit Y to the new X window
             const fit = ampRangeInX(latestPaneTracesRef.current, left, right);
-            const yZoom = yScale === 'linear' && configuredAxes.phase === 'wrapped' ? paddedYDomain(fit?.min ?? Infinity, fit?.max ?? -Infinity, 0.08) : null;
-            if (yZoom || yScale === 'log' || configuredAxes.phase === 'unwrapped') {
-              paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: yZoom } });
+            const yZoom = s.yScale === 'linear' && s.phaseMode === 'wrapped' ? paddedYDomain(fit?.min ?? Infinity, fit?.max ?? -Infinity, 0.08) : null;
+            if (yZoom || s.yScale === 'log' || s.phaseMode === 'unwrapped') {
+              s.paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId: s.paneId, zoom: yZoom } });
             }
           }
         }
       }
-      finishPointerDrag('release');
+      s.finishPointerDrag('release');
     };
 
     const handleWindowKeyDown = (ev: KeyboardEvent) => {
-      if (zoomDragActive && ev.key === 'Escape') {
+      const s = dragSessionRef.current;
+      if (s.zoomDragActive && ev.key === 'Escape') {
         ev.preventDefault();
         ev.stopPropagation();
-        finishPointerDrag('cancel');
+        cancelFrame();
+        s.finishPointerDrag('cancel');
       }
     };
 
@@ -1435,28 +1511,12 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     window.addEventListener('mouseup', handleWindowMouseUp);
     window.addEventListener('keydown', handleWindowKeyDown, true);
     return () => {
+      cancelFrame();
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
       window.removeEventListener('keydown', handleWindowKeyDown, true);
     };
-  }, [
-    finishPointerDrag,
-    dragCurrent,
-    dragCurrentY,
-    dragStart,
-    dragStartY,
-    dragStartClientY,
-    linkedFit,
-    paneDataBounds,
-    paneDispatch,
-    paneId,
-    panStartClientX,
-    panStartZoom,
-    resolveClientAmp,
-    resolveClientFreq,
-    zoomDragActive,
-    xScale, yScale, configuredAxes.phase,
-  ]);
+  }, [zoomDragActive, panDragActive]);
 
   const effectiveYDomain = yZoom ?? (yScale === 'log' ? logYFit : drawnYDomain ?? resolveBaseYDomain());
   const psFactor = xFormat.psFactor ?? 1;
@@ -1518,9 +1578,47 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     },
   }), [visibleLines, isExport, litPaneRefLineId, selectedPaneRefLineId, handlePlotView, refLineDispatch, markerDispatch]);
 
+  const prevPlotBoxRef = useRef<PlotView['plot'] | null>(null);
+  const plotBox = useMemo(() => {
+    const next = plotView?.plot ?? null;
+    const prev = prevPlotBoxRef.current;
+    if (!next) {
+      prevPlotBoxRef.current = null;
+      return null;
+    }
+    if (prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.height === next.height) {
+      return prev;
+    }
+    prevPlotBoxRef.current = next;
+    return next;
+  }, [plotView]);
+
+  const prevSampleDotTracesRef = useRef<ReadonlySet<string>>(EMPTY_STRING_SET);
+  const sampleDotTraces = useMemo(() => {
+    if (!settings.showSampleDots || !plotView) {
+      prevSampleDotTracesRef.current = EMPTY_STRING_SET;
+      return EMPTY_STRING_SET;
+    }
+    const next = new Set<string>();
+    for (const trace of displayTraces) {
+      if (!isEnvelopeTrace(trace) && traceSymbol(trace.id) === null
+        && sampleDotsVisible(visibleSampleCount(trace.data, plotView.x), plotView.plot.width)) {
+        next.add(trace.id);
+      }
+    }
+    if (next.size === 0) {
+      prevSampleDotTracesRef.current = EMPTY_STRING_SET;
+      return EMPTY_STRING_SET;
+    }
+    const prev = prevSampleDotTracesRef.current;
+    if (prev.size === next.size && [...next].every(id => prev.has(id))) return prev;
+    prevSampleDotTracesRef.current = next;
+    return next;
+  }, [settings.showSampleDots, plotView, displayTraces, traceSymbol]);
+
   const chartPlot = hasChart ? (
     <ChartPanePlot
-      paneId={paneId} plotData={displayPlotData} plotView={plotView} lineChartRef={lineChartRef}
+      paneId={paneId} plotData={displayPlotData} plotBox={plotBox} sampleDotTraces={sampleDotTraces} lineChartRef={lineChartRef}
       axisSettings={axisSettings} displayTraces={displayTraces} logRows={byTrace}
       mouseEvents={mouseEvents}
       settings={settings} exportView={exportView} axisInfo={axisInfo} xAxis={xAxis} yAxis={yAxis}
@@ -1530,9 +1628,59 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       linesLayer={linesLayer}
       eyeCards={eyeCards} eyeBitTraces={sourceTraces} hideXTicks={hideXTicks} onEyeBitGripDown={startEyeBitDrag}
       paneRefLines={paneRefLines} vDeltaPairs={vDeltaPairs} hDeltaPairs={hDeltaPairs}
-      colors={colors} dragStart={dragStart} dragCurrent={dragCurrent} dragBoxY={dragBoxY}
+      colors={colors}
     />
   ) : null;
+
+  // Lightweight drag-zoom overlay: moves without re-rendering the Recharts LineChart.
+  const zoomOverlay = (() => {
+    if (dragStart === null || dragCurrent === null || !plotView) return null;
+    const { plot } = plotView;
+    const xDom = plotView.x ? { min: plotView.x[0], max: plotView.x[1] } : xDomain;
+    if (!xDom) return null;
+    const x1Raw = axisValueToPixel(dragStart, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
+    const x2Raw = axisValueToPixel(dragCurrent, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
+    if (x1Raw === null || x2Raw === null) return null;
+    const clampX = (px: number) => Math.max(plot.left, Math.min(plot.left + plot.width, px));
+    const x1 = clampX(x1Raw);
+    const x2 = clampX(x2Raw);
+    if (dragBoxY !== null && dragStart !== dragCurrent) {
+      const yDom = plotView.y ? { min: plotView.y[0], max: plotView.y[1] } : resolveBaseYDomain();
+      if (!yDom) return null;
+      const y1Raw = axisValueToPixel(dragBoxY[0], plot.top, plot.height, yDom.min, yDom.max, true, yScale);
+      const y2Raw = axisValueToPixel(dragBoxY[1], plot.top, plot.height, yDom.min, yDom.max, true, yScale);
+      if (y1Raw === null || y2Raw === null) return null;
+      const clampY = (px: number) => Math.max(plot.top, Math.min(plot.top + plot.height, px));
+      const y1 = clampY(y1Raw);
+      const y2 = clampY(y2Raw);
+      return (
+        <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
+          <rect
+            data-testid="chart-zoom-box"
+            x={Math.min(x1, x2)}
+            y={Math.min(y1, y2)}
+            width={Math.abs(x2 - x1)}
+            height={Math.abs(y2 - y1)}
+            fill="var(--accent)"
+            fillOpacity={0.14}
+            stroke="var(--accent)"
+            strokeWidth={1.25}
+            strokeDasharray="4 2"
+            pointerEvents="none"
+          />
+        </svg>
+      );
+    }
+    if (dragBoxY === null) {
+      return (
+        <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
+          <line x1={x1} x2={x1} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
+          <line x1={x2} x2={x2} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
+        </svg>
+      );
+    }
+    return null;
+  })();
 
   const choosePaneType = (id: PickerTileId) => selectPaneType(paneTypes[id]);
   const confirmPaneType = () => { if (pendingType) selectPaneType(paneTypes[pendingType.to], true); };
@@ -1702,12 +1850,12 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
           <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--dim)', fontSize: 'var(--font-title)' }}>No visible traces in this pane.</div>
         ) : (
           <div data-testid={`chart-plot-${paneId}`} data-line-labels={settings.showLineLabels ? 'on' : 'off'} ref={chartAreaRef} onWheel={handleWheel} onMouseDownCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; lastPointerButtonRef.current = e.button; lastCtrlPanRef.current = e.button === 0 && e.ctrlKey; }} onDoubleClick={handleDoubleClick} onMouseMoveCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; legendDodge.onPointerMove(e.clientX, e.clientY, hoverRows.map(row => ({ x: row.placement.freq, y: row.placement.amp }))); }} onMouseDown={handleContainerMouseDown} style={{ height: '100%', background: 'var(--plot)', cursor: draggingRefLineId !== null ? 'grabbing' : hoveredPaneRefLineType !== null ? (hoveredPaneRefLineType === 'h' ? 'ns-resize' : 'ew-resize') : undefined }}>
-            <div style={{ height: omitted ? 'calc(100% - 18px)' : '100%' }} onClick={event => {
+            <div style={{ position: 'relative', height: omitted ? 'calc(100% - 18px)' : '100%' }} onClick={event => {
               const target = event.target;
               if (!(target instanceof Element) || !target.closest('.recharts-cartesian-axis-tick-value')) return;
               const axis = target.closest('.recharts-xAxis') ? 'x' : 'y';
               setAxisMenu({ axis, at: { x: event.clientX, y: event.clientY } });
-            }}>{chartPlot}</div>
+            }}>{chartPlot}{zoomOverlay}</div>
             {omitted > 0 && <div className="t-caption" style={{ color: 'var(--text-muted)', textAlign: 'center' }}>{omitted} points ≤ 0 not shown</div>}
             {axisMenu && axes && <PopoverAt label={`${axisMenu.axis.toUpperCase()} axis`} at={axisMenu.at} onClose={() => setAxisMenu(null)}>
               <div className="axis-pop" onClick={event => event.stopPropagation()}>
