@@ -71,6 +71,8 @@ export type ParameterField = (
       readonly title: string;
       readonly defaultValue: string;
       readonly options: readonly string[];
+      /** Accept a dynamic value that has no static menu entry. */
+      readonly accepts?: (value: string) => boolean;
     })
   & {
     /** Show the field only while another (choice) parameter has one of these values, e.g. Kaiser β only for the Kaiser window. */
@@ -82,6 +84,7 @@ export type ParameterSchema = Readonly<Record<string, ParameterField>>;
 type ValueForField<Field extends ParameterField> =
   Field extends { readonly kind: 'number' } ? number :
   Field extends { readonly kind: 'boolean' } ? boolean :
+  Field extends { readonly kind: 'choice'; readonly accepts: (value: string) => boolean } ? string :
   Field extends { readonly kind: 'choice'; readonly options: readonly (infer Option extends string)[] } ? Option :
   string;
 

@@ -108,8 +108,12 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
         noise[index] ?? NaN, noise[index + 1] ?? NaN) : null;
     }),
   };
-  const mask = settings.mask && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv);
-  const maskResult = mask && measureEyeMask(fold, mask, crossingUI, levels[0] ?? NaN, levels.at(-1) ?? NaN, settings.mask?.voltsToTrace);
+  const low = levels[0] ?? NaN;
+  const high = levels.at(-1) ?? NaN;
+  const voltsToTrace = settings.mask?.voltsToTrace;
+  const middleVolts = (low + (high - low) / 2) / (voltsToTrace ?? 1);
+  const mask = settings.mask && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv, settings.mask.userMask, middleVolts);
+  const maskResult = mask && measureEyeMask(fold, mask, crossingUI, low, high, voltsToTrace);
   const count = estimates.length;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
   if (enoughEdges && closedEyeCount > 0 && uiCount >= 2) messages.push({ code: 'closed-eye', closedEyeCount });

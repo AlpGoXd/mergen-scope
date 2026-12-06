@@ -7,6 +7,7 @@ import type { EyeSamples } from '../eye';
 import { eyeCardMessage } from '../eye/card-view';
 import { EYE_SHADINGS } from '../eye/colour-maps';
 import { EYE_MASK_PRESETS } from '../eye/masks';
+import { isUserMaskId } from '../eye/mask-templates';
 import { TOO_FEW_TIE_EDGES } from '../eye/outputs';
 import { DEFAULT_EYE_BER, EYE_BER_OPTIONS } from '../eye/statistics';
 import { EYE_LEVEL_MODES, MAX_EYE_SAMPLES } from '../eye/signal';
@@ -55,10 +56,11 @@ const params = {
   range: { kind: 'choice', title: 'Range', defaultValue: 'all', options: ['all', 'visible'] },
   riseFall: { kind: 'choice', title: 'Rise and fall', defaultValue: '20-80', options: ['20-80', '10-90'] },
   targetBer: { kind: 'choice', title: 'Target BER', defaultValue: DEFAULT_EYE_BER, options: EYE_BER_OPTIONS },
-  mask: { kind: 'choice', title: 'Mask', defaultValue: 'none', options: ['none', ...EYE_MASK_PRESETS.map(preset => preset.id), 'custom', 'imported'] },
+  mask: { kind: 'choice', title: 'Mask', defaultValue: 'none', options: ['none', ...EYE_MASK_PRESETS.map(preset => preset.id), 'custom', 'imported'], accepts: isUserMaskId },
   maskTestPoint: { kind: 'choice', title: 'Test point', defaultValue: 'tx', options: ['tx', 'rx'] },
   customMask: { kind: 'text', title: 'Custom mask points', defaultValue: '' },
   importedMask: { kind: 'text', title: 'Imported mask points', defaultValue: '' },
+  userMask: { kind: 'text', title: 'Saved mask definition', defaultValue: '' },
   shading: { kind: 'choice', title: 'Shading', defaultValue: 'trace-hue', options: EYE_SHADINGS.map(map => map.value) },
 } as const;
 
@@ -99,7 +101,7 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
       clock: p.clock, pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
       uiShown: p.uiShown, riseFall: p.riseFall, targetBer: p.targetBer,
       mask: p.mask === 'none' ? undefined : {
-        id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask,
+        id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask, userMask: p.userMask,
         voltsToTrace: yUnit?.base === 'V' ? 1 / yUnit.factor : null,
       },
     }, inputs.traceOutputKeys) : unavailableEye({ code: 'too-many-samples' });

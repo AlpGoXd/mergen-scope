@@ -21,7 +21,7 @@ function isParameterValueValid(field: ParameterField, value: unknown): value is 
   }
   if (field.kind === 'boolean') return typeof value === 'boolean';
   if (typeof value !== 'string') return false;
-  return field.kind !== 'choice' || field.options.includes(value);
+  return field.kind !== 'choice' || field.options.includes(value) || field.accepts?.(value) === true;
 }
 
 /** Validate caller input, filling omitted fields with schema defaults and rejecting unknown keys. */

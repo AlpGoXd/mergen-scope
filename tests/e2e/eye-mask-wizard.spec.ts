@@ -1,0 +1,43 @@
+import { expect, test } from '@playwright/test';
+import { resolve } from 'node:path';
+import { addAnalysis, analysisCard } from './analysis-helpers';
+import { acceptImport } from './import-helpers';
+
+test('creates, deletes and restores a mask while its Eye card keeps measuring', async ({ page }) => {
+  test.setTimeout(19_000);
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz-noisy.csv'));
+  await acceptImport(page);
+  const card = await addAnalysis(page, 'Eye diagram');
+  const eye = page.getByTestId('eye-pane');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  const mask = card.getByRole('button', { name: 'Mask', exact: true });
+  await mask.click();
+  await page.getByRole('menuitem', { name: 'New mask…' }).click();
+  const wizard = page.getByRole('dialog', { name: 'New mask' });
+  await wizard.getByRole('button', { name: 'Hexagon', exact: true }).click();
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('textbox', { name: 'Name' }).fill('My hex');
+  await wizard.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByText('Hit ratio', { exact: true })).toBeVisible();
+  await expect(card.getByText('Made with New mask', { exact: true })).toBeVisible();
+  await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
+  const result = card.getByRole('button', { name: /^Mask My hex/ });
+  const measured = await result.innerText();
+
+  await addAnalysis(page, 'Eye diagram');
+  const secondMask = analysisCard(page, 'Eye diagram').nth(1).getByRole('button', { name: 'Mask', exact: true });
+  await secondMask.click();
+  const saved = page.getByRole('menuitemcheckbox', { name: /^My hex\s*Hexagon$/ });
+  await expect(saved).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Manage my masks…' }).click();
+  await page.getByRole('dialog', { name: 'Manage my masks' }).getByRole('button', { name: 'Delete My hex' }).click();
+  await expect(result).toHaveText(measured);
+  await mask.click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /My hex \(not in My masks\)/ })).toBeChecked();
+  await page.getByTestId('toast-undo').click();
+  await mask.click();
+  await expect(saved).toBeChecked();
+  await expect(result).toHaveText(measured);
+});

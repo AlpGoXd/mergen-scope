@@ -23,7 +23,7 @@ export interface EyeSettings {
   readonly uiShown?: number;
   readonly riseFall?: '20-80' | '10-90';
   readonly targetBer?: typeof import('./statistics').EYE_BER_OPTIONS[number];
-  readonly mask?: { id: string; point: MaskTestPoint; csv: string; voltsToTrace?: number | null };
+  readonly mask?: { id: string; point: MaskTestPoint; csv: string; userMask?: string; voltsToTrace?: number | null };
 }
 
 export interface EyeTiming {

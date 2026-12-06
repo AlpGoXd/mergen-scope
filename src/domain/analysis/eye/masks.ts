@@ -1,4 +1,5 @@
 import type { EyeFold } from './types';
+import { maskTemplateRegions, readEyeMaskCopy, savedMaskReference } from './mask-templates';
 
 export type MaskPoint = readonly [timeUI: number, amplitude: number];
 export type MaskPolygon = readonly MaskPoint[];
@@ -146,19 +147,27 @@ export function parseEyeMaskEditor(amplitude: MaskAmplitude, polygons: readonly 
   return parseEyeMaskCsv([`# amplitude: ${amplitude}`, columns, ...rows].join('\n'));
 }
 
-export function eyeMaskName(id: unknown): string | undefined {
+export function eyeMaskName(id: unknown, copy?: unknown): string | undefined {
+  if (typeof id === 'string' && id.startsWith('user:')) return readEyeMaskCopy(id, copy)?.name;
   if (id === 'custom') return 'Custom';
   if (id === 'imported') return 'Imported mask';
   return EYE_MASK_PRESETS.find(preset => preset.id === id)?.name;
 }
 
-export function eyeMaskReference(id: unknown): string | undefined {
+export function eyeMaskReference(id: unknown, copy?: unknown): string | undefined {
+  const saved = readEyeMaskCopy(id, copy);
+  if (saved) return savedMaskReference(saved);
   if (id === 'custom') return 'Custom points';
   if (id === 'imported') return 'Imported CSV';
   return EYE_MASK_PRESETS.find(preset => preset.id === id)?.reference;
 }
 
-export function resolveEyeMask(id: string, point: MaskTestPoint, csv: string): EyeMask | undefined {
+export function resolveEyeMask(id: string, point: MaskTestPoint, csv: string, copy?: string, originVolts = 0): EyeMask | undefined {
+  const saved = readEyeMaskCopy(id, copy);
+  if (saved) return {
+    name: saved.name, amplitude: saved.amplitude, reference: savedMaskReference(saved),
+    test: { rule: zeroHits, regions: maskTemplateRegions(saved, originVolts) },
+  };
   const preset = EYE_MASK_PRESETS.find(preset => preset.id === id);
   if (preset) {
     const test = preset.testPoints[point] ?? preset.testPoints.tx ?? preset.testPoints.rx;
