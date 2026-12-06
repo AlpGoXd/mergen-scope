@@ -22,8 +22,8 @@ export async function addAnalysis(page: Page, title: string): Promise<Locator> {
   return card.first();
 }
 
-/** Switches an Eye card to its Results, Setup or Traces tab (a no-op when it is already selected). */
-export async function eyeTab(card: Locator, name: 'Results' | 'Setup' | 'Traces'): Promise<void> {
+/** Switches an Eye card to its Setup, Results or Plots tab (a no-op when it is already selected). */
+export async function eyeTab(card: Locator, name: 'Setup' | 'Results' | 'Plots'): Promise<void> {
   const tab = card.getByRole('tab', { name: new RegExp(`^${name}\\b`) });
   if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');

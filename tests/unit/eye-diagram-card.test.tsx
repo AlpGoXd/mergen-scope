@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AnalysisInstanceCard } from '../../src/components/analysis/AnalysisInstanceCard';
+import { EyeCardTabs } from '../../src/components/analysis/EyeCardTabs';
 import { TraceReferenceLayer } from '../../src/components/chart/LinesLayer';
 import { computeEye } from '../../src/domain/analysis/eye';
 import { USB_PLL_SOURCE } from '../../src/domain/analysis/eye/clock';
@@ -51,46 +52,62 @@ const openSection = (name: RegExp) => {
 };
 
 describe('Eye diagram card', () => {
-  it('shows key numbers and Results, Setup and Traces tabs, with the Traces count following created outputs', async () => {
+  it('shows key numbers and Setup, Results and Plots tabs, with the Plots count following created outputs', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
     const keys = screen.getByLabelText('Key numbers');
     expect(Array.from(keys.querySelectorAll('dt'), cell => cell.textContent)).toEqual(['Height', 'Width', 'Q', 'TJ@1e-12']);
     expect(screen.getByRole('tablist', { name: 'Eye card sections' })).toBeVisible();
-    expect(screen.getAllByRole('tab').map(item => item.textContent)).toEqual(['Results', 'Setup', 'Traces · 0']);
+    expect(screen.getAllByRole('tab').map(item => item.textContent)).toEqual(['Setup', 'Results', 'Plots']);
     expect(tab('Results')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Results')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
     expect(screen.getByRole('button', { name: /^Amplitude/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Levels', exact: true })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Create trace' })).not.toBeInTheDocument();
 
-    await user.click(tab(/^Traces/));
+    await user.click(tab('Plots'));
+    const plotTab = screen.getByTestId('eye-tab-plots');
+    const plotPanel = screen.getByRole('tabpanel', { name: 'Plots' });
+    expect(plotPanel).toHaveAttribute('data-testid', 'eye-panel-plots');
+    expect(plotPanel).toHaveAttribute('aria-labelledby', plotTab.id);
+    expect(plotTab).toHaveAttribute('aria-controls', plotPanel.id);
     const create = screen.getByRole('region', { name: 'Create trace' });
     await user.click(within(create).getByRole('button', { name: 'Bathtub', exact: true }));
-    expect(tab(/^Traces/)).toHaveTextContent('Traces · 1');
+    expect(plotTab).toHaveAccessibleName('Plots · 1');
     expect(screen.getByTestId('eye-output-bathtub')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Remove Bathtub', exact: true }));
-    expect(tab(/^Traces/)).toHaveTextContent('Traces · 0');
+    expect(plotTab).toHaveAccessibleName('Plots');
+  });
+
+  it('starts on Setup without a source trace', () => {
+    render(<EyeCardTabs cardId="eye" hasSource={false} plotCount={0} setup="Setup content" results={null} plots={null} />);
+    expect(tab('Setup')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Setup' })).toHaveTextContent('Setup content');
   });
 
   it('moves between tabs with the arrow keys and keeps the shown pane row under every tab', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
-    tab('Results').focus();
+    expect(tab('Results')).toHaveAttribute('tabindex', '0');
+    tab('Setup').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(tab('Results')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Results')).toHaveFocus();
+    expect(tab('Setup')).toHaveAttribute('tabindex', '-1');
+    await user.keyboard('{ArrowRight}');
+    expect(tab('Plots')).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowRight}');
     expect(tab('Setup')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('Setup')).toHaveFocus();
-    expect(tab('Results')).toHaveAttribute('tabindex', '-1');
-    await user.keyboard('{ArrowLeft}{ArrowLeft}');
-    expect(tab(/^Traces/)).toHaveAttribute('aria-selected', 'true');
-    for (const name of ['Results', 'Setup', /^Traces/]) {
+    await user.keyboard('{ArrowLeft}');
+    expect(tab('Plots')).toHaveFocus();
+    for (const name of ['Setup', 'Results', 'Plots']) {
       await user.click(tab(name));
       expect(screen.getByText('Shown in')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Copy results' })).toBeVisible();
     }
   });
 
-  it('holds the settings in Signal, Clock and View sections with a summary each', async () => {
+  it('keeps Shading above Signal, Clock and View, with a summary for each section', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
     await user.click(tab('Setup'));
@@ -102,7 +119,13 @@ describe('Eye diagram card', () => {
     expect(view).toHaveAttribute('aria-expanded', 'false');
     expect(signal).toHaveTextContent('NRZ · 10.000 Gb/s');
     expect(clock).toHaveTextContent('Receiver · Standard · 6.0 MHz');
-    expect(view).toHaveTextContent('2 UI · Whole trace · Trace hue');
+    expect(view).toHaveAccessibleName('View 2 UI · Whole trace');
+    const shading = screen.getByRole('button', { name: 'Shading: Trace hue' });
+    expect(shading).toBeVisible();
+    expect(shading.compareDocumentPosition(signal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(signal);
+    expect(shading).toBeVisible();
+    await user.click(signal);
     expect(screen.getByRole('button', { name: 'Levels', exact: true })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Steady', exact: true })).not.toBeInTheDocument();
     await user.click(clock);
@@ -182,7 +205,7 @@ describe('Eye diagram card', () => {
     const width = value('Eye width @ 1e-12');
     expect(tj).toMatch(/UI.*ps/);
     expect(width).toMatch(/UI.*ps/);
-    await user.click(tab(/^Traces/));
+    await user.click(tab(/^Plots/));
     await user.click(screen.getByRole('button', { name: 'Bathtub', exact: true }));
     const tag = screen.getByTestId('bathtub-reference');
     expect(tag).toHaveTextContent(/W @ 1e-12 0\.\d+ UI/);
@@ -331,7 +354,6 @@ describe('Eye diagram card', () => {
     const user = userEvent.setup();
     mountEyeCard(256);
     await user.click(tab('Setup'));
-    await user.click(screen.getByRole('button', { name: /^View/ }));
     const card = screen.getByRole('article', { name: 'Eye diagram' });
     const shading = within(card).getByRole('button', { name: 'Shading: Trace hue' });
     const levels = within(card).getByRole('button', { name: 'Levels', exact: true });

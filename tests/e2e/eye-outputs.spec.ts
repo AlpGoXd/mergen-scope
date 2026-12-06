@@ -35,7 +35,7 @@ test('the Bathtub search shortcut creates the Eye card and both panes in one Und
   const eye = page.getByTestId('eye-pane');
   const trace = page.locator('.lp-trace--inset[title="Bathtub · CH1"]');
   const outputPane = page.getByTestId('chart-pane-pane-3');
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   await expect(card.getByTestId('eye-output-bathtub')).toBeVisible();
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');
   await expect(trace).toBeVisible();
@@ -51,7 +51,7 @@ test('the Bathtub search shortcut creates the Eye card and both panes in one Und
 
 test('Bathtub opens in log Y and moves its target reference when BER changes', async ({ page }) => {
   const card = await openEyeCard(page);
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   await card.getByRole('button', { name: 'Bathtub', exact: true }).click();
   const pane = page.getByTestId('chart-pane-pane-3');
   await expect(pane.getByText('Unit interval (UI)', { exact: true })).toBeVisible();
@@ -89,7 +89,7 @@ test('Bathtub uses the selected empty chart and turns on log Y', async ({ page }
   const header = pane.getByTestId('chart-pane-header-pane-3');
   await header.locator('.ph-title').click();
   await expect(header).toHaveClass(/is-target/);
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   await card.getByRole('button', { name: 'Bathtub', exact: true }).click();
   await expect(page.locator('[data-testid^="chart-pane-header-"]')).toHaveCount(3);
   await expect(pane.getByTestId('bathtub-reference')).toBeVisible();
@@ -121,7 +121,7 @@ for (const [key, name, axis] of [
   test(`${name} creates one child trace and pane, selects it again, and undoes creation`, async ({ page }) => {
     const card = await openEyeCard(page);
     await page.getByTestId('chart-pane-header-pane-2').locator('.ph-title').click();
-    await eyeTab(card, 'Traces');
+    await eyeTab(card, 'Plots');
     const create = card.getByRole('button', { name, exact: true });
     await expect(create).toHaveAttribute('aria-pressed', 'false');
     if (key === 'jitter-histogram') {
@@ -163,7 +163,7 @@ for (const [key, name, axis] of [
 
 test('Pulse response follows the Eye card and can display ps or freeze a copy', async ({ page }) => {
   const card = await openEyeCard(page);
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   const create = card.getByRole('button', { name: 'Pulse response', exact: true });
   await create.click();
   const pane = page.getByTestId('chart-pane-pane-3');
@@ -173,7 +173,7 @@ test('Pulse response follows the Eye card and can display ps or freeze a copy', 
   await eyeSection(card, 'Clock');
   await card.getByRole('button', { name: 'Steady', exact: true }).click();
   await expect(curve).not.toHaveAttribute('d', originalPath ?? '');
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   await expect(create).toHaveAttribute('aria-pressed', 'true');
   await expect(pane.getByTestId('pulse-cursor')).toHaveCount(4);
   await expect(pane.getByTestId('pulse-cursor').filter({ hasText: 'h+1' })).toContainText('%');
@@ -193,7 +193,7 @@ test('Pulse response follows the Eye card and can display ps or freeze a copy', 
 test('TIE opens an X-linked time pane and follows the source zoom', async ({ page }) => {
   const card = await openEyeCard(page);
   await page.getByTestId('chart-pane-header-pane-2').locator('.ph-title').click();
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   const create = card.getByRole('button', { name: 'TIE', exact: true });
   await create.click();
   await expect(create).toHaveAttribute('aria-pressed', 'true');
@@ -227,7 +227,7 @@ test('TIE opens an X-linked time pane and follows the source zoom', async ({ pag
 
 test('Jitter spectrum opens a frequency pane with RMS jitter in ps', async ({ page }) => {
   const card = await openEyeCard(page);
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   const create = card.getByRole('button', { name: 'Jitter spectrum', exact: true });
   await create.click();
   await expect(create).toHaveAttribute('aria-pressed', 'true');
