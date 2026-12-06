@@ -37,19 +37,16 @@
 
   --solid: var(--accent); --solid-ink: var(--bg); --solid-hover: color-mix(in oklch, var(--solid) 92%, var(--text)); --solid-danger: oklch(0.52 0.1699 25);
   --secondary-fill: var(--raised); --secondary-line: var(--border-strong); --secondary-ink: var(--text);
-  --marker-fill: oklch(0.95 0.0248 20); --marker-line: oklch(0.86 0.0499 20); --marker-ink: oklch(0.45 0.1199 20); --marker-tint: oklch(0.975 0.0099 20); --marker-zone: oklch(0.955 0.022 20);
-  --lines-fill: oklch(0.95 0.0299 80); --lines-line: oklch(0.86 0.0499 80); --lines-ink: oklch(0.45 0.0932 80); --lines-tint: oklch(0.975 0.0099 80); --lines-zone: oklch(0.955 0.022 80);
-  --search-fill: oklch(0.95 0.0299 140); --search-line: oklch(0.86 0.0499 140); --search-ink: oklch(0.45 0.1199 140); --search-tint: oklch(0.975 0.0099 140); --search-zone: oklch(0.955 0.022 140);
-  --export-fill: oklch(0.95 0.0299 160); --export-line: oklch(0.86 0.0499 160); --export-ink: oklch(0.45 0.1017 160); --export-tint: oklch(0.975 0.0099 160);
-  --pane-fill: oklch(0.95 0.0299 200); --pane-line: oklch(0.86 0.0499 200); --pane-ink: oklch(0.45 0.0765 200); --pane-tint: oklch(0.975 0.0099 200); --pane-zone: oklch(0.955 0.022 200);
-  /* Open toolbar groups ("C1 crisper", 4 Dec 2026): a real tint, a solid outline and strong ink, only in the top bar. */
-  --marker-group-bg: oklch(0.935 0.045 20); --marker-group-line: oklch(0.72 0.11 20); --marker-group-ink: oklch(0.42 0.15 20);
-  --search-group-bg: oklch(0.935 0.045 140); --search-group-line: oklch(0.72 0.11 140); --search-group-ink: oklch(0.42 0.15 140);
-  --lines-group-bg: oklch(0.935 0.045 80); --lines-group-line: oklch(0.72 0.11 80); --lines-group-ink: oklch(0.42 0.15 80);
-  --pane-group-bg: oklch(0.935 0.045 200); --pane-group-line: oklch(0.72 0.11 200); --pane-group-ink: oklch(0.42 0.15 200);
-  --left-fill: oklch(0.95 0.0298 230); --left-line: oklch(0.86 0.0499 230); --left-ink: oklch(0.45 0.0896 230); --left-tint: oklch(0.975 0.0099 230);
-  --analysis-fill: oklch(0.95 0.0299 310); --analysis-line: oklch(0.86 0.0499 310); --analysis-ink: oklch(0.45 0.1199 310); --analysis-tint: oklch(0.975 0.0099 310);
-  --data-fill: oklch(0.95 0.0293 350); --data-line: oklch(0.86 0.0499 350); --data-ink: oklch(0.45 0.1199 350); --data-tint: oklch(0.975 0.0099 350);
+  /* UI tone scale ("C1 crisper", app-wide since 7 Dec 2026; rules page H1 of the design review): one tinted-chip scale
+     per hue for every chip, zone and tag. Chroma is clamped per hue to what sRGB can show. */
+  --marker-fill: oklch(0.905 0.0491 20); --marker-line: oklch(0.72 0.11 20); --marker-ink: oklch(0.42 0.15 20); --marker-tint: oklch(0.968 0.0156 20); --marker-zone: oklch(0.935 0.0327 20);
+  --lines-fill: oklch(0.905 0.07 80); --lines-line: oklch(0.72 0.11 80); --lines-ink: oklch(0.42 0.0869 80); --lines-tint: oklch(0.968 0.018 80); --lines-zone: oklch(0.935 0.045 80);
+  --search-fill: oklch(0.905 0.07 140); --search-line: oklch(0.72 0.11 140); --search-ink: oklch(0.42 0.1352 140); --search-tint: oklch(0.968 0.018 140); --search-zone: oklch(0.935 0.045 140);
+  --export-fill: oklch(0.905 0.07 160); --export-line: oklch(0.72 0.11 160); --export-ink: oklch(0.42 0.0950 160); --export-tint: oklch(0.968 0.018 160);
+  --pane-fill: oklch(0.905 0.07 200); --pane-line: oklch(0.72 0.11 200); --pane-ink: oklch(0.42 0.0714 200); --pane-tint: oklch(0.968 0.018 200); --pane-zone: oklch(0.935 0.045 200);
+  --left-fill: oklch(0.905 0.0576 230); --left-line: oklch(0.72 0.11 230); --left-ink: oklch(0.42 0.0836 230); --left-tint: oklch(0.968 0.018 230);
+  --analysis-fill: oklch(0.905 0.0616 310); --analysis-line: oklch(0.72 0.11 310); --analysis-ink: oklch(0.42 0.15 310); --analysis-tint: oklch(0.968 0.018 310);
+  --data-fill: oklch(0.905 0.0582 350); --data-line: oklch(0.72 0.11 350); --data-ink: oklch(0.42 0.15 350); --data-tint: oklch(0.968 0.018 350);
   --danger-fill: oklch(0.95 0.0248 25); --danger-line: oklch(0.86 0.0499 25); --danger-ink: oklch(0.45 0.1199 25); --danger-tint: oklch(0.975 0.0099 25);
   --warning-fill: oklch(0.95 0.0299 85); --warning-line: oklch(0.86 0.0499 85); --warning-ink: oklch(0.45 0.0922 85); --warning-tint: oklch(0.975 0.0099 85);
   --success-fill: oklch(0.95 0.0299 150); --success-line: oklch(0.86 0.0499 150); --success-ink: oklch(0.45 0.1199 150); --success-tint: oklch(0.975 0.0099 150);
@@ -73,18 +70,14 @@
 .theme-dark { color-scheme: dark;
   --menu-shadow: 0 8px 24px oklch(0 0 0 / 0.45);
   --solid-danger: oklch(0.72 0.1499 25);
-  --marker-color: oklch(0.75 0.0799 20); --marker-fill: oklch(0.33 0.0699 20); --marker-line: oklch(0.50 0.0999 20); --marker-ink: oklch(0.90 0.0519 20); --marker-tint: oklch(0.24 0.0199 20); --marker-zone: oklch(0.215 0.030 20);
-  --lines-color: oklch(0.75 0.0799 80); --lines-fill: oklch(0.33 0.0683 80); --lines-line: oklch(0.50 0.0999 80); --lines-ink: oklch(0.90 0.0899 80); --lines-tint: oklch(0.24 0.0199 80); --lines-zone: oklch(0.215 0.030 80);
-  --search-color: oklch(0.75 0.0799 140); --search-fill: oklch(0.33 0.0699 140); --search-line: oklch(0.50 0.0999 140); --search-ink: oklch(0.90 0.0899 140); --search-tint: oklch(0.24 0.0199 140); --search-zone: oklch(0.215 0.030 140);
-  --export-color: oklch(0.75 0.0799 160); --export-fill: oklch(0.33 0.0699 160); --export-line: oklch(0.50 0.0999 160); --export-ink: oklch(0.90 0.0899 160); --export-tint: oklch(0.24 0.0199 160);
-  --pane-color: oklch(0.75 0.0799 200); --pane-fill: oklch(0.33 0.0561 200); --pane-line: oklch(0.50 0.085 200); --pane-ink: oklch(0.90 0.0899 200); --pane-tint: oklch(0.24 0.0199 200); --pane-zone: oklch(0.215 0.030 200);
-  --marker-group-bg: oklch(0.25 0.055 20); --marker-group-line: oklch(0.55 0.12 20); --marker-group-ink: oklch(0.88 0.12 20);
-  --search-group-bg: oklch(0.25 0.055 140); --search-group-line: oklch(0.55 0.12 140); --search-group-ink: oklch(0.88 0.12 140);
-  --lines-group-bg: oklch(0.25 0.055 80); --lines-group-line: oklch(0.55 0.12 80); --lines-group-ink: oklch(0.88 0.12 80);
-  --pane-group-bg: oklch(0.25 0.055 200); --pane-group-line: oklch(0.55 0.12 200); --pane-group-ink: oklch(0.88 0.12 200);
-  --left-color: oklch(0.75 0.0799 230); --left-fill: oklch(0.33 0.0657 230); --left-line: oklch(0.50 0.0996 230); --left-ink: oklch(0.90 0.0607 230); --left-tint: oklch(0.24 0.0199 230);
-  --analysis-color: oklch(0.75 0.0799 310); --analysis-fill: oklch(0.33 0.0699 310); --analysis-line: oklch(0.50 0.0999 310); --analysis-ink: oklch(0.90 0.065 310); --analysis-tint: oklch(0.24 0.0199 310);
-  --data-color: oklch(0.75 0.0799 350); --data-fill: oklch(0.33 0.0699 350); --data-line: oklch(0.50 0.0999 350); --data-ink: oklch(0.90 0.0615 350); --data-tint: oklch(0.24 0.0199 350);
+  --marker-color: oklch(0.75 0.0799 20); --marker-fill: oklch(0.33 0.09 20); --marker-line: oklch(0.55 0.12 20); --marker-ink: oklch(0.88 0.0635 20); --marker-tint: oklch(0.235 0.028 20); --marker-zone: oklch(0.25 0.055 20);
+  --lines-color: oklch(0.75 0.0799 80); --lines-fill: oklch(0.33 0.0683 80); --lines-line: oklch(0.55 0.1139 80); --lines-ink: oklch(0.88 0.1138 80); --lines-tint: oklch(0.235 0.028 80); --lines-zone: oklch(0.25 0.0517 80);
+  --search-color: oklch(0.75 0.0799 140); --search-fill: oklch(0.33 0.09 140); --search-line: oklch(0.55 0.12 140); --search-ink: oklch(0.88 0.12 140); --search-tint: oklch(0.235 0.028 140); --search-zone: oklch(0.25 0.055 140);
+  --export-color: oklch(0.75 0.0799 160); --export-fill: oklch(0.33 0.0746 160); --export-line: oklch(0.55 0.12 160); --export-ink: oklch(0.88 0.12 160); --export-tint: oklch(0.235 0.028 160);
+  --pane-color: oklch(0.75 0.0799 200); --pane-fill: oklch(0.33 0.0561 200); --pane-line: oklch(0.55 0.0935 200); --pane-ink: oklch(0.88 0.12 200); --pane-tint: oklch(0.235 0.028 200); --pane-zone: oklch(0.25 0.0425 200);
+  --left-color: oklch(0.75 0.0799 230); --left-fill: oklch(0.33 0.0657 230); --left-line: oklch(0.55 0.1096 230); --left-ink: oklch(0.88 0.0734 230); --left-tint: oklch(0.235 0.028 230);
+  --analysis-color: oklch(0.75 0.0799 310); --analysis-fill: oklch(0.33 0.09 310); --analysis-line: oklch(0.55 0.12 310); --analysis-ink: oklch(0.88 0.0787 310); --analysis-tint: oklch(0.235 0.028 310);
+  --data-color: oklch(0.75 0.0799 350); --data-fill: oklch(0.33 0.09 350); --data-line: oklch(0.55 0.12 350); --data-ink: oklch(0.88 0.0753 350); --data-tint: oklch(0.235 0.028 350);
   --danger-color: oklch(0.75 0.0799 25); --danger-fill: oklch(0.33 0.0699 25); --danger-line: oklch(0.50 0.0999 25); --danger-ink: oklch(0.90 0.0519 25); --danger-tint: oklch(0.24 0.0199 25);
   --warning-color: oklch(0.75 0.0799 85); --warning-fill: oklch(0.33 0.0676 85); --warning-line: oklch(0.50 0.0999 85); --warning-ink: oklch(0.90 0.0899 85); --warning-tint: oklch(0.24 0.0199 85);
   --success-color: oklch(0.75 0.0799 150); --success-fill: oklch(0.33 0.0699 150); --success-line: oklch(0.50 0.0999 150); --success-ink: oklch(0.90 0.0899 150); --success-tint: oklch(0.24 0.0199 150);
