@@ -186,6 +186,9 @@
 .an-eye-group__values { padding: 2px 4px 5px 18px; }
 .an-eye-group__values dt { white-space: normal; }
 .an-eye-group__detail { color: var(--text-muted); }
+.an-eye-equalize { display: flex; align-items: center; gap: 6px; padding: 2px 4px 5px 18px; }
+.an-eye-equalize > span { flex: 1; min-width: 0; color: var(--text-muted); }
+.an-eye-equalize > button { flex: none; }
 .an-eye-chip {
   display: inline-block; padding: 0 4px; border: 1px solid var(--eye-chip-line); border-radius: var(--radius-badge);
   color: var(--eye-chip-ink);

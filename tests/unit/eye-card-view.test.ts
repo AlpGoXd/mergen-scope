@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  describeEyeCard, eyeAutoBandwidthText, eyeBitRateText, eyeCardMessage, eyeClockSummary, eyeKeyNumbers, eyeKeySummary,
+  describeEyeCard, eyeAutoBandwidthText, eyeBitRateText, eyeCardMessage, eyeClockSummary, eyeKeyNumbers, eyeKeySummary, eyePllPresetNote,
   eyeResultsText, eyeSignalSummary, eyeViewSummary,
 } from '../../src/domain/analysis/eye/card-view';
 import type { EyeResult } from '../../src/domain/analysis/eye/types';
@@ -114,6 +114,14 @@ describe('Eye card results', () => {
     expect(eyeViewSummary({ uiShown: 2, range: 'all', shading: 'trace-hue' })).toBe('2 UI · Whole trace · Trace hue');
     expect(eyeViewSummary({ uiShown: 1, range: 'visible', shading: 'viridis' }, 'Pane 2')).toBe('1 UI · Pane 2 view · Viridis');
     expect(eyeViewSummary({ uiShown: 1, range: 'visible', shading: 'nope' })).toBe('1 UI · Pane view · Trace hue');
+  });
+
+  it('describes a PLL preset in one line and has no note for Custom', () => {
+    expect(eyePllPresetNote('default', result.timing)).toBe('2nd order · auto (6.0 MHz) · ζ 0.707');
+    expect(eyePllPresetNote('default', undefined)).toBe('2nd order · auto · ζ 0.707');
+    expect(eyePllPresetNote('usb-gen1', result.timing)).toBe('2nd order · 10.0 MHz · ζ 0.707 · peaking 2.1 dB');
+    expect(eyePllPresetNote('usb-gen2', undefined)).toBe('2nd order · 15.0 MHz · ζ 0.707 · peaking 2.1 dB');
+    expect(eyePllPresetNote('custom', result.timing)).toBeUndefined();
   });
 
   it('uses pane-specific guidance and keeps rough statistics out of v1', () => {

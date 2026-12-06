@@ -191,8 +191,8 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const targetBer = String(instance.params['targetBer'] ?? berField.defaultValue);
   const eyeNumbers = isEye ? eyeKeyNumbers(eyeResult, source?.units.y ?? 'V', targetBer,
     String(instance.params['levels'] ?? 'auto'), String(instance.params['customLevels'] ?? '')) : [];
-  // A card whose groups were never toggled opens only the first one.
-  const savedClosedEyeGroups = instance.closedEyeGroups ?? eyeGroups.slice(1).map(group => group.id);
+  // A card whose groups were never toggled starts with every group closed (the key numbers strip shows the main values).
+  const savedClosedEyeGroups = instance.closedEyeGroups ?? eyeGroups.map(group => group.id);
   const maskStartsClosed = (instance.params['mask'] ?? 'none') === 'none' && !openedMaskGroup;
   const closedEyeGroups = maskStartsClosed && !savedClosedEyeGroups.includes('mask')
     ? [...savedClosedEyeGroups, 'mask' as const] : savedClosedEyeGroups;
