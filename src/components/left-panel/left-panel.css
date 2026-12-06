@@ -262,7 +262,7 @@
 .lp-trace__secondary-full { visibility: hidden; }
 .lp-trace__secondary-label { display: flex; min-width: 0; }
 .lp-trace__secondary-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.lp-trace--view { cursor: default; }
+.lp-trace--view { cursor: grab; }
 .lp-trace--view.is-active { border-color: var(--analysis-line); background: var(--analysis-tint); }
 .lp-output-highlight > .lp-trace { animation: lp-output-pulse 600ms ease-out; }
 @keyframes lp-output-pulse { from { background-color: var(--analysis-tint); } }
