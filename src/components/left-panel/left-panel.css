@@ -168,7 +168,9 @@
 .lp-seg__item[aria-pressed='true'] { position: relative; z-index: 1; background: var(--sel-bg); color: var(--sel-ink); border-color: var(--sel-line); font-weight: var(--fw-semibold); }
 .lp-seg__item:disabled { color: var(--text-muted); cursor: not-allowed; opacity: 0.6; }
 .lp-picks { display: flex; gap: 4px; flex-wrap: wrap; padding-left: 50px; }
-.lp-picks .lp-chip { font-family: var(--font-ui); font-size: var(--font-caption); height: 18px; padding: 0 6px; color: var(--text); }
+.lp-picks .lp-chip { font-family: var(--font-ui); font-size: var(--font-caption); height: 18px; padding: 0 6px; gap: 3px; border-radius: 4px; background: var(--raised); color: var(--text); white-space: nowrap; }
+.lp-picks .lp-chip:hover:not(:disabled) { border-color: var(--border-strong); }
+.lp-picks .lp-chip:disabled { color: var(--text-muted); cursor: not-allowed; opacity: 0.6; }
 .lp-picks .lp-chip--danger { color: var(--danger-ink); border-color: var(--danger-line); }
 .lp-grid { display: grid; gap: 4px 4px; align-items: center; padding-right: 22px; }
 .lp-grid__index { font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); text-align: center; }
@@ -178,10 +180,20 @@
   font-family: var(--font-mono); font-size: var(--font-caption); cursor: pointer;
 }
 .lp-cell.is-diag { background: var(--diag-bg); }
+.lp-cell.is-mm-col-split { margin-left: 3px; }
+.lp-cell.is-mm-row-split { margin-top: 3px; }
 .lp-grid > .ui-tooltip-anchor { display: flex; min-width: 0; }
 .lp-grid > .ui-tooltip-anchor > .lp-cell { width: 100%; }
 .lp-cell__count { position: absolute; right: 2px; top: 0; font-size: var(--font-caption); color: var(--text-muted); }
 .lp-cell.is-small { height: 22px; font-size: var(--font-caption); }
+.lp-mm-summary { font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-mm-editor { display: flex; flex-direction: column; gap: 6px; padding: 8px; width: 224px; font-size: var(--font-caption); color: var(--text); }
+.lp-mm-editor__title { font-weight: var(--fw-semibold); color: var(--text); }
+.lp-mm-editor__row { display: flex; align-items: center; gap: 4px; }
+.lp-mm-editor__tag { width: 24px; flex: none; font-family: var(--font-mono); color: var(--text-muted); }
+.lp-mm-editor__select { flex: 1; min-width: 0; height: 20px; border: 1px solid var(--border); border-radius: 4px; background: var(--raised); color: var(--text); font-family: var(--font-mono); font-size: var(--font-caption); padding: 0 3px; }
+.lp-mm-editor__se { font-family: var(--font-mono); color: var(--text-muted); }
+.lp-mm-editor__foot { display: flex; align-items: center; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border); }
 .matrix-highlight .lp-trace { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lp-list { display: flex; flex-direction: column; gap: 6px; }
 .lp-list__chips { display: flex; flex-wrap: wrap; gap: 4px; }

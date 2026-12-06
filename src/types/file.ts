@@ -5,7 +5,7 @@
 // ============================================================================
 
 import type { Trace, TraceDomain } from "./trace.ts";
-import type { TouchstoneNetwork, TouchstoneSelectionState } from "./touchstone.ts";
+import type { MixedModeConfig, TouchstoneNetwork, TouchstoneSelectionState } from "./touchstone.ts";
 import type { Dataset } from "./dataset.ts";
 import type { DisplayTrace } from "./display.ts";
 
@@ -151,6 +151,7 @@ export interface RawFileRecord {
   /** Actual settings used for the last completed tabular import. */
   readonly wizardConfig?: WizardConfig;
   readonly touchstoneControls?: Pick<TouchstoneSelectionState, 'activeFamily' | 'activeViewByFamily'>;
+  readonly mixedModeConfig?: MixedModeConfig;
   readonly matrixOpen?: boolean;
 }
 

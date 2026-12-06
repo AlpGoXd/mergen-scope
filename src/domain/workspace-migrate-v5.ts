@@ -24,6 +24,8 @@ import { eyeFoldWindow, parseCustomEyeLevels } from './analysis/eye/signal';
 import { panXDomain } from './chart/plot-coords';
 import { SOURCE_HUES, CREATED_HUES } from './trace-palette';
 import type { TraceColorAssignment } from './trace-palette';
+import { validateMixedModeConfig } from './touchstone/mixed-mode';
+import type { MixedModeConfig } from '../types/touchstone';
 
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const version = (value: unknown): boolean => value === undefined || (Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 5);
@@ -336,6 +338,29 @@ const optionalBoolean = (v: unknown): boolean => v === undefined || typeof v ===
 const optionalEnvelopeOf = (v: unknown): boolean => v === undefined || (Number.isSafeInteger(v) && Number(v) > 0);
 const interpolation = (v: unknown): boolean => v === undefined || ['auto', 'exact', 'linear', 'nearest', 'previous', 'next', 'cubic', 'snap', 'sinc'].includes(String(v));
 const nullableString = (v: unknown): boolean => v === null || typeof v === 'string';
+const validMixedModePorts = (v: unknown, portCount: number): boolean => Array.isArray(v)
+  && v.length === portCount
+  && v.every((item) => {
+    if (!object(item)) return false;
+    if (item.kind === 'D' || item.kind === 'C') {
+      return Number.isInteger(item.pos) && Number.isInteger(item.neg) && Number.isInteger(item.index)
+        && Number(item.pos) >= 1 && Number(item.pos) <= portCount
+        && Number(item.neg) >= 1 && Number(item.neg) <= portCount
+        && Number(item.pos) !== Number(item.neg)
+        && Number(item.index) >= 1 && Number(item.index) <= portCount;
+    }
+    if (item.kind === 'S') {
+      return Number.isInteger(item.port) && Number.isInteger(item.index)
+        && Number(item.port) >= 1 && Number(item.port) <= portCount
+        && Number(item.index) >= 1 && Number(item.index) <= portCount;
+    }
+    return false;
+  });
+const validMixedModeConfig = (v: unknown, portCount: number): boolean => object(v)
+  && ['adjacent', 'through', 'custom'].includes(String(v.preset))
+  && Array.isArray(v.pairs)
+  && Array.isArray(v.singleEnded)
+  && validateMixedModeConfig(v as unknown as MixedModeConfig, portCount);
 const validNetwork = (v: unknown): boolean => object(v)
   && ['S','Y','Z','G','H'].includes(String(v.parameterType))
   && Number.isInteger(v.portCount)
@@ -347,7 +372,8 @@ const validNetwork = (v: unknown): boolean => object(v)
   && Array.isArray(v.samples)
   && v.samples.every(item => object(item) && finite(item.freq) && matrix(item.sMatrix, Number(v.portCount)))
   && ['full','upper','lower'].includes(String(v.matrixFormat))
-  && finite(v.version);
+  && finite(v.version)
+  && (v.mixedModeOrder === undefined || validMixedModePorts(v.mixedModeOrder, Number(v.portCount)));
 const validDataset = (v: unknown): boolean => {
   if (
     !object(v)
@@ -414,6 +440,7 @@ const validDataset = (v: unknown): boolean => {
     && Number.isInteger(v.portCount)
     && Number(v.portCount) > 0
     && references(v.referenceOhms, Number(v.portCount))
+    && (v.mixedModePorts === undefined || validMixedModePorts(v.mixedModePorts, Number(v.portCount)))
     && Array.isArray(v.samples)
     && v.samples.every(item => object(item) && finite(item.freqHz) && matrix(item.matrix, Number(v.portCount)));
   return true;
@@ -492,10 +519,10 @@ const validDisplay = (v: unknown): boolean => {
       && v.points.every(p => numericFields(p,['x','re','im']));
 };
 const validControls = (v: unknown): boolean => object(v)
-  && ['S','Y','Z','ABCD'].includes(String(v.activeFamily))
+  && ['S','MM','Y','Z','ABCD'].includes(String(v.activeFamily))
   && object(v.activeViewByFamily)
-  && ['S','Y','Z','ABCD'].every(
-    key => (key === 'ABCD' && (v.activeViewByFamily as Record<string, unknown>)[key] === undefined)
+  && ['S','MM','Y','Z','ABCD'].every(
+    key => ((key === 'ABCD' || key === 'MM') && (v.activeViewByFamily as Record<string, unknown>)[key] === undefined)
       || ['dB','Mag','Phase','Real','Imag','VSWR','Return loss','Group delay'].includes(
         String((v.activeViewByFamily as Record<string, unknown>)[key])
       )
@@ -848,6 +875,7 @@ function validCurrent(body: Record<string, unknown>): boolean {
             || new Set(file.columnIdentities.map(item => item.index)).size !== file.columnIdentities.length))
         || (file.touchstoneControls !== undefined && !validControls(file.touchstoneControls))
         || (file.touchstoneNetwork !== undefined && !validNetwork(file.touchstoneNetwork))
+        || (file.mixedModeConfig !== undefined && (!object(file.touchstoneNetwork) || !validMixedModeConfig(file.mixedModeConfig, Number(file.touchstoneNetwork.portCount))))
         || (file.datasets !== undefined && (!Array.isArray(file.datasets) || !file.datasets.every(validDataset)))
         || (file.displayTraces !== undefined
           && (!Array.isArray(file.displayTraces) || !file.displayTraces.every(validDisplay)))

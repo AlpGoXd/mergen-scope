@@ -12,6 +12,7 @@ import type {
   TouchstoneDataFormat,
   TouchstoneParameterType,
   MatrixFormat,
+  MixedModePort,
   Complex,
   ComplexMatrix,
 } from "../../types/touchstone.ts";
@@ -28,6 +29,7 @@ import {
   type TwoPortDataOrder,
 } from "../touchstone-math.ts";
 import { buildNetworkDatasetFromTouchstone } from "../dataset-builders.ts";
+import { formatMixedModeOrderMetadata, parseMixedModeOrderTokens } from "../touchstone/mixed-mode.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
 
 // ---------------------------------------------------------------------------
@@ -106,6 +108,10 @@ interface ParserState {
   referenceOhms: number[] | null;
   sawReference: boolean;
   readingReference: boolean;
+  mixedModeTokens: string[] | null;
+  mixedModeOrderLine: number | null;
+  sawMixedModeOrder: boolean;
+  readingMixedModeOrder: boolean;
   matrixFormat: MatrixFormat;
   sawMatrixFormat: boolean;
   inInformation: boolean;
@@ -343,7 +349,14 @@ function parseTouchstoneKeyword(trimmed: string, state: ParserState, lineNum: nu
     return true;
   }
   if (keyword === "mixed-mode order") {
-    throw new Error("Mixed-mode Touchstone files are not supported yet.");
+    if (state.sawMixedModeOrder) {
+      throw new Error(`Duplicate Touchstone [Mixed-Mode Order] keyword on line ${lineNum}.`);
+    }
+    state.sawMixedModeOrder = true;
+    state.readingMixedModeOrder = true;
+    state.mixedModeOrderLine = lineNum;
+    state.mixedModeTokens = arg ? arg.split(/\s+/).filter(Boolean) : [];
+    return true;
   }
   return true;
 }
@@ -443,6 +456,10 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
     referenceOhms: null,
     sawReference: false,
     readingReference: false,
+    mixedModeTokens: null,
+    mixedModeOrderLine: null,
+    sawMixedModeOrder: false,
+    readingMixedModeOrder: false,
     matrixFormat: "full",
     sawMatrixFormat: false,
     inInformation: false,
@@ -499,6 +516,18 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
       }
     }
 
+    if (state.readingMixedModeOrder) {
+      if (trimmed.charAt(0) === "[" || trimmed.charAt(0) === "#") {
+        if (!state.mixedModeTokens || state.mixedModeTokens.length === 0) {
+          throw new Error("Touchstone [Mixed-Mode Order] must list port descriptors.");
+        }
+        state.readingMixedModeOrder = false;
+      } else {
+        state.mixedModeTokens?.push(...trimmed.split(/\s+/).filter(Boolean));
+        continue;
+      }
+    }
+
     if (trimmed.charAt(0) === "[") {
       parseTouchstoneKeyword(trimmed, state, lineNum);
       continue;
@@ -530,6 +559,9 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
   }
   if (state.readingReference && (!state.referenceOhms || state.referenceOhms.length === 0)) {
     throw new Error("Touchstone [Reference] must include at least one real positive value.");
+  }
+  if (state.readingMixedModeOrder && (!state.mixedModeTokens || state.mixedModeTokens.length === 0)) {
+    throw new Error("Touchstone [Mixed-Mode Order] must list port descriptors.");
   }
   if (!state.sawOptionLine) {
     throw new Error("Touchstone file is missing an option line.");
@@ -573,6 +605,14 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
   if (state.version >= 2 && state.expectedNoiseFrequencyCount !== null && !state.sawNoiseData) {
     throw new Error("Touchstone [Number of Noise Frequencies] requires a [Noise Data] section.");
   }
+
+  const mixedModeOrder: readonly MixedModePort[] | undefined = state.sawMixedModeOrder
+    ? parseMixedModeOrderTokens(
+        state.mixedModeTokens ?? [],
+        portCount,
+        state.mixedModeOrderLine ?? undefined,
+      )
+    : undefined;
 
   const refs = normalizeReferenceArray(state.referenceOhms ?? state.optionReferences, portCount);
   if (!refs) throw new Error("Unsupported Touchstone reference format.");
@@ -709,6 +749,9 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
       meta["Two-Port Data Order"] =
         state.twoPortDataOrder ?? "21_12 (assumed, keyword missing)";
     }
+    if (mixedModeOrder) {
+      meta["Mixed-Mode Order"] = formatMixedModeOrderMetadata(mixedModeOrder);
+    }
     if (noiseCount > 0 || state.sawNoiseData) {
       meta["Noise Data"] = `${noiseCount} points (not displayed)`;
     }
@@ -726,6 +769,7 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
     matrixFormat: state.matrixFormat,
     version: state.version,
     cellOrder: "spec",
+    ...(mixedModeOrder ? { mixedModeOrder } : {}),
   };
   const networkDataset = buildNetworkDatasetFromTouchstone(network, fileNameStr);
 

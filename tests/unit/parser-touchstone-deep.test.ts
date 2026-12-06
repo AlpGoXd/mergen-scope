@@ -270,11 +270,17 @@ describe("Touchstone parser deep-dive contracts", () => {
     expect(() => parseTouchstone("# Hz G RI R 50\n1000 0.1 0\n", "hybrid-g-1port.s1p")).toThrow(/only defined for 2-port/i);
   });
 
-  it("throws on unsupported mixed-mode order", () => {
-    expect(() => parseTouchstone(
-      "[Version] 2.0\n[Number of Ports] 2\n# Hz S RI R 50\n[Mixed-Mode Order] Diff1 Comm1\n",
+  it("parses valid [Mixed-Mode Order] and rejects malformed descriptors", () => {
+    const parsed = parseTouchstone(
+      "[Version] 2.0\n[Number of Ports] 2\n# Hz S RI R 50\n[Mixed-Mode Order] D1,2 C1,2\n[Network Data]\n1000 0.1 0 0 0 0 0 0.2 0\n[End]\n",
       "mixed-mode.s2p",
-    )).toThrow(/mixed-mode touchstone files are not supported yet/i);
+    );
+    expect(parsed.meta["Mixed-Mode Order"]).toBe("D1,2 C1,2");
+    expect(networkOf(parsed).mixedModeOrder).toHaveLength(2);
+    expect(() => parseTouchstone(
+      "[Version] 2.0\n[Number of Ports] 2\n# Hz S RI R 50\n[Mixed-Mode Order] Diff1 Comm1\n[Network Data]\n1000 0.1 0 0 0 0 0 0.2 0\n[End]\n",
+      "mixed-mode-bad.s2p",
+    )).toThrow(/invalid touchstone \[mixed-mode order\]/i);
   });
 
   it("creates a source network dataset contract without requiring scalar display projections", () => {

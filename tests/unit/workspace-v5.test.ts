@@ -1181,6 +1181,7 @@ it('round-trips WizardConfig.network in v5 workspaces and rejects invalid networ
   }))).toBeNull();
 });
 
+
 it('round-trips a loaded customTitle that matches the generated title pattern', () => {
   let state = workspaceReducer(initialWorkspaceState(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 2, maxGrid: 4 } });
   state = {
@@ -1299,4 +1300,50 @@ describe('workspace v5 Results panes', () => {
     expect(restored?.panes.panes[0]?.renderMode).toBe('results');
     expect(restored?.panes.panes[0]?.resultsSource).toBe('removed-card-id');
   });
+});
+
+it('workspace v5 round-trips Touchstone mixed-mode config, datasets, and controls, and rejects invalid pairing', () => {
+  const s4p = [
+    '# GHz S RI R 50',
+    '1.0 0.1 0 0.05 0 0.8 0 0.02 0',
+    '    0.05 0 0.1 0 0.02 0 0.8 0',
+    '    0.8 0 0.02 0 0.1 0 0.05 0',
+    '    0.02 0 0.8 0 0.05 0 0.1 0',
+  ].join('\n');
+  const parsed = parseTouchstoneFile(s4p, 'diff.s4p');
+  let ws = workspaceReducer(initialWorkspaceState(), {
+    slice: 'files',
+    action: { type: 'ADD_PARSED_FILE', payload: { id: 'f-mm', fileName: 'diff.s4p', parsed, text: s4p } },
+  });
+  ws = workspaceReducer(ws, {
+    slice: 'files',
+    action: {
+      type: 'SET_MIXED_MODE_CONFIG',
+      payload: {
+        fileId: 'f-mm',
+        config: { preset: 'through', pairs: [{ pos: 1, neg: 3 }, { pos: 2, neg: 4 }], singleEnded: [] },
+      },
+    },
+  });
+  ws = workspaceReducer(ws, {
+    slice: 'files',
+    action: { type: 'APPEND_TOUCHSTONE_VIEW', payload: { fileId: 'f-mm', family: 'MM', row: 2, col: 1, view: 'dB' } },
+  });
+
+  const saved = snapshotFromWorkspace(ws);
+  if (!saved) throw new Error('expected snapshot');
+  const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)));
+  expect(migrated).not.toBeNull();
+  expect(migrated?.files[0]?.mixedModeConfig).toEqual({
+    preset: 'through',
+    pairs: [{ pos: 1, neg: 3 }, { pos: 2, neg: 4 }],
+    singleEnded: [],
+  });
+  expect(migrated?.files[0]?.touchstoneControls?.activeFamily).toBe('MM');
+
+  // Invalid mixedModeConfig (duplicate port) is rejected.
+  const corrupted = JSON.parse(JSON.stringify(migrated));
+  corrupted.files[0].mixedModeConfig = { preset: 'custom', pairs: [{ pos: 1, neg: 1 }, { pos: 3, neg: 4 }], singleEnded: [] };
+  expect(migrateWorkspaceV5(corrupted)).toBeNull();
+
 });

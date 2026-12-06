@@ -2,8 +2,8 @@ import React, { createContext, useContext, useReducer } from 'react';
 import type { RawFileRecord, WizardConfig, ParsedFile } from '../types/file';
 import type { OpenChoice } from '../types/open-files-plan';
 import type { WorkspaceSnapshotV5 } from '../types/workspace-v5';
-import type { TouchstoneFamily, TouchstoneView, TouchstoneSelectionState } from '../types/touchstone';
-import { makeDefaultTouchstoneState, touchstoneStateFromFile, reconcileTouchstoneFileSelections, appendTouchstoneDisplayTrace } from '../domain/touchstone/selections';
+import type { MixedModeConfig, TouchstoneFamily, TouchstoneView, TouchstoneSelectionState } from '../types/touchstone';
+import { makeDefaultTouchstoneState, touchstoneStateFromFile, reconcileTouchstoneFileSelections, appendTouchstoneDisplayTrace, recomputeMixedModeFile } from '../domain/touchstone/selections';
 import type { InterpolationStrategy } from '../types/interpolation';
 import { parseMeasurementFile } from '../domain/parsers/parse-file';
 import { classify } from '../domain/parsers/classifier';
@@ -78,6 +78,7 @@ export type FileAction =
   | { type: 'RENAME_FILE'; payload: { fileId: string; name: string } }
   | { type: 'SET_MATRIX_OPEN'; payload: { fileId: string; open: boolean } }
   | { type: 'SET_TOUCHSTONE_CONTROLS'; payload: { fileId: string; controls: Pick<TouchstoneSelectionState, 'activeFamily' | 'activeViewByFamily'> } }
+  | { type: 'SET_MIXED_MODE_CONFIG'; payload: { fileId: string; config: MixedModeConfig } }
   | { type: 'APPEND_TOUCHSTONE_VIEW'; payload: { fileId: string; family: TouchstoneFamily; row: number; col: number; view: TouchstoneView } }
   | { type: 'DELETE_RAW_TRACE'; payload: { fileId: string; traceId: string } }
   | { type: 'DELETE_DISPLAY_TRACE'; payload: { fileId: string; displayTraceId: string } }
@@ -395,6 +396,20 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
       const file = state.files.find(item => String(item.id) === action.payload.fileId);
       if (!file?.touchstoneNetwork) return state;
       return {...state,files:state.files.map(item => item === file ? {...file,touchstoneControls:action.payload.controls} : item)};
+    }
+    case 'SET_MIXED_MODE_CONFIG': {
+      const { fileId, config } = action.payload;
+      const file = state.files.find(item => String(item.id) === fileId);
+      if (!file?.touchstoneNetwork) return state;
+      const { file: nextFile, removedTraceNames } = recomputeMixedModeFile(file, config);
+      if (nextFile === file) return state;
+      const nextVis = removedTraceNames.length ? { ...state.vis } : state.vis;
+      for (const name of removedTraceNames) delete nextVis[name];
+      return {
+        ...state,
+        files: state.files.map(item => item === file ? nextFile : item),
+        vis: nextVis,
+      };
     }
     case 'APPEND_TOUCHSTONE_VIEW': {
       const {fileId,family,row,col,view} = action.payload;
