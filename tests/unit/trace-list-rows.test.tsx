@@ -191,7 +191,7 @@ it('keeps the Eye badge on the view and the fold button on the single-trace pare
   expect(within(view).getByTitle('Eye diagram · Drag onto a pane to show or move the eye. Click to select its pane.')).toHaveClass('lp-trace__name');
   expect(css).toMatch(/\.lp-trace__fx\s*\{[^}]*font-size:\s*var\(--font-caption\)/);
   expect(within(view).queryByRole('checkbox')).toBeNull();
-  expect(view.querySelector('.lp-swatch, .lp-trace__interp, .lp-trace__handle')).toBeNull();
+  expect(view.querySelector('.lp-swatch, .lp-trace__interp')).toBeNull();
   expect(within(view).getByRole('img', { name: 'Pane 2 is the Eye pane of this card. Close it from the card.' })).toHaveTextContent('P2');
   const traces = screen.getByRole('region', { name: 'Traces' });
   expect(within(traces).getByRole('button', { name: 'Traces 1 · 1 view' })).toBeVisible();
@@ -228,6 +228,23 @@ it('keeps the Eye badge on the view and the fold button on the single-trace pare
   expect(workspace().state.panes.panes[1]?.renderMode).toBe('eye');
   fireEvent.click(fold);
   expect(screen.getByTestId(/^view-output-/)).toBeVisible();
+});
+
+it('shows the grip only on draggable rows in the Traces list', () => {
+  const workspace = mountTraces(false, true);
+  const output = addMath(workspace)();
+  const source = screen.getByTestId('trace-row-CH1');
+  const child = screen.getByTestId(`trace-row-${output.name}`);
+  const view = screen.getByTestId(/^view-output-/);
+  for (const row of [source, child, view]) {
+    const handle = within(row).getByTitle('Drag onto a pane');
+    expect(handle).toHaveClass('lp-trace__handle');
+    expect(handle).toHaveAttribute('aria-hidden', 'true');
+    expect(handle.closest('[draggable="true"]')).toBe(row);
+  }
+  fireEvent.keyDown(source, { key: 'F2' });
+  expect(source).toHaveAttribute('draggable', 'false');
+  expect(source.querySelector('.lp-trace__handle')).toBeNull();
 });
 
 it('shows two pane badges or the lowest pane and an overflow count', () => {
@@ -268,12 +285,14 @@ it.each(['shown', 'closed'])('drags the %s Eye row as an analysis card', state =
   const onDocumentDragEnd = vi.fn();
   document.addEventListener('dragend', onDocumentDragEnd);
   try {
-    fireEvent.dragStart(within(view).getByText('Eye diagram', { exact: true }), { dataTransfer });
+    fireEvent.dragStart(within(view).getByTitle('Drag onto a pane'), { dataTransfer });
+    expect(view).toHaveClass('is-trace-dragging');
     expect(dataTransfer.setData.mock.calls).toEqual([[ANALYSIS_DRAG_MIME, card.id]]);
     expect(dataTransfer.effectAllowed).toBe('move');
     expect(dataTransfer.setDragImage).toHaveBeenCalledWith(view, 8, 10);
     expect(getActiveAnalysisDrag()).toEqual({ id: card.id, title: 'Eye diagram', kind: 'eye' });
     fireEvent.dragEnd(view, { dataTransfer });
+    expect(view).not.toHaveClass('is-trace-dragging');
     expect(getActiveAnalysisDrag()).toBeNull();
     expect(onDocumentDragEnd).toHaveBeenCalledOnce();
   } finally {
@@ -283,7 +302,7 @@ it.each(['shown', 'closed'])('drags the %s Eye row as an analysis card', state =
 
   dataTransfer.setData.mockClear();
   const source = screen.getByTestId('trace-row-CH1');
-  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragStart(within(source).getByTitle('Drag onto a pane'), { dataTransfer });
   expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-mergen-trace', 'CH1');
   expect(dataTransfer.setData).not.toHaveBeenCalledWith(ANALYSIS_DRAG_MIME, card.id);
   fireEvent.dragEnd(source);
