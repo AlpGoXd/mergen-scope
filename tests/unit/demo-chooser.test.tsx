@@ -32,6 +32,10 @@ describe('DemoChooser (SPEC 5, 7)', () => {
         expect(cells[idx]?.getAttribute('data-pane-mode')).toBe(pane.mode);
       });
     }
+    const eyeCell = screen.getByTestId('demo-card-eye').querySelector<HTMLElement>('[data-pane-mode="eye"]');
+    expect(eyeCell?.textContent).toBe('Eye');
+    expect(eyeCell?.style.gridColumn).toBe('1 / 3');
+    expect(eyeCell?.style.gridRow).toBe('2 / 3');
   });
 
   it('moves focus with arrow keys and closes on Escape or close button', () => {

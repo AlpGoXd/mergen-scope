@@ -106,7 +106,7 @@ export function TraceRow(p: TraceRowProps): ReactElement {
     <div className={cls} style={p.color ? ({ ['--trace' as string]: p.color } as CSSProperties) : hueStyle(p.hue)} onClick={p.onSelect} title={p.tooltip ?? p.name}>
       <div className="lp-trace-grid">
         <span className="lp-trace__show">
-          <span className="lp-trace__handle" aria-hidden="true" />
+          {p.draggable && <span className="lp-trace__handle" aria-hidden="true" title="Drag onto a pane" />}
           <input className="lp-trace__check" type="checkbox" checked={p.visible} aria-label={p.visible ? `Hide ${fullName}` : `Show ${fullName}`}
             onClick={(e) => e.stopPropagation()} onChange={(e) => p.onVisible(e.currentTarget.checked)} />
         </span>

@@ -128,19 +128,15 @@ test('a trace row moves between matching panes, keeps visibility, and can be add
   const checkbox = trace.getByRole('checkbox');
 
   await expect(badge).toHaveText('P1');
-  await expect(handle).toHaveCSS('opacity', '0');
-  await trace.locator('.lp-name').hover();
-  await expect(handle).toHaveCSS('opacity', '1');
+  await expect(handle).toBeVisible();
+  await expect(handle).toHaveAttribute('title', 'Drag onto a pane');
   const glyph = await handle.evaluate(element => {
     const style = getComputedStyle(element, '::before');
     return { content: style.content, fontSize: style.fontSize };
   });
   expect(glyph).toEqual({ content: '"⠿"', fontSize: '11px' });
-  await checkbox.hover();
-  await expect(handle).toHaveCSS('opacity', '0');
   await checkbox.uncheck();
   await trace.focus();
-  await expect(handle).toHaveCSS('opacity', '1');
   await handle.dragTo(pane(page, 2).locator('.ph-title'));
   await expect(badge).toHaveText('P2');
   await expect(checkbox).not.toBeChecked();

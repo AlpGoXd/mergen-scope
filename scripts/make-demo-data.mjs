@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Deterministic generator for synthetic demo data files.
-// Currently generates only demo-assets/s-matrix/hybrid_coupler.s4p.
+// Writes the 4-port hybrid coupler S4P and the PCIe Gen1-rate PRBS7 NRZ CSV.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -123,14 +123,75 @@ export function generateHybridCouplerS4p() {
   return `${lines.join("\n")}\n`;
 }
 
-export function writeDemoData(outPath = resolve(REPO_ROOT, "demo-assets/s-matrix/hybrid_coupler.s4p")) {
-  const content = generateHybridCouplerS4p();
+/** Seeded Gaussian draws matching tests/unit/eye-signal.ts. */
+function gaussianNoise(seed) {
+  let state = seed;
+  const uniform = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return (state + 0.5) / 2 ** 32;
+  };
+  return () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+}
+
+export function generatePrbs7NrzCsv() {
+  // Scale the noisy eye fixture to PCIe Gen1 and store integer ps and mV.
+  const uiPs = 400;
+  const sampleIntervalPs = 26; // A free-running sample phase across UIs.
+  const bitCount = 2000;
+  const railMv = 600;
+  const offsetUI = 0.31;
+  const rampUI = 0.16;
+  const lowPassUI = 0.085;
+  const jitterRmsUI = 0.03;
+  const noiseRmsMv = 37.5;
+  const jitter = gaussianNoise(0x521c);
+  const noise = gaussianNoise(0x37ac);
+
+  // Include the next symbol for interpolation at the end of the capture.
+  const levels = new Float64Array(bitCount + 1);
+  const edgeTimesUI = new Float64Array(levels.length);
+  let register = 0x7f;
+  // PRBS7 polynomial x^7 + x^6 + 1, MSB first.
+  for (let bit = 0; bit < levels.length; bit++) {
+    const msb = register >> 6;
+    levels[bit] = msb ? railMv : -railMv;
+    edgeTimesUI[bit] = offsetUI + bit + jitterRmsUI * jitter();
+    const feedback = msb ^ ((register >> 5) & 1);
+    register = ((register << 1) & 0x7f) | feedback;
+  }
+
+  const decay = Math.exp(-sampleIntervalPs / uiPs / lowPassUI);
+  // Normalize the noise innovations to keep the desired RMS after filtering.
+  const innovationRmsMv = noiseRmsMv * Math.sqrt(1 - decay ** 2);
+  let noiseMv = noiseRmsMv * noise();
+  let filteredMv = -railMv;
+  let next = 0;
+  const lines = ["Time (ps),Differential (mV)"];
+  for (let timePs = 0; timePs < bitCount * uiPs; timePs += sampleIntervalPs) {
+    const timeUI = timePs / uiPs;
+    while (timeUI > edgeTimesUI[next] + rampUI / 2) next++;
+    const blend = Math.max(0, Math.min(1, (timeUI - edgeTimesUI[next]) / rampUI + 0.5));
+    const from = levels[next - 1] ?? -railMv;
+    const idealMv = from + blend * (levels[next] - from);
+    filteredMv += (1 - decay) * (idealMv - filteredMv);
+    noiseMv = decay * noiseMv + innovationRmsMv * noise();
+    lines.push(`${timePs},${Math.round(filteredMv + noiseMv)}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function writeDemoFile(outPath, content) {
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, content, "utf8");
   return outPath;
 }
 
+export function writeDemoData(outPath = resolve(REPO_ROOT, "demo-assets/s-matrix/hybrid_coupler.s4p")) {
+  return writeDemoFile(outPath, generateHybridCouplerS4p());
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const written = writeDemoData();
-  console.log(`Wrote ${written}`);
+  console.log(`Wrote ${writeDemoData()}`);
+  const eyePath = resolve(REPO_ROOT, "demo-assets/eye/prbs7_pcie_2g5.csv");
+  console.log(`Wrote ${writeDemoFile(eyePath, generatePrbs7NrzCsv())}`);
 }

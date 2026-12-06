@@ -98,6 +98,7 @@ export interface TraceRowProps {
   selected?: boolean;
   created?: boolean;
   child?: boolean;
+  draggable?: boolean;
   outputs?: { count: number; folded: boolean; onToggle: () => void };
   onVisible: (v: boolean) => void;
   onSelect: () => void;

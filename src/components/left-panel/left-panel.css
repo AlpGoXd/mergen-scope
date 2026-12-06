@@ -223,12 +223,12 @@
 .lp-trace--inset { margin-left: 14px; }
 .lp-trace > .lp-trace-grid { height: 100%; }
 .lp-trace.lp-selected { background: var(--on-fill); border-color: var(--trace); color: var(--on-ink); }
-.lp-trace__show { display: flex; align-items: center; }
-.lp-trace__handle { flex: 0 0 10px; opacity: 0; cursor: grab; user-select: none; }
-.lp-trace__handle::before { content: '⠿'; color: var(--text-muted); font-size: 11px; }
-[draggable='true'] > .lp-trace:hover:not(:has(button:hover, input:hover)) .lp-trace__handle,
-[draggable='true']:focus > .lp-trace .lp-trace__handle,
-.is-trace-dragging .lp-trace__handle { opacity: 1; }
+.lp-trace__show { display: flex; align-items: center; justify-content: flex-end; }
+.lp-trace-group > [draggable='true'] { cursor: grab; }
+.lp-trace__handle { flex: none; width: 10px; color: var(--text-muted); font-size: 11px; cursor: grab; user-select: none; }
+.lp-trace__handle::before { content: '⠿'; font-size: inherit; }
+.lp-trace-group > [draggable='true']:is(:hover, :focus-within) .lp-trace__handle { color: var(--text); }
+.lp-trace-group > .is-trace-dragging[draggable='true'],
 .is-trace-dragging .lp-trace__handle, .lp-trace__handle:active { cursor: grabbing; }
 .lp-trace-preview { position: fixed; top: -100px; left: 0; display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font-size: var(--font-caption); pointer-events: none; }
 .lp-trace.is-hidden { opacity: 0.6; }
@@ -247,7 +247,8 @@
 .lp-trace__label[data-fit-name] { flex: 0 1 auto; }
 .lp-trace__label[data-fit-name]::before { content: attr(data-fit-name); grid-area: 1 / 1; visibility: hidden; white-space: pre; }
 .lp-trace__label[data-fit-name]:has(> .lp-name--editable)::before { font-weight: var(--fw-semibold); padding-inline-end: var(--lp-pencil-space); }
-.lp-trace__view-icon { grid-column: span 2; justify-self: center; display: flex; color: var(--analysis-ink); }
+.lp-trace__view-icon { grid-column: span 2; position: relative; display: flex; justify-content: center; align-items: center; color: var(--analysis-ink); }
+.lp-trace__view-icon > .lp-trace__handle { position: absolute; inset-inline-start: 0; }
 .lp-trace__name > .lp-sub { margin: 0; padding: 0; line-height: var(--lh-caption); }
 .lp-trace.is-created .lp-trace__name > .lp-sub { padding-left: 13px; }
 .lp-trace__fold { flex: none; min-width: 32px; height: 20px; white-space: nowrap; color: var(--text-muted); border: 0; border-radius: 3px; background: transparent; padding: 0 4px; font: inherit; font-size: var(--font-caption); cursor: pointer; }
@@ -262,7 +263,6 @@
 .lp-trace__secondary-full { visibility: hidden; }
 .lp-trace__secondary-label { display: flex; min-width: 0; }
 .lp-trace__secondary-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.lp-trace--view { cursor: grab; }
 .lp-trace--view.is-active { border-color: var(--analysis-line); background: var(--analysis-tint); }
 .lp-output-highlight > .lp-trace { animation: lp-output-pulse 600ms ease-out; }
 @keyframes lp-output-pulse { from { background-color: var(--analysis-tint); } }

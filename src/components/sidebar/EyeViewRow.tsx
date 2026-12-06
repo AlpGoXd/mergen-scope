@@ -27,6 +27,7 @@ export function EyeViewRow({ card, name, paneNumber, active, sourceName, rowKey,
   highlighted: boolean;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [dragging, setDragging] = useState(false);
   const paneDispatch = usePaneDispatch();
   const uiDispatch = useUiDispatch();
   const placement = useEyePanePlacement(card.id, paneNumber === undefined);
@@ -47,7 +48,7 @@ export function EyeViewRow({ card, name, paneNumber, active, sourceName, rowKey,
     uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
     uiDispatch({ type: 'SET', payload: { key: 'focusAnalysisId', value: card.id } });
   };
-  return <div className={`lp-trace-view-row${highlighted ? ' lp-output-highlight' : ''}`} data-testid={`view-output-${card.id}`}
+  return <div className={`lp-trace-view-row${highlighted ? ' lp-output-highlight' : ''}${dragging ? ' is-trace-dragging' : ''}`} data-testid={`view-output-${card.id}`}
     tabIndex={tabIndex} aria-level={2} data-trace-list-row={rowKey} draggable
     onDragStart={event => {
       event.stopPropagation();
@@ -55,8 +56,9 @@ export function EyeViewRow({ card, name, paneNumber, active, sourceName, rowKey,
       event.dataTransfer.setData(ANALYSIS_DRAG_MIME, card.id);
       event.dataTransfer.setDragImage(event.currentTarget, 8, 10);
       beginAnalysisCardDrag({ id: card.id, title: eyeDiagramTool.meta.title, kind: 'eye' });
+      setDragging(true);
     }}
-    onDragEnd={endAnalysisCardDrag}
+    onDragEnd={() => { setDragging(false); endAnalysisCardDrag(); }}
     onClick={activate} onKeyDown={event => {
       if (paneId && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
@@ -65,7 +67,10 @@ export function EyeViewRow({ card, name, paneNumber, active, sourceName, rowKey,
     }}>
     <div className={`lp-trace lp-trace--inset lp-trace--view${active ? ' is-active' : ''}`}>
       <div className="lp-trace-grid">
-        <span className="lp-trace__view-icon"><PaneTypeIcon name="eye" size={14} /></span>
+        <span className="lp-trace__view-icon">
+          <span className="lp-trace__handle" aria-hidden="true" title="Drag onto a pane" />
+          <PaneTypeIcon name="eye" size={14} />
+        </span>
         <TraceNameCell name={name} subtitle={subtitle} tooltip={viewRowTooltip(name, Boolean(paneId))} />
         <span />
         {paneId ? <span className="lp-pane lp-pane--eye" role="img" aria-label={badgeTitle} title={badgeTitle}

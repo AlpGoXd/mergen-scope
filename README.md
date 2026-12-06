@@ -95,7 +95,7 @@ The build is a single self-contained `app.html` plus static files: no server, no
 ### Look and workspace
 
 - Light and dark themes, eight neutral tints, a high-contrast mode and a colour-blind trace palette, with trace symbols to tell traces apart without colour.
-- Undo and redo for every change, workspaces saved and restored as JSON (older formats are migrated), five focused demo workspaces and a keyboard shortcut reference.
+- Undo and redo for every change, workspaces saved and restored as JSON (older formats are migrated), six focused demo workspaces and a keyboard shortcut reference.
 
 ## Design
 
