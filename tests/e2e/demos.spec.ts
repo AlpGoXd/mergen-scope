@@ -80,7 +80,7 @@ test('?demo=eye opens the Inferno PCIe eye below the zoomed capture and level hi
   await expect(eye).toHaveAttribute('data-eye-shading', 'inferno');
   await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
   const card = page.getByRole('article', { name: 'Eye diagram' });
-  await eyeTab(card, 'Traces');
+  await eyeTab(card, 'Plots');
   await expect(card.getByTestId('eye-output-level-histogram')).toBeVisible();
   await expect(card.getByTestId('eye-output-bathtub')).toHaveCount(0);
   await eyeTab(card, 'Results');
