@@ -33,13 +33,13 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 | Bit timing | Auto · Manual | Auto | See 3.2. |
 | Offset | number, ps | found | Start of bit 1, measured from the start of the capture. Disabled (45 %) in Auto, showing the found value. |
 | Bit length | number, ps | found | Shown with the bit rate it implies ("= 10.000 Gb/s"). Disabled in Auto. |
-| Clock | Constant · PLL | PLL | PLL offers Default (bit rate ÷ 1667), USB 3.2 Gen 1, USB 3.2 Gen 2 and Custom. The loop bandwidth in MHz is the −3 dB corner of the clock-recovery response. Custom offers 1st and 2nd order, and 2nd order shows Damping ζ (0.3–2, default 0.707) and calculated peaking. Fixed presets show their settings read-only. The card says "Slow wander is followed, not counted as jitter." Clock recovery affects jitter, eye width and TIE. |
+| Clock | Steady · Like a receiver (PLL) | Like a receiver | Steady uses a fixed clock for the whole capture. Like a receiver follows slow drift. The Receiver picker offers Standard (bit rate ÷ 1667), USB 3.2 Gen 1, USB 3.2 Gen 2 and Custom…. Presets show the drift rate they follow. Custom offers Tracking (Simple or Standard, meaning first or second order) and Follows drift up to (the −3 dB loop bandwidth in MHz). Standard tracking also shows Damping (ζ, 0.3–2, default 0.707) and calculated peaking. Clock recovery affects jitter, eye width and TIE. |
 | UI shown | number field | 2 | 1 – 8. More UI shows pattern effects. |
 | Range | Whole trace · Pane N view | Whole trace | "Pane N view" uses only the samples visible in the source pane. |
 | Mask | searchable menu + TX / RX | None | See 3.3. |
 | Shading | menu with a ramp swatch | Trace hue | The same setting as the Eye pane's Display › Shading (section 5). |
 
-Standard PLL presets require sourced settings. USB 3.2 Gen 1 and Gen 2 both use 2nd order and ζ = 0.707, with a 10 MHz corner for Gen 1 and a 15 MHz corner for Gen 2. The card cites the USB 3.2 Specification Rev. 1.1 (June 2022), §6.5.2, Equations 1–3 and Figures 6-14/6-15. Default retains the existing second-order loop, and older explicit bandwidths open as Custom with their original damping. [USB 3.2 specification](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
+PLL presets based on a specification require sourced settings. USB 3.2 Gen 1 and Gen 2 both use 2nd order and ζ = 0.707, with a 10 MHz corner for Gen 1 and a 15 MHz corner for Gen 2. The USB options cite the USB 3.2 Specification Rev. 1.1 (June 2022), §6.5.2, Equations 1–3 and Figures 6-14/6-15. The Standard preset retains the existing second-order loop, and older explicit bandwidths open as Custom with their original damping. [USB 3.2 specification](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
 ### 3.2 Bit timing and the bit lines
 
@@ -184,7 +184,7 @@ Placement order: a pane with the same X and Y unit → a new pane → "Not in a 
 - **Level histogram:** 200 equal-width bins over the span of the samples at the eye centre. Each sample contributes one count.
 - **Jitter histogram:** 200 equal-width bins from minus to plus the largest observed crossing error. Use the same crossing errors as the eye width and jitter results. If all errors are zero, show one bin at zero.
 - **Pulse response:** the averaged response to a lone 1 (0 1 0). Resample complete windows from −2 to +5 UI at 16 points per UI, with the high bit's centre at 0 UI. Show the cursors h−1, h0, h+1, h+2 as hollow dots and label the side cursors as a percentage of h0.
-- **TIE:** measured crossing time minus the nearest recovered clock crossing, plotted at each detected edge. Constant keeps slow wander. The PLL follows wander within its loop bandwidth.
+- **TIE:** measured crossing time minus the nearest recovered clock crossing, plotted at each detected edge. Steady counts slow drift as jitter. Like a receiver (PLL) follows drift within its loop bandwidth.
 - **Jitter spectrum:** linearly interpolate TIE between detected edges onto a uniform grid, spaced one bit length apart and aligned to the first ideal crossing. Subtract the mean, apply a Hann window and compute the one-sided FFT through half the bit rate. Each bin is RMS jitter. The sum of the squared bins equals the mean square after windowing, so it includes the Hann window's loss.
 
 ## 8. Chart additions this needs
@@ -233,5 +233,5 @@ Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (pu
 
 - **Mask presets:** only presets whose geometry comes from a public, citable source ship (see section 9 for the list and sources). Anything else is entered with New mask…, Custom… or Import mask….
 - **Markers in an Eye pane:** not added. Hovering the Eye pane already reads time, level and density ("N passes here"), which is what a marker would have shown.
-- **PLL model:** Default (bit rate ÷ 1667), USB 3.2 Gen 1 / Gen 2 golden PLLs, or Custom (1st or 2nd order, damping, peaking shown). Other standards' PLLs are added only with a public source.
+- **Receiver presets (PLL):** Standard (bit rate ÷ 1667), USB 3.2 Gen 1 / Gen 2 golden PLLs, or Custom (Simple or Standard tracking, with damping and peaking for Standard tracking). Other standards' PLLs are added only with a public source.
 - **Long captures:** eye builds for 200 k samples or more run in an inline worker, with a main-thread fallback (section 8).

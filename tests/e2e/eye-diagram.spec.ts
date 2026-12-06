@@ -504,7 +504,7 @@ test('Eye view keeps the opening centred at 1 and 3 UI', async ({ page }) => {
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
   await eyeSection(card, 'Clock');
-  await card.getByRole('button', { name: 'Constant', exact: true }).click();
+  await card.getByRole('button', { name: 'Steady', exact: true }).click();
   await eyeSection(card, 'View');
   const uiShown = card.getByRole('textbox', { name: 'UI shown', exact: true });
   const eye = page.getByTestId('eye-pane');
@@ -763,29 +763,31 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
   expect(readFileSync(path).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
 });
 
-test('Eye card measures with the USB Gen 1 PLL and a first-order Custom PLL', async ({ page }) => {
+test('Eye card measures with USB Gen 1 and Custom receiver tracking', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
   await eyeSection(card, 'Clock');
   const clock = card.getByRole('group', { name: 'Clock', exact: true });
-  const preset = card.getByRole('button', { name: 'PLL', exact: true }).and(card.locator('[aria-haspopup="menu"]'));
-  await clock.getByRole('button', { name: 'Constant', exact: true }).click();
+  const preset = card.getByRole('button', { name: 'Receiver', exact: true });
+  await clock.getByRole('button', { name: 'Steady', exact: true }).click();
+  await expect(clock).toHaveAccessibleDescription('One fixed clock for the whole capture. Slow drift counts as jitter.');
   await expect(preset).toHaveCount(0);
-  await clock.getByRole('button', { name: 'PLL', exact: true }).click();
+  await clock.getByRole('button', { name: 'Like a receiver', exact: true }).click();
   await preset.click();
-  await page.getByRole('menuitemcheckbox', { name: 'USB 3.2 Gen 1', exact: true }).click();
-  const bandwidth = card.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
-  const damping = card.getByRole('textbox', { name: 'Damping ζ', exact: true });
-  await expect(card.getByText('2nd order · 10.0 MHz · ζ 0.707 · peaking 2.1 dB', { exact: true })).toBeVisible();
+  await page.getByRole('menuitemcheckbox', { name: /^USB 3\.2 Gen 1/ }).click();
+  const bandwidth = card.getByRole('textbox', { name: 'Follows drift up to', exact: true });
+  const damping = card.getByRole('textbox', { name: 'Damping', exact: true });
+  const tracking = card.getByRole('group', { name: 'Tracking', exact: true });
+  await expect(preset).toHaveAccessibleDescription('Follows drift slower than 10 MHz.');
   await expect(bandwidth).toHaveCount(0);
   await expect(damping).toHaveCount(0);
-  await expect(card.getByRole('button', { name: '1st', exact: true })).toHaveCount(0);
+  await expect(tracking).toHaveCount(0);
 
   await preset.click();
-  await page.getByRole('menuitemcheckbox', { name: 'Custom', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^Custom…/ }).click();
   await expect(bandwidth).toBeEditable();
   await expect(damping).toBeEditable();
-  await card.getByRole('button', { name: '1st', exact: true }).click();
+  await tracking.getByRole('button', { name: 'Simple', exact: true }).click();
   await expect(damping).toHaveCount(0);
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');
   await eyeGroup(card, 'Timing');
@@ -809,8 +811,8 @@ test('Eye card updates measurements and display when Clock, Levels and UI shown 
   await expect(jitter).toContainText('ps');
   const pllJitter = await jitter.innerText();
   await eyeSection(card, 'Clock');
-  await card.getByRole('button', { name: 'Constant', exact: true }).click();
-  await expect(card.getByRole('textbox', { name: 'Loop bandwidth' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Steady', exact: true }).click();
+  await expect(card.getByRole('textbox', { name: 'Follows drift up to', exact: true })).toHaveCount(0);
   await eyeTab(card, 'Results');
   await expect(jitter).not.toHaveText(pllJitter);
   await expect(jitter).toContainText('ps');

@@ -38,7 +38,8 @@ describe('Eye card results', () => {
     expect(equalization?.rows).toContainEqual({ label: 'Transition / run', value: '0.352 / 0.388 V' });
     expect(equalization?.rows).toContainEqual({ label: 'Equalization check', value: 'Under', tone: 'warning', detail: '−0.9 dB' });
     expect(eyeBitRateText(100)).toBe('= 10.000 Gb/s');
-    expect(eyeAutoBandwidthText(result.timing)).toBe('auto · 6.0 MHz');
+    expect(eyeAutoBandwidthText(result.timing)).toBe('6.0');
+    expect(eyeAutoBandwidthText(undefined)).toBe('Auto');
   });
 
   it('lists three eyes and replaces NRZ-specific rows for PAM4', () => {
@@ -107,20 +108,21 @@ describe('Eye card results', () => {
     expect(eyeSignalSummary(undefined)).toBe('—');
     expect(eyeSignalSummary(undefined, 'nrz')).toBe('NRZ');
     const clock = { clock: 'pll', pllPreset: 'default', pllOrder: 'second', pllDamping: 0.707, pllBandwidthMHz: 0 };
-    expect(eyeClockSummary({ ...clock, clock: 'constant' }, 10e9)).toBe('Constant');
-    expect(eyeClockSummary(clock, 10e9)).toBe('PLL · 6.0 MHz · 2nd');
-    expect(eyeClockSummary({ ...clock, pllPreset: 'custom', pllOrder: 'first', pllBandwidthMHz: 3 }, 10e9)).toBe('PLL · 3.0 MHz · 1st');
-    expect(eyeClockSummary(clock, undefined)).toBe('PLL · 2nd');
+    expect(eyeClockSummary({ ...clock, clock: 'constant' }, 10e9)).toBe('Steady');
+    expect(eyeClockSummary(clock, 10e9)).toBe('Receiver · Standard · 6.0 MHz');
+    expect(eyeClockSummary({ ...clock, pllPreset: 'usb-gen1' }, undefined)).toBe('Receiver · USB 3.2 Gen 1 · 10 MHz');
+    expect(eyeClockSummary({ ...clock, pllPreset: 'custom', pllOrder: 'first', pllBandwidthMHz: 4 }, 10e9)).toBe('Receiver · Custom · 4.0 MHz');
+    expect(eyeClockSummary(clock, undefined)).toBe('Receiver · Standard');
     expect(eyeViewSummary({ uiShown: 2, range: 'all', shading: 'trace-hue' })).toBe('2 UI · Whole trace · Trace hue');
     expect(eyeViewSummary({ uiShown: 1, range: 'visible', shading: 'viridis' }, 'Pane 2')).toBe('1 UI · Pane 2 view · Viridis');
     expect(eyeViewSummary({ uiShown: 1, range: 'visible', shading: 'nope' })).toBe('1 UI · Pane view · Trace hue');
   });
 
-  it('describes a PLL preset in one line and has no note for Custom', () => {
-    expect(eyePllPresetNote('default', result.timing)).toBe('2nd order · auto (6.0 MHz) · ζ 0.707');
-    expect(eyePllPresetNote('default', undefined)).toBe('2nd order · auto · ζ 0.707');
-    expect(eyePllPresetNote('usb-gen1', result.timing)).toBe('2nd order · 10.0 MHz · ζ 0.707 · peaking 2.1 dB');
-    expect(eyePllPresetNote('usb-gen2', undefined)).toBe('2nd order · 15.0 MHz · ζ 0.707 · peaking 2.1 dB');
+  it('describes how much drift each receiver preset follows', () => {
+    expect(eyePllPresetNote('default', result.timing)).toBe('Follows drift slower than 6.0 MHz.');
+    expect(eyePllPresetNote('default', undefined)).toBe('Follows drift slower than the bit rate ÷ 1667.');
+    expect(eyePllPresetNote('usb-gen1', result.timing)).toBe('Follows drift slower than 10 MHz.');
+    expect(eyePllPresetNote('usb-gen2', undefined)).toBe('Follows drift slower than 15 MHz.');
     expect(eyePllPresetNote('custom', result.timing)).toBeUndefined();
   });
 

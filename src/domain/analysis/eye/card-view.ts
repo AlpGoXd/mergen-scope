@@ -1,6 +1,6 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
-import { DEFAULT_PLL_DIVISOR, EYE_PLL_PRESETS, MIN_EDGES, pllPeakingDb, resolveEyePll } from './clock';
+import { DEFAULT_PLL_DIVISOR, EYE_PLL_PRESETS, MIN_EDGES, resolveEyePll } from './clock';
 import { eyeShading, EYE_SHADINGS } from './colour-maps';
 import { eyeMaskName, eyeMaskReference } from './masks';
 import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
@@ -73,7 +73,8 @@ export function eyeBitRateText(bitLengthPs: number | undefined): string | undefi
 }
 
 export function eyeAutoBandwidthText(timing: EyeTiming | null | undefined): string {
-  return timing ? `auto · ${scalar(timing.bitRate / DEFAULT_PLL_DIVISOR / 1e6, 'MHz', 1)}` : 'auto';
+  const bandwidthHz = resolveEyePll({ pllPreset: 'default' }, timing?.bitRate ?? NaN).bandwidthHz;
+  return Number.isFinite(bandwidthHz) ? scalar(bandwidthHz / 1e6, '', 1) : 'Auto';
 }
 
 export function eyeFoundTimingText(timing: EyeTiming, sourcePane?: string): string {
@@ -180,19 +181,28 @@ export function eyeSignalSummary(result: EyeResult | undefined, levels = 'auto',
     !!result?.timing && scalar(result.timing.bitRate / 1e9, 'Gb/s', 3));
 }
 
+export const eyePllPresetLabels = {
+  default: 'Standard',
+  'usb-gen1': 'USB 3.2 Gen 1',
+  'usb-gen2': 'USB 3.2 Gen 2',
+  custom: 'Custom',
+} as const;
+
 export function eyeClockSummary(
   settings: { clock: string; pllPreset: string; pllOrder: string; pllDamping: number; pllBandwidthMHz: number },
   bitRate: number | undefined,
 ): string {
-  if (settings.clock !== 'pll') return 'Constant';
+  if (settings.clock !== 'pll') return 'Steady';
+  const preset = EYE_PLL_PRESETS.find(value => value === settings.pllPreset) ?? 'default';
   const model = resolveEyePll({
-    pllPreset: EYE_PLL_PRESETS.find(preset => preset === settings.pllPreset) ?? 'default',
+    pllPreset: preset,
     pllOrder: settings.pllOrder === 'first' ? 'first' : 'second',
     pllDamping: settings.pllDamping,
     pllBandwidthHz: settings.pllBandwidthMHz ? settings.pllBandwidthMHz * 1e6 : undefined,
   }, bitRate ?? NaN);
-  return compact('PLL', Number.isFinite(model.bandwidthHz) && scalar(model.bandwidthHz / 1e6, 'MHz', 1),
-    model.order === 'first' ? '1st' : '2nd');
+  const digits = preset === 'usb-gen1' || preset === 'usb-gen2' ? 0 : 1;
+  return compact('Receiver', eyePllPresetLabels[preset],
+    Number.isFinite(model.bandwidthHz) && scalar(model.bandwidthHz / 1e6, 'MHz', digits));
 }
 
 /** One-line description of what a PLL preset does, shown under the picker. Undefined for Custom. */
@@ -200,14 +210,10 @@ export function eyePllPresetNote(preset: string, timing: EyeTiming | null | unde
   const known = EYE_PLL_PRESETS.find(value => value === preset) ?? 'default';
   if (known === 'custom') return undefined;
   const model = resolveEyePll({ pllPreset: known }, timing?.bitRate ?? NaN);
-  const order = model.order === 'first' ? '1st order' : '2nd order';
-  const damping = `ζ ${model.damping.toFixed(3)}`;
-  if (known === 'default') {
-    const auto = eyeAutoBandwidthText(timing).replace(/^auto · (.+)$/, 'auto ($1)');
-    return [order, auto, damping].join(' · ');
-  }
-  return [order, scalar(model.bandwidthHz / 1e6, 'MHz', 1), damping,
-    `peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`].join(' · ');
+  const bandwidth = Number.isFinite(model.bandwidthHz)
+    ? scalar(model.bandwidthHz / 1e6, 'MHz', known === 'default' ? 1 : 0)
+    : `the bit rate ÷ ${DEFAULT_PLL_DIVISOR}`;
+  return `Follows drift slower than ${bandwidth}.`;
 }
 
 export function eyeViewSummary(settings: { uiShown: number; range: string; shading: string }, sourcePane?: string): string {
