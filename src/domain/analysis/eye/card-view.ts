@@ -1,6 +1,7 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
-import { DEFAULT_PLL_DIVISOR, MIN_EDGES } from './clock';
+import { DEFAULT_PLL_DIVISOR, EYE_PLL_PRESETS, MIN_EDGES, resolveEyePll } from './clock';
+import { eyeShading, EYE_SHADINGS } from './colour-maps';
 import { eyeMaskName, eyeMaskReference } from './masks';
 import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
 import { DEFAULT_EYE_BER, eyeBerLabel, TOO_FEW_TAIL_CROSSINGS } from './statistics';
@@ -118,14 +119,95 @@ export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showSta
   }
 }
 
+function knownLevelCount(result: EyeResult | undefined, levels: string, customLevels: string): number | undefined {
+  return levels === 'custom' ? parseCustomEyeLevels(customLevels).levels?.length ?? result?.levels?.count
+    : fixedEyeLevelCount(levels) ?? result?.levels?.count;
+}
+
+export interface EyeKeyNumber {
+  label: string;
+  value: string;
+}
+
+/** The four numbers the Eye card keeps in view: NRZ shows the one eye, PAM the worst of its eyes. */
+export function eyeKeyNumbers(
+  result: EyeResult | undefined, unit = 'V', targetBer: string = DEFAULT_EYE_BER, levels = 'auto', customLevels = '',
+): EyeKeyNumber[] {
+  const count = knownLevelCount(result, levels, customLevels) ?? 2;
+  const measured = result?.measurements;
+  const period = result?.timing?.bitLengthS;
+  const closed = result?.messages.some(message => message.code === 'closed-eye') ?? false;
+  const ber = eyeBerLabel(result?.statistics?.ber ?? Number(targetBer));
+  const tjValues = (result?.statistics?.eyes ?? []).flatMap(eye => eye ? [eye.tjS] : []);
+  const worstTj = Math.max(...tjValues);
+  const tj: EyeKeyNumber = {
+    label: `TJ@${ber}`, value: Number.isFinite(worstTj) ? scalar(worstTj * PS_PER_SECOND, 'ps') : DASH,
+  };
+  if (count <= 2) {
+    return [
+      { label: 'Height', value: closed ? DASH : scalar(measured?.amplitude?.eyeHeightV, unit) },
+      { label: 'Width', value: timeRow('', closed ? null : measured?.timing?.eyeWidthS, period, measured?.timing?.eyeWidthUI).value },
+      { label: 'Q', value: scalar(measured?.amplitude?.qFactor, '', 1) },
+      tj,
+    ];
+  }
+  const eyes = Array.from({ length: count - 1 }, (_, index) => measured?.eyes[index]);
+  const closedEye = closed && eyes.some(eye => eye && eye.heightV === null && eye.widthUI === null);
+  const heights = eyes.flatMap(eye => eye?.heightV != null ? [eye.heightV] : []);
+  const widths = eyes.flatMap(eye => eye?.widthUI != null ? [eye.widthUI] : []);
+  return [
+    { label: 'Worst H', value: closedEye ? 'closed' : heights.length ? scalar(Math.min(...heights), unit) : DASH },
+    { label: 'Worst W', value: widths.length ? scalar(Math.min(...widths), 'UI') : DASH },
+    { label: 'Eyes', value: String(count - 1) },
+    tj,
+  ];
+}
+
+const KEY_NUMBER_SHORT: Record<string, string> = { Height: 'H', Width: 'W', Q: 'Q', 'Worst H': 'worst H', 'Worst W': 'worst W' };
+
+/** The collapsed card's one line: the key numbers that have a value, e.g. `H 0.66 V · W 0.80 UI · Q 17.4`. */
+export function eyeKeySummary(numbers: readonly EyeKeyNumber[]): string | undefined {
+  const parts = numbers.flatMap(({ label, value }) => {
+    const short = KEY_NUMBER_SHORT[label];
+    return short && value !== DASH ? [`${short} ${value}`] : [];
+  });
+  return parts.length ? parts.join(' · ') : undefined;
+}
+
+export function eyeSignalSummary(result: EyeResult | undefined, levels = 'auto', customLevels = ''): string {
+  const count = knownLevelCount(result, levels, customLevels);
+  return compact(count !== undefined && eyeModulation(count).toUpperCase(),
+    !!result?.timing && scalar(result.timing.bitRate / 1e9, 'Gb/s', 3));
+}
+
+export function eyeClockSummary(
+  settings: { clock: string; pllPreset: string; pllOrder: string; pllDamping: number; pllBandwidthMHz: number },
+  bitRate: number | undefined,
+): string {
+  if (settings.clock !== 'pll') return 'Constant';
+  const model = resolveEyePll({
+    pllPreset: EYE_PLL_PRESETS.find(preset => preset === settings.pllPreset) ?? 'default',
+    pllOrder: settings.pllOrder === 'first' ? 'first' : 'second',
+    pllDamping: settings.pllDamping,
+    pllBandwidthHz: settings.pllBandwidthMHz ? settings.pllBandwidthMHz * 1e6 : undefined,
+  }, bitRate ?? NaN);
+  return compact('PLL', Number.isFinite(model.bandwidthHz) && scalar(model.bandwidthHz / 1e6, 'MHz', 1),
+    model.order === 'first' ? '1st' : '2nd');
+}
+
+export function eyeViewSummary(settings: { uiShown: number; range: string; shading: string }, sourcePane?: string): string {
+  const range = settings.range === 'visible' ? sourcePane ? `${sourcePane} view` : 'Pane view' : 'Whole trace';
+  const shading = EYE_SHADINGS.find(map => map.value === eyeShading(settings.shading))?.label;
+  return compact(`${settings.uiShown} UI`, range, shading ?? false);
+}
+
 export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels = 'auto', customLevels = '', maskId?: unknown, userMask?: unknown): EyeCardGroup[] {
   const measured = result?.measurements;
   const amplitude = measured?.amplitude;
   const timing = measured?.timing;
   const equalization = measured?.equalization;
   const period = result?.timing?.bitLengthS;
-  const count = levels === 'custom' ? parseCustomEyeLevels(customLevels).levels?.length ?? result?.levels?.count ?? 2
-    : fixedEyeLevelCount(levels) ?? result?.levels?.count ?? 2;
+  const count = knownLevelCount(result, levels, customLevels) ?? 2;
   const multiLevel = count > 2;
   const closed = result?.messages.some(message => message.code === 'closed-eye');
   const height = closed ? DASH : scalar(amplitude?.eyeHeightV, unit);

@@ -1,0 +1,30 @@
+/* Eye card: key numbers strip and the Results / Setup / Traces tabs. Tokens only. */
+.an-eye-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; }
+.an-eye-keys__cell {
+  min-width: 0; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--panel);
+}
+.an-eye-keys__cell dt { color: var(--text-muted); font-size: var(--font-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-eye-keys__cell dd {
+  margin: 0; font-family: var(--font-mono); font-size: var(--font-body); font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.an-eye-tabs { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.an-eye-tabs__list { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--panel); }
+.an-eye-tabs__tab {
+  flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-input);
+  background: transparent; color: var(--text-muted); font: inherit; font-size: var(--font-caption); font-weight: var(--fw-semibold);
+  white-space: nowrap; cursor: pointer;
+}
+.an-eye-tabs__tab:hover { color: var(--text); }
+.an-eye-tabs__tab[aria-selected='true'] { background: var(--raised); border-color: var(--border-strong); color: var(--text); }
+.an-eye-tabs__tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.an-eye-tabs__panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.an-eye-tabs__panel[hidden] { display: none; }
+
+/* The Eye card puts its own content outside Results, so the empty Results block must not draw its divider. */
+.an-results:empty { display: none; }
+.an-card[data-stale='true'] .an-eye-keys, .an-card[data-stale='true'] .an-eye-tabs__panel[data-panel='results'] { opacity: 0.6; }
+
+.an-eye-setup__body { padding: 2px 4px 6px 18px; }
+.an-eye-tabs__panel .an-eye-create { border-top: 0; padding-top: 0; }
