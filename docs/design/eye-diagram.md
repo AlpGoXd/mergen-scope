@@ -233,7 +233,9 @@ Build order and effort: (1) CTLE + FFE and the card, about one Eye stage, low ri
 
 Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
 
-## 10. Open questions
+## 10. Decisions (formerly open questions)
 
-- Which mask presets to ship first, and where their geometry is sourced from.
-- Whether markers make sense in an Eye pane (a marker at a time and level reading the density there).
+- **Mask presets:** only presets whose geometry comes from a public, citable source ship (see section 9 for the list and sources). Anything else is entered with New mask…, Custom… or Import mask….
+- **Markers in an Eye pane:** not added. Hovering the Eye pane already reads time, level and density ("N passes here"), which is what a marker would have shown.
+- **PLL model:** Default (bit rate ÷ 1667), USB 3.2 Gen 1 / Gen 2 golden PLLs, or Custom (1st or 2nd order, damping, peaking shown). Other standards' PLLs are added only with a public source.
+- **Long captures:** eye builds for 200 k samples or more run in an inline worker, with a main-thread fallback (section 8).
