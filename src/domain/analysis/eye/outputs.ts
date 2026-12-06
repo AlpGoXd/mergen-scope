@@ -149,7 +149,8 @@ const PULSE_START = -2;
 const PULSE_END = 5;
 
 export function pulseResponseTrace(fold: EyeFold, centres: readonly Centre[], levels: readonly number[]): EyeTraceData {
-  if (levels.length !== 2) return { data: [], reason: 'Pulse response requires two levels.' };
+  const top = levels.length - 1;
+  const pulse = top === 1 ? 'a lone 1' : 'a lone top-level symbol between two bottom-level symbols';
   const { phaseUI, value } = fold;
   const sums = new Float64Array((PULSE_END - PULSE_START) * SAMPLES_PER_UI + 1);
   const window = new Float64Array(sums.length);
@@ -163,7 +164,7 @@ export function pulseResponseTrace(fold: EyeFold, centres: readonly Centre[], le
     const bit = centres[i];
     const next = centres[i + 1];
     if (!previous || !bit || !next || previous.ui !== bit.ui - 1 || next.ui !== bit.ui + 1
-      || nearestLevel(previous.value, levels) !== 0 || nearestLevel(bit.value, levels) !== 1
+      || nearestLevel(previous.value, levels) !== 0 || nearestLevel(bit.value, levels) !== top
       || nearestLevel(next.value, levels) !== 0) continue;
     isolated++;
     // Put h0 at the centre of the high bit. Follow the recovered clock even if
@@ -192,7 +193,8 @@ export function pulseResponseTrace(fold: EyeFold, centres: readonly Centre[], le
       sums[j] = mean + ((window[j] ?? 0) - mean) / complete;
     }
   }
-  if (!complete) return { data: [], reason: isolated ? 'No complete window surrounds a lone 1.' : 'No lone 1 (0 1 0) was found.' };
+  if (!complete) return { data: [], reason: isolated ? `No complete window surrounds ${pulse}.`
+    : top === 1 ? 'No lone 1 (0 1 0) was found.' : 'No isolated top-level symbol was found between two bottom-level symbols.' };
   const data = Array.from(sums, (amp, i) => ({ freq: PULSE_START + i / SAMPLES_PER_UI, amp }));
   const main = data[-PULSE_START * SAMPLES_PER_UI]?.amp ?? 0;
   const cursors = ([[-1, 'h−1'], [0, 'h0'], [1, 'h+1'], [2, 'h+2']] as const).flatMap(([x, label]) => {

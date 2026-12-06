@@ -81,6 +81,30 @@ describe('Eye diagram card', () => {
     expect(screen.getByRole('article', { name: 'Eye diagram' })).toBeVisible();
   });
 
+  it('saves sorted Custom levels and keeps the last valid voltages when an edit fails', async () => {
+    const user = userEvent.setup();
+    const { workspace } = mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Levels', exact: true }));
+    const menu = within(screen.getByRole('menu', { name: 'Levels' }));
+    expect(menu.getAllByRole('menuitemcheckbox').map(row => row.getAttribute('aria-label') ?? row.textContent))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/PAM3/), expect.stringMatching(/PAM6/), expect.stringMatching(/PAM8/)]));
+    await user.click(menu.getByRole('menuitemcheckbox', { name: /^Custom…/ }));
+    const input = () => screen.getByRole('textbox', { name: 'Custom levels' });
+    const enter = async (value: string) => {
+      await user.clear(input());
+      await user.type(input(), value);
+      await user.keyboard('{Enter}');
+    };
+    await enter('0.5, -0.5, 0');
+    expect(input()).toHaveValue('-0.5, 0, 0.5');
+    expect(screen.getByRole('button', { name: /^PAM3/ })).toBeVisible();
+    await enter('0, 100');
+    expect(input()).toHaveAttribute('aria-invalid', 'true');
+    expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({
+      levels: 'custom', customLevels: '-0.5, 0, 0.5',
+    });
+  });
+
   it('prefills the found trace-time timing in one undo step and enables editing in Manual', () => {
     const { workspace, timing } = mountEyeCard(256);
     if (!timing) throw new Error('Fixture timing was unavailable');

@@ -1,7 +1,7 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
 import { MIN_EDGES } from './clock';
-import { MAX_EYE_SAMPLES } from './signal';
+import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
 import type { EyeMessage, EyeResult, EyeTiming } from './types';
 
 const DASH = '—';
@@ -77,7 +77,7 @@ export function eyeFoundTimingText(timing: EyeTiming, sourcePane?: string): stri
 }
 
 export function eyeFoundLevelsText(levels: EyeResult['levels'] | undefined): string | undefined {
-  return levels?.source === 'auto' ? `Found ${levels.count} levels → ${levels.modulation === 'nrz' ? 'NRZ' : 'PAM4'}` : undefined;
+  return levels?.source === 'auto' ? `Found ${levels.count} levels → ${levels.modulation.toUpperCase()}` : undefined;
 }
 
 export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showStatistics = false): { tone: 'warning' | 'info'; text: string } | undefined {
@@ -107,17 +107,20 @@ export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showSta
     };
     case 'timing-not-found': return { tone: 'warning', text: 'Bit timing could not be found. Check the timing and clock settings.' };
     case 'time-not-increasing': return { tone: 'warning', text: 'Sample times must increase.' };
+    case 'invalid-custom-levels': return { tone: 'warning', text: message.reason };
     case 'closed-eye': return undefined; // Shown inline as Opening.
   }
 }
 
-export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels?: string): EyeCardGroup[] {
+export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels = 'auto', customLevels = ''): EyeCardGroup[] {
   const measured = result?.measurements;
   const amplitude = measured?.amplitude;
   const timing = measured?.timing;
   const equalization = measured?.equalization;
   const period = result?.timing?.bitLengthS;
-  const pam4 = levels === 'pam4' || (levels !== 'nrz' && result?.levels?.modulation === 'pam4');
+  const count = levels === 'custom' ? parseCustomEyeLevels(customLevels).levels?.length ?? result?.levels?.count ?? 2
+    : fixedEyeLevelCount(levels) ?? result?.levels?.count ?? 2;
+  const multiLevel = count > 2;
   const closed = result?.messages.some(message => message.code === 'closed-eye');
   const height = closed ? DASH : scalar(amplitude?.eyeHeightV, unit);
   const width = timeRow('Eye width', closed ? null : timing?.eyeWidthS, period, timing?.eyeWidthUI);
@@ -129,26 +132,26 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
   const groups: EyeCardGroup[] = [
     {
       id: 'amplitude', label: 'Amplitude',
-      summary: compact(!pam4 && height !== DASH && `H ${height}`, !pam4 && q !== DASH && `Q ${q}`),
+      summary: compact(!multiLevel && height !== DASH && `H ${height}`, !multiLevel && q !== DASH && `Q ${q}`),
       rows: [
-        ...(!pam4 ? [...opening, { label: 'Eye height', value: height }] : []),
+        ...(!multiLevel ? [...opening, { label: 'Eye height', value: height }] : []),
         { label: 'Eye amplitude', value: scalar(amplitude?.eyeAmplitudeV, unit) },
-        ...(!pam4 ? [
+        ...(!multiLevel ? [
           { label: 'One / zero levels', value: voltageList([amplitude?.oneLevelV ?? null, amplitude?.zeroLevelV ?? null], unit) },
           { label: 'Q factor', value: q },
           { label: 'SNR', value: scalar(amplitude?.snrDb, 'dB', 1) },
           { label: 'Crossing', value: scalar(amplitude?.crossingPercent, '%', 1) },
         ] : []),
-        { label: 'Rail noise (RMS)', value: voltageList(pam4 ? amplitude?.railNoiseRmsV ?? [] : [...(amplitude?.railNoiseRmsV ?? [])].reverse(), unit) },
+        { label: 'Rail noise (RMS)', value: voltageList(multiLevel ? amplitude?.railNoiseRmsV ?? [] : [...(amplitude?.railNoiseRmsV ?? [])].reverse(), unit) },
         { label: 'Overshoot', value: scalar(amplitude?.overshootPercent, '%', 1) },
         { label: 'Undershoot', value: scalar(amplitude?.undershootPercent, '%', 1) },
         timeRow('Settling time', amplitude?.settlingTimeS, period),
       ],
     },
     {
-      id: 'timing', label: 'Timing', summary: compact(!pam4 && width.value !== DASH && `W ${width.value}`),
+      id: 'timing', label: 'Timing', summary: compact(!multiLevel && width.value !== DASH && `W ${width.value}`),
       rows: [
-        ...(!pam4 ? [width] : []),
+        ...(!multiLevel ? [width] : []),
         timeRow('RMS jitter', timing?.jitterRmsS, period),
         timeRow('Peak-to-peak jitter', timing?.jitterPeakToPeakS, period),
         timeRow('Duty-cycle distortion', timing?.dcdS, period),
@@ -166,11 +169,16 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
       ],
     },
   ];
-  if (pam4) {
-    const eyes = Array.from({ length: 3 }, (_, index): EyeCardRow => {
+  if (multiLevel) {
+    let worst: { index: number; height: number | null } | undefined;
+    const eyes = Array.from({ length: count - 1 }, (_, index): EyeCardRow => {
       const eye = measured?.eyes[index];
       const eyeWidth = timeRow('', eye?.widthS, period, eye?.widthUI);
       const isClosed = closed && eye && eye.heightV === null && eye.widthUI === null;
+      if (isClosed && worst?.height !== null) worst = { index, height: null };
+      else if (eye?.heightV != null && (!worst || (worst.height !== null && eye.heightV < worst.height))) {
+        worst = { index, height: eye.heightV };
+      }
       return {
         label: `Eye ${index + 1}`,
         value: `H ${scalar(eye?.heightV, unit)} · W ${eyeWidth.value} · Q ${scalar(eye?.qFactor, '', 1)}`,
@@ -178,12 +186,15 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
         ...(isClosed ? { badge: 'Opening · none found', tone: 'danger' } : {}),
       };
     });
+    const worstText = worst ? `Worst: eye ${worst.index + 1} · ${worst.height === null ? 'closed' : `H ${scalar(worst.height, unit)}`}` : DASH;
+    const spacing = measured?.levelSpacing?.toFixed(2) ?? DASH;
     groups.push(
-      { id: 'eyes', label: 'Eyes', summary: measured ? '3 eyes' : DASH, rows: eyes },
-      { id: 'pam4', label: 'PAM4', summary: compact(measured?.rlm != null && `RLM ${scalar(measured.rlm, '', 3)}`),
+      { id: 'eyes', label: 'Eyes', summary: worstText, rows: eyes },
+      { id: 'pam', label: eyeModulation(count).toUpperCase(), summary: compact(spacing !== DASH && `Spacing ${spacing}`),
         rows: [
           { label: 'Levels', value: voltageList(result?.levels?.voltages ?? [], unit) },
-          { label: 'RLM', value: scalar(measured?.rlm, '', 3) },
+          { label: 'Level spacing (min / mean)', value: spacing },
+          timeRow('Eye skew', measured?.eyeSkewS, period),
         ] },
     );
   }

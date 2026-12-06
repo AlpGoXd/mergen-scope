@@ -6,7 +6,7 @@ import type { EyeSamples } from '../eye';
 import { eyeCardMessage } from '../eye/card-view';
 import { EYE_SHADINGS } from '../eye/colour-maps';
 import { TOO_FEW_TIE_EDGES } from '../eye/outputs';
-import { MAX_EYE_SAMPLES } from '../eye/signal';
+import { EYE_LEVEL_MODES, MAX_EYE_SAMPLES } from '../eye/signal';
 import { denied, derived, sourceVisibleRange, timeTraceOnly } from './shared';
 
 function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceVisibleRange>): EyeSamples | null {
@@ -41,7 +41,8 @@ function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceV
 
 const manual = { key: 'timing', values: ['manual'] };
 const params = {
-  levels: { kind: 'choice', title: 'Levels', defaultValue: 'auto', options: ['auto', 'nrz', 'pam4'] },
+  levels: { kind: 'choice', title: 'Levels', defaultValue: 'auto', options: EYE_LEVEL_MODES },
+  customLevels: { kind: 'text', title: 'Custom levels', defaultValue: '', shownWhen: { key: 'levels', values: ['custom'] } },
   timing: { kind: 'choice', title: 'Bit timing', defaultValue: 'auto', options: ['auto', 'manual'] },
   offsetPs: { kind: 'number', title: 'Offset', defaultValue: 0, shownWhen: manual },
   bitLengthPs: { kind: 'number', title: 'Bit length', defaultValue: 100, min: Number.MIN_VALUE, shownWhen: manual },
@@ -74,7 +75,7 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
     aliases: ['eye analysis', 'jitter', 'mask', 'bathtub'],
   },
   params,
-  parameterUnits: { offsetPs: 'ps', bitLengthPs: 'ps', pllBandwidthMHz: 'MHz' },
+  parameterUnits: { customLevels: 'V', offsetPs: 'ps', bitLengthPs: 'ps', pllBandwidthMHz: 'MHz' },
   outputs,
   appliesTo: trace => trace.parameters?.['transform'] === 'jitter-histogram' || trace.parameters?.['transform'] === 'tie'
     ? denied('Select a time capture.') : timeTraceOnly(trace),
@@ -84,7 +85,7 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
     const range = p.range === 'visible' ? sourceVisibleRange(inputs, trace) : null;
     const samples = eyeSamples(trace.data, range);
     const result = samples ? computeEye(samples, {
-      levels: p.levels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
+      levels: p.levels, customLevels: p.customLevels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
       clock: p.clock, pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
       uiShown: p.uiShown, riseFall: p.riseFall,
     }, inputs.traceOutputKeys) : unavailableEye({ code: 'too-many-samples' });

@@ -1,12 +1,17 @@
 import type { EyeTraceData } from './outputs';
 
+export type EyeModulation = 'nrz' | `pam${3 | 4 | 5 | 6 | 7 | 8}`;
+export type EyeLevelMode = 'auto' | 'nrz' | 'pam3' | 'pam4' | 'pam6' | 'pam8' | 'custom';
+
 export interface EyeSamples {
   readonly time: ArrayLike<number>;
   readonly value: ArrayLike<number>;
 }
 
 export interface EyeSettings {
-  readonly levels?: 'auto' | 'nrz' | 'pam4';
+  readonly levels?: EyeLevelMode;
+  /** Comma-separated voltages, using the same representation as the card param. */
+  readonly customLevels?: string;
   readonly timing?: 'auto' | 'manual';
   /** A bit boundary in trace time, in seconds. */
   readonly offsetS?: number;
@@ -22,7 +27,7 @@ export interface EyeTiming {
   /** The first boundary at or after the first valid sample in Auto, in trace seconds. */
   readonly offsetS: number;
   readonly bitLengthS: number;
-  /** For PAM4 the bit timing controls still refer to one symbol per UI. */
+  /** One symbol per UI, including for multilevel signals. */
   readonly bitRate: number;
   readonly edgeCount: number;
   readonly uiCount: number;
@@ -32,8 +37,8 @@ export interface EyeTiming {
 
 export interface EyeLevels {
   readonly source: 'auto' | 'forced';
-  readonly count: 2 | 4;
-  readonly modulation: 'nrz' | 'pam4';
+  readonly count: number;
+  readonly modulation: EyeModulation;
   readonly voltages: readonly (number | null)[];
 }
 
@@ -61,6 +66,8 @@ export interface EyeOpening {
   readonly widthUI: number | null;
   readonly widthS: number | null;
   readonly qFactor: number | null;
+  /** Centre of the horizontal opening relative to the recovered UI boundary. */
+  readonly centreUI: number | null;
 }
 
 export interface EyeMeasurements {
@@ -95,7 +102,9 @@ export interface EyeMeasurements {
     readonly ddjS: number | null;
   };
   readonly eyes: readonly EyeOpening[];
-  readonly rlm: number | null;
+  readonly levelSpacing: number | null;
+  /** Time between the earliest and latest eye opening centres. */
+  readonly eyeSkewS: number | null;
 }
 
 export interface EyeOverlay {
@@ -113,6 +122,7 @@ export type EyeMessage =
   | { readonly code: 'few-edges'; readonly edgeCount: number }
   | { readonly code: 'too-many-samples' }
   | { readonly code: 'time-not-increasing'; readonly sampleIndex: number }
+  | { readonly code: 'invalid-custom-levels'; readonly reason: string }
   | { readonly code: 'closed-eye'; readonly closedEyeCount: number };
 
 export interface EyeResult {
@@ -122,5 +132,6 @@ export interface EyeResult {
   readonly measurements: EyeMeasurements | null;
   readonly overlay: EyeOverlay | null;
   readonly messages: readonly EyeMessage[];
+  readonly captureRangeV?: readonly [number, number];
   readonly traceData?: Readonly<Partial<Record<string, EyeTraceData>>>;
 }

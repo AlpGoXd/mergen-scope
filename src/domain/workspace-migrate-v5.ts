@@ -16,7 +16,7 @@ import type { ParameterSchema } from '../types/registry-contract';
 import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance, namedTraceOutputs } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
-import { eyeFoldWindow } from './analysis/eye/signal';
+import { eyeFoldWindow, parseCustomEyeLevels } from './analysis/eye/signal';
 import { panXDomain } from './chart/plot-coords';
 import { SOURCE_HUES, CREATED_HUES } from './trace-palette';
 import type { TraceColorAssignment } from './trace-palette';
@@ -65,6 +65,22 @@ function hueSlots(value: unknown): Record<string, TraceColorAssignment> | undefi
   return value as Record<string, TraceColorAssignment>;
 }
 
+function migrateEyeAnalyses(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((item: unknown) => {
+    if (!object(item) || item.toolId !== 'eye-diagram') return item;
+    const groups = item.closedEyeGroups;
+    const params = object(item.params) ? item.params : undefined;
+    const custom = typeof params?.customLevels === 'string' && params.customLevels !== ''
+      ? parseCustomEyeLevels(params.customLevels).levels : undefined;
+    return {
+      ...item,
+      ...(Array.isArray(groups) ? { closedEyeGroups: groups.map((group: unknown) => group === 'pam4' ? 'pam' : group) } : {}),
+      ...(custom ? { params: { ...params, customLevels: custom.join(', ') } } : {}),
+    };
+  });
+}
+
 /** Reject invalid analysis references just as invalid pane memberships are rejected. */
 function validAnalyses(value: unknown, derived: readonly unknown[]): value is AnalysisInstance[] {
   if (!Array.isArray(value)) return false;
@@ -102,6 +118,8 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
     ) return false;
     const tool = getAnalysisTool(item.toolId);
     if (!tool || !validateParameters(tool.params as ParameterSchema, item.params).valid) return false;
+    if (item.toolId === 'eye-diagram' && typeof item.params.customLevels === 'string'
+      && item.params.customLevels !== '' && !parseCustomEyeLevels(item.params.customLevels).levels) return false;
     if (tool.kind === 'math') {
       if (item.outputTraceId !== null) {
         if (
@@ -992,8 +1010,9 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
   if (!object(raw)) return null;
   const envelope = raw.kind === 'mergen-scope-workspace';
   if ('kind' in raw && !envelope) return null;
-  const body = envelope ? raw.snapshot : raw;
-  if (!object(body) || !version(raw.version) || !version(body.version)) return null;
+  const data = envelope ? raw.snapshot : raw;
+  if (!object(data) || !version(raw.version) || !version(data.version)) return null;
+  const body: Record<string, unknown> = { ...data, analyses: migrateEyeAnalyses(data.analyses) };
   if (
     envelope
       && ((raw.version === 5 || body.version === 5)

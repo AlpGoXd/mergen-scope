@@ -62,7 +62,8 @@ it('keeps the header toggles and settings synchronized with one overlay state', 
   expect(halo).toHaveAttribute('stroke', 'var(--plot)');
   expect(halo).toHaveAttribute('stroke-width', '4.5');
   expect(halo).toHaveAttribute('stroke-linecap', 'round');
-  expect(bars).toHaveAttribute('stroke', 'var(--text)');
+  expect(bars).toHaveAttribute('stroke', 'oklch(0.58 0.16 270)');
+  expect(plot.getAllByTestId('eye-crossing')[0]).toHaveAttribute('stroke', bars?.getAttribute('stroke'));
   expect(bars).toHaveAttribute('stroke-width', '1.5');
   expect(halo).toHaveAttribute('d', bars?.getAttribute('d'));
   fireEvent.click(opening);

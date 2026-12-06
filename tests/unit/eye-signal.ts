@@ -6,6 +6,7 @@ interface SignalOptions {
   readonly symbols?: number;
   readonly samplesPerUI?: number;
   readonly pam4?: boolean;
+  readonly levels?: readonly number[];
   readonly noiseV?: number;
   readonly jitterUI?: number;
   readonly fallDelayUI?: number;
@@ -32,6 +33,7 @@ export function eyeSignal(options: SignalOptions = {}) {
   const noise = gaussianNoise(0x37ac);
   const jitter = gaussianNoise(0x521c);
   let prbs = 0x7f;
+  let symbolState = 0x8a9c37e1;
   function bit() {
     const output = (prbs >> 6) & 1;
     prbs = ((prbs << 1) | (output ^ ((prbs >> 5) & 1))) & 0x7f;
@@ -42,7 +44,10 @@ export function eyeSignal(options: SignalOptions = {}) {
   const targets = new Float64Array(symbols + 1);
   let previousSymbol = -0.5;
   for (let i = 0; i < targets.length; i++) {
-    const symbol = options.pam4 ? (2 * bit() + bit()) / 3 - 0.5 : bit() - 0.5;
+    symbolState = (Math.imul(symbolState, 1664525) + 1013904223) >>> 0;
+    const levels = options.levels;
+    const symbol = levels ? levels[Math.floor(symbolState / 2 ** 32 * levels.length)] ?? -0.5
+      : options.pam4 ? (2 * bit() + bit()) / 3 - 0.5 : bit() - 0.5;
     targets[i] = symbol + (options.ffe ?? 0) * (symbol - previousSymbol);
     boundaries[i] = OFFSET_UI + i + (symbol < previousSymbol ? options.fallDelayUI ?? 0 : 0)
       + (options.jitterUI ? options.jitterUI * jitter() : 0)

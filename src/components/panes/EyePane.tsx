@@ -71,11 +71,11 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
   const trace = traceById.get(instance.source.traceId ?? '');
   const { theme } = useUiState();
   const colourTheme = exportView?.colorTheme ?? (theme === 'light' ? 'light' : 'dark');
-  const resolveColor = useTraceColors(exportView?.colorTheme);
-  const traceColor = trace ? resolveColor(trace) : 'var(--accent)';
-  const hue = trace ? oklchHue(resolveColor(trace, 'palette-a')) ?? 0 : 0;
   const shading = eyeShading(instance.params['shading']);
   const darkPlot = eyeUsesDarkPlot(shading);
+  const resolveColor = useTraceColors(darkPlot && colourTheme === 'light' ? 'dark' : exportView?.colorTheme);
+  const traceColor = trace ? resolveColor(trace) : 'var(--accent)';
+  const hue = trace ? oklchHue(resolveColor(trace, 'palette-a')) ?? 0 : 0;
   const ramp = useMemo(() => eyeRamp(shading, colourTheme, hue), [shading, colourTheme, hue]);
   const legendRamp = useMemo(() => eyeRampCss(ramp), [ramp]);
   const shadingOptions = useMemo(() => eyeShadingOptions(colourTheme, hue), [colourTheme, hue]);
@@ -346,11 +346,11 @@ function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS
             {yTicks.map((value, index) => <line key={index} x1={left} x2={right} y1={plotY(value)} y2={plotY(value)} />)}
           </g>}
           {overlay && settings.overlays.opening && <EyeOpeningOverlay openings={overlay.openings}
-            plotX={plotX} plotY={plotY} plot={{ left, top, right, bottom }} unit={unit}
+            plotX={plotX} plotY={plotY} plot={{ left, top, right, bottom }} unit={unit} traceColor={traceColor}
             fitX={xMin === fold.xSpanUI[0] && xMax === fold.xSpanUI[1]} />}
           {crossings.map(({ x, y }) => <g key={`${x}:${y}`} fill="none">
             <circle cx={plotX(x)} cy={plotY(y)} r={EYE_CROSSING_RADIUS} stroke="var(--plot)" strokeWidth={EYE_OVERLAY_HALO_WIDTH} />
-            <circle data-testid="eye-crossing" cx={plotX(x)} cy={plotY(y)} r={EYE_CROSSING_RADIUS} stroke="var(--text)" strokeWidth={1.5} />
+            <circle data-testid="eye-crossing" cx={plotX(x)} cy={plotY(y)} r={EYE_CROSSING_RADIUS} stroke={traceColor} strokeWidth={1.5} />
           </g>)}
           {cursor && <path d={`M${left} ${cursor.y} H${right} M${cursor.x} ${top} V${bottom}`} fill="none"
             stroke="var(--text-muted)" strokeWidth={1} />}
@@ -392,12 +392,13 @@ function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS
   );
 }
 
-function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, fitX }: {
+function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, traceColor, fitX }: {
   openings: EyeOverlay['openings'];
   plotX: (ui: number) => number;
   plotY: (y: number) => number;
   plot: { left: number; top: number; right: number; bottom: number };
   unit: string;
+  traceColor: string;
   fitX: boolean;
 }) {
   const root = useRef<SVGGElement>(null);
@@ -444,7 +445,7 @@ function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, fitX }: {
       const boxes = tagBoxes[index];
       return <g key={index} data-testid="eye-opening">
         <path d={bars} fill="none" stroke="var(--plot)" strokeWidth={EYE_OVERLAY_HALO_WIDTH} strokeLinecap="round" />
-        <path d={bars} fill="none" stroke="var(--text)" strokeWidth={1.5} />
+        <path d={bars} fill="none" stroke={traceColor} strokeWidth={1.5} />
         <g className="eye-opening-tags eye-caption-mono" fill="var(--text)" stroke="var(--plot)" strokeWidth={3} paintOrder="stroke">
           <text visibility={position?.height ? undefined : 'hidden'} transform={position?.height && boxes
             ? `translate(${position.height.x - boxes.height.x} ${position.height.y - boxes.height.y})` : undefined}>

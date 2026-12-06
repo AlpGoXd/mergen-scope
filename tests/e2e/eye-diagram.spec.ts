@@ -531,10 +531,10 @@ for (const [theme, contrast, size, neutral, tintedDarkBackground] of [
         await expect(legend).toHaveCSS('color', contrast === 'high' ? /^oklch\(0\.86 / : /^oklch\(0\.72 /);
       }
       if (background === paneBackground) await expect(eye.locator('.eye-grid')).toHaveCSS('stroke', paneGrid);
-      await expect(eye.getByTestId('eye-crossing').first()).toHaveCSS('stroke', foreground);
+      const outline = await bars.evaluate(element => getComputedStyle(element).stroke);
+      await expect(eye.getByTestId('eye-crossing').first()).toHaveCSS('stroke', outline);
       await expect(tag).toHaveCSS('stroke', background);
       await expect(halo).toHaveCSS('stroke', background);
-      await expect(bars).toHaveCSS('stroke', foreground);
       await expect(header.getByRole('button', { name: 'Opening', exact: true })).toBeVisible();
     }
   });
@@ -638,6 +638,30 @@ test('Eye card updates measurements and display when Clock, Levels and UI shown 
   await page.getByRole('menuitemcheckbox', { name: /^PAM4/ }).click();
   await expect(card.getByRole('button', { name: /^Eyes/ })).toBeVisible();
   await expect(card.getByText('Eye 3', { exact: true })).toBeVisible();
-  await expect(card.getByText('RLM', { exact: true })).toBeVisible();
+  await expect(card.getByText('Level spacing (min / mean)', { exact: true })).toBeVisible();
   await expect(card.getByText('Eye width', { exact: true })).toHaveCount(0);
+});
+
+test('PAM4 draws three eyes and accepts custom voltages', async ({ page }) => {
+  test.setTimeout(19_000);
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-pam4.csv'));
+  await acceptImport(page);
+  const card = await addAnalysis(page, 'Eye diagram');
+  const eye = page.getByTestId('eye-pane');
+  await expect(card.getByText('Found 4 levels → PAM4')).toBeVisible();
+  await expect(eye.getByTestId('eye-opening')).toHaveCount(3);
+  await expect(eye.getByTestId('eye-crossing')).toHaveCount(6);
+  const eyes = card.getByRole('button', { name: /^Eyes/ });
+  await expect(eyes).toContainText('Worst: eye');
+  await expect(card.getByRole('button', { name: /^PAM4/ })).toBeVisible();
+
+  await card.getByRole('button', { name: 'Levels', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^Custom…/ }).click();
+  const voltages = card.getByRole('textbox', { name: 'Custom levels', exact: true });
+  await voltages.fill('0.5, -0.5, 0.167, -0.167');
+  await voltages.press('Enter');
+  await expect(voltages).toHaveValue('-0.5, -0.167, 0.167, 0.5');
+  await expect(card.getByText('Found 4 levels → PAM4')).toHaveCount(0);
+  await expect(eye.getByTestId('eye-opening')).toHaveCount(3);
 });

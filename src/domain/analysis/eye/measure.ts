@@ -162,7 +162,7 @@ function summarizeCrossings(edges: readonly Crossing[], fraction: number | null,
 }
 
 function equalizationMeans(transition: readonly Moments[], run: readonly Moments[]) {
-  // Compare the same two rails with equal weight in each population. Half the
+  // Compare the two outer rails with equal weight in each population. Half the
   // high-to-low separation is the level magnitude even for a DC-offset capture.
   const lowT = transition[0];
   const highT = transition.at(-1);
@@ -212,7 +212,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     if (pre == null || post == null) continue;
     const older = centres[i - 3];
     const pattern = older?.ui === current.ui - 3
-      ? (((labels[i - 3] ?? 0) * 4 + (labels[i - 2] ?? 0)) * 4 + from) * 4 + to
+      ? (((labels[i - 3] ?? 0) * rails.length + (labels[i - 2] ?? 0)) * rails.length + from) * rails.length + to
       : null;
     const phase = (t: number) => phaseAt(t, fit, anchors) - current.ui;
     const startV = pre + (post - pre) * innerFraction;
@@ -257,9 +257,10 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     }
   }
 
+  const primaryIndex = Math.floor(rails.length / 2) - 1;
   const summaries = crossings.map((edges, index) => {
     const fraction = crossingFraction(edges);
-    return { fraction, ...summarizeCrossings(edges, fraction, fit.period, index === (estimates.length === 2 ? 0 : 1) ? errorsS : undefined) };
+    return { fraction, ...summarizeCrossings(edges, fraction, fit.period, index === primaryIndex ? errorsS : undefined) };
   });
   const openings: EyeOverlay['openings'][number][] = [];
   const eyes: EyeOpening[] = [];
@@ -274,6 +275,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     let opening: EyeOverlay['openings'][number] = null;
     let heightV: number | null = null;
     let widthUI: number | null = null;
+    let centreUI: number | null = null;
     let qFactor: number | null = null;
     if (lower != null && upper != null && lowerNoise != null && upperNoise != null && summary) {
       const noiseSum = lowerNoise + upperNoise;
@@ -288,6 +290,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       if (y2 > y1 && (!measureEdges || hasWidth)) heightV = y2 - y1;
       if (heightV !== null && hasWidth) {
         widthUI = x2 - x1;
+        centreUI = (x1 + x2) / 2;
         const y = lower + (summary.fraction ?? 0.5) * gap;
         const x = summary.all.mean;
         const first = Math.ceil(foldMin - x);
@@ -300,11 +303,11 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       }
     }
     openings.push(opening);
-    eyes.push({ heightV, widthUI, widthS: widthUI === null ? null : widthUI * fit.period, qFactor });
+    eyes.push({ heightV, widthUI, widthS: widthUI === null ? null : widthUI * fit.period, qFactor, centreUI });
   }
 
   const nrz = levels.length === 2;
-  const primary = summaries[nrz ? 0 : 1];
+  const primary = summaries[primaryIndex];
   const zero = levels[0] ?? null;
   const one = levels.at(-1) ?? null;
   const amplitude = zero !== null && one !== null && one > zero ? one - zero : null;
@@ -313,12 +316,15 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   const combined = bottomNoise != null && topNoise != null ? Math.hypot(bottomNoise, topNoise) * Math.SQRT1_2 : 0;
   const equalization = equalizationMeans(transitions, runs);
   const ratioDb = equalization?.ratioDb ?? null;
-  const innerLow = levels[1];
-  const innerHigh = levels[2];
-  // RLM compares both inner levels with ideal ±1/3 positions on a ±1 scale.
-  const rlm = !nrz && amplitude !== null && zero !== null && one !== null && innerLow != null && innerHigh != null
-    ? 1 - Math.max(Math.abs(6 * ((innerLow - zero) / amplitude) - 2), Math.abs(6 * ((one - innerHigh) / amplitude) - 2))
-    : null;
+  const gaps = levels.slice(1).flatMap((upper, i) => {
+    const lower = levels[i];
+    return lower != null && upper != null && upper > lower ? [upper - lower] : [];
+  });
+  const levelSpacing = !nrz && amplitude !== null && gaps.length === levels.length - 1
+    ? Math.min(...gaps) / (amplitude / gaps.length) : null;
+  const eyeCentres = eyes.flatMap(eye => eye.centreUI === null ? [] : [eye.centreUI]);
+  const eyeSkewS = !nrz && eyeCentres.length === eyes.length
+    ? (Math.max(...eyeCentres) - Math.min(...eyeCentres)) * fit.period : null;
   const measurements: EyeMeasurements = {
     amplitude: {
       eyeHeightV: nrz ? eyes[0]?.heightV ?? null : null,
@@ -342,7 +348,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       verdict: ratioDb === null ? null : ratioDb < -0.4 ? 'under' : ratioDb > 0.4 ? 'over' : 'balanced',
       ddjS: primary?.ddjS ?? null,
     },
-    eyes, rlm,
+    eyes, levelSpacing, eyeSkewS,
   };
   return { measurements, levels, openings };
 }

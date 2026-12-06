@@ -189,6 +189,23 @@ describe('Eye workspace ownership', () => {
       ...instance, closedEyeGroups: ['unknown'],
     })) })).toBeNull();
   });
+
+  it('round trips sorted Custom levels and migrates the legacy collapsed PAM4 group', () => {
+    const snapshot = savedEyeWorkspace();
+    const migrated = migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, closedEyeGroups: ['pam4'], params: { ...card.params, levels: 'custom', customLevels: '0.5, -0.5, 0' },
+    })) });
+    if (!migrated) throw new Error('Missing migrated workspace');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    if (!restored) throw new Error('Missing restored workspace');
+    const saved = snapshotFromWorkspace(restored);
+    expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)))?.analyses?.[0]).toMatchObject({
+      params: { levels: 'custom', customLevels: '-0.5, 0, 0.5' }, closedEyeGroups: ['pam'],
+    });
+    expect(migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, params: { ...card.params, customLevels: '0, 0' },
+    })) })).toBeNull();
+  });
 });
 
 it('accepts optional trace math alignment choices and rejects unknown choices', () => {

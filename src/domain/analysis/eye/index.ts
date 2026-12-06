@@ -1,7 +1,7 @@
 import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './clock';
 import { measureEye } from './measure';
 import { jitterHistogramTrace, jitterSpectrumTrace, levelHistogramTrace, pulseResponseTrace, tieTrace } from './outputs';
-import { chooseLevels, eyeFoldWindow, levelHistogram, MAX_EYE_SAMPLES, prepareEyeFold, readCapture } from './signal';
+import { chooseLevels, eyeFoldWindow, eyeModulation, levelHistogram, MAX_EYE_SAMPLES, parseCustomEyeLevels, prepareEyeFold, readCapture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
 export type * from './types';
@@ -31,18 +31,24 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   if ('decreasingIndex' in capture) {
     return unavailableEye({ code: 'time-not-increasing', sampleIndex: capture.decreasingIndex });
   }
+  const captureRangeV = [capture.min, capture.max] as const;
+  const unavailable = (message: EyeMessage) => ({ ...unavailableEye(message), captureRangeV });
   const mode = settings.levels ?? 'auto';
-  const initialLevels = chooseLevels(levelHistogram(capture.value, capture.min, capture.max), mode);
-  const lower = initialLevels[initialLevels.length / 2 - 1] ?? capture.min;
-  const upper = initialLevels[initialLevels.length / 2] ?? capture.max;
+  const custom = mode === 'custom' ? parseCustomEyeLevels(settings.customLevels ?? '', captureRangeV) : undefined;
+  if (custom?.reason !== undefined) return unavailable({ code: 'invalid-custom-levels', reason: custom.reason });
+  const initialLevels = mode === 'custom' ? custom?.levels ?? []
+    : chooseLevels(levelHistogram(capture.value, ...captureRangeV), mode);
+  const upperIndex = Math.floor(initialLevels.length / 2);
+  const lower = initialLevels[upperIndex - 1] ?? capture.min;
+  const upper = initialLevels[upperIndex] ?? capture.max;
   const gap = upper - lower;
-  if (!(gap > 0)) return unavailableEye({ code: 'no-edges', edgeCount: 0 });
-  const edges = findClockEdges(capture.time, capture.value, lower + gap / 2, 0.12 * gap);
+  if (!(gap > 0)) return unavailable({ code: 'no-edges', edgeCount: 0 });
+  const edges = findClockEdges(capture.time, capture.value, lower + gap / 2, (initialLevels.length > 2 ? 0.25 : 0.12) * gap);
   const source = settings.timing ?? 'auto';
   const usePll = settings.clock !== 'constant';
   const enoughEdges = hasClockEdges(edges);
   if (!enoughEdges && (source === 'auto' || usePll)) {
-    return unavailableEye({ code: 'no-edges', edgeCount: edges.length });
+    return unavailable({ code: 'no-edges', edgeCount: edges.length });
   }
 
   const found = source === 'auto' ? fitClock(edges, capture.duration) : null;
@@ -50,12 +56,12 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   const offsetS = found ? capture.start + found.offset : source === 'manual' ? settings.offsetS : undefined;
   if (period === undefined || !(period > 0) || !Number.isFinite(period) || !Number.isFinite(1 / period)
     || offsetS === undefined || !Number.isFinite(offsetS) || capture.duration / period > MAX_UI) {
-    return unavailableEye({ code: 'timing-not-found', edgeCount: edges.length });
+    return unavailable({ code: 'timing-not-found', edgeCount: edges.length });
   }
   const bitRate = 1 / period;
   const bandwidth = settings.pllBandwidthHz ?? bitRate / 1667;
   if (usePll && (!(bandwidth > 0) || !Number.isFinite(bandwidth) || bandwidth >= bitRate / 2)) {
-    return unavailableEye({ code: 'timing-not-found', edgeCount: edges.length });
+    return unavailable({ code: 'timing-not-found', edgeCount: edges.length });
   }
   const xSpanUI = eyeFoldWindow(settings.uiShown);
   const uiShown = xSpanUI[1] - xSpanUI[0];
@@ -68,12 +74,12 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   if (uiCount < 100) messages.push({ code: 'too-little-data', uiCount, edgeCount: edges.length });
   if (!enoughEdges) messages.push({ code: 'few-edges', edgeCount: edges.length });
   if (uiCount < 10_000) messages.push({ code: 'rough-statistics', uiCount, edgeCount: edges.length });
-  const estimates = uiCount > 0
-    ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), capture.min, capture.max), mode)
+  const estimates = uiCount > 0 && mode !== 'custom'
+    ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), ...captureRangeV), mode, initialLevels)
     : initialLevels;
   const errorsS: number[] | undefined = traceOutputKeys.includes('jitter-histogram') ? [] : undefined;
   const { measurements, levels, openings } = measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges, errorsS);
-  const count = estimates.length === 4 ? 4 : 2;
+  const count = estimates.length;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
   if (enoughEdges && closedEyeCount > 0 && uiCount >= 2) messages.push({ code: 'closed-eye', closedEyeCount });
   const wantsSpectrum = traceOutputKeys.includes('jitter-spectrum');
@@ -81,7 +87,8 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   const tie = wantsTie || wantsSpectrum ? tieTrace(edges, capture.start, fit, anchors) : undefined;
   return {
     timing: { source, offsetS, bitLengthS: period, bitRate, edgeCount: edges.length, uiCount, skippedSamples: capture.skippedSamples },
-    levels: { source: mode === 'auto' ? 'auto' : 'forced', count, modulation: count === 2 ? 'nrz' : 'pam4', voltages: levels },
+    levels: { source: mode === 'auto' ? 'auto' : 'forced', count, modulation: eyeModulation(count), voltages: levels },
+    captureRangeV,
     fold,
     measurements,
     overlay: closedEyeCount === count - 1 ? null : { openings },

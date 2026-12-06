@@ -8,6 +8,7 @@ import {
 } from '../../domain/analysis/eye/card-view';
 import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
 import type { EyeResult } from '../../domain/analysis/eye/types';
+import { parseCustomEyeLevels } from '../../domain/analysis/eye/signal';
 import { parseEngInput } from '../../domain/format';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { Trace } from '../../types/trace';
@@ -25,7 +26,11 @@ export interface CardOption {
 const levelOptions: CardOption[] = [
   { value: 'auto', label: 'Auto', note: 'Detects the number of levels from the trace.' },
   { value: 'nrz', label: 'NRZ (2)', note: 'Two-level links such as PCIe 1–5.' },
+  { value: 'pam3', label: 'PAM3', note: 'USB4 v2, GDDR7 and 100BASE-T1. MLT-3 looks similar.' },
   { value: 'pam4', label: 'PAM4', note: 'PCIe 6, 200G–800G Ethernet, GDDR6X.' },
+  { value: 'pam6', label: 'PAM6', note: 'Rare six-level links.' },
+  { value: 'pam8', label: 'PAM8', note: 'Rare eight-level links.' },
+  { value: 'custom', label: 'Custom…', note: 'Set your own voltages for a 2–8 level signal.' },
 ];
 const { params } = eyeDiagramTool;
 type NumericKey = 'offsetPs' | 'bitLengthPs' | 'pllBandwidthMHz' | 'uiShown';
@@ -45,6 +50,7 @@ interface EyeDiagramSettingsProps {
 
 export function EyeDiagramSettings({ instance, result, source, sourcePane, traceField, hue, theme, openSelect, onParams }: EyeDiagramSettingsProps) {
   const [invalid, setInvalid] = useState<NumericKey | null>(null);
+  const [customError, setCustomError] = useState<string>();
   const data = source?.data;
   const start = useMemo(() => data?.find(point => Number.isFinite(point.freq) && Number.isFinite(point.amp))?.freq ?? 0, [data]);
   const ramps = useMemo(() => eyeShadingOptions(theme, hue), [hue, theme]);
@@ -57,6 +63,7 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
   const offset = auto ? foundParams?.offsetPs : number('offsetPs');
   const period = auto ? foundParams?.bitLengthPs : number('bitLengthPs');
   const bandwidth = number('pllBandwidthMHz');
+  const customLevels = String(instance.params['customLevels'] ?? params.customLevels.defaultValue);
 
   const picker = (key: ChoiceKey, options: CardOption[], note?: string): ParamField => {
     const selected = options.find(option => option.value === choice(key));
@@ -64,7 +71,19 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       id: key, label: params[key].title, note,
       control: {
         type: 'select', value: selected?.label ?? params[key].defaultValue, swatch: selected?.swatch,
-        onOpen: anchor => openSelect(anchor, params[key].title, options, choice(key), value => onParams({ [key]: value })),
+        onOpen: anchor => openSelect(anchor, params[key].title, options, choice(key), value => {
+          if (key === 'levels') {
+            setCustomError(undefined);
+            if (value === 'custom' && !customLevels) {
+              const measured = result?.levels?.voltages ?? [];
+              const initial = measured.every(volts => volts !== null)
+                ? parseCustomEyeLevels(measured.join(','), result?.captureRangeV).levels : undefined;
+              onParams({ levels: value, ...(initial ? { customLevels: initial.join(', ') } : {}) });
+              return;
+            }
+          }
+          onParams({ [key]: value });
+        }),
       },
     };
   };
@@ -101,9 +120,25 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       },
     };
   };
+  const customField: ParamField = {
+    id: 'customLevels', label: params.customLevels.title,
+    note: customError ?? 'Enter 2–8 voltages separated by commas.',
+    control: {
+      type: 'number', value: customLevels, unit: source?.units.y ?? 'V', syncValue: true, invalid: !!customError,
+      onCommit: text => {
+        const parsed = parseCustomEyeLevels(text, result?.captureRangeV);
+        setCustomError(parsed.reason);
+        if (!parsed.levels) return;
+        const sorted = parsed.levels.join(', ');
+        if (sorted !== customLevels) onParams({ customLevels: sorted });
+        return sorted;
+      },
+    },
+  };
   const fields = [
     traceField,
     picker('levels', levelOptions, choice('levels') === 'auto' ? eyeFoundLevelsText(result?.levels) : undefined),
+    ...(choice('levels') === 'custom' ? [customField] : []),
     segmented('timing', [{ value: 'auto', label: 'Auto' }, { value: 'manual', label: 'Manual' }], timing => {
       if (timing === choice('timing')) return;
       setInvalid(null);

@@ -148,7 +148,8 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const eyeSourcePaneId = isEye && source ? sourceVisiblePaneId(ctx.inputs, source) ?? firstPane : undefined;
   const eyeSourcePane = eyeSourcePaneId ? `Pane ${ctx.panes.findIndex(pane => pane.id === eyeSourcePaneId) + 1}` : undefined;
   const eyeResult = isEye ? eyeResultOf(result) : undefined;
-  const eyeGroups = isEye ? describeEyeCard(eyeResult, source?.units.y ?? 'V', String(instance.params['levels'] ?? 'auto')) : [];
+  const eyeGroups = isEye ? describeEyeCard(eyeResult, source?.units.y ?? 'V',
+    String(instance.params['levels'] ?? 'auto'), String(instance.params['customLevels'] ?? '')) : [];
   const { newEyePlan, choices: eyeChoices, showEye } = eyePlacement;
   const replacementId = eyeChoices.find(choice => choice.allowed && choice.id === eyePaneChoice)?.id
     ?? eyeChoices.find(choice => choice.allowed)?.id;

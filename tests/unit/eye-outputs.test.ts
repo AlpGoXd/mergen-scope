@@ -96,6 +96,18 @@ describe('eye output math', () => {
     expect(pulse?.cursors?.map(point => point.x)).toEqual([-1, 0, 1, 2]);
   });
 
+  it.each([3, 4])('imports the generated PAM%i fixture with an opening for each eye', count => {
+    const name = `eye-pam${count}.csv`;
+    const trace = parseMeasurementFile(readFileSync(`tests/fixtures/${name}`, 'utf8'), name).traces[0];
+    if (!trace) throw new Error('Missing fixture trace');
+    const result = computeEye({ time: trace.data.map(point => point.freq), value: trace.data.map(point => point.amp) });
+    expect(result.levels?.count).toBe(count);
+    expect(result.overlay?.openings).toHaveLength(count - 1);
+    for (const opening of result.overlay?.openings ?? []) {
+      expect(opening?.crossings).toHaveLength(2);
+    }
+  });
+
   it('resolves Gaussian rail peaks and known injected timing jitter', () => {
     const signal = eyeSignal({ symbols: 4096, noiseV: 0.02, jitterUI: 0.03 });
     const eye = computeEye(signal, { ...manual, offsetS: signal.offsetS }, keys);
@@ -317,9 +329,11 @@ describe('named analysis outputs', () => {
     let engine = create(setup(), 'pulse-response');
     const output = engine.present.traces.derivedTraces[0];
     expect(output?.data.length).toBeGreaterThan(0);
-    engine = change(engine, { slice: 'analysis', action: { type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { levels: 'pam4' } } } });
+    engine = change(engine, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { levels: 'custom', customLevels: '0, 100' } },
+    } });
     expect(engine.present.traces.derivedTraces[0]).toMatchObject({
-      id: output?.id, data: [], parameters: { outputReason: 'Pulse response requires two levels.' },
+      id: output?.id, data: [], parameters: { outputReason: 'Enter voltages within the capture range, allowing 5% at either end.' },
     });
   });
 });
