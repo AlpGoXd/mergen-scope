@@ -198,11 +198,13 @@ export function pulseResponseTrace(fold: EyeFold, centres: readonly Centre[], le
   if (!complete) return { data: [], reason: isolated ? `No complete window surrounds ${pulse}.`
     : top === 1 ? 'No lone 1 (0 1 0) was found.' : 'No isolated top-level symbol was found between two bottom-level symbols.' };
   const data = Array.from(sums, (amp, i) => ({ freq: PULSE_START + i / SAMPLES_PER_UI, amp }));
-  const main = data[-PULSE_START * SAMPLES_PER_UI]?.amp ?? 0;
+  // Use the estimated bottom rail that identifies the symbols around the pulse.
+  const baseline = levels[0] ?? NaN;
+  const main = (data[-PULSE_START * SAMPLES_PER_UI]?.amp ?? NaN) - baseline;
   const cursors = ([[-1, 'h−1'], [0, 'h0'], [1, 'h+1'], [2, 'h+2']] as const).flatMap(([x, label]) => {
     const point = data[(x - PULSE_START) * SAMPLES_PER_UI];
     if (!point) return [];
-    const percent = main !== 0 ? 100 * (point.amp / main) : NaN;
+    const percent = main !== 0 ? 100 * ((point.amp - baseline) / main) : NaN;
     return [{ x, y: point.amp, label: x === 0 ? label : `${label} · ${Number.isFinite(percent) ? `${Number(percent.toFixed(1))}%` : '—'}` }];
   });
   return { data, cursors };

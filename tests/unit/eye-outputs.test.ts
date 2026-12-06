@@ -55,6 +55,36 @@ describe('eye output math', () => {
     expect(Math.sqrt(tonePower / (3 / 8)) * 1e12).toBeCloseTo(amplitudeUI * period * 1e12 / Math.SQRT2, 1);
   });
 
+  it.each([[0, 1, 3], [2, 3, 0]])('counts PAM4 crossings between levels %i and %i without middle-eye edges', (low, high, rangeEndpoint) => {
+    const time = Float64Array.from({ length: 128 * 8 }, (_, i) => i * period / 8);
+    const value = time.map((_, i) => Math.floor(i / 8) % 2 === 0 ? low : high);
+    // Set the capture range before the edge detector establishes its initial rail.
+    value[0] = rangeEndpoint;
+    const settings = { ...manual, offsetS: 0, levels: 'custom', customLevels: '0, 1, 2, 3' } as const;
+    const eye = computeEye({ time, value }, settings, ['tie']);
+    expect(eye.timing?.edgeCount).toBe(0);
+    const tie = eye.traceData?.tie?.data ?? [];
+    expect(tie).toHaveLength(127);
+    for (const [i, { freq, amp }] of tie.entries()) {
+      expect(freq / period).toBeCloseTo(i + 1 - 1 / 16, 10);
+      expect(amp / period).toBeCloseTo(-1 / 16, 10);
+    }
+    const spectrum = computeEye({ time, value }, settings, ['jitter-spectrum']).traceData?.['jitter-spectrum'];
+    expect(spectrum?.data.length).toBeGreaterThan(0);
+  });
+
+  it('counts each threshold crossing in PAM4 PRBS with the same recovered clock', () => {
+    const signal = eyeSignal({ pam4: true });
+    const eye = computeEye(signal, {}, ['tie']);
+    expect(eye.timing).toEqual(computeEye(signal).timing);
+    const tie = eye.traceData?.tie?.data ?? [];
+    expect(tie.length).toBeGreaterThan(eye.timing?.edgeCount ?? Infinity);
+    // The capture starts with a bottom-to-top transition, crossing all three eyes.
+    const firstTransition = tie.filter(({ freq }) => freq < signal.offsetS + signal.rampS / 2);
+    expect(firstTransition).toHaveLength(3);
+    expect(firstTransition.map(({ freq }) => freq)).toEqual(firstTransition.map(({ freq }) => freq).sort((a, b) => a - b));
+  });
+
   it('keeps the jitter above the PLL bandwidth and removes it below the bandwidth', () => {
     const toneUI = 128;
     const frequency = 1 / (period * toneUI);
@@ -123,22 +153,38 @@ describe('eye output math', () => {
     expect(histogramDeviation(jitter) * 1e12).toBeCloseTo(3, 0);
   });
 
-  it('averages an isolated pulse with known precursor and postcursors about the high-bit centre', () => {
+  it.each([0, -0.5])('averages an isolated pulse with known ISI from a %s V low rail', low => {
     const length = 256 * 16;
     const time = Float64Array.from({ length }, (_, i) => period * i / 16);
     // One pulse every 12 UI. Its adjacent centre values are 10%, 25% and 12.5% of h0.
     const response = [0, 0, 0.1, 1, 0.25, 0.125, 0, 0, 0, 0, 0, 0];
-    const value = time.map((_, i) => response[Math.floor(i / 16) % response.length] ?? NaN);
-    const eye = computeEye({ time, value }, { ...manual, offsetS: 0 }, keys);
+    const value = time.map((_, i) => low + (response[Math.floor(i / 16) % response.length] ?? NaN));
+    const eye = computeEye({ time, value }, { ...manual, offsetS: 0, levels: 'custom', customLevels: `${low}, ${low + 1}` }, keys);
     const pulse = eye.traceData?.['pulse-response'];
     expect(pulse?.data[0]?.freq).toBe(-2);
     expect(pulse?.data.at(-1)?.freq).toBe(5);
     expect(pulse?.cursors).toEqual([
-      { x: -1, y: expect.closeTo(0.1), label: 'h−1 · 10%' },
-      { x: 0, y: expect.closeTo(1), label: 'h0' },
-      { x: 1, y: expect.closeTo(0.25), label: 'h+1 · 25%' },
-      { x: 2, y: expect.closeTo(0.125), label: 'h+2 · 12.5%' },
+      { x: -1, y: expect.closeTo(low + 0.1), label: 'h−1 · 10%' },
+      { x: 0, y: expect.closeTo(low + 1), label: 'h0' },
+      { x: 1, y: expect.closeTo(low + 0.25), label: 'h+1 · 25%' },
+      { x: 2, y: expect.closeTo(low + 0.125), label: 'h+2 · 12.5%' },
     ]);
+  });
+
+  it('reports zero side cursors for an ideal bipolar pulse and preserves its voltages', () => {
+    const time = Float64Array.from({ length: 128 * 16 }, (_, i) => period * i / 16);
+    const value = time.map((_, i) => Math.floor(i / 16) % 12 === 3 ? 0.5 : -0.5);
+    const pulse = computeEye({ time, value }, { ...manual, offsetS: 0 }, ['pulse-response']).traceData?.['pulse-response'];
+    expect(pulse?.cursors).toEqual([
+      { x: -1, y: -0.5, label: 'h−1 · 0%' },
+      { x: 0, y: 0.5, label: 'h0' },
+      { x: 1, y: -0.5, label: 'h+1 · 0%' },
+      { x: 2, y: -0.5, label: 'h+2 · 0%' },
+    ]);
+  });
+
+  it('reports when no isolated pulse is found', () => {
+    const time = Float64Array.from({ length: 256 * 16 }, (_, i) => period * i / 16);
     const paired = time.map((_, i) => Math.floor(i / 32) % 2);
     expect(computeEye({ time, value: paired }, { ...manual, offsetS: 0 }, keys).traceData?.['pulse-response'])
       .toEqual({ data: [], reason: 'No lone 1 (0 1 0) was found.' });

@@ -4,6 +4,7 @@ import { measureEyeMask, resolveEyeMask } from './masks';
 import { jitterHistogramTrace, jitterSpectrumTrace, levelHistogramTrace, pulseResponseTrace, tieTrace } from './outputs';
 import { bathtubTrace, DEFAULT_EYE_BER, eyeBerContour, fitDualDirac, jitterAtBer } from './statistics';
 import { chooseLevels, eyeFoldWindow, eyeModulation, levelHistogram, MAX_EYE_SAMPLES, parseCustomEyeLevels, prepareEyeFold, readCapture } from './signal';
+import type { Capture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
 export type * from './types';
@@ -23,6 +24,21 @@ function relativeClockOffset(offsetS: number, start: number, period: number, uiS
   const startPhase = start % modulus;
   return (offsetPhase < 0 ? offsetPhase + modulus : offsetPhase)
     - (startPhase < 0 ? startPhase + modulus : startPhase);
+}
+
+function pamCrossings(capture: Capture, levels: readonly number[]): number[] {
+  const crossings: number[] = [];
+  // A transition across several eyes contributes one crossing per threshold.
+  for (let i = 1; i < levels.length; i++) {
+    const lower = levels[i - 1];
+    const upper = levels[i];
+    if (lower === undefined || upper === undefined || upper <= lower) continue;
+    const gap = upper - lower;
+    for (const edge of findClockEdges(capture.time, capture.value, lower + gap / 2, 0.25 * gap)) {
+      crossings.push(edge);
+    }
+  }
+  return crossings.sort((a, b) => a - b);
 }
 
 /** Compute an eye from paired arrays in seconds and volts, already cut to the chosen range. */
@@ -99,7 +115,9 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   if (enoughEdges && closedEyeCount > 0 && uiCount >= 2) messages.push({ code: 'closed-eye', closedEyeCount });
   const wantsSpectrum = traceOutputKeys.includes('jitter-spectrum');
   const wantsTie = traceOutputKeys.includes('tie');
-  const tie = wantsTie || wantsSpectrum ? tieTrace(edges, capture.start, fit, anchors) : undefined;
+  const tie = wantsTie || wantsSpectrum
+    ? tieTrace(count > 2 ? pamCrossings(capture, estimates) : edges, capture.start, fit, anchors)
+    : undefined;
   return {
     timing: { source, offsetS, bitLengthS: period, bitRate, edgeCount: edges.length, uiCount, skippedSamples: capture.skippedSamples },
     levels: { source: mode === 'auto' ? 'auto' : 'forced', count, modulation: eyeModulation(count), voltages: levels },
