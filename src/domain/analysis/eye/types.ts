@@ -44,6 +44,7 @@ export interface EyeLevels {
   readonly count: number;
   readonly modulation: EyeModulation;
   readonly voltages: readonly (number | null)[];
+  readonly isiSubLevelsIgnored?: boolean;
 }
 
 export interface EyeHistogram {

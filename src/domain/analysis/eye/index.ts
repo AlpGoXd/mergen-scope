@@ -1,9 +1,9 @@
-import { findClockEdges, fitClock, hasClockEdges, MAX_PLL_DAMPING, MAX_UI, MIN_PLL_DAMPING, resolveEyePll, trackClock } from './clock';
+import { findClockEdges, fitClock, hasClockEdges, MAX_PLL_DAMPING, MAX_UI, MIN_PLL_DAMPING, phaseAt, resolveEyePll, trackClock } from './clock';
 import { measureEye } from './measure';
 import { measureEyeMask, resolveEyeMask } from './masks';
 import { jitterHistogramTrace, jitterSpectrumTrace, levelHistogramTrace, pulseResponseTrace, tieTrace } from './outputs';
 import { bathtubTrace, DEFAULT_EYE_BER, eyeBerContour, fitDualDirac, jitterAtBer } from './statistics';
-import { chooseLevels, eyeFoldWindow, eyeModulation, levelHistogram, MAX_EYE_SAMPLES, parseCustomEyeLevels, prepareEyeFold, readCapture } from './signal';
+import { chooseLevels, detectEyeLevels, eyeFoldWindow, eyeModulation, levelHistogram, MAX_EYE_SAMPLES, parseCustomEyeLevels, prepareEyeFold, readCapture } from './signal';
 import type { Capture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
@@ -93,9 +93,21 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   if (uiCount < 100) messages.push({ code: 'too-little-data', uiCount, edgeCount: edges.length });
   if (!enoughEdges) messages.push({ code: 'few-edges', edgeCount: edges.length });
   if (uiCount < 10_000) messages.push({ code: 'rough-statistics', uiCount, edgeCount: edges.length });
-  const estimates = uiCount > 0 && mode !== 'custom'
-    ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), ...captureRangeV), mode, initialLevels)
-    : initialLevels;
+  let estimates = initialLevels;
+  let isiSubLevelsIgnored = false;
+  if (mode === 'auto') {
+    // Manual offset controls the fold. For detection, seed the clock from
+    // the capture (or a detected edge for PLL) and keep the same symbol period.
+    const detectionFit = { period, offset: usePll ? edges[0] ?? 0 : 0 };
+    const detectionAnchors = source === 'manual' && usePll
+      ? trackClock(edges, detectionFit, bandwidthHz, order, damping) : [];
+    const detected = detectEyeLevels(capture, i => source === 'auto' ? fold.phaseUI[i] ?? NaN
+      : phaseAt(capture.time[i] ?? NaN, detectionFit, detectionAnchors), initialLevels);
+    estimates = detected.levels;
+    isiSubLevelsIgnored = detected.isiSubLevelsIgnored;
+  } else if (uiCount > 0 && mode !== 'custom') {
+    estimates = chooseLevels(levelHistogram(centres.map(centre => centre.value), ...captureRangeV), mode);
+  }
   const { measurements, levels, openings, crossingUI, crossingErrorsS, primaryIndex } =
     measureEye(capture, centres, estimates, fit, anchors, fold, settings.riseFall ?? '20-80', enoughEdges);
   const ber = Number(settings.targetBer ?? DEFAULT_EYE_BER);
@@ -128,7 +140,10 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     : undefined;
   return {
     timing: { source, offsetS, bitLengthS: period, bitRate, edgeCount: edges.length, uiCount, skippedSamples: capture.skippedSamples },
-    levels: { source: mode === 'auto' ? 'auto' : 'forced', count, modulation: eyeModulation(count), voltages: levels },
+    levels: {
+      source: mode === 'auto' ? 'auto' : 'forced', count, modulation: eyeModulation(count), voltages: levels,
+      ...(isiSubLevelsIgnored ? { isiSubLevelsIgnored } : {}),
+    },
     captureRangeV,
     fold,
     measurements,

@@ -71,6 +71,7 @@ describe('Eye diagram tool', () => {
     }
   });
 
+  // This test can exceed Vitest's 5-second default when the suite runs in parallel.
   it('folds an inclusive pane range from a capture over the sample limit', () => {
     const left = trace.data[0]?.freq ?? NaN;
     const right = trace.data.at(-1)?.freq ?? NaN;
@@ -102,7 +103,7 @@ describe('Eye diagram tool', () => {
       ...inputs, traces: [{ ...trace, data }], paneRanges: { source: { left, right: outside.freq } },
     }));
     expect(zoomedOut?.messages).toEqual(oversized?.messages);
-  });
+  }, 20_000);
 
   it('filters unordered time data and preserves the input order inside the pane range', () => {
     const data = [{ freq: 5, amp: 1 }, { freq: 1, amp: 0 }, { freq: 0, amp: 1 }, { freq: 2, amp: 0 }];

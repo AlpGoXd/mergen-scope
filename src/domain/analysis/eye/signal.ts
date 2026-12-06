@@ -57,16 +57,22 @@ interface LevelBin {
   mean: number;
 }
 
-export function levelHistogram(values: Iterable<number>, min: number, max: number): LevelBin[] {
-  const bins: LevelBin[] = Array.from({ length: LEVEL_BINS }, () => ({ count: 0, mean: 0 }));
-  const scale = (LEVEL_BINS - 1) / (max - min);
-  for (const value of values) {
-    const bin = bins[Math.round((value - min) * scale)];
-    if (bin) {
-      bin.count++;
-      bin.mean += (value - bin.mean) / bin.count;
-    }
+function emptyLevelHistogram(): LevelBin[] {
+  return Array.from({ length: LEVEL_BINS }, () => ({ count: 0, mean: 0 }));
+}
+
+function addLevelSample(bins: LevelBin[], value: number, min: number, scale: number) {
+  const bin = bins[Math.round((value - min) * scale)];
+  if (bin) {
+    bin.count++;
+    bin.mean += (value - bin.mean) / bin.count;
   }
+}
+
+export function levelHistogram(values: Iterable<number>, min: number, max: number): LevelBin[] {
+  const bins = emptyLevelHistogram();
+  const scale = (LEVEL_BINS - 1) / (max - min);
+  for (const value of values) addLevelSample(bins, value, min, scale);
   return bins;
 }
 
@@ -179,19 +185,133 @@ function histogramPeaks(bins: readonly LevelBin[]): number[] {
   });
 }
 
-export function chooseLevels(histogram: readonly LevelBin[], mode: Exclude<EyeLevelMode, 'custom'>, fallback?: number[]): number[] {
+function hasRegularSpacing(peaks: readonly number[]): boolean {
+  if (!AUTO_LEVEL_COUNTS.includes(peaks.length)) return false;
+  const meanGap = ((peaks.at(-1) ?? 0) - (peaks[0] ?? 0)) / (peaks.length - 1);
+  return peaks.slice(1).every((level, i) => level - (peaks[i] ?? level) >= 0.65 * meanGap);
+}
+
+export function chooseLevels(histogram: readonly LevelBin[], mode: Exclude<EyeLevelMode, 'custom'>): number[] {
   const peaks = histogramPeaks(histogram);
   const forced = fixedEyeLevelCount(mode);
   if (forced === peaks.length) return peaks;
-  if (mode === 'auto' && AUTO_LEVEL_COUNTS.includes(peaks.length)) {
-    const meanGap = ((peaks.at(-1) ?? 0) - (peaks[0] ?? 0)) / (peaks.length - 1);
-    // A rail split by ISI or emphasis sits much closer than a separate symbol.
-    if (peaks.slice(1).every((level, i) => level - (peaks[i] ?? level) >= 0.65 * meanGap)) return peaks;
-  }
-  if (mode === 'auto' && fallback) return fallback;
+  if (mode === 'auto' && hasRegularSpacing(peaks)) return peaks;
   const bins = histogram.filter(bin => bin.count > 0);
   const total = bins.reduce((sum, bin) => sum + bin.count, 0);
   return cluster(bins, forced ?? 2, total);
+}
+
+const LEVEL_PHASES = 16;
+const LEVEL_BLOCK_UI = 64;
+const MAX_LEVEL_BLOCKS = 32;
+
+function hasOuterTransitions(values: Float64Array, levels: readonly number[]): boolean {
+  const highest = levels.length - 1;
+  let previous = -1;
+  let pairs = 0;
+  let jumps = 0;
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i] ?? NaN;
+    const current = Number.isFinite(value) ? nearestLevel(value, levels) : -1;
+    if (i % LEVEL_BLOCK_UI !== 0 && previous >= 0 && current >= 0) {
+      pairs++;
+      if ((previous === 0 && current === highest) || (previous === highest && current === 0)) jumps++;
+    }
+    previous = current;
+  }
+  // Uniform random PAM-N gives 2/N² outer jumps per pair. Allow down to
+  // 15% of that rate, and only reject when at least 10 jumps were expected.
+  const expected = 2 * pairs / levels.length ** 2;
+  return expected < 10 || jumps >= 0.15 * expected;
+}
+
+function levelSeparation(bins: readonly LevelBin[], levels: readonly number[], binWidth: number): number {
+  const counts = levels.map(() => 0);
+  const squaredErrors = levels.map(() => 0);
+  for (const bin of bins) {
+    const i = nearestLevel(bin.mean, levels);
+    counts[i] = (counts[i] ?? 0) + bin.count;
+    squaredErrors[i] = (squaredErrors[i] ?? 0) + bin.count * (bin.mean - (levels[i] ?? bin.mean)) ** 2;
+  }
+  if (counts.some(count => count === 0)) return -Infinity;
+  const spread = squaredErrors.map((sum, i) => Math.sqrt(sum / (counts[i] ?? 1)));
+  let worst = Infinity;
+  for (let i = 1; i < levels.length; i++) {
+    const gap = (levels[i] ?? 0) - (levels[i - 1] ?? 0);
+    worst = Math.min(worst, gap / Math.max(binWidth, (spread[i] ?? 0) + (spread[i - 1] ?? 0)));
+  }
+  return worst;
+}
+
+export function detectEyeLevels(capture: Capture, phaseOfSample: (index: number) => number, fallback: number[]) {
+  const { value, min, max } = capture;
+  const firstUI = Math.ceil(phaseOfSample(0));
+  const uiCount = Math.floor(phaseOfSample(value.length - 1)) - firstUI;
+  const blockCount = Math.min(MAX_LEVEL_BLOCKS, Math.ceil(uiCount / LEVEL_BLOCK_UI));
+  if (blockCount <= 0) return { levels: fallback, isiSubLevelsIgnored: false };
+  const bins = Array.from({ length: LEVEL_PHASES }, emptyLevelHistogram);
+  const values = bins.map(() => new Float64Array(blockCount * LEVEL_BLOCK_UI).fill(NaN));
+  const scale = (LEVEL_BINS - 1) / (max - min);
+  let after = 1;
+  // Spread bounded, consecutive blocks across long captures. Visit phase
+  // targets in order so each interpolation bracket serves all phases within it.
+  for (let block = 0; block < blockCount; block++) {
+    const startUI = firstUI + (uiCount <= blockCount * LEVEL_BLOCK_UI
+      ? block * LEVEL_BLOCK_UI
+      : Math.floor(block * (uiCount - LEVEL_BLOCK_UI) / (blockCount - 1)));
+    const size = Math.min(LEVEL_BLOCK_UI, firstUI + uiCount - startUI);
+    for (let ui = 0; ui < size; ui++) {
+      for (let phase = 0; phase < LEVEL_PHASES; phase++) {
+        const target = startUI + ui + phase / LEVEL_PHASES;
+        if (target > phaseOfSample(after)) {
+          after++;
+          if (target > phaseOfSample(after)) {
+            let high = value.length - 1;
+            while (after < high) {
+              const mid = (after + high) >>> 1;
+              if (phaseOfSample(mid) < target) after = mid + 1;
+              else high = mid;
+            }
+          }
+        }
+        const left = phaseOfSample(after - 1);
+        const right = phaseOfSample(after);
+        const beforeV = value[after - 1] ?? NaN;
+        const afterV = value[after] ?? NaN;
+        const sample = target === right ? afterV
+          : target === left ? beforeV
+          : right - left <= 1 && right > left ? beforeV + (afterV - beforeV) * (target - left) / (right - left)
+          : NaN;
+        const histogram = bins[phase];
+        const series = values[phase];
+        if (histogram && series && Number.isFinite(sample)) {
+          addLevelSample(histogram, sample, min, scale);
+          series[block * LEVEL_BLOCK_UI + ui] = sample;
+        }
+      }
+    }
+  }
+
+  let levels = fallback;
+  let bestScore = -Infinity;
+  let isiSubLevelsIgnored = false;
+  for (const [phase, histogram] of bins.entries()) {
+    const peaks = histogramPeaks(histogram);
+    const series = values[phase];
+    const regular = hasRegularSpacing(peaks);
+    const rejected = peaks.length > 2 && regular && series !== undefined && !hasOuterTransitions(series, peaks);
+    const occupied = histogram.filter(bin => bin.count > 0);
+    const total = occupied.reduce((sum, bin) => sum + bin.count, 0);
+    const candidate = regular && !rejected ? peaks : cluster(occupied, 2, total);
+    const score = levelSeparation(occupied, candidate, 1 / scale);
+    if (score > bestScore) {
+      bestScore = score;
+      levels = candidate;
+      // Ordinary edges can produce extra peaks near a crossing, even on a clean eye.
+      isiSubLevelsIgnored = candidate.length === 2 && peaks.length > 2;
+    }
+  }
+  return { levels, isiSubLevelsIgnored };
 }
 
 export interface Centre {

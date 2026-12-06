@@ -84,6 +84,7 @@ export function eyeFoundTimingText(timing: EyeTiming, sourcePane?: string): stri
 }
 
 export function eyeFoundLevelsText(levels: EyeResult['levels'] | undefined): string | undefined {
+  if (levels?.source === 'auto' && levels.isiSubLevelsIgnored) return 'Found 2 · ISI sub-levels ignored';
   return levels?.source === 'auto' ? `Found ${levels.count} levels → ${levels.modulation.toUpperCase()}` : undefined;
 }
 

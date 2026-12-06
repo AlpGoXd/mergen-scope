@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { assert, describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
 import type { EyeResult } from '../../src/domain/analysis/eye';
-import { describeEyeCard, eyeCardMessage } from '../../src/domain/analysis/eye/card-view';
+import { describeEyeCard, eyeCardMessage, eyeFoundLevelsText } from '../../src/domain/analysis/eye/card-view';
 import { eyeFoldWindow, foldEye, parseCustomEyeLevels, prepareEyeFold, readCapture } from '../../src/domain/analysis/eye/signal';
 import { findClockEdges, pllNaturalFrequency, pllPeakingDb, resolveEyePll, trackClock } from '../../src/domain/analysis/eye/clock';
 import { eyeSignal, gaussianNoise } from './eye-signal';
@@ -11,6 +11,18 @@ const cleanSignal = eyeSignal();
 const manual = { timing: 'manual', bitLengthS: cleanSignal.uiS, offsetS: cleanSignal.offsetS, clock: 'constant' } as const;
 const sparseTime = Float64Array.from({ length: 9 * 32 * 8 }, (_, i) => (i / 8) * cleanSignal.uiS);
 const sparseSignal = { time: sparseTime, value: sparseTime.map((_, i) => Math.floor(i / (32 * 8)) % 2) };
+
+function eyeFixture(name: string) {
+  const rows = readFileSync(`tests/fixtures/${name}.csv`, 'utf8').trim().split('\n').slice(1);
+  const time: number[] = [];
+  const value: number[] = [];
+  for (const row of rows) {
+    const [t, v] = row.split(',');
+    time.push(Number(t));
+    value.push(Number(v));
+  }
+  return { time, value };
+}
 
 function referenceRaster({ fold }: EyeResult) {
   if (!fold) return null;
@@ -168,34 +180,64 @@ describe('computeEye', () => {
     expect(result.measurements?.eyes[0]?.height3SigmaV).toBe(statistical);
   });
 
-  it.each([false, true])('measures the lossy PRBS7 inner opening from the raw centre slice (offset timing = %s)', offsetTiming => {
-    const rows = readFileSync('tests/fixtures/eye-prbs7-lossy.csv', 'utf8').trim().split('\n').slice(1);
-    const time: number[] = [];
-    const value: number[] = [];
-    for (const row of rows) {
-      const [t, v] = row.split(',');
-      time.push(Number(t));
-      value.push(Number(v));
+  it.each([
+    ['eye-prbs7-lossy', 'nrz', 2],
+    ['eye-prbs7-nrz', 'nrz', 2],
+    ['eye-prbs7-nrz-noisy', 'nrz', 2],
+    ['eye-pam3', 'pam3', 3],
+    ['eye-pam4', 'pam4', 4],
+  ] as const)('detects %s as %s at shifted offsets', (fixture, modulation, count) => {
+    const samples = eyeFixture(fixture);
+    const automatic = computeEye(samples);
+    expect(automatic.levels).toMatchObject({ source: 'auto', count, modulation });
+    if (fixture === 'eye-prbs7-lossy') {
+      expect(eyeFoundLevelsText(automatic.levels)).toBe('Found 2 · ISI sub-levels ignored');
+    } else if (modulation === 'nrz') {
+      expect(eyeFoundLevelsText(automatic.levels)).toBe('Found 2 levels → NRZ');
     }
-    const samples = { time, value };
+    assert(automatic.timing);
+    const { bitLengthS, offsetS } = automatic.timing;
+    for (const shift of [0, -0.18, 0.18, -0.3, 0.3, 0.45]) {
+      const shiftedOffset = offsetS + shift * bitLengthS;
+      for (const clock of ['constant', 'pll'] as const) {
+        const result = computeEye(samples, { ...manual, clock, bitLengthS, offsetS: shiftedOffset });
+        expect(result.levels, `${clock}, ${shift} UI`).toMatchObject({ source: 'auto', count, modulation });
+        expect(result.timing?.offsetS).toBe(shiftedOffset);
+        if (fixture === 'eye-prbs7-lossy') {
+          expect(eyeFoundLevelsText(result.levels)).toBe('Found 2 · ISI sub-levels ignored');
+        }
+      }
+    }
+  });
+
+  it('rejects three tight rails made from adjacent NRZ bits without direct outer jumps', () => {
+    // Each symbol is the average of the current and previous bit. The middle
+    // rail must occur between any visit to the low and high rails.
+    const signal = eyeSignal({ ffe: -0.5, noiseV: 0.008, jitterUI: 0.01 });
+    const result = computeEye(signal, manual);
+    expect(result.levels).toMatchObject({ count: 2, modulation: 'nrz', isiSubLevelsIgnored: true });
+  });
+
+  it.each([false, true])('measures the lossy PRBS7 inner opening from the raw centre slice (offset timing = %s)', offsetTiming => {
+    const samples = eyeFixture('eye-prbs7-lossy');
     const automatic = computeEye(samples);
     assert(automatic.timing);
     const { bitLengthS, offsetS } = automatic.timing;
     const result = offsetTiming
-      ? computeEye(samples, { ...manual, levels: 'nrz', bitLengthS, offsetS: offsetS + 0.18 * bitLengthS })
+      ? computeEye(samples, { ...manual, bitLengthS, offsetS: offsetS + 0.18 * bitLengthS })
       : automatic;
     const centre = result.measurements?.eyes[0]?.centreUI;
     const height = result.measurements?.amplitude.eyeHeightV;
     const bar = result.overlay?.openings[0]?.height;
     assert(result.fold && bar && centre != null && height != null);
-    const reference = rawInnerOpening(result.fold.phaseUI, value, centre);
+    const reference = rawInnerOpening(result.fold.phaseUI, samples.value, centre);
     expect(Math.abs(height - reference) / reference).toBeLessThan(0.15);
     expect(height).toBeGreaterThan(0.15);
     expect(height).toBeCloseTo(bar.y2 - bar.y1, 12);
     expect(bar.x).toBeCloseTo(centre, 12);
     if (offsetTiming) {
       expect(Math.abs(centre - 0.5)).toBeGreaterThan(0.12);
-      expect(Math.abs(height - rawInnerOpening(result.fold.phaseUI, value, 0.5))).toBeGreaterThan(0.08);
+      expect(Math.abs(height - rawInnerOpening(result.fold.phaseUI, samples.value, 0.5))).toBeGreaterThan(0.08);
     } else {
       expect(result.measurements?.amplitude.eyeHeight3SigmaV).toBeCloseTo(0.01, 2);
       expect(result.measurements?.amplitude.qFactor).toBeCloseTo(3.1, 1);
