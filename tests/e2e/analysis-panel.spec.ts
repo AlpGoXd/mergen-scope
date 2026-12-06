@@ -24,30 +24,67 @@ test('the panel is closed by default, opens from the Analysis chip, and has no t
   await expect(page.locator('.an-panel')).toHaveCount(0);
 });
 
-test('+ Add analysis: search, Math / Measure filter, greyed tools with their reason, A to Z', async ({ page }) => {
+test('+ Add analysis: task groups that follow the trace, a closed "Not for this trace" fold with reasons, flat search', async ({ page }) => {
   await loaded(page);
   await openAnalysisPanel(page);
   await page.locator('.an-panel__head').getByRole('button', { name: '+ Add analysis' }).click();
   const menu = page.getByRole('dialog', { name: 'Add analysis' });
-  const titles = await menu.locator('.an-menu__item .an-menu__text > span:first-child').allInnerTexts();
-  expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b)));
+  const options = menu.getByRole('listbox', { name: 'Analyses' });
+  // No Math / Measure filter chips and no flat "All, A–Z" list any more.
+  await expect(menu.getByRole('button', { name: /^(All|Math|Measure)$/ })).toHaveCount(0);
+  await expect(menu).not.toContainText('All, A–Z');
+  // Headings are task groups: the spectrum trace puts Spectrum & RF first, Measure then Math last; each group is A to Z.
+  const groups = await options.evaluate(list => {
+    const out: { heading: string; titles: string[] }[] = [];
+    for (const node of Array.from(list.children)) {
+      if (node.classList.contains('an-menu__heading')) out.push({ heading: node.textContent ?? '', titles: [] });
+      else out[out.length - 1]?.titles.push(node.querySelector('.an-menu__text > span')?.textContent ?? '');
+    }
+    return out;
+  });
+  const headings = groups.map(group => group.heading);
+  expect(headings[0]).toBe('Spectrum & RF');
+  expect(headings.slice(-2)).toEqual(['Measure', 'Math']);
+  expect(headings).not.toContain('Recent');
+  for (const group of groups) expect(group.titles).toEqual([...group.titles].sort((a, b) => a.localeCompare(b)));
+  const titles = groups.flatMap(group => group.titles);
   expect(titles).not.toContain('VSWR');
-  // Reasons replace the note and grey the item.
   // IP3 is addable without role markers: its card offers Auto-place markers.
-  await expect(menu.getByRole('option', { name: /^IP3/ })).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(menu.getByRole('option', { name: /^Channel power/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(menu.getByRole('option', { name: /^Channel power/ })).toContainText('spectral density units');
-  // Filter chips and search.
-  await menu.getByRole('button', { name: /Math/ }).click();
-  await expect(menu.getByRole('option')).toHaveCount(6); // Offset / Scale, Smooth, Trace math, FFT, Resample, Equalizer
-  await menu.getByRole('button', { name: 'All' }).click();
-  await menu.getByRole('textbox', { name: 'Search analyses' }).fill('rank');
+  await expect(options.getByRole('option', { name: /^IP3/ })).not.toHaveAttribute('aria-disabled', 'true');
+  // Tools that cannot run leave the groups and wait in the closed fold; reasons replace the note and grey the item.
+  await expect(options.getByRole('option', { name: /^Channel power/ })).toHaveCount(0);
+  const fold = menu.getByRole('button', { name: /^Not for this trace \(\d+\)$/ });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu.getByRole('listbox', { name: 'Not for this trace' })).toHaveCount(0);
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  const folded = menu.getByRole('listbox', { name: 'Not for this trace' });
+  await expect(folded.getByRole('option', { name: /^Channel power/ })).toHaveAttribute('aria-disabled', 'true');
+  await expect(folded.getByRole('option', { name: /^Channel power/ })).toContainText('spectral density units');
+  await fold.click();
+  await expect(folded).toHaveCount(0);
+  // Arrow keys walk the enabled tools in the order shown.
+  const search = menu.getByRole('textbox', { name: 'Search analyses' });
+  await search.press('ArrowDown');
+  await expect(options.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  await search.press('ArrowDown');
+  await expect(options.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true');
+  // Search is one flat list that still shows greyed tools with their reason, with no groups and no fold.
+  await search.fill('channel power');
+  await expect(menu.getByText('Matching “channel power”')).toBeVisible();
+  await expect(options.getByRole('option', { name: /^Channel power/ })).toHaveAttribute('aria-disabled', 'true');
+  await expect(fold).toHaveCount(0);
+  await expect(menu.locator('.an-menu__heading')).toHaveCount(1);
+  await search.fill('rank');
   await expect(menu.getByRole('option')).toHaveCount(1);
   await expect(menu.getByRole('option', { name: /^Peak Table/ })).toBeVisible();
-  await menu.getByRole('textbox', { name: 'Search analyses' }).fill('zzz');
+  await search.fill('zzz');
   await expect(menu).toContainText('Nothing matches');
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
+  // The fold starts closed each time the menu opens.
+  await page.locator('.an-panel__head').getByRole('button', { name: '+ Add analysis' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add analysis' }).getByRole('button', { name: /^Not for this trace/ })).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('adding opens the panel, a tool added twice shows a check, Enter picks from the keyboard, Recent lists the last picks', async ({ page }) => {

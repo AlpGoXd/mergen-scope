@@ -102,15 +102,22 @@ export interface AddMenuItem {
   disabledReason?: string;  // replaces the note and greys the item, e.g. "needs a dBm/Hz trace"
   added?: boolean;          // already in the panel (✓)
 }
-export type AddMenuFilter = 'all' | 'math' | 'measure';
+export interface AddMenuGroup {
+  id: string;
+  label: string;
+  items: AddMenuItem[];
+}
 export interface AddAnalysisMenuProps {
   query: string;
-  filter: AddMenuFilter;
-  /** Optional "Recent" group shown above the A–Z list when the query is empty. */
+  /** Optional "Recent" group shown above the task groups when the query is empty. */
   recent?: AddMenuItem[];
+  /** Search results, flat, disabled tools included. Shown instead of the groups while the query is not empty. */
   items: AddMenuItem[];
+  /** Task groups for the selected trace, in display order, enabled tools only (query empty). */
+  groups: AddMenuGroup[];
+  /** Tools that cannot run on the selected trace: the collapsed "Not for this trace" fold (query empty). */
+  unavailable: AddMenuItem[];
   activeId?: string;
   onQuery: (q: string) => void;
-  onFilter: (f: AddMenuFilter) => void;
   onPick: (id: string) => void;
 }

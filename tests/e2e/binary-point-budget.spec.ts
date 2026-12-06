@@ -95,6 +95,8 @@ test('binary point-budget notice, envelope gating, and Keep all 3M sample flow',
   await openAnalysisPanel(page);
   await page.locator('.an-panel__head').getByRole('button', { name: '+ Add analysis' }).click();
   const addMenu = page.getByRole('dialog', { name: 'Add analysis' });
+  // FFT cannot run on this trace, so it waits in the closed "Not for this trace" fold.
+  await addMenu.getByRole('button', { name: /^Not for this trace/ }).click();
   const fftOption = addMenu.getByRole('option', { name: /^FFT/ });
   const expectedDenial =
     'This trace is a display envelope of 3000000 samples. Re-import with Keep all or Decimate to analyse it.';

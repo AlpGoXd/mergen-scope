@@ -1,6 +1,7 @@
 // Analysis panel kit: presentation only (boards R1, R8, X1 AC-3, P4c step 06).
 // Positioning of menus, focus and Escape belong to the app's shared popover; the app renders
 // AddAnalysisMenu inside it, anchored to the "+ Add analysis" button.
+import { Fragment, useState } from 'react';
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import type {
   AddAnalysisMenuProps, AddMenuItem, AnalysisCardProps, AnalysisKind, CardMessage, CreateRowProps, CrossingsListProps,
@@ -275,11 +276,11 @@ function MenuItem({ item, active, onPick }: { item: AddMenuItem; active: boolean
   );
 }
 
-export function AddAnalysisMenu({ query, filter, recent, items, activeId, onQuery, onFilter, onPick }: AddAnalysisMenuProps): ReactElement {
-  const filters: { f: typeof filter; label: ReactNode }[] = [
-    { f: 'all', label: 'All' }, { f: 'math', label: <><Fx /> Math</> }, { f: 'measure', label: 'Measure' },
-  ];
-  const showRecent = !query && recent && recent.length > 0;
+export function AddAnalysisMenu({ query, recent, items, groups, unavailable, activeId, onQuery, onPick }: AddAnalysisMenuProps): ReactElement {
+  // The fold lives here, so it starts closed every time the menu opens.
+  const [foldOpen, setFoldOpen] = useState(false);
+  const searching = query.trim() !== '';
+  const showRecent = !searching && recent && recent.length > 0;
   return (
     <div className="an-menu" role="dialog" aria-label="Add analysis">
       <label className="an-menu__search">
@@ -287,19 +288,35 @@ export function AddAnalysisMenu({ query, filter, recent, items, activeId, onQuer
         <input value={query} placeholder="Search analyses…" aria-label="Search analyses" autoFocus
           onChange={(e) => onQuery(e.currentTarget.value)} />
       </label>
-      <div className="an-menu__filters" role="group" aria-label="Kind">
-        {filters.map(({ f, label }) => (
-          <button key={f} type="button" className="an-menu__filter" aria-pressed={filter === f} onClick={() => onFilter(f)}>{label}</button>
-        ))}
-      </div>
-      <div className="an-menu__list" role="listbox" aria-label="Analyses">
-        {showRecent ? <>
-          <div className="an-menu__heading">Recent</div>
-          {recent.map((it) => <MenuItem key={`r-${it.id}`} item={it} active={false} onPick={onPick} />)}
+      <div className="an-menu__list">
+        <div role="listbox" aria-label="Analyses" className="an-menu__options">
+          {showRecent ? <>
+            <div className="an-menu__heading">Recent</div>
+            {recent.map((it) => <MenuItem key={`r-${it.id}`} item={it} active={false} onPick={onPick} />)}
+          </> : null}
+          {searching ? <>
+            <div className="an-menu__heading">{`Matching “${query}”`}</div>
+            {items.length === 0 ? <div className="an-menu__none">Nothing matches. Try another word, such as “band” or “peak”.</div>
+              : items.map((it) => <MenuItem key={it.id} item={it} active={it.id === activeId} onPick={onPick} />)}
+          </> : groups.map((group) => (
+            <Fragment key={group.id}>
+              <div className="an-menu__heading">{group.label}</div>
+              {group.items.map((it) => <MenuItem key={it.id} item={it} active={it.id === activeId} onPick={onPick} />)}
+            </Fragment>
+          ))}
+        </div>
+        {!searching && unavailable.length > 0 ? <>
+          <div className="an-menu__sep" role="separator" />
+          <button type="button" className="an-menu__fold" aria-expanded={foldOpen} onClick={() => setFoldOpen(open => !open)}>
+            <CaretDownIcon />
+            <span>{`Not for this trace (${unavailable.length})`}</span>
+          </button>
+          {foldOpen ? (
+            <div role="listbox" aria-label="Not for this trace" className="an-menu__options">
+              {unavailable.map((it) => <MenuItem key={it.id} item={it} active={false} onPick={onPick} />)}
+            </div>
+          ) : null}
         </> : null}
-        <div className="an-menu__heading">{query ? `Matching “${query}”` : 'All, A–Z'}</div>
-        {items.length === 0 ? <div className="an-menu__none">Nothing matches. Try another word, such as “band” or “peak”.</div>
-          : items.map((it) => <MenuItem key={it.id} item={it} active={it.id === activeId} onPick={onPick} />)}
       </div>
     </div>
   );
