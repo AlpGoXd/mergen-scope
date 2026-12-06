@@ -11,3 +11,26 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
 }
+
+.iw-body.eye-mask-wizard__body {
+  grid-row: 2 / 4;
+}
+
+.ui-dialog.iw-dialog.eye-mask-manage {
+  width: min(560px, calc(100vw - 16px));
+  height: min(440px, calc(100vh - 16px));
+}
+
+.iw-main.eye-mask-manage__main {
+  grid-row: 2 / 4;
+}
+
+.eye-mask-manage__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.eye-mask-manage__name {
+  overflow-wrap: anywhere;
+}

@@ -115,7 +115,7 @@ export function EyeMaskWizard({ masks, onClose, onSave, onImport }: {
       <h2 className="iw-title t-title" id={`${id}-title`}>New mask</h2>
       <button type="button" className="iw-close" aria-label="Close" title="Cancel (Esc)" onClick={onClose}><Icon name="close" /></button>
     </header>
-    <div className="iw-body" style={{ gridRow: '2 / 4' }}>
+    <div className="iw-body eye-mask-wizard__body">
       <div className="iw-settings">
         <section className="iw-group">
           <h3 className="t-section">Shape</h3>

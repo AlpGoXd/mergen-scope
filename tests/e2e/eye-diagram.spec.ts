@@ -34,7 +34,7 @@ test('searches for STM-16 and hides its overlay independently of the results', a
   await expect(card.getByText('Hit ratio', { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: 'RX', exact: true })).toHaveCount(0);
   await pane.getByRole('button', { name: 'Pane settings', exact: true }).click();
-  const toggle = page.locator('.ui-popover[aria-label="Pane 2 settings"]').getByRole('button', { name: 'Show mask', exact: true });
+  const toggle = page.locator('.ui-popover[aria-label="Pane 2 settings"]').getByRole('button', { name: 'Mask', exact: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await toggle.click();
   await expect(eye.getByTestId('eye-mask')).toHaveCount(0);

@@ -9,6 +9,7 @@ import { Icon } from '../shared/Controls';
 import { useCenteredDialog } from '../../hooks/use-centered-dialog';
 import { addSavedMask, getSavedMasks, removeSavedMask, renameSavedMask } from './saved-masks-storage';
 import '../wizard/import-wizard.css';
+import './eye-mask-wizard.css';
 
 export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMask[]; onClose: () => void }) {
   const { show } = useToast();
@@ -90,8 +91,7 @@ export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMas
     } });
   };
   const escape = () => { if (edit) stopEditing(true); else onClose(); };
-  return <dialog ref={dialog} className="ui-dialog iw-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}
-    style={{ width: 'min(560px, calc(100vw - 16px))', height: 'min(440px, calc(100vh - 16px))' }}
+  return <dialog ref={dialog} className="ui-dialog iw-dialog eye-mask-manage" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}
     onCancel={event => { event.preventDefault(); escape(); }} onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing) return;
       if (event.key === 'Escape') {
@@ -107,8 +107,8 @@ export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMas
       <button type="button" className="iw-close" aria-label="Close" title="Cancel (Esc)" onMouseDown={event => event.preventDefault()}
         onClick={onClose}><Icon name="close" /></button>
     </header>
-    <div className="iw-main" style={{ gridRow: '2 / 4' }}>
-      {masks.length ? <ul className="iw-group" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+    <div className="iw-main eye-mask-manage__main">
+      {masks.length ? <ul className="iw-group eye-mask-manage__list">
         {masks.map(mask => <li className="iw-group" key={mask.id}>
           <div className="iw-result-row">
             {edit?.id === mask.id ? <div className="iw-field">
@@ -123,7 +123,7 @@ export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMas
                   save(true);
                 }} />
               {edit.error && <span id={`${id}-error`} className="t-caption iw-blocker" role="alert">{edit.error}</span>}
-            </div> : <strong className="t-section" style={{ overflowWrap: 'anywhere' }}>{mask.name}</strong>}
+            </div> : <strong className="t-section eye-mask-manage__name">{mask.name}</strong>}
             <div className="iw-inline-row">
               <Btn small aria-label={`Rename ${mask.name}`} aria-expanded={edit?.id === mask.id}
                 onClick={event => {

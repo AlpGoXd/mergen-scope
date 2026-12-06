@@ -245,7 +245,7 @@ export function PaneSettingsPopover({
               </Section>
               <Section title="Overlay">
                 <Row label="Show">
-                  {([['opening', 'Opening'], ['crossings', 'Crossings'], ['mask', 'Show mask'], ['legend', 'Legend'], ['berContour', 'BER contour']] as const).map(([key, label]) =>
+                  {([['opening', 'Opening'], ['crossings', 'Crossings'], ['mask', 'Mask'], ['legend', 'Legend'], ['berContour', 'BER contour']] as const).map(([key, label]) =>
                     <Chip key={key} label={label} on={eye.overlays[key]}
                       onToggle={() => eyeChrome?.toggleOverlay(key)} />)}
                 </Row>

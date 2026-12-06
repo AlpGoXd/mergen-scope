@@ -62,7 +62,7 @@ it('draws solid mask regions and toggles them from the pane settings', () => {
   expect(header.queryByRole('button', { name: 'Mask', exact: true })).toBeNull();
   fireEvent.click(header.getByRole('button', { name: 'Pane settings', exact: true }));
   const settings = within(screen.getByLabelText('Pane 2 settings', { selector: '.ui-popover' }));
-  const toggle = settings.getByRole('button', { name: 'Show mask', exact: true });
+  const toggle = settings.getByRole('button', { name: 'Mask', exact: true });
   expect(toggle).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-pressed', 'false');
