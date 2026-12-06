@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
+import { eyeTab } from './analysis-helpers';
 import { plotView } from './chart-helpers';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -79,10 +80,15 @@ test('?demo=eye opens the Inferno PCIe eye below the zoomed capture and level hi
   await expect(eye).toHaveAttribute('data-eye-shading', 'inferno');
   await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
   const card = page.getByRole('article', { name: 'Eye diagram' });
+  await eyeTab(card, 'Traces');
   await expect(card.getByTestId('eye-output-level-histogram')).toBeVisible();
   await expect(card.getByTestId('eye-output-bathtub')).toHaveCount(0);
-  await expect(card.getByRole('button', { name: 'TX', pressed: true })).toBeVisible();
-  await expect(card.getByRole('button', { name: /^Mask PCIe 1\.x.*0 hits/ })).toBeVisible();
+  await eyeTab(card, 'Results');
+  const mask = card.getByRole('button', { name: /^Mask PCIe 1\.x.*0 hits/ });
+  await expect(mask).toBeVisible();
+  if ((await mask.getAttribute('aria-expanded')) === 'false') await mask.click();
+  const testPoint = card.getByRole('group', { name: 'Test point' });
+  await expect(testPoint.getByRole('button', { name: 'TX', pressed: true })).toBeVisible();
 
   const [timeBox, histogramBox, eyeBox] = await Promise.all([
     timePane.boundingBox(), histogramPane.boundingBox(), eyePane.boundingBox(),
