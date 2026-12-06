@@ -69,6 +69,32 @@ export interface TouchstoneSample {
 }
 
 // ---------------------------------------------------------------------------
+// Mixed-mode port descriptors and pairing configuration
+// ---------------------------------------------------------------------------
+
+/** One port in a mixed-mode network matrix (differential, common, or unpaired single-ended). */
+export type MixedModePort =
+  | { readonly kind: "D"; readonly pos: number; readonly neg: number; readonly index: number }
+  | { readonly kind: "C"; readonly pos: number; readonly neg: number; readonly index: number }
+  | { readonly kind: "S"; readonly port: number; readonly index: number };
+
+/** A differential/common pair of 1-based single-ended ports (pos = +, neg = -). */
+export interface MixedModePair {
+  readonly pos: number;
+  readonly neg: number;
+}
+
+/** Named port-pairing preset for single-ended to mixed-mode conversion. */
+export type MixedModePreset = "adjacent" | "through" | "custom";
+
+/** Per-file port pairing configuration for SE -> Mixed-Mode conversion. */
+export interface MixedModeConfig {
+  readonly preset: MixedModePreset;
+  readonly pairs: readonly MixedModePair[];
+  readonly singleEnded: readonly number[];
+}
+
+// ---------------------------------------------------------------------------
 // Touchstone network (full file-level data)
 // ---------------------------------------------------------------------------
 
@@ -103,6 +129,9 @@ export interface TouchstoneNetwork {
 
   /** Marker stamped by spec-compliant parsers to distinguish row-major matrices from legacy saved workspaces. */
   readonly cellOrder?: "spec";
+
+  /** Native Touchstone 2.x [Mixed-Mode Order] port descriptors when the file is stored in mixed-mode. */
+  readonly mixedModeOrder?: readonly MixedModePort[];
 }
 
 // ---------------------------------------------------------------------------
@@ -114,8 +143,14 @@ export interface NetworkSource {
   /** ID of the parent parsed file record. */
   readonly parentFileId?: string | number | null;
 
-  /** S-parameter family: "S", "Y", "Z". */
+  /** S-parameter family: "S", "MM", "Y", "Z", "ABCD". */
   readonly family?: string;
+
+  /** Dataset basis ("single-ended" or "mixed-mode"). */
+  readonly basis?: "single-ended" | "mixed-mode";
+
+  /** Formatted parameter label (e.g. "S21", "SDD21", "SCD12"). */
+  readonly parameterLabel?: string;
 
   /** View mode: "dB", "Phase", "Real", "Imag", "VSWR", etc. */
   readonly view?: string;
@@ -152,8 +187,8 @@ export interface NetworkSource {
 // Touchstone UI selection state
 // ---------------------------------------------------------------------------
 
-/** S-parameter family: S, Y, or Z. */
-export type TouchstoneFamily = "S" | "Y" | "Z" | "ABCD";
+/** S-parameter family: S, MM (mixed-mode S), Y, Z, or ABCD. */
+export type TouchstoneFamily = "S" | "MM" | "Y" | "Z" | "ABCD";
 
 /** S-parameter view mode: dB, Mag, Phase, Real, Imag. */
 export type TouchstoneView = "dB" | "Mag" | "Phase" | "Real" | "Imag" | "VSWR" | "Return loss" | "Group delay";

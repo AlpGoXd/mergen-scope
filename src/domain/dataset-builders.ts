@@ -1,10 +1,19 @@
 import type { NetworkDataset, NetworkMatrixSample, NetworkParameterFamily, ScalarSeries, SpectrumDataset, WaveformDataset } from '../types/dataset';
 import type { ComplexDisplayPoint, DisplayTrace, ScalarDisplayPoint, ScalarDisplayTrace } from '../types/display';
-import type { TouchstoneNetwork } from '../types/touchstone';
+import type { MixedModeConfig, TouchstoneNetwork } from '../types/touchstone';
 import type { Trace } from '../types/trace';
 import { makeDatasetCapabilities, makeRootProvenance } from './dataset-capabilities';
 import { isUniformDataPoints, isUniformSpacing } from './interpolation';
 import { sToAbcd } from './touchstone/abcd';
+import {
+  canInvertMixedModeOrder,
+  computeMixedModeReferenceOhms,
+  computeSingleEndedReferenceOhmsFromMixedMode,
+  convertMixedModeToSingleEndedMatrix,
+  convertSingleEndedToMixedModeMatrix,
+  mixedModePortsFromConfig,
+  validateMixedModeConfig,
+} from './touchstone/mixed-mode';
 import { computeTwoPortStability, convertSMatrixToYMatrix, convertSMatrixToZMatrix } from './touchstone-math';
 
 function makeDatasetId(prefix: string, suffix: string): string {
@@ -104,6 +113,7 @@ export function buildNetworkDatasetFromTouchstone(network: TouchstoneNetwork, fi
     matrix: sample.sMatrix,
   }));
 
+  const isMixedMode = Array.isArray(network.mixedModeOrder) && network.mixedModeOrder.length === network.portCount;
   return {
     id: datasetId,
     family: 'network',
@@ -116,7 +126,8 @@ export function buildNetworkDatasetFromTouchstone(network: TouchstoneNetwork, fi
     capabilities: makeDatasetCapabilities('network', { portCount: network.portCount }),
     xDomain: 'frequency',
     parameterFamily: network.parameterType === 'G' || network.parameterType === 'H' ? 'S' : network.parameterType,
-    basis: 'single-ended',
+    basis: isMixedMode ? 'mixed-mode' : 'single-ended',
+    ...(isMixedMode ? { mixedModePorts: network.mixedModeOrder } : {}),
     portCount: network.portCount,
     referenceOhms: network.referenceOhms,
     samples,
@@ -282,6 +293,95 @@ export function convertNetworkDataset(dataset: NetworkDataset, parameterFamily: 
     },
     capabilities: makeDatasetCapabilities('network', { portCount: dataset.portCount }),
     parameterFamily,
+    samples,
+  };
+}
+
+export function convertNetworkDatasetToMixedMode(
+  dataset: NetworkDataset,
+  config: MixedModeConfig,
+): NetworkDataset | null {
+  if (dataset.parameterFamily !== 'S' || dataset.basis !== 'single-ended') {
+    return null;
+  }
+  if (!validateMixedModeConfig(config, dataset.portCount)) {
+    return null;
+  }
+  const ports = mixedModePortsFromConfig(config);
+  const referenceOhms = computeMixedModeReferenceOhms(ports, dataset.referenceOhms);
+  const samples = dataset.samples.flatMap((sample) => {
+    const matrix = convertSingleEndedToMixedModeMatrix(sample.matrix, ports, dataset.referenceOhms);
+    if (!matrix) return [];
+    return [{ freqHz: sample.freqHz, matrix }];
+  });
+  if (samples.length === 0) return null;
+  return {
+    ...dataset,
+    id: makeDatasetId('network', `${dataset.id}-mm`),
+    kind: 'derived',
+    label: `${dataset.label} MM`,
+    isUniform: dataset.isUniform ?? false,
+    provenance: {
+      rootDatasetIds: dataset.provenance.rootDatasetIds,
+      transformSteps: [
+        ...dataset.provenance.transformSteps,
+        {
+          id: makeDatasetId('transform', `${dataset.id}-mm`),
+          kind: 'mixed-mode-conversion',
+          label: 'Convert SE -> Mixed-Mode',
+          params: { preset: config.preset, pairs: config.pairs, singleEnded: config.singleEnded },
+          inputDatasetIds: [dataset.id],
+        },
+      ],
+    },
+    capabilities: makeDatasetCapabilities('network', { portCount: dataset.portCount }),
+    parameterFamily: 'S',
+    basis: 'mixed-mode',
+    mixedModePorts: ports,
+    referenceOhms,
+    samples,
+  };
+}
+
+export function convertMixedModeDatasetToSingleEnded(dataset: NetworkDataset): NetworkDataset | null {
+  if (dataset.parameterFamily !== 'S' || dataset.basis !== 'mixed-mode' || !dataset.mixedModePorts) {
+    return null;
+  }
+  if (!canInvertMixedModeOrder(dataset.mixedModePorts)) {
+    return null;
+  }
+  const ports = dataset.mixedModePorts;
+  const referenceOhms = computeSingleEndedReferenceOhmsFromMixedMode(ports, dataset.referenceOhms);
+  const samples = dataset.samples.flatMap((sample) => {
+    const matrix = convertMixedModeToSingleEndedMatrix(sample.matrix, ports);
+    if (!matrix) return [];
+    return [{ freqHz: sample.freqHz, matrix }];
+  });
+  if (samples.length === 0) return null;
+  return {
+    ...dataset,
+    id: makeDatasetId('network', `${dataset.id}-se`),
+    kind: 'derived',
+    label: `${dataset.label} S`,
+    isUniform: dataset.isUniform ?? false,
+    provenance: {
+      rootDatasetIds: dataset.provenance.rootDatasetIds,
+      transformSteps: [
+        ...dataset.provenance.transformSteps,
+        {
+          id: makeDatasetId('transform', `${dataset.id}-se`),
+          kind: 'mixed-mode-conversion',
+          label: 'Convert Mixed-Mode -> SE',
+          params: {},
+          inputDatasetIds: [dataset.id],
+        },
+      ],
+    },
+    capabilities: makeDatasetCapabilities('network', { portCount: dataset.portCount }),
+    parameterFamily: 'S',
+    basis: 'single-ended',
+    mixedModePorts: undefined,
+    referenceOhms,
     samples,
   };
 }

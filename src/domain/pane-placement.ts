@@ -38,7 +38,7 @@ export function planEmptyPaneType(registry: Readonly<Record<PaneTypeId, PaneType
   return { mode: choice.type?.renderMode ?? null, reason: choice.reason };
 }
 export function smithParameterCapability(family: string, row: number, col: number): PlacementResult {
-  if (family !== 'S' || !Number.isInteger(row) || row < 0 || row !== col) return { allowed: false, reason: 'Smith shows reflections (S11, S22 …)' };
+  if ((family !== 'S' && family !== 'MM') || !Number.isInteger(row) || row < 0 || row !== col) return { allowed: false, reason: 'Smith shows reflections (S11, S22 …)' };
   return { allowed: true };
 }
 /** Smith requires an explicitly complex diagonal S network projection. */

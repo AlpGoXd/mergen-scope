@@ -10,6 +10,7 @@ import type { RawFileRecord } from '../types/file';
 import type { TouchstoneNetwork, TouchstoneParameterType, NetworkSource } from '../types/touchstone';
 import type { RawTrace, Trace } from '../types/trace';
 import { makeTraceId, makeTouchstoneTraceLabel, makeTouchstoneTraceName } from './trace-model';
+import { mixedModeCellLabel } from './touchstone/mixed-mode';
 
 function findDataset(datasets: readonly Dataset[], datasetId: string): Dataset | null {
   return datasets.find((dataset) => dataset.id === datasetId) ?? null;
@@ -59,6 +60,7 @@ function makeTouchstoneNetwork(dataset: NetworkDataset): TouchstoneNetwork {
     })),
     matrixFormat: 'full',
     version: 1,
+    ...(dataset.mixedModePorts ? { mixedModeOrder: dataset.mixedModePorts } : {}),
   };
 }
 
@@ -71,10 +73,16 @@ function makeNetworkSource(
   const row = source?.sourceType === 'network-parameter' ? source.row : 0;
   const col = source?.sourceType === 'network-parameter' ? source.col : 0;
   const family = source?.sourceType === 'network-parameter' ? source.parameterFamily : dataset.parameterFamily;
+  const basis = source?.sourceType === 'network-parameter' ? source.basis : dataset.basis;
+  const rowPort = basis === 'mixed-mode' ? dataset.mixedModePorts?.[row] : undefined;
+  const colPort = basis === 'mixed-mode' ? dataset.mixedModePorts?.[col] : undefined;
+  const parameterLabel = rowPort && colPort ? mixedModeCellLabel(rowPort, colPort) : undefined;
 
   return {
     parentFileId: file?.id ?? dataset.fileId ?? null,
     family,
+    basis,
+    ...(parameterLabel ? { parameterLabel } : {}),
     view:
       source?.sourceType === 'network-parameter'
         ? source.component

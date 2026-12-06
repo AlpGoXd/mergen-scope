@@ -1,4 +1,4 @@
-import type { ComplexMatrix } from './touchstone';
+import type { ComplexMatrix, MixedModePort } from './touchstone';
 import type { XUnit, YUnit } from './units';
 import {
   DEFAULT_DATASET_CAPABILITIES,
@@ -96,6 +96,7 @@ export interface NetworkDataset extends DatasetBase {
   readonly basis: DatasetBasis;
   readonly portCount: number;
   readonly referenceOhms: readonly number[];
+  readonly mixedModePorts?: readonly MixedModePort[];
   readonly samples: readonly NetworkMatrixSample[];
 }
 

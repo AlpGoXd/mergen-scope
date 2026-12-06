@@ -21,7 +21,8 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { computeLineIntersections } from '../../domain/ref-lines';
 import { getInterpolationOptionDisabledReason, getResolvedInterpolationStrategy } from '../../domain/interpolation';
 import { placeMarker } from '../../domain/markers';
-import { appendTouchstoneDisplayTrace, makeDefaultTouchstoneState } from '../../domain/touchstone/selections';
+import { appendTouchstoneDisplayTrace, effectiveMixedModeConfig, makeDefaultTouchstoneState, recomputeMixedModeFile, resolveMixedModePorts } from '../../domain/touchstone/selections';
+import { canInvertMixedModeOrder } from '../../domain/touchstone/mixed-mode';
 import { adaptDisplayTracesToLegacyTraces } from '../../domain/display-trace-adapter';
 import { useTouchstoneState } from '../../hooks/use-touchstone-state';
 import { useTheme } from '../../hooks/use-theme';
@@ -36,10 +37,11 @@ import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useAnalysisState } from '../../stores/analysis-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import type { FileMetadata, MetadataEntry } from '../../types/file';
-import type { TouchstoneView } from '../../types/touchstone';
+import type { MixedModeConfig, TouchstoneView } from '../../types/touchstone';
 import type { Trace } from '../../types/trace';
 import type { InterpolationStrategy } from '../../types/interpolation';
 import { TouchstoneMatrixPicker } from '../sidebar/TouchstoneMatrixPicker';
+import { MixedModePairsControl } from '../sidebar/MixedModePairsControl';
 import { TraceRow } from '../sidebar/LiveTraceRow';
 import { MarkerItem } from '../sidebar/LiveMarkerItem';
 import { CaretDownIcon } from '../shared/Icons';
@@ -235,7 +237,13 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
             const activeView = touchstoneState.activeViewByFamily[activeFamily];
             const targetPane = panes.find(pane => pane.id === activePaneId);
             const smithTarget = targetPane?.renderMode === 'smith' || targetPane?.renderMode === 'smith-inverted';
-            const matrixView: TouchstoneView = smithTarget ? (activeFamily === 'S' ? 'dB' : 'Mag') : activeView;
+            const matrixView: TouchstoneView = smithTarget ? (activeFamily === 'S' || activeFamily === 'MM' ? 'dB' : 'Mag') : activeView;
+            const mixedModePorts = file.touchstoneNetwork ? resolveMixedModePorts(file) : null;
+            const mixedModeConfig = file.touchstoneNetwork ? effectiveMixedModeConfig(file) : null;
+            const mmAllowed = (file.touchstoneNetwork?.portCount ?? 0) >= 2;
+            const seAllowed = !file.touchstoneNetwork?.mixedModeOrder || canInvertMixedModeOrder(file.touchstoneNetwork.mixedModeOrder);
+            const expectedParameterFamily = activeFamily === 'MM' ? 'S' : activeFamily;
+            const expectedBasis = activeFamily === 'MM' ? 'mixed-mode' : 'single-ended';
             const componentViews: Record<string, TouchstoneView> = {
               'magnitude-db': 'dB',
               'magnitude-linear': 'Mag',
@@ -249,12 +257,38 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
             const matrixTraces: MatrixTrace[] = (file.displayTraces ?? []).flatMap(display => {
               const source = display.source;
               if (display.hidden || source.sourceType !== 'network-parameter') return [];
-              if (source.parameterFamily !== 'S' && source.parameterFamily !== 'Y' && source.parameterFamily !== 'Z' && source.parameterFamily !== 'ABCD') return [];
+              const traceFamily = source.parameterFamily === 'S' && source.basis === 'mixed-mode'
+                ? 'MM'
+                : source.parameterFamily;
+              if (traceFamily !== 'S' && traceFamily !== 'MM' && traceFamily !== 'Y' && traceFamily !== 'Z' && traceFamily !== 'ABCD') return [];
               const view = componentViews[source.component];
               if (!view) return [];
               const name = display.compat?.legacyTraceName ?? display.id;
-              return [{ name, family: source.parameterFamily, row: source.row, col: source.col, view, paneIds: tracePaneMap[name] ?? [] }];
+              return [{ name, family: traceFamily, row: source.row, col: source.col, view, paneIds: tracePaneMap[name] ?? [] }];
             });
+            const handleMixedModeConfigChange = (nextConfig: MixedModeConfig) => {
+              const { file: nextFile, removedTraceNames } = recomputeMixedModeFile(file, nextConfig);
+              if (nextFile === file) return;
+              const fileAction = { type: 'SET_MIXED_MODE_CONFIG' as const, payload: { fileId, config: nextConfig } };
+              const paneActions = removedTraceNames.flatMap(traceName =>
+                (tracePaneMap[traceName] ?? []).map(paneId => ({
+                  slice: 'panes' as const,
+                  limit,
+                  action: { type: 'REMOVE_MEMBERSHIP' as const, payload: { traceName, paneId } },
+                })),
+              );
+              if (aggregate) {
+                aggregate.historyDispatch({
+                  type: 'change',
+                  command: paneActions.length
+                    ? { slice: 'transaction', actions: [{ slice: 'files', action: fileAction }, ...paneActions] }
+                    : { slice: 'files', action: fileAction },
+                });
+              } else {
+                fileDispatch(fileAction);
+                paneActions.forEach(item => paneDispatch(item.action));
+              }
+            };
             const hiddenViewCount = (file.displayTraces ?? []).filter((displayTrace) => displayTrace.hidden).length;
 
             const toggleMatrix = (row: number, col: number, view: TouchstoneView) => {
@@ -294,7 +328,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                         const display = (file.displayTraces ?? []).find(
                           item => !item.hidden
                             && item.source.sourceType === 'network-parameter'
-                            && item.source.parameterFamily === activeFamily
+                            && item.source.parameterFamily === expectedParameterFamily
+                            && item.source.basis === expectedBasis
                             && item.source.row === row
                             && item.source.col === col
                             && item.source.component === component
@@ -416,12 +451,135 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   >
                     <Matrix ports={file.touchstoneNetwork.portCount} family={activeFamily} plotAsDisabled={smithTarget}
                       view={(activeView === 'Real' ? 'Re' : activeView === 'Imag' ? 'Im' : activeView) as MatrixView}
-                      abcdAllowed={file.touchstoneNetwork.portCount === 2} cells={[]} moreViews={[]}
+                      mmAllowed={mmAllowed}
+                      seAllowed={seAllowed}
+                      abcdAllowed={file.touchstoneNetwork.portCount === 2 && seAllowed} cells={[]} moreViews={[]}
                       onFamily={family => setActiveFamily(fileId, family)}
                       onView={view => setActiveView(fileId, activeFamily, view === 'Re' ? 'Real' : view === 'Im' ? 'Imag' : view)}
                       onMore={() => {}} onToggleCell={(row, col) => toggleMatrix(row - 1, col - 1, activeView)}
+                      pairsControl={activeFamily === 'MM' && mmAllowed ? (
+                        <MixedModePairsControl
+                          portCount={file.touchstoneNetwork.portCount}
+                          nativeOrder={file.touchstoneNetwork.mixedModeOrder}
+                          config={mixedModeConfig}
+                          onChange={handleMixedModeConfigChange}
+                        />
+                      ) : null}
                       moreControl={<MoreViews family={activeFamily} view={activeView} onChange={view => setActiveView(fileId, activeFamily, view)} />}
-                      quickControl={file.touchstoneNetwork.portCount >= 3 && <div className="lp-picks">
+                      quickControl={activeFamily === 'MM' && mixedModePorts?.some(p => p.kind === 'D') ? <div className="lp-picks">
+                      {(['SDDii', 'SDDij', 'SCD', 'SCC'] as const).map(pick => {
+                        const reflectionOnly = matrixView === 'VSWR' || matrixView === 'Return loss';
+                        const hasMultipleDiff = mixedModePorts.filter(p => p.kind === 'D').length >= 2;
+                        if (pick === 'SDDij' && !hasMultipleDiff) return null;
+                        const label = pick === 'SCC' && (smithTarget || reflectionOnly) ? 'SCCii' : pick;
+                        const disabled = !aggregate || ((smithTarget || reflectionOnly) && (pick === 'SDDij' || pick === 'SCD'));
+                        const title = smithTarget && (pick === 'SDDij' || pick === 'SCD')
+                          ? 'Smith shows reflections (SDDii, SCCii …)'
+                          : reflectionOnly && (pick === 'SDDij' || pick === 'SCD')
+                            ? 'Reflection parameters only'
+                            : !aggregate
+                              ? 'Batch actions require workspace history'
+                              : pick === 'SDDii'
+                                ? 'Add all differential reflection (SDDii) parameters'
+                                : pick === 'SDDij'
+                                  ? 'Add all differential transmission (SDDij, i ≠ j) parameters'
+                                  : pick === 'SCD'
+                                    ? 'Add all mode-conversion (SCD) parameters'
+                                    : smithTarget || reflectionOnly
+                                      ? 'Add all common-mode reflection (SCCii) parameters'
+                                      : 'Add all common-mode (SCC) parameters';
+                        return <button type="button" key={pick} className="lp-chip" onClick={() => {
+                          const n = file.touchstoneNetwork?.portCount ?? 0;
+                          if (!aggregate || !mixedModePorts) return;
+                          let candidate = aggregate.state;
+                          const actions: Extract<WorkspaceAction, { slice: 'transaction' }>['actions'][number][] = [];
+                          const apply = (action: typeof actions[number]) => { candidate = workspaceReducer(candidate, action); actions.push(action); };
+                          const component = ({
+                            dB: 'magnitude-db',
+                            Mag: 'magnitude-linear',
+                            Phase: 'phase',
+                            Real: 'real',
+                            Imag: 'imag',
+                            VSWR: 'vswr',
+                            'Return loss': 'return-loss',
+                            'Group delay': 'group-delay'
+                          } as const)[matrixView];
+                          const paneId = activePaneId ?? 'pane-1';
+                          for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
+                            const rp = mixedModePorts[row];
+                            const cp = mixedModePorts[col];
+                            if (!rp || !cp) continue;
+                            if (
+                              smithTarget
+                                && planMatrixAdd({
+                                  family: activeFamily,
+                                  row,
+                                  col,
+                                  view: matrixView,
+                                  targetPaneId: paneId,
+                                  targetPaneType: targetPane?.renderMode ?? 'cartesian',
+                                  traces: []
+                                }).kind === 'refused'
+                            ) continue;
+                            if (reflectionOnly && row !== col) continue;
+                            const matches = pick === 'SDDii'
+                              ? rp.kind === 'D' && cp.kind === 'D' && row === col
+                              : pick === 'SDDij'
+                                ? rp.kind === 'D' && cp.kind === 'D' && row !== col
+                                : pick === 'SCD'
+                                  ? rp.kind === 'C' && cp.kind === 'D'
+                                  : rp.kind === 'C' && cp.kind === 'C' && (!(smithTarget || reflectionOnly) || row === col);
+                            if (!matches) continue;
+                            const currentFile = candidate.files.files.find(item => String(item.id) === fileId);
+                            if (!currentFile) continue;
+                            const projection = (currentFile.displayTraces ?? []).find(
+                              item => !item.hidden
+                                && item.source.sourceType === 'network-parameter'
+                                && item.source.parameterFamily === 'S'
+                                && item.source.basis === 'mixed-mode'
+                                && item.source.row === row
+                                && item.source.col === col
+                                && item.source.component === component
+                            );
+                            let currentView = traceView(candidate.files, candidate.traces);
+                            let trace = projection && currentView.allKnownTraces.find(item => item.name === (projection.compat?.legacyTraceName ?? projection.id));
+                            const selected = !!trace && (candidate.panes.tracePaneMap[trace.name] ?? []).includes(paneId);
+                            if (selected) continue;
+                            if (!trace) {
+                              const nextFile = appendTouchstoneDisplayTrace(currentFile, touchstoneState, 'MM', row + 1, col + 1, matrixView);
+                              const added = nextFile === currentFile ? undefined : nextFile.displayTraces?.at(-1);
+                              const created = added && adaptDisplayTracesToLegacyTraces(nextFile.datasets ?? [], [added], nextFile)[0];
+                              if (!created) continue;
+                              const entries = currentView.allKnownTraces.map(
+                                item => ({
+                                  trace: item,
+                                  paneIds: candidate.panes.tracePaneMap[item.name] ?? [],
+                                  displayTrace: currentView.allDisplayTraces.find(display => display.id === item.id)
+                                })
+                              );
+                              if (!canPlaceMembership({ trace: created, paneIds: [], displayTrace: added }, paneId, candidate.panes.panes, entries).allowed) continue;
+                              apply({ slice: 'files', action: { type: 'APPEND_TOUCHSTONE_VIEW', payload: { fileId, family: 'MM', row: row + 1, col: col + 1, view: matrixView } } });
+                              currentView = traceView(candidate.files, candidate.traces);
+                              trace = currentView.allKnownTraces.find(item => item.id === created.id);
+                            }
+                            if (trace) apply({
+                              slice: 'panes',
+                              limit,
+                              action: {
+                                type: 'ADD_MEMBERSHIP',
+                                payload: {
+                                  trace,
+                                  targetPaneId: paneId,
+                                  allTraces: currentView.allKnownTraces,
+                                  displayTraces: currentView.allDisplayTraces
+                                }
+                              }
+                            });
+                          }
+                          if (actions.length) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } });
+                        }} disabled={disabled} title={title}>{label}</button>;
+                      })}
+                    </div> : file.touchstoneNetwork.portCount >= 3 && <div className="lp-picks">
                       {(['All Sii', 'All Sij', 'Lower'] as const).map(pick => {
                         const reflectionOnly = matrixView === 'VSWR' || matrixView === 'Return loss';
                         const label = pick === 'All Sii'
@@ -481,7 +639,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                           const projection = (currentFile.displayTraces ?? []).find(
                             item => !item.hidden
                               && item.source.sourceType === 'network-parameter'
-                              && item.source.parameterFamily === activeFamily
+                              && item.source.parameterFamily === expectedParameterFamily
+                              && item.source.basis === expectedBasis
                               && item.source.row === row
                               && item.source.col === col
                               && item.source.component === component
@@ -530,6 +689,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                       grid={<div style={{ marginLeft: file.touchstoneNetwork.portCount <= 2 ? 51 : 0, maxWidth: file.touchstoneNetwork.portCount <= 2 ? 168 : undefined }}><TouchstoneMatrixPicker
                       portCount={file.touchstoneNetwork.portCount}
                       family={activeFamily}
+                      mixedModePorts={activeFamily === 'MM' ? mixedModePorts ?? undefined : undefined}
                       view={matrixView}
                       traces={matrixTraces}
                       targetPaneId={activePaneId ?? 'pane-1'}
@@ -706,7 +866,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                     const display = allDisplayTraces.find(item => (item.compat?.legacyTraceName ?? item.id) === trace.name);
                     const source = display?.source;
                     return source?.sourceType === 'network-parameter'
-                      ? `${source.parameterFamily}${source.row + 1}${source.col + 1} · ${({
+                      ? `${trace.kind === 'raw' && trace.networkSource?.parameterLabel ? trace.networkSource.parameterLabel : `${source.parameterFamily}${source.row + 1}${source.col + 1}`} · ${({
                         'magnitude-db': 'dB',
                         'magnitude-linear': 'Mag',
                         phase: 'Phase',
@@ -1031,7 +1191,7 @@ function MoreViews({ family, view, onChange }: { family: string; view: Touchston
         entries={moreViews.map(
           option => ({
             label: option,
-            disabledReason: option !== 'Group delay' && family !== 'S' ? 'S-parameter views only' : undefined,
+            disabledReason: option !== 'Group delay' && family !== 'S' && family !== 'MM' ? 'S-parameter views only' : undefined,
             onSelect: () => {
               onChange(option);
               ref.current?.querySelector<HTMLButtonElement>('.ui-menu-root > button')?.click();

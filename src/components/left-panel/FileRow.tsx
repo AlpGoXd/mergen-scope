@@ -5,11 +5,12 @@ import { CaretDownIcon, CaretUpIcon, CloseIcon } from '../shared/Icons';
 
 const BASE_VIEWS: Record<MatrixFamily, MatrixView[]> = {
   S: ['dB', 'Mag', 'Phase', 'Re', 'Im'],
+  MM: ['dB', 'Mag', 'Phase', 'Re', 'Im'],
   Y: ['Mag', 'Phase', 'Re', 'Im'],
   Z: ['Mag', 'Phase', 'Re', 'Im'],
   ABCD: ['Mag', 'Phase', 'Re', 'Im'],
 };
-const FAMILIES: MatrixFamily[] = ['S', 'Y', 'Z', 'ABCD'];
+const FAMILIES: MatrixFamily[] = ['S', 'MM', 'Y', 'Z', 'ABCD'];
 
 export function Matrix(p: MatrixProps): ReactElement {
   const views = BASE_VIEWS[p.family];
@@ -23,13 +24,22 @@ export function Matrix(p: MatrixProps): ReactElement {
       <div className="lp-matrix__line">
         <span className="lp-matrix__label">Family</span>
         <span className="lp-seg" role="group" aria-label="Parameter family">
-          {FAMILIES.map((f) => (
-            <button key={f} type="button" className="lp-seg__item" aria-pressed={p.family === f}
-              disabled={f === 'ABCD' && !p.abcdAllowed} title={f === 'ABCD' && !p.abcdAllowed ? '2-port only' : undefined}
-              onClick={() => p.onFamily(f)}>{f}</button>
-          ))}
+          {FAMILIES.filter((f) => (f !== 'ABCD' || p.abcdAllowed) && (f !== 'MM' || p.mmAllowed !== false)).map((f) => {
+            const disabled = f !== 'MM' && p.seAllowed === false;
+            const title = f !== 'MM' && p.seAllowed === false
+              ? 'Single-ended conversion unavailable for this mixed-mode order'
+              : f === 'MM'
+                ? 'Mixed-mode S-parameters (SDD, SDC, SCD, SCC)'
+                : undefined;
+            return (
+              <button key={f} type="button" className="lp-seg__item" aria-pressed={p.family === f}
+                disabled={disabled} title={title}
+                onClick={() => p.onFamily(f)}>{f === 'MM' ? 'Mixed' : f}</button>
+            );
+          })}
         </span>
       </div>
+      {p.pairsControl}
       <div className="lp-matrix__line">
         <span className="lp-matrix__label">Plot as</span>
         <span className="lp-seg" role="group" aria-label="Plot as" title={p.plotAsDisabled ? 'Smith panes ignore Plot as' : undefined}>

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 // Presentational props for the left-panel kit. No store types: the app maps its state onto these.
 
 export type FileFormat = `S${number}P` | 'DAT' | 'CSV' | 'TXT' | 'TSV' | 'BIN' | 'TRC' | 'ISF' | 'WFM' | 'WAV' | 'NPY' | 'IQ' | 'RAW';
-export type MatrixFamily = 'S' | 'Y' | 'Z' | 'ABCD';
+export type MatrixFamily = 'S' | 'MM' | 'Y' | 'Z' | 'ABCD';
 export type MatrixView = 'dB' | 'Mag' | 'Phase' | 'Re' | 'Im' | 'VSWR' | 'Return loss' | 'Group delay';
 export type Interp = 'Auto' | 'Exact' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc';
 
@@ -22,12 +22,17 @@ export interface MatrixCell {
 }
 export interface MatrixProps {
   plotAsDisabled?: boolean;
+  pairsControl?: ReactNode;
   grid?: ReactNode;
   quickControl?: ReactNode;
   moreControl?: ReactNode;
   ports: number;
   family: MatrixFamily;
   view: MatrixView;
+  /** 2+ ports only; otherwise MM is disabled with "2+ ports only". */
+  mmAllowed?: boolean;
+  /** False when a native mixed-mode file cannot be inverted back to single-ended S/Y/Z. */
+  seAllowed?: boolean;
   /** 2-port only; otherwise ABCD is disabled with "2-port only". */
   abcdAllowed: boolean;
   cells: MatrixCell[];

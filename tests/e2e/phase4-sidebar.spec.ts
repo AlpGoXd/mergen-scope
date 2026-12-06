@@ -74,3 +74,22 @@ test('matrix quick picks add several views as one undoable action', async ({ pag
   await page.keyboard.press('Control+z');
   await expect(page.locator('[data-testid^="trace-row-"]')).toHaveCount(0);
 });
+
+test('matrix MM tab plots mixed-mode traces, switches port pairing live, and supports undo', async ({ page }) => {
+  const row1 = '0.1 0 0.05 0 0.8 0 0.02 0';
+  const row2 = '0.05 0 0.1 0 0.02 0 0.8 0';
+  const row3 = '0.8 0 0.02 0 0.1 0 0.05 0';
+  const row4 = '0.02 0 0.8 0 0.05 0 0.1 0';
+  const s4p = `# GHz S RI R 50\n1.0 ${row1}\n${row2}\n${row3}\n${row4}\n2.0 ${row1}\n${row2}\n${row3}\n${row4}\n`;
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles({ name: 'diff.s4p', mimeType: 'text/plain', buffer: Buffer.from(s4p) });
+  await expect(page.getByRole('button', { name: 'ABCD', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mixed', exact: true }).click();
+  await expect(page.getByRole('button', { name: '(1,2)(3,4)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('touchstone-cell-SDD21').click();
+  await expect(page.locator('[data-testid^="trace-row-"]').filter({ hasText: 'SDD21' })).toBeVisible();
+  await page.getByRole('button', { name: '(1,3)(2,4)', exact: true }).click();
+  await expect(page.getByRole('button', { name: '(1,3)(2,4)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('button', { name: '(1,2)(3,4)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});

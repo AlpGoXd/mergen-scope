@@ -35,7 +35,7 @@ export function smithTraceSamples(trace: Trace, targetZ0?: number): { z0: number
     const converted = gamma ? renormalizeGamma(gamma, reference.value, z0) : null;
     return { frequencyHz: sample.freq, gamma: converted?.kind === 'value' ? converted.value : { re: Number.NaN, im: Number.NaN } };
   });
-  return { z0, shortName: `S${row + 1}${col + 1}`, samples };
+  return { z0, shortName: trace.networkSource.parameterLabel ?? `S${row + 1}${col + 1}`, samples };
 }
 
 /** The visible band of the linked Hz chart pane, or null when unlinked, fitted, or outside the Smith traces. */
