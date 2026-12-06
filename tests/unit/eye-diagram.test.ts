@@ -28,14 +28,18 @@ const trace = makeTestTrace({
 describe('Eye diagram tool', () => {
   it('validates choices and numbers, including whole UIs and the automatic PLL bandwidth', () => {
     expect(validateToolParameters(eyeDiagramTool, {})).toMatchObject({
-      valid: true, values: { levels: 'auto', timing: 'auto', clock: 'pll', pllBandwidthMHz: 0, uiShown: 2, range: 'all', shading: 'trace-hue' },
+      valid: true, values: {
+        levels: 'auto', timing: 'auto', clock: 'pll', pllPreset: 'default', pllOrder: 'second', pllDamping: 0.707,
+        pllBandwidthMHz: 0, uiShown: 2, range: 'all', shading: 'trace-hue',
+      },
     });
     for (const levels of ['pam3', 'pam4', 'pam6', 'pam8', 'custom']) {
       expect(validateToolParameters(eyeDiagramTool, { levels }).valid).toBe(true);
     }
     for (const values of [
       { levels: 'pam5' }, { timing: 'other' }, { offsetPs: Infinity }, { bitLengthPs: 0 },
-      { pllBandwidthMHz: -1 }, { uiShown: 1.5 }, { uiShown: 9 }, { shading: 'rainbow' },
+      { pllBandwidthMHz: -1 }, { pllPreset: 'pcie' }, { pllOrder: 'third' }, { pllDamping: 0.29 },
+      { pllDamping: 2.01 }, { pllDamping: NaN }, { uiShown: 1.5 }, { uiShown: 9 }, { shading: 'rainbow' },
     ]) expect(validateToolParameters(eyeDiagramTool, values).valid).toBe(false);
     expect(eyeDiagramTool.appliesTo(makeTestTrace()).allowed).toBe(false);
     expect(eyeDiagramTool.appliesTo(trace).allowed).toBe(true);

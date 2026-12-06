@@ -723,6 +723,32 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
   expect(readFileSync(path).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
 });
 
+test('Eye card measures with the USB Gen 1 PLL and a first-order Custom PLL', async ({ page }) => {
+  test.setTimeout(19_000);
+  const { card, eye } = await openNoisyEye(page);
+  const clock = card.getByRole('group', { name: 'Clock', exact: true });
+  const preset = card.getByRole('button', { name: 'PLL', exact: true }).and(card.locator('[aria-haspopup="menu"]'));
+  await clock.getByRole('button', { name: 'Constant', exact: true }).click();
+  await expect(preset).toHaveCount(0);
+  await clock.getByRole('button', { name: 'PLL', exact: true }).click();
+  await preset.click();
+  await page.getByRole('menuitemcheckbox', { name: 'USB 3.2 Gen 1', exact: true }).click();
+  const bandwidth = card.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
+  await expect(bandwidth).toHaveValue('10');
+  await expect(bandwidth.locator('..').getByText('MHz', { exact: true })).toBeVisible();
+  await expect(bandwidth).toHaveAttribute('readonly', '');
+  await expect(card.getByRole('textbox', { name: 'Order', exact: true })).toHaveValue('2nd');
+  const damping = card.getByRole('textbox', { name: 'Damping ζ', exact: true });
+  await expect(damping).toHaveValue('0.707');
+
+  await preset.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Custom', exact: true }).click();
+  await card.getByRole('button', { name: '1st', exact: true }).click();
+  await expect(damping).toHaveCount(0);
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await expect(card.getByText('RMS jitter', { exact: true }).locator('xpath=following-sibling::dd[1]')).toContainText('ps');
+});
+
 test('Eye card updates measurements and display when Clock, Levels and UI shown change', async ({ page }) => {
   const signal = eyeSignal({ symbols: 1536, samplesPerUI: 12, wanderUI: 0.12, wanderPeriodUI: 1024 });
   const csv = ['Time (s),CH1 (V)', ...Array.from(signal.time, (time, index) => `${time},${signal.value[index]}`)].join('\n');

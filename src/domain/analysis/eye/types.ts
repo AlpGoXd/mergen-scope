@@ -1,6 +1,7 @@
 import type { EyeTraceData } from './outputs';
 import type { EyeMaskResult, MaskTestPoint } from './masks';
 import type { BerContour, jitterAtBer } from './statistics';
+import type { EyePllSettings } from './clock';
 
 export type EyeModulation = 'nrz' | `pam${3 | 4 | 5 | 6 | 7 | 8}`;
 export type EyeLevelMode = 'auto' | 'nrz' | 'pam3' | 'pam4' | 'pam6' | 'pam8' | 'custom';
@@ -10,7 +11,7 @@ export interface EyeSamples {
   readonly value: ArrayLike<number>;
 }
 
-export interface EyeSettings {
+export interface EyeSettings extends EyePllSettings {
   readonly levels?: EyeLevelMode;
   /** Comma-separated voltages, using the same representation as the card param. */
   readonly customLevels?: string;
@@ -19,7 +20,6 @@ export interface EyeSettings {
   readonly offsetS?: number;
   readonly bitLengthS?: number;
   readonly clock?: 'constant' | 'pll';
-  readonly pllBandwidthHz?: number;
   readonly uiShown?: number;
   readonly riseFall?: '20-80' | '10-90';
   readonly targetBer?: typeof import('./statistics').EYE_BER_OPTIONS[number];

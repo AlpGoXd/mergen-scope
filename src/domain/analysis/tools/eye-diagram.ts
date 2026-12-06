@@ -5,6 +5,7 @@ import { isAscendingX, traceBound } from '../../trace-math';
 import { computeEye, unavailableEye } from '../eye';
 import type { EyeSamples } from '../eye';
 import { eyeCardMessage } from '../eye/card-view';
+import { DEFAULT_PLL_DAMPING, EYE_PLL_ORDERS, EYE_PLL_PRESETS, MAX_PLL_DAMPING, MIN_PLL_DAMPING } from '../eye/clock';
 import { EYE_SHADINGS } from '../eye/colour-maps';
 import { EYE_MASK_PRESETS } from '../eye/masks';
 import { isUserMaskId } from '../eye/mask-templates';
@@ -51,7 +52,10 @@ const params = {
   offsetPs: { kind: 'number', title: 'Offset', defaultValue: 0, shownWhen: manual },
   bitLengthPs: { kind: 'number', title: 'Bit length', defaultValue: 100, min: Number.MIN_VALUE, shownWhen: manual },
   clock: { kind: 'choice', title: 'Clock', defaultValue: 'pll', options: ['constant', 'pll'] },
-  pllBandwidthMHz: { kind: 'number', title: 'Loop bandwidth', defaultValue: 0, min: 0, max: Number.MAX_VALUE / 1e6, shownWhen: { key: 'clock', values: ['pll'] } },
+  pllPreset: { kind: 'choice', title: 'PLL', defaultValue: 'default', options: EYE_PLL_PRESETS, shownWhen: { key: 'clock', values: ['pll'] } },
+  pllOrder: { kind: 'choice', title: 'Order', defaultValue: 'second', options: EYE_PLL_ORDERS },
+  pllBandwidthMHz: { kind: 'number', title: 'Loop bandwidth', defaultValue: 0, min: 0, max: Number.MAX_VALUE / 1e6 },
+  pllDamping: { kind: 'number', title: 'Damping ζ', defaultValue: DEFAULT_PLL_DAMPING, min: MIN_PLL_DAMPING, max: MAX_PLL_DAMPING },
   uiShown: { kind: 'number', title: 'UI shown', defaultValue: 2, min: 1, max: 8, integer: true },
   range: { kind: 'choice', title: 'Range', defaultValue: 'all', options: ['all', 'visible'] },
   riseFall: { kind: 'choice', title: 'Rise and fall', defaultValue: '20-80', options: ['20-80', '10-90'] },
@@ -98,7 +102,8 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
     const yUnit = findYUnit(trace.units.y ?? 'V');
     const result = samples ? computeEye(samples, {
       levels: p.levels, customLevels: p.customLevels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
-      clock: p.clock, pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
+      clock: p.clock, pllPreset: p.pllPreset, pllOrder: p.pllOrder, pllDamping: p.pllDamping,
+      pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
       uiShown: p.uiShown, riseFall: p.riseFall, targetBer: p.targetBer,
       mask: p.mask === 'none' ? undefined : {
         id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask, userMask: p.userMask,
