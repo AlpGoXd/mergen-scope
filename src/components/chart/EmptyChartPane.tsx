@@ -5,13 +5,16 @@ import { PaneTypePicker, PICKER_TILES } from '../panes/PaneTypePicker';
 import type { PickerTile } from '../panes/PaneTypePicker';
 import type { MeasureCardChoice } from '../panes/ResultsPane';
 import { usePaneDispatch } from '../../stores/pane-store';
-import { useAnalysisState } from '../../stores/analysis-store';
+import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { analysisCardSourceText, analysisCardTitle, canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import type { CardUnits } from '../../domain/analysis/card-view';
 import { resultsPickerAvailability } from '../../domain/results-pane-targets';
 import { paneName } from '../../domain/line-view';
 import { emptyStateFor } from './pane-renderers';
+import { eyeCardNames } from '../../domain/analysis/instances';
+import { eyePaneSourceCapability } from '../../domain/workspace/workspace-pane-removal';
+import { Btn } from '../shared/Btn';
 
 export interface EmptyChartPaneProps {
   mode?: 'files' | 'traces'; paneId?: string; compact?: boolean;
@@ -39,6 +42,7 @@ export function panePickerTiles(types: readonly PaneTypeDefinition[], measureCou
 
 export function EmptyChartPane({ mode = 'files', paneId, types, currentType, displayState, onSelectType }: EmptyChartPaneProps) {
   const paneDispatch = usePaneDispatch();
+  const analysisDispatch = useAnalysisDispatch();
   const { analyses } = useAnalysisState();
   const ctx = useAnalysisContext();
   const measureCards = useMemo<MeasureCardChoice[]>(() => {
@@ -61,17 +65,29 @@ export function EmptyChartPane({ mode = 'files', paneId, types, currentType, dis
       });
   }, [analyses, ctx.refLines, ctx.traceById, ctx.tracePaneMap, ctx.panes, ctx.targetTrace, ctx.target.trace]);
   const tiles = panePickerTiles(types, measureCards.length);
+  const eyeNames = eyeCardNames(analyses);
+  const eyes = paneId ? analyses.flatMap(card => {
+    const name = eyeNames.get(card.id);
+    const trace = card.source.traceId ? ctx.traceById.get(card.source.traceId) : undefined;
+    return name && !card.ownedPaneId && eyePaneSourceCapability(trace).allowed ? [{ id: card.id, name }] : [];
+  }) : [];
+  const eyeChoices = paneId && eyes.length > 0 ? <div className="ptp-eye-choices">
+    {eyes.map(({ id, name }) => <Btn key={id} small onClick={event => {
+      event.stopPropagation();
+      analysisDispatch({ type: 'SHOW_EYE_PANE', payload: { id, paneId } });
+    }}>Show Eye diagram · {name}</Btn>)}
+  </div> : null;
   const open = () => { if (paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); document.querySelector<HTMLInputElement>('[data-testid="app-open-input"]')?.click(); };
   const state = displayState === 'empty-typed' ? emptyStateFor(currentType) : null;
   return <div data-testid={mode === 'traces' ? 'empty-trace-pane-dropzone' : 'empty-chart-dropzone'}
     style={{ height: '100%', position: 'relative', display: 'grid', placeItems: 'center', overflow: 'hidden', color: 'var(--text)' }}>
-    {state ? <div style={{ textAlign: 'center' }}><PaneTypeIcon name={currentType} size={28}/><div className="t-card-title">{state.title}</div><p className="t-label">{state.sentence(mode === 'traces')}</p></div> :
+    {state ? <div style={{ textAlign: 'center' }}><PaneTypeIcon name={currentType} size={28}/><div className="t-card-title">{state.title}</div><p className="t-label">{state.sentence(mode === 'traces')}</p>{eyeChoices}</div> :
       <PaneTypePicker
         tiles={tiles}
         measureCards={measureCards}
         onPickResultsCard={instanceId => { if (paneId) paneDispatch({ type: 'SHOW_RESULTS_IN_PANE', payload: { paneId, instanceId } }); }}
         onPick={id => { const type = types.find(item => item.id === id); if (type?.status === 'available') onSelectType(type); }}
         onOpenFile={open}
-      />}
+      >{eyeChoices}</PaneTypePicker>}
   </div>;
 }

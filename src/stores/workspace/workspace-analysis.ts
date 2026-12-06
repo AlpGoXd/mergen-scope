@@ -49,15 +49,16 @@ export function refreshRestoredEyeOutputs(state: WorkspaceState): WorkspaceState
  * A created trace on another X axis (the FFT of a time trace) goes where it is visible right away
  * (domain/output-placement.ts): a chart pane on its axis whose visible X range overlaps it, else an empty
  * chart pane, else a new pane (unlinked), else the nearest pane on its axis with that pane's X fitted to it.
- * Named outputs can request a fresh pane, an X-linked pane, or sharing with matching X and Y units.
+ * A compatible selected chart takes precedence over these choices and the named placement hints.
  */
 export function placeOnOwnAxis(
   state: WorkspaceState,
   trace: Trace,
   maxGrid: MaxGrid,
   workspaceReducer: (state: WorkspaceState, command: WorkspaceAction) => WorkspaceState,
-  placement?: NamedTracePlacement,
-  source?: Trace,
+  { placement, source, preferActive, inheritSourcePanes }: {
+    placement?: NamedTracePlacement; source?: Trace; preferActive: boolean; inheritSourcePanes: boolean;
+  },
 ): WorkspaceState {
   const view = traceView(state.files, state.traces);
   const entries: PlacementTrace[] = view.allKnownTraces.map(item => ({
@@ -69,6 +70,12 @@ export function placeOnOwnAxis(
   const group = traceXGroup(trace);
   const members = (paneId: string) => entries.filter(item => item.trace.name !== trace.name && item.paneIds.includes(paneId));
   const panes = state.panes.panes;
+  const active = preferActive ? panes.find(pane => pane.id === state.panes.activePaneId && pane.renderMode === 'cartesian') : undefined;
+  const selected = active && canPlaceMembership(entry, active.id, panes, entries).allowed ? active : undefined;
+  if (!selected && inheritSourcePanes) return {
+    ...state,
+    panes: { ...state.panes, tracePaneMap: { ...state.panes.tracePaneMap, [trace.name]: [...(source ? state.panes.tracePaneMap[source.name] ?? [] : [])] } },
+  };
   const visibleExtent = (paneId: string): XRange | null => {
     const zoom = state.panes.paneXZooms[paneId];
     if (zoom) return { min: Math.min(zoom.left, zoom.right), max: Math.max(zoom.left, zoom.right) };
@@ -83,7 +90,7 @@ export function placeOnOwnAxis(
     return range;
   };
   const output = extentOf(trace.data);
-  const candidates: OutputPaneCandidate[] = placement ? [] : panes.map(pane => ({
+  const candidates: OutputPaneCandidate[] = placement || selected ? [] : panes.map(pane => ({
     id: pane.id,
     chart: pane.renderMode === 'cartesian',
     empty: members(pane.id).length === 0,
@@ -100,25 +107,28 @@ export function placeOnOwnAxis(
   const sourcePaneId = visibleSource && units[visibleSource] === group
     ? visibleSource : sourcePanes.find(id => units[id] === group);
   const needsLogY = placement === 'matching-log-y';
-  const matching = placement === 'matching-units' || needsLogY ? panes.find(pane => {
+  const matching = !selected && (placement === 'matching-units' || needsLogY) ? panes.find(pane => {
     if (pane.renderMode !== 'cartesian') return false;
     if (needsLogY && (pane.settings.axes?.y !== 'log' || pane.settings.axes.x === 'log')) return false;
     const existing = members(pane.id);
     return existing.length > 0 && existing.every(item => traceXGroup(item.trace) === group
       && normalizeUnitName(item.trace.units.y) === normalizeUnitName(trace.units.y));
   }) : undefined;
-  const choice = placement
+  const choice = selected ? { kind: 'join' as const, paneId: selected.id } : placement
     ? matching ? { kind: 'join' as const, paneId: matching.id }
       : { kind: canAppend && (!needsLink || sourcePaneId) ? 'new' as const : 'none' as const }
     : output ? chooseOutputPane(candidates, output, canAppend) : { kind: 'none' as const };
   let placed = state;
+  let configurePaneId: string | undefined;
   if (choice.kind === 'join' || choice.kind === 'empty' || choice.kind === 'nearest') {
     placed = workspaceReducer(state, {
       slice: 'panes',
       action: { type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId: choice.paneId, allTraces: [trace] } },
       maxGrid,
     });
-    if (choice.kind === 'nearest' && (placed.panes.tracePaneMap[trace.name] ?? []).includes(choice.paneId)) {
+    const assigned = placed.panes.tracePaneMap[trace.name]?.includes(choice.paneId);
+    if (selected && assigned) configurePaneId = selected.id;
+    if (choice.kind === 'nearest' && assigned) {
       placed = workspaceReducer(placed, {
         slice: 'panes',
         action: { type: 'SET_PANE_ZOOM', payload: { paneId: choice.paneId, zoom: { left: choice.fitX.min, right: choice.fitX.max } } },
@@ -150,16 +160,16 @@ export function placeOnOwnAxis(
         panes: placed.panes.panes.map(pane => pane.id === created.id ? { ...pane, renderMode: 'cartesian' } : pane),
       },
     };
-    if (created && sourcePaneId) {
-      const sourceGroup = panes.find(pane => pane.id === sourcePaneId)?.xLinkGroup;
-      placed = workspaceReducer(placed, { slice: 'panes', action: {
-        type: 'SET_X_LINK_GROUP',
-        payload: { paneIds: [sourcePaneId, created.id], units, group: sourceGroup ?? undefined },
-      } });
-    }
-    if (created && needsLogY) placed = workspaceReducer(placed, { slice: 'panes', action: {
+    configurePaneId = created?.id;
+  }
+  if (configurePaneId) {
+    if (sourcePaneId && sourcePaneId !== configurePaneId) placed = workspaceReducer(placed, { slice: 'panes', action: {
+      type: 'SET_X_LINK_GROUP',
+      payload: { paneIds: [sourcePaneId, configurePaneId], units, group: panes.find(pane => pane.id === sourcePaneId)?.xLinkGroup ?? undefined },
+    } });
+    if (needsLogY && members(configurePaneId).length === 0) placed = workspaceReducer(placed, { slice: 'panes', action: {
       type: 'SET_PANE_SETTINGS',
-      payload: { paneId: created.id, patch: { axes: { ...DEFAULT_CHART_AXES, y: 'log' } } },
+      payload: { paneId: configurePaneId, patch: { axes: { ...DEFAULT_CHART_AXES, ...selected?.settings.axes, y: 'log' } } },
     } });
   }
   if ((placed.panes.tracePaneMap[trace.name] ?? []).length) return placed;

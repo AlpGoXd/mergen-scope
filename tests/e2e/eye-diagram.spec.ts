@@ -20,6 +20,56 @@ async function openNoisyEye(page: Page) {
   return { card, eye, pane: page.getByTestId('chart-pane-pane-2') };
 }
 
+test('a closed Eye can be shown in an empty pane by dragging its card', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { card, eye, pane } = await openNoisyEye(page);
+  await pane.getByRole('button', { name: /^Eye · .+\. Locked chart type$/ }).click();
+  await page.locator('.ui-popover[aria-label="Chart type"]').getByRole('button', { name: 'Close eye', exact: true }).click();
+  await expect(eye).toHaveCount(0);
+  const toast = page.locator('.ui-toast').filter({ hasText: 'Eye pane closed. Show it again from the Eye card or drag the card onto a pane.' });
+  await expect(toast.getByTestId('toast-undo')).toBeVisible();
+
+  await setGrid(page, 2, 1);
+  const target = page.getByTestId('chart-pane-pane-3');
+  const picker = target.getByRole('button', { name: 'Show Eye diagram · Eye diagram', exact: true });
+  await expect(picker).toBeVisible();
+  const handle = card.getByTestId(/^analysis-drag-handle-/);
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await handle.dispatchEvent('dragstart', { dataTransfer });
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await expect(target.getByText('Show Eye diagram here', { exact: true })).toBeVisible();
+  await target.dispatchEvent('drop', { dataTransfer });
+  await handle.dispatchEvent('dragend', { dataTransfer });
+  await expect(target.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(card.locator('.an-eye-output')).toHaveText(/Shown in\s*P2\s*Eye pane/);
+
+  await page.keyboard.press('Control+z');
+  await expect(picker).toBeVisible();
+  await picker.click();
+  await expect(target.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+});
+
+test('dragging the Eye header swaps it with the chart and updates the card pane badge', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { card, eye, pane } = await openNoisyEye(page);
+  const header = pane.getByTestId('chart-pane-header-pane-2');
+  const chart = page.getByTestId('chart-pane-pane-1');
+  await expect(header).toHaveAttribute('title', 'Drag to swap with another pane');
+  await expect(header).toHaveCSS('cursor', 'grab');
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await header.dispatchEvent('dragstart', { dataTransfer });
+  await chart.dispatchEvent('dragover', { dataTransfer });
+  await expect(chart.getByText('⇄ Swap with Pane 1', { exact: true })).toBeVisible();
+  await chart.dispatchEvent('drop', { dataTransfer });
+  await header.dispatchEvent('dragend', { dataTransfer });
+
+  await expect(header.locator('.ph-title')).toHaveText('Pane 1');
+  await expect(chart.locator('.ph-title')).toHaveText('Pane 2');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await expect(chart.getByTestId('chart-plot-pane-1')).toBeVisible();
+  await expect(card.locator('.an-eye-output')).toHaveText(/Shown in\s*P1\s*Eye pane/);
+});
+
 test('searches for STM-16 and hides its overlay independently of the results', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye, pane } = await openNoisyEye(page);

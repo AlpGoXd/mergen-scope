@@ -7,7 +7,7 @@ import { MAX_EYE_SAMPLES } from '../../src/domain/analysis/eye/signal';
 import { eyeDiagramTool } from '../../src/domain/analysis/tools/eye-diagram';
 import { computeInstance, createInstance } from '../../src/domain/analysis/instances';
 import { validateToolParameters } from '../../src/domain/analysis/tool-contract';
-import { dropHint } from '../../src/domain/pane-drop-hints';
+import { dropHint, eyePaneDropHint } from '../../src/domain/pane-drop-hints';
 import { canPlaceMembership, planPaneTypeChange } from '../../src/domain/pane-placement';
 import { planEyePaneReplacement, planNewEyePane } from '../../src/domain/workspace/workspace-pane-removal';
 import { parseMeasurementFile } from '../../src/domain/parsers/parse-file';
@@ -190,10 +190,57 @@ describe('Eye pane ownership', () => {
     expect(closed.history.past).toHaveLength(added.history.past.length + 1);
     expect(closed.present.analysis.analyses[0]?.ownedPaneId).toBeNull();
     expect(closed.present.panes.panes).toHaveLength(1);
+    expect(closed.toastMessage).toBe('Eye pane closed. Show it again from the Eye card or drag the card onto a pane.');
     expect(undo(closed).present.analysis.analyses[0]?.ownedPaneId).toBe('pane-2');
     const shown = change(closed, { slice: 'analysis', action: { type: 'SHOW_EYE_PANE', payload: { id: 'analysis-1' } } });
     expect(shown.present.analysis.analyses[0]?.ownedPaneId).toBe('pane-3');
     expect(shown.present.panes.panes[1]?.renderMode).toBe('eye');
+  });
+
+  it('shows a closed Eye in the existing empty pane chosen by the picker or drop', () => {
+    const added = addEye(setup());
+    const closed = change(added, { slice: 'remove-pane', targetPaneId: 'pane-2', expectedRevision: added.present.revision, confirmed: true });
+    const before = change(closed, { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 1, maxGrid: 4 } });
+    const show = (paneId: string): WorkspaceAction => ({ slice: 'analysis', action: { type: 'SHOW_EYE_PANE', payload: { id: 'analysis-1', paneId } } });
+    expect(eyePaneDropHint(before.present, 'analysis-1', 'pane-1')).toMatchObject({ kind: 'move' });
+    expect(eyePaneDropHint(before.present, 'analysis-1', 'pane-3')).toEqual({ kind: 'move', text: 'Show Eye diagram here' });
+    const shown = change(before, show('pane-3'));
+    expect(shown.present.panes.panes.map(pane => [pane.id, pane.renderMode])).toEqual([['pane-1', 'cartesian'], ['pane-3', 'eye']]);
+    expect(shown.present.analysis.analyses[0]?.ownedPaneId).toBe('pane-3');
+    expect(shown.history.past).toHaveLength(before.history.past.length + 1);
+    expect(undo(shown).present.analysis.analyses[0]?.ownedPaneId).toBeNull();
+    expect(undo(shown).present.panes.panes[1]?.renderMode).toBe('cartesian');
+    expect(eyePaneDropHint(shown.present, 'analysis-1', 'pane-3').kind).toBe('none');
+    expect(change(shown, show('pane-3'))).toBe(shown);
+    expect(eyePaneDropHint(shown.present, 'analysis-1', 'pane-1')).toMatchObject({ kind: 'refused', text: 'Some traces have no compatible pane.' });
+    expect(change(shown, show('pane-1'))).toBe(shown);
+  });
+
+  it('moves a shown Eye by card drop, keeping its settings and the old slot available', () => {
+    const added = change(addEye(setup()), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 3, maxGrid: 4 } });
+    const zoom = { left: 0, right: 1 };
+    const before = change(added, { slice: 'panes', action: { type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-2', zoom } } });
+    const moved = change(before, { slice: 'analysis', action: { type: 'SHOW_EYE_PANE', payload: { id: 'analysis-1', paneId: 'pane-3' } } });
+    expect(moved.present.panes.panes.map(pane => pane.id)).toEqual(before.present.panes.panes.map(pane => pane.id));
+    expect(moved.present.panes.panes.find(pane => pane.id === 'pane-2')).toMatchObject({ renderMode: 'cartesian', typed: false });
+    expect(moved.present.panes.panes.find(pane => pane.id === 'pane-3')).toMatchObject({
+      renderMode: 'eye', settings: before.present.panes.panes.find(pane => pane.id === 'pane-2')?.settings,
+    });
+    expect(moved.present.panes.paneXZooms).toEqual({ 'pane-3': zoom });
+    expect(moved.present.analysis.analyses[0]?.ownedPaneId).toBe('pane-3');
+    expect(moved.history.past).toHaveLength(before.history.past.length + 1);
+    expect(undo(moved).present.analysis.analyses[0]?.ownedPaneId).toBe('pane-2');
+  });
+
+  it('keeps the Eye owner and chart traces with their panes when swapping slots', () => {
+    const added = addEye(setup());
+    const swapped = change(added, { slice: 'layout', action: { type: 'SWAP_PANES', sourcePaneId: 'pane-2', targetPaneId: 'pane-1' } });
+    expect(swapped.present.panes.panes.map(pane => [pane.id, pane.title, pane.renderMode])).toEqual([
+      ['pane-2', 'Pane 1', 'eye'], ['pane-1', 'Pane 2', 'cartesian'],
+    ]);
+    expect(swapped.present.analysis.analyses[0]?.ownedPaneId).toBe('pane-2');
+    expect(swapped.present.panes.tracePaneMap[trace.name]).toEqual(['pane-1']);
+    expect(undo(swapped).present.panes.panes.map(pane => pane.id)).toEqual(['pane-1', 'pane-2']);
   });
 
   it('keeps the Eye card when its source is removed, like other measure cards', () => {
@@ -235,6 +282,7 @@ describe('Eye pane ownership', () => {
     expect(planEyePaneReplacement(added.present, 'pane-2')).toMatchObject({
       ok: true, plan: { moved: [{ traceName: trace.name, from: ['pane-2'], to: 'pane-1' }] },
     });
+    expect(eyePaneDropHint(added.present, 'analysis-1', 'pane-2')).toMatchObject({ kind: 'move' });
     const shown = change(added, { slice: 'analysis', action: { type: 'SHOW_EYE_PANE', payload: { id: 'analysis-1', paneId: 'pane-2' } } });
     expect(shown.history.past).toHaveLength(added.history.past.length + 1);
     expect(shown.present.panes.panes[1]?.renderMode).toBe('eye');

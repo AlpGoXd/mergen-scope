@@ -33,15 +33,15 @@ export function usePaneDrag(
     return () => { document.removeEventListener('dragstart', start); document.removeEventListener('dragend', clear); document.removeEventListener('keydown', key); if (timer.current) clearTimeout(timer.current); };
   }, []);
   const showRefusal = (message: string) => { if (timer.current) clearTimeout(timer.current); transient.current = true; setHint({ kind: 'refused', text: message }); timer.current = setTimeout(() => { transient.current = false; setHint(null); }, 4000); };
-  const over = (event: React.DragEvent<HTMLDivElement>) => {
+  const over = (event: React.DragEvent<HTMLDivElement>, analysisHint?: DropHint) => {
     const types = event.dataTransfer.types;
     const drag = types.includes('Files') ? { kind: 'file' as const } : activeDrag;
-    if (!drag) return false;
-    const nextHint = dropHint({ ...getInput(), drag: drag.kind === 'trace' ? { ...drag, add: event.altKey } : drag });
+    const nextHint = analysisHint ?? (drag && dropHint({ ...getInput(), drag: drag.kind === 'trace' ? { ...drag, add: event.altKey } : drag }));
+    if (!nextHint) return false;
     event.preventDefault();
     event.stopPropagation();
-    event.dataTransfer.dropEffect = nextHint.kind === 'refused' || (drag.kind === 'trace' && nextHint.kind !== 'move') ? 'none'
-      : drag.kind === 'file' || (drag.kind === 'trace' && event.altKey) ? 'copy' : 'move';
+    event.dataTransfer.dropEffect = nextHint.kind === 'refused' || (analysisHint && nextHint.kind === 'none') || (drag?.kind === 'trace' && nextHint.kind !== 'move') ? 'none'
+      : drag?.kind === 'file' || (drag?.kind === 'trace' && event.altKey) ? 'copy' : 'move';
     if (timer.current) clearTimeout(timer.current); transient.current = false; setHint(nextHint); return true;
   };
   const drop = (event: React.DragEvent<HTMLDivElement>) => {

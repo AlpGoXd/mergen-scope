@@ -198,7 +198,9 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   }
   if (command.slice === 'remove-pane') {
     const index = engine.present.panes.panes.findIndex(pane => pane.id === command.targetPaneId);
-    if (closePane(engine.present.layout.grid, index).outcome === 'cleared') {
+    if (engine.present.panes.panes[index]?.renderMode === 'eye') {
+      toastMessage = 'Eye pane closed. Show it again from the Eye card or drag the card onto a pane.';
+    } else if (closePane(engine.present.layout.grid, index).outcome === 'cleared') {
       toastMessage = `Pane ${index + 1} was cleared, not closed: no neighbour fits its space. Use Edit layout to merge or delete it.`;
     }
   }

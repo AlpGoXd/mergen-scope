@@ -121,7 +121,8 @@ export function AnalysisPanelStack() {
             ? ctx.refLines.find(ref => ref.id === instance.source.lineId)
             : undefined;
           const title = analysisCardTitle(instance, line);
-          const canDropOnPane = canShowInResultsPane(instance.toolId);
+          const isEye = instance.toolId === 'eye-diagram';
+          const canDropOnPane = isEye || canShowInResultsPane(instance.toolId);
           return (
             <AnalysisInstanceCard key={instance.id} instance={instance} dropTarget={reorder.target(instance.id)}
               dragHandle={<span className="an-card__drag-handle" data-testid={`analysis-drag-handle-${instance.id}`} title={canDropOnPane ? 'Drag to reorder or drop onto a pane' : 'Drag to reorder'} aria-hidden="true" draggable
@@ -132,7 +133,7 @@ export function AnalysisPanelStack() {
                   if (event.currentTarget.parentElement) event.dataTransfer.setDragImage(event.currentTarget.parentElement, 8, 10);
                   if (canDropOnPane) {
                     event.dataTransfer.setData(ANALYSIS_DRAG_MIME, instance.id);
-                    beginAnalysisCardDrag({ id: instance.id, title });
+                    beginAnalysisCardDrag({ id: instance.id, title, kind: isEye ? 'eye' : 'results' });
                   }
                 }}
                 onDragEnd={() => {
