@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
-import { addAnalysis, analysisCard } from './analysis-helpers';
+import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
 
 test('creates, renames, deletes and restores a mask while its Eye card keeps measuring', async ({ page }) => {
@@ -37,7 +37,11 @@ test('creates, renames, deletes and restores a mask while its Eye card keeps mea
   const renamedMeasurement = measured.replace('My hex', 'Hex 2');
   await expect(result).toHaveText(renamedMeasurement, { useInnerText: true });
 
-  await addAnalysis(page, 'Eye diagram');
+  await openAnalysisPanel(page);
+  await page.locator('.an-panel__head').getByRole('button', { name: '+ Add analysis', exact: true }).click();
+  const addMenu = page.getByRole('dialog', { name: 'Add analysis', exact: true });
+  // Recent appears above the catalog and both rows add the same tool.
+  await addMenu.getByRole('option').filter({ has: page.getByText('Eye diagram', { exact: true }) }).first().click();
   const secondMask = analysisCard(page, 'Eye diagram').nth(1).getByRole('button', { name: 'Mask', exact: true });
   await secondMask.click();
   const saved = page.getByRole('menuitemcheckbox', { name: /^Hex 2\s*Hexagon$/ });
