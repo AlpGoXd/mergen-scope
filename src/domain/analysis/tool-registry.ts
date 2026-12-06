@@ -23,6 +23,7 @@ import { fftTool } from './tools/fft';
 import { eyeDiagramTool } from './tools/eye-diagram';
 import { harmonicsTool } from './tools/harmonics';
 import { resampleTool } from './tools/resample';
+import { equalizerTool } from './tools/equalizer';
 
 export function toolAppliesTo(
   tool: { readonly acceptsEnvelope?: boolean; readonly appliesTo: (trace: Trace) => Capability },
@@ -61,6 +62,7 @@ export const ANALYSIS_TOOLS = [
   withEnvelopeGate(eyeDiagramTool),
   withEnvelopeGate(harmonicsTool),
   withEnvelopeGate(resampleTool),
+  withEnvelopeGate(equalizerTool),
 ] as const;
 export const ANALYSIS_TOOL_IDS: readonly string[] = ANALYSIS_TOOLS.map(tool => tool.meta.id);
 export function getAnalysisTool(id: string) { return ANALYSIS_TOOLS.find(tool => tool.meta.id === id); }

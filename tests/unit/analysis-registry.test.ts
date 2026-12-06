@@ -11,7 +11,7 @@ describe('analysis registry', () => {
     expect(ANALYSIS_TOOL_IDS).not.toContain('vswr');
     expect(ANALYSIS_TOOL_IDS).not.toContain('return-loss');
     expect(ANALYSIS_TOOL_IDS).not.toContain('group-delay');
-    expect(ANALYSIS_TOOLS.filter(tool => tool.kind === 'math')).toHaveLength(5);
+    expect(ANALYSIS_TOOLS.filter(tool => tool.kind === 'math')).toHaveLength(6);
     expect(getAnalysisTool('stability')?.kind).toBe('measure');
   });
   it('sorts addable tools and reports open and disabled states', () => {

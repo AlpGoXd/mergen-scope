@@ -185,6 +185,7 @@ export function autoOutputName(instance: AnalysisInstance, traces: readonly Trac
     return `${a} ${traceMathSymbol(instance.params['operation'])} ${second?.dn || second?.name || 'Trace'}`;
   }
   if (instance.toolId === 'fft') return `FFT · ${source ? shortTraceLabel(source) : 'Trace'}`;
+  if (instance.toolId === 'equalizer') return `EQ · ${source ? shortTraceLabel(source) : 'Trace'}`;
   if (instance.toolId === 'resample') return `${source ? shortTraceLabel(source) : 'Trace'} · resampled`;
   if (instance.toolId === 'smooth') {
     const method = instance.params['method'];
