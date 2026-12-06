@@ -1,3 +1,6 @@
+import { unavailableEye } from '../../domain/analysis/eye';
+import { shouldDeferEye } from '../../domain/analysis/tools/eye-diagram';
+import { sourceVisibleRange } from '../../domain/analysis/tools/shared';
 import { fileReducer } from '../file-store';
 import { traceReducer } from '../trace-store';
 import { paneReducer } from '../pane-store';
@@ -172,6 +175,15 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
 
 /** One reducer owns every workspace slice. Reconciliation runs inside the same transition. */
 export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
+  if (command.slice === 'eye-output-result') {
+    if (!state.deferLargeEyes || !state.analysis.analyses.includes(command.instance)) return state;
+    const traces = traceView(state.files, state.traces).allKnownTraces;
+    if (!traces.includes(command.source)) return state;
+    const range = command.instance.params['range'] === 'visible'
+      ? sourceVisibleRange({ traces, ...analysisView(state) }, command.source) : null;
+    if (range?.left !== command.range?.left || range?.right !== command.range?.right) return state;
+    return finishChange(state, state, command);
+  }
   if (command.slice === 'traces' && (command.action.type === 'TOGGLE_TRACE_OUTPUTS'
     || command.action.type === 'SET_TRACE_OUTPUTS_FOLDED' || command.action.type === 'SET_LIST_ORDER')) {
     const traces = traceReducer(state.traces, command.action);
@@ -372,6 +384,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
   }
   if (command.slice === 'restore') return {
     ...command.state,
+    deferLargeEyes: state.deferLargeEyes,
     panes: paneReducer(state.panes, { type: 'RESTORE', payload: command.state.panes }),
     markers: markerReducer(state.markers, { type: 'RESTORE', payload: command.state.markers }),
     analysis: analysisReducer(state.analysis, { type: 'RESTORE', payload: command.state.analysis }),
@@ -410,8 +423,11 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       serial += 1;
     }
     const autoName = autoOutputName(instance, all, key);
+    const inputs = { traces: all, ...analysisView(state) };
+    const pendingEye = state.deferLargeEyes && instance.toolId === 'eye-diagram'
+      && shouldDeferEye(source, inputs, instance.params['range']) ? unavailableEye({ code: 'building' }) : undefined;
     const created = action.type === 'CREATE_ANALYSIS_OUTPUT'
-      ? makeAnalysisOutput(instance, { traces: all, ...analysisView(state) }, id, id, key)
+      ? makeAnalysisOutput(instance, inputs, id, id, key, pendingEye)
       : null;
     const output = created ? { ...created, dn: autoName, ...(named ? { automaticDisplayName: autoName } : {}) } : existing
       && existing.kind === 'derived'
@@ -666,7 +682,7 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
 }
 
 function finishChange(state: WorkspaceState, next: WorkspaceState, command: WorkspaceAction): WorkspaceState {
-  if (next.layout === state.layout
+  if (command.slice !== 'eye-output-result' && next.layout === state.layout
     && next.files === state.files
     && next.traces === state.traces
     && next.panes === state.panes
@@ -708,13 +724,16 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       state.lines.paneViews,
       next.lines.paneViews,
     );
-  if (next.files !== state.files || next.traces !== state.traces || analysisInputsChanged || viewChanged) {
+  const eyeResult = command.slice === 'eye-output-result' ? { id: command.instance.id, result: command.result } : undefined;
+  if (eyeResult || next.files !== state.files || next.traces !== state.traces || analysisInputsChanged || viewChanged) {
     const view = traceView(next.files, next.traces);
     const outputs = recomputeOutputs({
       analyses: next.analysis.analyses,
       traces: view.allKnownTraces.filter(trace => trace.kind !== 'derived'),
       derivedTraces: next.traces.derivedTraces,
       view: analysisView(next),
+      deferLargeEyes: state.deferLargeEyes,
+      eyeResult,
     });
     if (outputs.analyses.some((item, index) => item !== next.analysis.analyses[index])) next = {
       ...next,
@@ -725,6 +744,7 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       traces: { ...next.traces, derivedTraces: outputs.derivedTraces },
     };
   }
+  if (eyeResult && next === state) return state;
   if (next.files !== state.files || next.traces !== state.traces) {
     const view = traceView(next.files, next.traces);
     const raw = view.allKnownTraces.filter(trace => trace.kind !== 'derived');
@@ -759,6 +779,8 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       traces: raw,
       derivedTraces: next.traces.derivedTraces,
       view: analysisView(next),
+      deferLargeEyes: state.deferLargeEyes,
+      eyeResult,
     }) : undefined;
     if (afterLegacy?.analyses.some((item, index) => item !== next.analysis.analyses[index])) next = {
       ...next,

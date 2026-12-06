@@ -1,5 +1,9 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { unavailableEye } from '../domain/analysis/eye';
+import { shouldDeferEye } from '../domain/analysis/tools/eye-diagram';
+import { buildEyeInWorker } from './eye-worker';
+import type { RasterEye } from './eye-worker';
 import { computeInstance } from '../domain/analysis/instances';
 import type { InstanceResult } from '../domain/analysis/instances';
 import type { TouchstoneContext } from '../types/analysis';
@@ -12,6 +16,8 @@ import { useAnalysisState } from './analysis-store';
 
 export const RANGE_SETTLE_DELAY_MS = 150;
 export const EMPTY_ANALYSIS_RESULT: InstanceResult = { outputs: [] };
+
+const BUILDING_EYE: InstanceResult = { outputs: [{ type: 'eye', result: unavailableEye({ code: 'building' }) }] };
 
 export interface RangeSnapshot {
   readonly paneKey: string;
@@ -26,6 +32,8 @@ interface NonRangeDeps {
   readonly second: Trace | undefined;
   readonly outputTraceId: string | null;
   readonly isRangeDependent: boolean;
+  readonly eyeOutputKeys?: readonly string[];
+  readonly worker?: boolean;
   readonly lineId?: number | null;
   readonly line?: RefLine | undefined;
   readonly tracesRef?: readonly Trace[];
@@ -48,6 +56,7 @@ export interface CachedReadResult {
   readonly result: InstanceResult;
   readonly stale: boolean;
   readonly needsSync: boolean;
+  readonly rasterEye?: RasterEye;
 }
 
 interface CacheEntry {
@@ -57,6 +66,8 @@ interface CacheEntry {
   result: InstanceResult;
   computeEpoch: number;
   notifyVersion: number;
+  stopWorker?: () => void;
+  rasterEye?: RasterEye;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -124,6 +135,7 @@ function sameNonRangeDeps(a: NonRangeDeps, b: NonRangeDeps): boolean {
     a.second !== b.second ||
     a.outputTraceId !== b.outputTraceId ||
     a.isRangeDependent !== b.isRangeDependent ||
+    a.worker !== b.worker ||
     a.lineId !== b.lineId ||
     a.line !== b.line ||
     a.tracePaneMap !== b.tracePaneMap ||
@@ -132,6 +144,7 @@ function sameNonRangeDeps(a: NonRangeDeps, b: NonRangeDeps): boolean {
   ) {
     return false;
   }
+  if (!sameArrayElements(a.eyeOutputKeys, b.eyeOutputKeys)) return false;
   if (!sameArrayElements(a.tracesRef, b.tracesRef)) return false;
   if (!sameArrayElements(a.markers, b.markers)) return false;
   return true;
@@ -154,6 +167,10 @@ export function resolveAnalysisComputePlan(
     outputTraceId: traceMathOutputId,
   };
   const paramsKey = stableParamsKey(instance.params, instance.toolId === 'eye-diagram' ? 'shading' : undefined);
+  const worker = instance.toolId === 'eye-diagram' && typeof Worker !== 'undefined'
+    && shouldDeferEye(primary, inputs, instance.params['range']);
+  const eyeOutputKeys = worker ? Object.keys(instance.outputTraceIds ?? {}).sort() : undefined;
+  const workerDeps = worker ? { worker, eyeOutputKeys } : {};
 
   if (instance.toolId === 'line-crossings') {
     const lineId = instance.source.lineId ?? null;
@@ -281,16 +298,18 @@ export function resolveAnalysisComputePlan(
     const traces = [primary, second].filter((trace): trace is Trace => trace !== undefined);
     const scopedInputs: AnalysisInputs = primary && sourcePaneId && sourceRange
       ? {
+        traceOutputKeys: eyeOutputKeys,
         traces,
         tracePaneMap: { [primary.name]: [sourcePaneId] },
         paneRanges: { [sourcePaneId]: { left: sourceRange.left, right: sourceRange.right } },
       }
-      : { traces };
+      : { traces, traceOutputKeys: eyeOutputKeys };
     return {
       instanceId: instance.id,
       computeTarget,
       scopedInputs,
       nonRangeDeps: {
+        ...workerDeps,
         toolId: instance.toolId,
         paramsKey,
         primary,
@@ -307,8 +326,9 @@ export function resolveAnalysisComputePlan(
   return {
     instanceId: instance.id,
     computeTarget,
-    scopedInputs: { traces },
+    scopedInputs: { traces, traceOutputKeys: eyeOutputKeys },
     nonRangeDeps: {
+      ...workerDeps,
       toolId: instance.toolId,
       paramsKey,
       primary,
@@ -352,6 +372,13 @@ export function createAnalysisCacheStore(): AnalysisCacheStore {
   const cancelTimers = (): void => {
     for (const entry of entries.values()) {
       clearEntryTimer(entry);
+      if (entry.stopWorker) {
+        entry.stopWorker();
+        entry.stopWorker = undefined;
+        entry.computeEpoch += 1;
+        entry.rasterEye = undefined;
+        if (entry.nonRangeDeps.worker) entry.result = BUILDING_EYE;
+      }
     }
   };
 
@@ -373,8 +400,11 @@ export function createAnalysisCacheStore(): AnalysisCacheStore {
         !sameNonRangeDeps(existing.nonRangeDeps, plan.nonRangeDeps) ||
         (plan.isRangeDependent && ((existing.settledRange === null) !== (plan.range === null)))
       ) {
-        if (existing) clearEntryTimer(existing);
-        const result = computeInstance(plan.computeTarget, plan.scopedInputs);
+        if (existing) {
+          clearEntryTimer(existing);
+          existing.stopWorker?.();
+        }
+        const result = plan.nonRangeDeps.worker ? BUILDING_EYE : computeInstance(plan.computeTarget, plan.scopedInputs);
         entries.set(plan.instanceId, {
           nonRangeDeps: plan.nonRangeDeps,
           settledRange: plan.range,
@@ -384,19 +414,55 @@ export function createAnalysisCacheStore(): AnalysisCacheStore {
           notifyVersion: existing?.notifyVersion ?? 0,
           timer: null,
         });
-        return { result, stale: false, needsSync: false };
+        return { result, stale: false, needsSync: result === BUILDING_EYE };
       }
 
       if (sameRange(existing.settledRange, plan.range)) {
-        return { result: existing.result, stale: false, needsSync: existing.timer !== null };
+        return { result: existing.result, rasterEye: existing.rasterEye, stale: false, needsSync: existing.timer !== null || existing.result === BUILDING_EYE };
       }
 
-      return { result: existing.result, stale: true, needsSync: true };
+      return { result: plan.nonRangeDeps.worker ? BUILDING_EYE : existing.result, stale: true, needsSync: true };
     },
 
     syncSettle: (plan: AnalysisComputePlan): void => {
       const entry = entries.get(plan.instanceId);
       if (!entry || !sameNonRangeDeps(entry.nonRangeDeps, plan.nonRangeDeps)) return;
+      if (plan.nonRangeDeps.worker) {
+        const settled = sameRange(entry.settledRange, plan.range);
+        if (settled && entry.result !== BUILDING_EYE) {
+          clearEntryTimer(entry);
+          return;
+        }
+        if (entry.stopWorker && settled && entry.timer === null) return;
+        if (entry.timer !== null && sameRange(entry.pendingRange, plan.range)) return;
+        clearEntryTimer(entry);
+        if (entry.result === BUILDING_EYE) {
+          entry.stopWorker?.();
+          entry.stopWorker = undefined;
+          entry.computeEpoch += 1;
+        }
+        entry.pendingRange = plan.range;
+        entry.timer = globalThis.setTimeout(() => {
+          if (entries.get(plan.instanceId) !== entry) return;
+          entry.timer = null;
+          entry.pendingRange = null;
+          entry.settledRange = plan.range;
+          entry.result = BUILDING_EYE;
+          entry.rasterEye = undefined;
+          entry.stopWorker?.();
+          const epoch = ++entry.computeEpoch;
+          entry.stopWorker = buildEyeInWorker(plan.computeTarget, plan.scopedInputs, (result, rasterEye) => {
+            if (entries.get(plan.instanceId) !== entry || entry.computeEpoch !== epoch) return;
+            entry.rasterEye = rasterEye;
+            entry.result = result;
+            entry.notifyVersion += 1;
+            globalVersion += 1;
+            notifyInstance(plan.instanceId);
+            notifyGlobal();
+          });
+        }, settled ? 0 : RANGE_SETTLE_DELAY_MS);
+        return;
+      }
       if (!plan.isRangeDependent || entry.settledRange === null || plan.range === null) {
         clearEntryTimer(entry);
         return;
@@ -546,7 +612,8 @@ export function createAnalysisCacheStore(): AnalysisCacheStore {
       for (const [id, entry] of entries) {
         if (activeIds.has(id)) continue;
         clearEntryTimer(entry);
-        entries.delete(id);
+        entry.stopWorker?.();
+      entries.delete(id);
         instanceListeners.delete(id);
       }
       for (const key of overlayEntries.keys()) {

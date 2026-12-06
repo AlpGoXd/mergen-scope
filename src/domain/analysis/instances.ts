@@ -9,6 +9,8 @@ import type { BinaryOp } from '../trace-ops';
 import { alignAndCompute, describeStimulus } from './trace-math-align';
 import type { MathFill, MathPoints } from './trace-math-align';
 import { derived } from './tools/shared';
+import { eyeAnalysisOutputs, shouldDeferEye } from './tools/eye-diagram';
+import type { EyeResult } from './eye';
 import { traceMathUnit } from '../trace-math-units';
 
 export type InstanceResult = { readonly outputs: readonly AnalysisOutput[]; readonly reason?: never } | { readonly outputs?: never; readonly reason: string };
@@ -55,7 +57,7 @@ export function moveInstance(instances: readonly AnalysisInstance[], id: string,
   return next;
 }
 
-export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInputs): InstanceResult {
+export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInputs, eye?: EyeResult): InstanceResult {
   const registered = getAnalysisTool(instance.toolId);
   if (!registered) return { reason: 'Unknown analysis tool.' };
   // The schema is validated before calling the tool; its runtime value types are then guaranteed.
@@ -114,7 +116,9 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
     const computation = alignAndCompute(primary, second, operation, points, fill);
     if ('reason' in computation) return { reason: computation.reason };
   }
-  const outputs = tool.compute(resolved, validated.values);
+  const outputs = eye && primary && instance.toolId === 'eye-diagram'
+    ? eyeAnalysisOutputs(primary, eye, inputs.traceOutputKeys)
+    : tool.compute(resolved, validated.values);
   if (instance.toolId === 'peak-table' && outputs.some(output => output.type === 'table' && output.rows.length === 0)) return { reason: 'No peaks found.' };
   if (tool.kind === 'measure' && outputs.length === 0) {
     const view = inputs.visibleRange;
@@ -126,8 +130,8 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
 }
 
 /** Assign identity only at creation; later recomputation changes samples alone. */
-export function makeAnalysisOutput(instance: AnalysisInstance, inputs: AnalysisInputs, id: string, name: string, key?: string): DerivedTrace | null {
-  const result = computeInstance(instance, key === undefined ? inputs : { ...inputs, traceOutputKeys: [key] });
+export function makeAnalysisOutput(instance: AnalysisInstance, inputs: AnalysisInputs, id: string, name: string, key?: string, eye?: EyeResult): DerivedTrace | null {
+  const result = computeInstance(instance, key === undefined ? inputs : { ...inputs, traceOutputKeys: [key] }, eye);
   const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
   if (!output || output.type !== 'trace' || output.trace.kind !== 'derived') return null;
   return { ...output.trace, id, name, dn: name, analysisId: instance.id };
@@ -214,6 +218,8 @@ export interface AnalysisOutputState {
   readonly derivedTraces: readonly Trace[];
   /** What the panes show, for outputs whose Range is Visible (FFT). */
   readonly view?: Pick<AnalysisInputs, 'paneRanges' | 'tracePaneMap'>;
+  readonly deferLargeEyes?: boolean;
+  readonly eyeResult?: { readonly id: string; readonly result: InstanceResult };
 }
 
 /** Pane x ranges from the charts' reported views, for `AnalysisInputs.paneRanges`. */
@@ -306,19 +312,26 @@ export function recomputeOutputs(state: AnalysisOutputState): { analyses: Analys
     const missing = !instance.source.traceId || !sources.has(instance.source.traceId) || (instance.toolId === 'trace-math' && (!instance.source.secondTraceId || !sources.has(instance.source.secondTraceId)));
     if (!missing || named.length) {
       const traces = [...sources.values()];
-      const result = computeInstance(instance, { traces, ...state.view, traceOutputKeys: named.map(([key]) => key) });
+      const inputs = { traces, ...state.view, traceOutputKeys: named.map(([key]) => key) };
+      const source = instance.source.traceId ? sources.get(instance.source.traceId) : undefined;
+      const delivered = state.eyeResult?.id === instance.id ? state.eyeResult.result : undefined;
+      const deferred = state.deferLargeEyes && instance.toolId === 'eye-diagram'
+        && shouldDeferEye(source, inputs, instance.params['range']);
+      const result = delivered ?? (deferred ? undefined : computeInstance(instance, inputs));
       for (const [key, id] of live) {
         const outputIndex = traceIndices.get(id);
         if (outputIndex === undefined) continue;
         const old = derivedTraces[outputIndex];
         if (old?.kind !== 'derived') continue;
+        if (!result) continue;
         const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
         const metadata = output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace : key === undefined ? null : {
           ...old, data: [], parameters: { transform: old.parameters?.['transform'], outputReason: result.reason ?? 'No data is available.' },
         };
         if (!metadata) continue;
         const data = metadata.data;
-        const unchanged = data.length === old.data.length && data.every((point, i) => point.freq === old.data[i]?.freq && point.amp === old.data[i]?.amp);
+        const unchanged = data === old.data || (data.length === old.data.length
+          && data.every((point, i) => point.freq === old.data[i]?.freq && point.amp === old.data[i]?.amp));
         const sameMetadata = JSON.stringify([old.operationType, old.parameters, old.sourceTraceIds, old.units]) === JSON.stringify([metadata.operationType, metadata.parameters, metadata.sourceTraceIds, metadata.units]);
         const previousName = key === undefined ? instance.autoName : old.automaticDisplayName;
         const sourcePresent = instance.source.traceId && sources.has(instance.source.traceId);

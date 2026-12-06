@@ -12,6 +12,9 @@ import { defaultAnalysisState } from '../analysis-store';
 import type { AnalysisAction, AnalysisState } from '../analysis-store';
 import { getInitialUiState, readThemePreference } from '../ui-store';
 import type { UiAction, UiState } from '../ui-store';
+import type { InstanceResult } from '../../domain/analysis/instances';
+import type { AnalysisInstance } from '../../types/analysis-instance';
+import type { Trace } from '../../types/trace';
 import type { WorkspaceSnapshotV5 } from '../../types/workspace-v5';
 import type { GridAxis, MaxGrid } from '../../domain/pane-grid';
 import type { GridRect, PaneGrid } from '../../types/pane-grid';
@@ -56,6 +59,8 @@ export interface WorkspaceState {
   ui: UiState;
   layout: { readonly grid: PaneGrid; readonly paneOrder: readonly string[] };
   revision: number;
+  /** Browser-only mode. The saved workspace contains the output traces as usual. */
+  readonly deferLargeEyes?: boolean;
 }
 
 type SliceAction =
@@ -87,6 +92,7 @@ export type WorkspaceAction =
       };
     }
   | SliceAction
+  | { slice: 'eye-output-result'; instance: AnalysisInstance; source: Trace; range: { left: number; right: number } | null; result: InstanceResult }
   | { slice: 'restore'; state: WorkspaceState }
   | { slice: 'transaction'; actions: readonly SliceAction[] }
   | { slice: 'deleteTrace'; traceId: string }

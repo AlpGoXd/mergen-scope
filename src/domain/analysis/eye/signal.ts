@@ -241,7 +241,7 @@ export function prepareEyeFold(capture: Capture, fit: ClockFit, anchors: readonl
   return { fold, centres };
 }
 
-type EyeRaster = Pick<EyeHistogram, 'xBins' | 'yBins' | 'xSpanUI' | 'ySpanV'>;
+export type EyeRaster = Pick<EyeHistogram, 'xBins' | 'yBins' | 'xSpanUI' | 'ySpanV'>;
 
 /** Rasterize the visible segments into one bin per requested pixel. */
 export function foldEye(fold: EyeFold, raster: EyeRaster): EyeHistogram | null {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { ToastProvider } from './toast-store';
-import { AggregateWorkspaceProvider } from './aggregate-workspace-store';
+import { AggregateWorkspaceProvider, useAggregateWorkspace } from './aggregate-workspace-store';
 import { SharedHoverProvider } from './shared-hover-store';
 import { ShortcutProvider } from './shortcut-store';
 import { PointerReadoutProvider } from './pointer-readout-store';
@@ -10,6 +10,36 @@ import { PaneViewProvider, useOptionalPaneViewStore } from './pane-view-store';
 import { useAnalysisState } from './analysis-store';
 import { useRefLineDispatch, useRefLineState } from './ref-line-store';
 import { outputsFollowView } from '../domain/analysis/instances';
+import { shouldDeferEye } from '../domain/analysis/tools/eye-diagram';
+import { sourceVisibleRange } from '../domain/analysis/tools/shared';
+import { useAnalysisContext } from '../hooks/use-analysis-context';
+import { eyeResultOf, useCachedAnalysisResult } from '../hooks/use-analysis-cache';
+import type { AnalysisInstance } from '../types/analysis-instance';
+
+function EyeOutputSync({ instance }: { instance: AnalysisInstance }) {
+  const { state, dispatch } = useAggregateWorkspace();
+  const { inputs, traceById } = useAnalysisContext();
+  const source = traceById.get(instance.source.traceId ?? '');
+  const enabled = shouldDeferEye(source, inputs, instance.params['range']);
+  const { result, stale } = useCachedAnalysisResult(instance, inputs, traceById, enabled);
+  const range = source && instance.params['range'] === 'visible' ? sourceVisibleRange(inputs, source) : null;
+  const left = range?.left;
+  const right = range?.right;
+  useEffect(() => {
+    if (!enabled || !source || stale || eyeResultOf(result)?.messages.some(message => message.code === 'building')) return;
+    dispatch({ slice: 'eye-output-result', instance, source,
+      range: left !== undefined && right !== undefined ? { left, right } : null, result });
+  }, [enabled, source, instance, result, stale, left, right, state.lines.paneViews, state.traces.derivedTraces, dispatch]);
+  return null;
+}
+
+function EyeOutputs() {
+  const { state } = useAggregateWorkspace();
+  if (!state.deferLargeEyes) return null;
+  return state.analysis.analyses.filter(instance => instance.toolId === 'eye-diagram'
+    && Object.keys(instance.outputTraceIds ?? {}).length > 0)
+    .map(instance => <EyeOutputSync key={instance.id} instance={instance} />);
+}
 
 function PaneViewOutputSync() {
   const { analyses } = useAnalysisState();
@@ -52,6 +82,7 @@ export function StoreRoot({ children }: { children: React.ReactNode }) {
                 <AggregateWorkspaceProvider>
                   <AnalysisCacheProvider>
                     <PaneViewOutputSync />
+                    <EyeOutputs />
                     {children}
                   </AnalysisCacheProvider>
                 </AggregateWorkspaceProvider>

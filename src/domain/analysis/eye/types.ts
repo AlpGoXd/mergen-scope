@@ -125,6 +125,7 @@ export type EyeMessage =
   | { readonly code: 'no-edges' | 'timing-not-found'; readonly edgeCount: number }
   | { readonly code: 'few-edges'; readonly edgeCount: number }
   | { readonly code: 'too-many-samples' }
+  | { readonly code: 'building' | 'worker-failed' }
   | { readonly code: 'time-not-increasing'; readonly sampleIndex: number }
   | { readonly code: 'invalid-custom-levels'; readonly reason: string }
   | { readonly code: 'closed-eye'; readonly closedEyeCount: number };
@@ -133,6 +134,8 @@ export interface EyeResult {
   readonly timing: EyeTiming | null;
   readonly levels: EyeLevels | null;
   readonly fold: EyeFold | null;
+  /** When the browser worker keeps the fold, the pane only needs its extents. */
+  readonly foldBounds?: Pick<EyeFold, 'xSpanUI' | 'ySpanV'>;
   readonly measurements: EyeMeasurements | null;
   readonly overlay: EyeOverlay | null;
   readonly mask?: EyeMaskResult;

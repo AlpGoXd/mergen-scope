@@ -103,6 +103,8 @@ export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showSta
       tone: 'info',
       text: `Only ${formatCount(message.edgeCount)} ${message.edgeCount === 1 ? 'edge' : 'edges'} found. Timing results need at least ${MIN_EDGES} edges.`,
     };
+    case 'building': return { tone: 'info', text: 'Building eye…' };
+    case 'worker-failed': return { tone: 'warning', text: 'The eye could not be built. Try a smaller range.' };
     case 'too-many-samples': return {
       tone: 'warning',
       text: sourcePane

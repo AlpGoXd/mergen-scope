@@ -363,7 +363,8 @@ function ExportStage({ job, onDone }: { job: Job; onDone: (id: number) => void }
     const run = async (): Promise<ExportedPane> => {
       if (traceCount === 0 && job.kind !== 'eye' && job.kind !== 'results') throw new Error('the pane has no visible traces');
       let chart: SVGSVGElement | null = null;
-      for (let frame = 0; frame < 90 && !chart; frame += 1) {
+      const eyeDeadline = performance.now() + 30_000;
+      for (let frame = 0; !chart && (job.kind === 'eye' ? performance.now() < eyeDeadline : frame < 90); frame += 1) {
         await nextFrame();
         const host = hostRef.current;
         if (job.kind === 'eye' && host?.querySelector('[data-eye-unavailable]')) throw new Error('there is no eye diagram to export');

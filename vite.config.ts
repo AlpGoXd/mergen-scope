@@ -146,6 +146,7 @@ export default defineConfig(({ mode }) => ({
     ...(mode === "production" ? [lazyPaperPdf(), viteSingleFile({ inlinePattern: ["app-*.js", "*.css"] }), copyRuntimeAssets()] : []),
   ],
   base: mode === "production" ? "./" : "/",
+  worker: { format: "es" },
   build: {
     outDir: "dist",
     sourcemap: mode !== "production",
