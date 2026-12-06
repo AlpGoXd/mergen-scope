@@ -25,6 +25,7 @@ function paneModeWord(mode: PaneRenderMode): string {
     case 'polar': return 'Polar';
     case 'table': return 'Table';
     case 'results': return 'Results';
+    case 'eye': return 'Eye';
     default: return 'Chart';
   }
 }

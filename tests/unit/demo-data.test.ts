@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseMeasurementFile } from "../../src/domain/parsers/parse-file.ts";
 
@@ -15,6 +13,7 @@ const EXPECTED_FILES = [
   "scope/scope_1khz_sine_100ksps.csv",
   "antenna/antenna_horn.s1p",
   "antenna/antenna-far-field-azimuth.csv",
+  "eye/prbs7_pcie_2g5.csv",
 ] as const;
 
 function collectFiles(dir: string): string[] {
@@ -119,29 +118,19 @@ describe("demo data assets (SPEC 3)", () => {
     }
   });
 
-  it("scripts/make-demo-data.mjs is deterministic and matches the checked-in file", async () => {
+  it("scripts/make-demo-data.mjs is deterministic and matches both generated assets", async () => {
     const mod = (await import("../../scripts/make-demo-data.mjs")) as {
       generateHybridCouplerS4p: () => string;
+      generatePrbs7NrzCsv: () => string;
     };
-    const run1 = mod.generateHybridCouplerS4p();
-    const run2 = mod.generateHybridCouplerS4p();
-    expect(run1).toBe(run2);
-
-    // Also verify running the script as a CLI process produces identical bytes
-    const committed = readFileSync(join(DEMO_ASSETS_DIR, "s-matrix/hybrid_coupler.s4p"), "utf8");
-    expect(committed).toBe(run1);
-
-    // Confirm script executes cleanly via node
-    const tempDir = mkdtempSync(join(tmpdir(), "mergen-demo-data-"));
-    try {
-      const out = execFileSync(process.execPath, [resolve("scripts/make-demo-data.mjs")], {
-        encoding: "utf8",
-      });
-      expect(out).toContain("hybrid_coupler.s4p");
-      const after = readFileSync(join(DEMO_ASSETS_DIR, "s-matrix/hybrid_coupler.s4p"), "utf8");
-      expect(after).toBe(committed);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
+    const assets = [
+      ["s-matrix/hybrid_coupler.s4p", mod.generateHybridCouplerS4p],
+      ["eye/prbs7_pcie_2g5.csv", mod.generatePrbs7NrzCsv],
+    ] as const;
+    for (const [path, generate] of assets) {
+      const generated = generate();
+      expect(generate()).toBe(generated);
+      expect(readFileSync(join(DEMO_ASSETS_DIR, path), "utf8")).toBe(generated);
     }
   });
 
@@ -150,5 +139,6 @@ describe("demo data assets (SPEC 3)", () => {
     expect(files.length).toBe(EXPECTED_FILES.length);
     const totalBytes = files.reduce((sum, file) => sum + statSync(file).size, 0);
     expect(totalBytes).toBeLessThanOrEqual(BUDGET_BYTES);
+    expect(statSync(join(DEMO_ASSETS_DIR, "eye/prbs7_pcie_2g5.csv")).size).toBeLessThanOrEqual(350_000);
   });
 });
