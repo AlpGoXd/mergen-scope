@@ -278,6 +278,10 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await expect(card).toBeFocused();
 
   const amplitude = card.getByRole('button', { name: /^Amplitude/ });
+  await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
+  await amplitude.click();
+  await expect(amplitude).toHaveAttribute('aria-expanded', 'true');
+  await expect(card.getByText('Eye height', { exact: true })).toBeVisible();
   await amplitude.click();
   await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
   await expect(card.getByText('Eye height', { exact: true })).toHaveCount(0);
@@ -771,15 +775,16 @@ test('Eye card measures with the USB Gen 1 PLL and a first-order Custom PLL', as
   await preset.click();
   await page.getByRole('menuitemcheckbox', { name: 'USB 3.2 Gen 1', exact: true }).click();
   const bandwidth = card.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
-  await expect(bandwidth).toHaveValue('10');
-  await expect(bandwidth.locator('..').getByText('MHz', { exact: true })).toBeVisible();
-  await expect(bandwidth).toHaveAttribute('readonly', '');
-  await expect(card.getByRole('textbox', { name: 'Order', exact: true })).toHaveValue('2nd');
   const damping = card.getByRole('textbox', { name: 'Damping ζ', exact: true });
-  await expect(damping).toHaveValue('0.707');
+  await expect(card.getByText('2nd order · 10.0 MHz · ζ 0.707 · peaking 2.1 dB', { exact: true })).toBeVisible();
+  await expect(bandwidth).toHaveCount(0);
+  await expect(damping).toHaveCount(0);
+  await expect(card.getByRole('button', { name: '1st', exact: true })).toHaveCount(0);
 
   await preset.click();
   await page.getByRole('menuitemcheckbox', { name: 'Custom', exact: true }).click();
+  await expect(bandwidth).toBeEditable();
+  await expect(damping).toBeEditable();
   await card.getByRole('button', { name: '1st', exact: true }).click();
   await expect(damping).toHaveCount(0);
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');

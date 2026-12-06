@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
-import { addAnalysis, analysisCard, eyeTab } from './analysis-helpers';
+import { addAnalysis, analysisCard, eyeGroup, eyeTab } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
 
 const lossyCapture = resolve('tests/fixtures/eye-prbs7-lossy.csv');
@@ -45,4 +45,24 @@ test('equalizes a lossy PRBS7 capture with 6 dB CTLE peaking and opens the eye o
   expect(Number.isFinite(sourceHeightV)).toBe(true);
   expect(Number.isFinite(eqHeightV)).toBe(true);
   expect(eqHeightV).toBeGreaterThan(sourceHeightV);
+});
+
+test('the Eye card ISI group opens an Equalizer on its source and then shows it', async ({ page }) => {
+  test.setTimeout(20_000);
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(lossyCapture);
+  await acceptImport(page);
+
+  const eyeCard = await addAnalysis(page, 'Eye diagram');
+  await eyeGroup(eyeCard, 'ISI and equalization');
+  await expect(eyeCard.getByText('Try a CTLE / FFE on this signal.')).toBeVisible();
+  const equalizers = analysisCard(page, /^Equalizer/);
+  await expect(equalizers).toHaveCount(0);
+  await eyeCard.getByRole('button', { name: 'Equalize…', exact: true }).click();
+  await expect(equalizers).toHaveCount(1);
+  await expect(equalizers.first()).toBeVisible();
+  await expect(eyeCard.getByRole('button', { name: 'Equalize…', exact: true })).toHaveCount(0);
+  await eyeCard.getByRole('button', { name: 'Show Equalizer', exact: true }).click();
+  await expect(equalizers).toHaveCount(1);
+  await expect(equalizers.first()).toBeFocused();
 });

@@ -4,10 +4,10 @@ import type { ParamField } from './kit/types';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import {
   eyeAutoBandwidthText, eyeBitRateText, eyeClockSummary, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
-  eyeSignalSummary, eyeTimingInput, eyeTimingParams, eyeViewSummary,
+  eyePllPresetNote, eyeSignalSummary, eyeTimingInput, eyeTimingParams, eyeViewSummary,
 } from '../../domain/analysis/eye/card-view';
 import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
-import { EYE_PLL_PRESETS, pllPeakingDb, resolveEyePll, USB_PLL_SOURCE } from '../../domain/analysis/eye/clock';
+import { EYE_PLL_PRESETS, pllPeakingDb, resolveEyePll } from '../../domain/analysis/eye/clock';
 import type { EyeResult } from '../../domain/analysis/eye/types';
 import { parseCustomEyeLevels } from '../../domain/analysis/eye/signal';
 import { parseEngInput } from '../../domain/format';
@@ -80,8 +80,7 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
     pllPreset: preset, pllOrder: choice('pllOrder') === 'first' ? 'first' : 'second',
     pllDamping: number('pllDamping'), pllBandwidthHz: bandwidth ? bandwidth * 1e6 : undefined,
   }, result?.timing?.bitRate ?? NaN);
-  const bandwidthValue = eyeTimingInput(customPll ? bandwidth || undefined : model.bandwidthHz / 1e6);
-  const pllSource = preset === 'usb-gen1' || preset === 'usb-gen2' ? USB_PLL_SOURCE : undefined;
+  const bandwidthValue = eyeTimingInput(bandwidth || undefined);
   const customLevels = String(instance.params['customLevels'] ?? params.customLevels.defaultValue);
 
   const picker = (key: ChoiceKey, options: CardOption[], note?: string): ParamField => {
@@ -176,21 +175,20 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
   const clockFields = [
     segmented('clock', [{ value: 'constant', label: 'Constant' }, { value: 'pll', label: 'PLL' }]),
     ...(pll ? [
-      picker('pllPreset', pllOptions),
-      customPll ? segmented('pllOrder', orderOptions, pllOrder => {
-        setInvalid(null);
-        onParams({ pllOrder });
-      }) : {
-        id: 'pllOrder', label: params.pllOrder.title,
-        control: { type: 'number' as const, value: '2nd', readOnly: true, title: pllSource },
-      },
-      numeric('pllBandwidthMHz', bandwidthValue, {
-        unit: bandwidthValue ? 'MHz' : undefined, placeholder: eyeAutoBandwidthText(result?.timing),
-        readOnly: !customPll, title: pllSource, note: 'Slow wander is followed, not counted as jitter.',
-      }),
-      ...(model.order === 'second' ? [numeric('pllDamping', eyeTimingInput(model.damping), {
-        readOnly: !customPll, title: pllSource, suffix: `Peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`,
-      })] : []),
+      picker('pllPreset', pllOptions, eyePllPresetNote(preset, result?.timing)),
+      ...(customPll ? [
+        segmented('pllOrder', orderOptions, pllOrder => {
+          setInvalid(null);
+          onParams({ pllOrder });
+        }),
+        numeric('pllBandwidthMHz', bandwidthValue, {
+          unit: bandwidthValue ? 'MHz' : undefined, placeholder: eyeAutoBandwidthText(result?.timing),
+          note: 'Slow wander is followed, not counted as jitter.',
+        }),
+        ...(model.order === 'second' ? [numeric('pllDamping', eyeTimingInput(model.damping), {
+          suffix: `Peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`,
+        })] : []),
+      ] : []),
     ] : []),
   ];
   const viewFields = [

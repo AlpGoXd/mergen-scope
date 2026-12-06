@@ -1,6 +1,6 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
-import { DEFAULT_PLL_DIVISOR, EYE_PLL_PRESETS, MIN_EDGES, resolveEyePll } from './clock';
+import { DEFAULT_PLL_DIVISOR, EYE_PLL_PRESETS, MIN_EDGES, pllPeakingDb, resolveEyePll } from './clock';
 import { eyeShading, EYE_SHADINGS } from './colour-maps';
 import { eyeMaskName, eyeMaskReference } from './masks';
 import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
@@ -193,6 +193,21 @@ export function eyeClockSummary(
   }, bitRate ?? NaN);
   return compact('PLL', Number.isFinite(model.bandwidthHz) && scalar(model.bandwidthHz / 1e6, 'MHz', 1),
     model.order === 'first' ? '1st' : '2nd');
+}
+
+/** One-line description of what a PLL preset does, shown under the picker. Undefined for Custom. */
+export function eyePllPresetNote(preset: string, timing: EyeTiming | null | undefined): string | undefined {
+  const known = EYE_PLL_PRESETS.find(value => value === preset) ?? 'default';
+  if (known === 'custom') return undefined;
+  const model = resolveEyePll({ pllPreset: known }, timing?.bitRate ?? NaN);
+  const order = model.order === 'first' ? '1st order' : '2nd order';
+  const damping = `ζ ${model.damping.toFixed(3)}`;
+  if (known === 'default') {
+    const auto = eyeAutoBandwidthText(timing).replace(/^auto · (.+)$/, 'auto ($1)');
+    return [order, auto, damping].join(' · ');
+  }
+  return [order, scalar(model.bandwidthHz / 1e6, 'MHz', 1), damping,
+    `peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`].join(' · ');
 }
 
 export function eyeViewSummary(settings: { uiShown: number; range: string; shading: string }, sourcePane?: string): string {

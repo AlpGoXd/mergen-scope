@@ -112,19 +112,36 @@ describe('Eye diagram card', () => {
     expect(screen.getByRole('button', { name: /^Clock/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('opens only the first result group until a group is toggled, and Expand all opens every group', async () => {
+  it('starts with every result group closed until a group is toggled, and Expand all opens every group', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
     const head = (name: RegExp) => screen.getByRole('button', { name });
-    expect(head(/^Amplitude/)).toHaveAttribute('aria-expanded', 'true');
-    for (const name of [/^Timing/, /^ISI and equalization/, /^Mask no mask/, /^Statistics/]) {
-      expect(head(name)).toHaveAttribute('aria-expanded', 'false');
-    }
+    const names = [/^Amplitude/, /^Timing/, /^ISI and equalization/, /^Mask no mask/, /^Statistics/];
+    for (const name of names) expect(head(name)).toHaveAttribute('aria-expanded', 'false');
     await user.click(screen.getByRole('button', { name: 'Eye diagram actions', exact: true }));
     await user.click(screen.getByRole('menuitem', { name: 'Expand all groups' }));
-    for (const name of [/^Amplitude/, /^Timing/, /^ISI and equalization/, /^Mask no mask/, /^Statistics/]) {
-      expect(head(name)).toHaveAttribute('aria-expanded', 'true');
-    }
+    for (const name of names) expect(head(name)).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('adds an Equalizer on the source from the ISI group, then shows and expands that card', async () => {
+    const user = userEvent.setup();
+    const { workspace } = mountEyeCard(256);
+    const equalizers = () => workspace().state.analysis.analyses.filter(item => item.toolId === 'equalizer');
+    expect(screen.queryByText('Try a CTLE / FFE on this signal.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^ISI and equalization/ }));
+    expect(screen.getByText('Try a CTLE / FFE on this signal.')).toBeVisible();
+    expect(equalizers()).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Equalize…', exact: true }));
+    expect(equalizers()).toHaveLength(1);
+    expect(equalizers()[0]?.source.traceId).toBe('ch1');
+    expect(screen.queryByRole('button', { name: 'Equalize…', exact: true })).not.toBeInTheDocument();
+
+    const id = equalizers()[0]?.id;
+    if (!id) throw new Error('Missing Equalizer');
+    act(() => workspace().historyDispatch({ type: 'change', command: { slice: 'analysis', action: { type: 'SET_ANALYSIS_COLLAPSED', payload: { id, collapsed: true } } } }));
+    await user.click(screen.getByRole('button', { name: 'Show Equalizer', exact: true }));
+    expect(equalizers()).toHaveLength(1);
+    expect(equalizers()[0]?.collapsed).toBeFalsy();
   });
 
   it('collapses the card to its key numbers', async () => {
@@ -405,7 +422,7 @@ describe('Eye diagram card', () => {
     expect(workspace().state.analysis.analyses[0]?.params['timing']).toBe('auto');
   });
 
-  it('shows sourced PLL fields and lets a cleared Custom bandwidth restore the automatic value', async () => {
+  it('shows only the PLL preset with a one-line note, and Order, Loop bandwidth and Damping for Custom', async () => {
     const { workspace } = mountEyeCard(256);
     const user = userEvent.setup();
     fireEvent.click(tab('Setup'));
@@ -418,15 +435,20 @@ describe('Eye diagram card', () => {
       await user.click(screen.getByRole('menuitemcheckbox', { name, exact: true }));
     };
     const bandwidth = () => screen.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
-    expect(bandwidth()).toHaveAttribute('readonly');
-    expect(Number((bandwidth() as HTMLInputElement).value)).toBeCloseTo(6, 2);
+    const hidden = () => {
+      expect(screen.queryByRole('textbox', { name: 'Loop bandwidth', exact: true })).not.toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: 'Damping ζ', exact: true })).not.toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: 'Order', exact: true })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '1st', exact: true })).not.toBeInTheDocument();
+    };
+    hidden();
+    expect(screen.getByText('2nd order · auto (6.0 MHz) · ζ 0.707')).toBeVisible();
     await pick('USB 3.2 Gen 2');
-    expect(bandwidth()).toHaveValue('15');
-    expect(bandwidth()).toHaveAttribute('title', expect.stringContaining('Equations 1–3'));
-    expect(screen.getByRole('textbox', { name: 'Order', exact: true })).toHaveValue('2nd');
-    expect(screen.getByRole('textbox', { name: 'Damping ζ', exact: true })).toHaveValue('0.707');
-    expect(screen.getByText('Peaking 2.1 dB')).toBeVisible();
+    hidden();
+    expect(screen.getByText('2nd order · 15.0 MHz · ζ 0.707 · peaking 2.1 dB')).toBeVisible();
     await pick('Custom');
+    expect(bandwidth()).not.toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: 'Damping ζ', exact: true })).not.toHaveAttribute('readonly');
     await user.click(screen.getByRole('button', { name: '1st', exact: true }));
     expect(screen.queryByRole('textbox', { name: 'Damping ζ', exact: true })).not.toBeInTheDocument();
     expect(bandwidth()).toHaveValue('');
