@@ -44,6 +44,24 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0, jitterUI 
 }
 
 describe('Eye diagram card', () => {
+  it('puts the only Mask picker inside the group, collapsed by default', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    const group = screen.getByRole('button', { name: 'Mask no mask' });
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Mask', exact: true })).not.toBeInTheDocument();
+    await user.click(group);
+    const body = document.getElementById(group.getAttribute('aria-controls') ?? '');
+    const picker = screen.getByRole('button', { name: 'Mask', exact: true });
+    expect(body).toContainElement(picker);
+    expect(picker).toHaveTextContent('None');
+    await user.click(group);
+    expect(picker).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Eye diagram actions', exact: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'Expand all groups' }));
+    expect(picker).toBeVisible();
+  });
+
   it('updates the estimated jitter, width and live Bathtub tag when Target BER changes', async () => {
     const user = userEvent.setup();
     mountEyeCard(4096, false, 0, 0.03);
@@ -76,6 +94,7 @@ describe('Eye diagram card', () => {
   it('searches mask aliases, shows measurements, and only applies valid Custom points', async () => {
     const user = userEvent.setup();
     const { workspace } = mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Mask no mask' }));
     const control = screen.getByRole('button', { name: 'Mask', exact: true });
     await user.click(control);
     const search = screen.getByRole('searchbox', { name: 'Search masks' });
@@ -89,7 +108,7 @@ describe('Eye diagram card', () => {
     expect(screen.getByText('Margin', { exact: true })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'RX' })).toBeNull();
     await user.click(control);
-    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Custom…' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Custom points…' }));
     const points = screen.getByRole('textbox', { name: 'Polygon 1' });
     fireEvent.change(points, { target: { value: '0.4,0.25\n0.6,0.25' } });
     await user.click(screen.getByRole('button', { name: 'Apply mask' }));
@@ -107,9 +126,12 @@ describe('Eye diagram card', () => {
   it('lists the electrical masks in order and shows TX / RX only for PCIe 1.x', async () => {
     const user = userEvent.setup();
     const { workspace } = mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Mask no mask' }));
     const control = screen.getByRole('button', { name: 'Mask', exact: true });
     await user.click(control);
     const menu = screen.getByRole('menu', { name: 'Mask', exact: true });
+    expect(Array.from(menu.querySelectorAll('[role^="menuitem"]'), row => row.textContent).slice(0, 4))
+      .toEqual(['New mask…', 'Import mask…', 'Custom points…', 'None']);
     expect(Array.from(menu.querySelectorAll('.lp-menu__heading'), heading => heading.textContent))
       .toEqual(['Telecom (SDH/SONET)', 'Ethernet', 'HDMI', 'PCI Express', 'USB']);
     const search = screen.getByRole('searchbox', { name: 'Search masks' });
@@ -135,6 +157,7 @@ describe('Eye diagram card', () => {
   it('finds the six USB 2.0 templates and shows the USB 3.2 minimum limits', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Mask no mask' }));
     await user.click(screen.getByRole('button', { name: 'Mask', exact: true }));
     const menu = within(screen.getByRole('menu', { name: 'Mask', exact: true }));
     const search = screen.getByRole('searchbox', { name: 'Search masks' });
@@ -151,6 +174,7 @@ describe('Eye diagram card', () => {
   it('lists the TP2_EQ presets in order and updates Mask rows for the found rate', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Mask no mask' }));
     const control = screen.getByRole('button', { name: 'Mask', exact: true });
     await user.click(control);
     const hdmi = screen.getAllByRole('menuitemcheckbox', { name: /^HDMI/ });
@@ -174,6 +198,7 @@ describe('Eye diagram card', () => {
 
   it('keeps the active mask when an imported CSV is malformed', async () => {
     const { workspace } = mountEyeCard(256);
+    fireEvent.click(screen.getByRole('button', { name: 'Mask no mask' }));
     const input = screen.getByLabelText('Import mask CSV');
     const importFile = (contents: string) => {
       const file = new File([contents], 'mask.csv', { type: 'text/csv' });

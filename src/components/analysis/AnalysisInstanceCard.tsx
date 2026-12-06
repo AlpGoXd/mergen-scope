@@ -117,6 +117,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const [currentRow, setCurrentRow] = useState<string | null>(null);
   const [eyePaneChoice, setEyePaneChoice] = useState<string | null>(null);
   const [eyePaneAnchor, setEyePaneAnchor] = useState<HTMLElement | null>(null);
+  const [openedMaskGroup, setOpenedMaskGroup] = useState(false);
 
   const tool = getAnalysisTool(instance.toolId) as unknown as AnalysisTool<ParameterSchema> | undefined;
   const source = instance.source.traceId ? ctx.traceById.get(instance.source.traceId) : undefined;
@@ -184,7 +185,14 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const setParam = (key: string, value: ParameterValue) => setParams({ [key]: value });
   const berField = eyeDiagramTool.params.targetBer;
   const targetBer = String(instance.params['targetBer'] ?? berField.defaultValue);
-  const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
+  const savedClosedEyeGroups = instance.closedEyeGroups ?? [];
+  const maskStartsClosed = (instance.params['mask'] ?? 'none') === 'none' && !openedMaskGroup;
+  const closedEyeGroups = maskStartsClosed && !savedClosedEyeGroups.includes('mask')
+    ? [...savedClosedEyeGroups, 'mask' as const] : savedClosedEyeGroups;
+  const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => {
+    setOpenedMaskGroup(!groups.includes('mask'));
+    analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
+  };
   const renameEye = (name: string) => analysisDispatch({ type: 'SET_EYE_CARD_NAME', payload: { id: instance.id, name } });
 
   const unitFor = (key: string): string | undefined => {
@@ -513,7 +521,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         <Results>
         {isEye && <>
           <EyeDiagramResults instance={instance} groups={eyeGroups} result={eyeResult} sourcePane={eyeSourcePane}
-            reason={result.reason} onGroups={setClosedEyeGroups}
+            reason={result.reason} closed={closedEyeGroups} onGroups={setClosedEyeGroups} onParams={setParams}
             targetBer={{ id: 'targetBer', label: berField.title, control: {
               type: 'select', value: targetBer,
               onOpen: anchor => openSelect(anchor, berField.title, berField.options.map(value => ({ label: value, value })),

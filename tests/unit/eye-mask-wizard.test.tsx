@@ -14,6 +14,9 @@ import {
 import { ToastProvider } from '../../src/stores/toast-store';
 import type { AnalysisInstance } from '../../src/types/analysis-instance';
 
+HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute('open', ''); };
+HTMLDialogElement.prototype.close ??= function () { this.removeAttribute('open'); };
+
 const firstMask: SavedEyeMask = { id: 'hex', name: 'My hex', note: 'From our lab', ...defaultMaskTemplate('hexagon', 'normalized') };
 const secondMask: SavedEyeMask = { id: 'rectangle', name: 'My rectangle', ...defaultMaskTemplate('rectangle', 'normalized') };
 
@@ -40,9 +43,7 @@ function MaskCard({ id }: { id: string }) {
   const instance = analyses.find(card => card.id === id);
   if (!instance) throw new Error(`Missing card ${id}`);
   return <section aria-label={id}>
-    <EyeMaskSettings instance={instance} before={[]} after={{
-      id: 'shading', label: 'Shading', control: { type: 'select', value: 'Trace hue', onOpen: () => undefined },
-    }} onParams={params => dispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id, params } })} />
+    <EyeMaskSettings instance={instance} onParams={params => dispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id, params } })} />
   </section>;
 }
 
@@ -57,40 +58,39 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('New mask wizard', () => {
-  it('validates size live, keeps values on Back and saves a trimmed definition with Enter', async () => {
+  it('validates the one-window form and saves a trimmed definition with Enter', async () => {
     const user = userEvent.setup();
     const save = vi.fn<(mask: SavedEyeMask) => string | undefined>();
-    render(<EyeMaskWizard masks={[firstMask]} onSave={save} onClose={() => undefined} />);
+    render(<EyeMaskWizard masks={[firstMask]} onSave={save} onClose={() => undefined} onImport={() => undefined} />);
     const preview = () => screen.getByRole('img', { name: 'Eye mask preview' });
-    expect(screen.getByRole('button', { name: 'Hexagon' })).toHaveFocus();
-    expect(screen.getByText('1 of 3')).toBeVisible();
-    const original = preview().querySelector('polygon')?.getAttribute('points');
-    await user.click(screen.getByRole('button', { name: 'Next' }));
+    const saveButton = screen.getByRole('button', { name: 'Save mask' });
+    expect(saveButton).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Hexagon' })).toBeChecked();
+    expect(screen.getByText('Hexagon · X1 0.15 UI · X2 0.35 UI · Y1 0.3 · Bars +0.2 / −0.2')).toBeVisible();
+    const points = () => preview().querySelector('polygon')?.getAttribute('points');
+    const original = points();
     const x1 = screen.getByRole('spinbutton', { name: 'X1 (UI)' });
-    expect(x1).toHaveFocus();
+    await user.click(x1);
     expect(preview().querySelector('[data-dimension="x1"]')).not.toBeNull();
-    fireEvent.change(x1, { target: { value: '0.5' } });
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-    expect(x1).toHaveAccessibleDescription('Use 0 to less than 0.5 UI.');
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByRole('spinbutton', { name: 'X1 (UI)' })).toHaveValue(0.5);
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'X1 (UI)' }), { target: { value: '0.16' } });
-    expect(preview().querySelector('polygon')?.getAttribute('points')).not.toBe(original);
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText('3 of 3')).toBeVisible();
-    expect(preview()).toBeVisible();
     const name = screen.getByRole('textbox', { name: 'Name' });
-    expect(name).toHaveFocus();
-    await user.type(name, '  MY HEX  ');
+    fireEvent.change(name, { target: { value: '  New hex  ' } });
+    expect(saveButton).toBeEnabled();
+    fireEvent.change(x1, { target: { value: '0.5' } });
+    expect(saveButton).toBeDisabled();
+    expect(x1).toHaveAccessibleDescription('Use 0 to less than 0.5 UI.');
+    expect(points()).toBe(original);
+    fireEvent.change(x1, { target: { value: '0.16' } });
+    expect(points()).not.toBe(original);
+    await user.click(name);
+    fireEvent.change(name, { target: { value: '  MY HEX  ' } });
     expect(name).toHaveAccessibleDescription('A saved mask already has this name.');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton).toBeDisabled();
     await user.keyboard('{Enter}');
     expect(save).not.toHaveBeenCalled();
     fireEvent.change(name, { target: { value: '  New hex  ' } });
     const note = screen.getByRole('textbox', { name: 'Note (optional)' });
     fireEvent.change(note, { target: { value: 'x'.repeat(201) } });
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton).toBeDisabled();
     fireEvent.change(note, { target: { value: '  Lab note  ' } });
     await user.keyboard('{Enter}');
     expect(save).toHaveBeenCalledExactlyOnceWith({
@@ -105,9 +105,8 @@ describe('New mask wizard', () => {
     const mask = screen.getByRole('button', { name: 'Mask', exact: true });
     await user.click(mask);
     await user.click(screen.getByRole('menuitem', { name: 'New mask…' }));
-    await user.click(screen.getByRole('button', { name: 'Octagon' }));
-    await user.click(screen.getByRole('button', { name: 'Volts' }));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('radio', { name: 'Octagon' }));
+    await user.click(screen.getByRole('radio', { name: 'Volts' }));
     expect(screen.getByRole('spinbutton', { name: 'Y2 (V)' })).toHaveValue(-0.22);
     const bars = screen.getByRole('checkbox', { name: 'Top and bottom bars' });
     expect(bars).not.toBeChecked();
@@ -121,6 +120,22 @@ describe('New mask wizard', () => {
     expect(mask).toHaveFocus();
     expect(getSavedMasks()).toEqual([]);
   });
+
+  it('closes the wizard and opens the same CSV picker as the menu', async () => {
+    const user = userEvent.setup();
+    render(<MaskCards cards={[{ id: 'first' }]} />);
+    const mask = screen.getByRole('button', { name: 'Mask', exact: true });
+    const input = screen.getByLabelText('Import mask CSV');
+    const openFile = vi.spyOn(input, 'click');
+    await user.click(mask);
+    await user.click(screen.getByRole('menuitem', { name: 'Import mask…' }));
+    await user.click(mask);
+    await user.click(screen.getByRole('menuitem', { name: 'New mask…' }));
+    await user.click(screen.getByRole('button', { name: 'Import CSV…' }));
+    expect(openFile).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mask).toHaveFocus();
+  });
 });
 
 describe('My masks', () => {
@@ -131,11 +146,9 @@ describe('My masks', () => {
     const second = within(screen.getByRole('region', { name: 'second' }));
     await user.click(first.getByRole('button', { name: 'Mask', exact: true }));
     await user.click(screen.getByRole('menuitem', { name: 'New mask…' }));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Local mask');
     await user.type(screen.getByRole('textbox', { name: 'Note (optional)' }), 'Lab notes');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save mask' }));
     expect(first.getByRole('button', { name: 'Mask', exact: true })).toHaveTextContent('Local mask');
     await user.click(second.getByRole('button', { name: 'Mask', exact: true }));
     await user.type(screen.getByRole('searchbox', { name: 'Search masks' }), 'lab notes');
@@ -151,6 +164,10 @@ describe('My masks', () => {
     const first = within(screen.getByRole('region', { name: 'first' })).getByRole('button', { name: 'Mask', exact: true });
     const second = within(screen.getByRole('region', { name: 'second' })).getByRole('button', { name: 'Mask', exact: true });
     await user.click(second);
+    const menu = screen.getByRole('menu', { name: 'Mask' });
+    expect(Array.from(menu.querySelectorAll('[role^="menuitem"], .lp-menu__heading'), item => item.textContent).slice(0, 9))
+      .toEqual(['New mask…', 'Import mask…', 'Custom points…', 'None', 'My masks', 'My hexHexagon',
+        'My rectangleRectangle', 'Manage my masks…', 'Telecom (SDH/SONET)']);
     await user.click(screen.getByRole('menuitem', { name: 'Manage my masks…' }));
     const dialog = screen.getByRole('dialog', { name: 'Manage my masks' });
     expect(within(dialog).getAllByRole('button', { name: /^Delete / })).toHaveLength(2);
