@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import './kit/analysis.css';
 import { AddAnalysisMenu, AnalysisEmpty, AnalysisPanel } from './kit/Analysis';
-import type { AddMenuFilter, AddMenuItem } from './kit/types';
+import type { AddMenuItem } from './kit/types';
 import { AnalysisInstanceCard } from './AnalysisInstanceCard';
 import { PopoverAt } from '../shared/Controls';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { listAddableTools } from '../../domain/analysis/tool-registry';
+import { orderToolGroups, toolGroupLabel, toolGroupOf } from '../../domain/analysis/tool-groups';
 import { namedTraceOutputs } from '../../domain/analysis/instances';
 import { analysisCardTitle, canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import { useListReorder } from '../../hooks/use-list-reorder';
@@ -42,7 +43,6 @@ export function AnalysisPanelStack() {
   const ctx = useAnalysisContext();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<AddMenuFilter>('all');
   const [activeId, setActiveId] = useState<string | undefined>(undefined);
   const [recent, setRecent] = useState<string[]>(readRecent);
   const traceId = ctx.targetTrace?.id ?? null;
@@ -51,25 +51,33 @@ export function AnalysisPanelStack() {
     id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description, aliases: item.aliases,
     ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.open ? { added: true } : {}),
   })), [ctx.targetTrace, ctx.inputs, analyses]);
-  const visible = useMemo(() => {
+  const searching = query.trim() !== '';
+  // Browsing: task groups for the selected trace, plus the fold of tools that cannot run on it.
+  const grouped = useMemo(() => orderToolGroups(items), [items]);
+  // Searching: one flat list, disabled tools and output shortcuts included.
+  const found = useMemo(() => {
     const term = query.trim().toLowerCase();
-    const byKind = items.filter(item => filter === 'all' || item.kind === filter);
-    const matching = byKind.filter(item =>
+    if (!term) return [];
+    const matching = items.filter(item =>
       [item.title, item.note, ...(item.aliases ?? [])].some(value => value.toLowerCase().includes(term)));
-    if (!term) return matching;
-    const shortcuts = byKind.flatMap(item => namedTraceOutputs(item.id)
+    const shortcuts = items.flatMap(item => namedTraceOutputs(item.id)
       .filter(output => output.title?.toLowerCase().includes(term))
       .map(output => ({
         id: `${item.id}/${output.key}`, kind: item.kind, title: `${item.title} › ${output.title}`,
-        note: 'Create or select this trace.', disabledReason: item.disabledReason,
+        note: 'Create or select this trace.', ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
       })));
     return [...shortcuts.sort((a, b) => a.title.localeCompare(b.title)), ...matching];
-  }, [items, filter, query]);
-  const recentItems = recent.map(id => items.find(item => item.id === id)).filter((item): item is AddMenuItem => item !== undefined && (filter === 'all' || item.kind === filter));
+  }, [items, query]);
+  const groups = useMemo(() => grouped.groups.map(group => ({ id: group.id, label: group.label, items: group.items })), [grouped]);
+  const recentItems = recent.map(id => items.find(item => item.id === id)).filter((item): item is AddMenuItem => item !== undefined)
+    .map(item => {
+      const group = toolGroupOf(item.id);
+      return item.disabledReason || !group ? item : { ...item, note: toolGroupLabel(group) };
+    });
 
   const close = () => { setAnchor(null); setQuery(''); setActiveId(undefined); };
   const pick = (id: string) => {
-    const picked = visible.find(item => item.id === id);
+    const picked = (searching ? found : items).find(item => item.id === id);
     if (!picked || picked.disabledReason) return;
     const other = ctx.visibleTraces.find(trace => trace.id !== traceId);
     const [toolId = id, outputKey] = id.split('/');
@@ -83,7 +91,7 @@ export function AnalysisPanelStack() {
     close();
   };
   const move = (delta: number) => {
-    const enabled = visible.filter(item => !item.disabledReason);
+    const enabled = searching ? found.filter(item => !item.disabledReason) : groups.flatMap(group => group.items);
     if (!enabled.length) return;
     const index = enabled.findIndex(item => item.id === activeId);
     setActiveId(enabled[(index + delta + enabled.length) % enabled.length]?.id);
@@ -144,10 +152,9 @@ export function AnalysisPanelStack() {
               pick(activeId);
             }
           }}>
-            <AddAnalysisMenu query={query} filter={filter} {...(recentItems.length ? { recent: recentItems } : {})} items={visible}
+            <AddAnalysisMenu query={query} {...(recentItems.length ? { recent: recentItems } : {})} items={found} groups={groups} unavailable={grouped.unavailable}
               {...(activeId ? { activeId } : {})}
-              onQuery={value => { setQuery(value); setActiveId(undefined); }}
-              onFilter={value => { setFilter(value); setActiveId(undefined); }} onPick={pick} />
+              onQuery={value => { setQuery(value); setActiveId(undefined); }} onPick={pick} />
           </div>
         </PopoverAt>
       ) : null}
