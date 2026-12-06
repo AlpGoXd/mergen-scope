@@ -11,6 +11,7 @@ import type { ParamField } from './kit/types';
 import { EyeDiagramSettings } from './EyeDiagramSettings';
 import type { CardOption } from './EyeDiagramSettings';
 import { EyeDiagramResults } from './EyeDiagramResults';
+import { EqualizerSettings } from './EqualizerSettings';
 import { EyePaneChoice, useEyePanePlacement } from './EyePaneChoice';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
@@ -123,6 +124,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const source = instance.source.traceId ? ctx.traceById.get(instance.source.traceId) : undefined;
   const { theme } = useUiState();
   const isEye = instance.toolId === 'eye-diagram';
+  const isEqualizer = instance.toolId === 'equalizer';
   const eyeNames = useMemo(() => eyeCardNames(analyses), [analyses]);
   const eyePlacement = useEyePanePlacement(instance.id, isEye && !instance.ownedPaneId);
   const eyeHue = isEye && source ? oklchHue(ctx.resolveTraceColor(source, 'palette-a')) ?? 0 : 0;
@@ -240,7 +242,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
       }
     );
   }
-  for (const [key, field] of Object.entries(isEye ? {} : tool.params)) {
+  for (const [key, field] of Object.entries(isEye || isEqualizer ? {} : tool.params)) {
     // A setting of one choice only (Kaiser β, Impedance for dBm …) shows while that choice is picked.
     if (field.shownWhen) {
       const owner = tool.params[field.shownWhen.key];
@@ -345,7 +347,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     }
   }
 
-  const view = !isEye && (tool.kind === 'measure' || hasNumbers)
+  const view = !isEye && !isEqualizer && (tool.kind === 'measure' || hasNumbers)
     ? describeInstance(
       instance,
       result,
@@ -411,7 +413,11 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const disabledReason = instance.toolId === 'trace-math' && (!source || !second) ? 'Pick trace A and trace B.' : result.reason ?? (!source ? 'Pick a trace.' : undefined);
   const mathWarning = instance.toolId === 'trace-math' && source && second ? traceMathAdvice((instance.params['operation'] ?? 'add') as TraceMathOp, source, second) : undefined;
   // FFT names its trace before it exists and makes it in a frequency pane; its refusal reads once, on the Create row.
-  const createNote = instance.toolId === 'fft' ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'FFT', note: 'Adds the spectrum in a frequency pane.' } : undefined;
+  const createNote = instance.toolId === 'fft'
+    ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'FFT', note: 'Adds the spectrum in a frequency pane.' }
+    : isEqualizer
+      ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'EQ', note: 'Creates the equalized trace.' }
+      : undefined;
   const summary = eyeGroups.find(group => group.summary !== '—' && group.summary !== 'no mask')?.summary ?? numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
 
   const peakTable = instance.toolId === 'peak-table' ? result.outputs?.find(item => item.type === 'table') : undefined;
@@ -517,6 +523,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         onMenu={anchor => { setMenuView('main'); setMenu(anchor); }} onRemove={remove}>
         {isEye ? <EyeDiagramSettings key={source?.id} instance={instance} result={eyeResult} source={source} sourcePane={eyeSourcePane}
           traceField={traceField} hue={eyeHue} theme={theme === 'light' ? 'light' : 'dark'} openSelect={openSelect} onParams={setParams} />
+          : isEqualizer ? <EqualizerSettings instance={instance} source={source} traceField={traceField} openSelect={openSelect} onParams={setParams} />
           : fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
         <Results>
         {isEye && <>
@@ -614,7 +621,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           : null}
         {mathWarning ? <CardMsg tone="warning" text={mathWarning} /> : null}
         {ip3Note ? <CardMsg tone="warning" text={ip3Note} /> : null}
-        {!isEye && (view?.message ?? result.reason) && !(createNote && !output)
+        {!isEye && !isEqualizer && (view?.message ?? result.reason) && !(createNote && !output)
           ? <CardMsg
             tone="warning"
             text={view?.message ?? result.reason ?? ''}
@@ -654,42 +661,64 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             onCopy={() => copy(crossingsCsv(crossings?.groups ?? [], paneBadge, valueLabel))} />
         ) : null}
         {tool.kind === 'math' ? (
-          output
-            ? <div className="an-output" tabIndex={0} onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); event.stopPropagation(); setEditingOutput(true); } }}>
-                <span className="an-output__arrow" aria-hidden="true">→</span><span
-                  className="an-output__swatch is-created"
-                  style={{ '--h': hueOf(output.name) } as CSSProperties}
-                /><span className="an-output__fx" aria-hidden="true">ƒ</span>
-                {editingOutput
-                  ? <input
-                    className="an-output__name"
-                    aria-label="Trace name"
-                    data-testid="trace-name-input"
-                    defaultValue={traceLabel(output)}
-                    ref={el => {
-                      if (el && document.activeElement !== el) { el.focus(); el.select(); }
-                    }}
-                    onBlur={event => {
-                      renameOutput(event.currentTarget.value);
-                      setEditingOutput(false);
-                    }}
-                    onKeyDown={event => {
-                      event.stopPropagation();
-                      if (event.key === 'Enter') event.currentTarget.blur();
-                      if (event.key === 'Escape') { event.preventDefault(); setEditingOutput(false); }
-                    }}
-                  />
-                  : <span className="an-output__name" onDoubleClick={() => setEditingOutput(true)}>
-                    {traceLabel(output)}
-                  </span>}
-                {(ctx.tracePaneMap[output.name] ?? []).map(paneBadge).map(pane => <span key={pane} className="an-pane-badge">{pane}</span>)}<span className="an-output__note">follows inputs</span>
-                {renderOutputActions(output)}
+          <>
+            {output
+              ? <div className="an-output" tabIndex={0} onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); event.stopPropagation(); setEditingOutput(true); } }}>
+                  <span className="an-output__arrow" aria-hidden="true">→</span><span
+                    className="an-output__swatch is-created"
+                    style={{ '--h': hueOf(output.name) } as CSSProperties}
+                  /><span className="an-output__fx" aria-hidden="true">ƒ</span>
+                  {editingOutput
+                    ? <input
+                      className="an-output__name"
+                      aria-label="Trace name"
+                      data-testid="trace-name-input"
+                      defaultValue={traceLabel(output)}
+                      ref={el => {
+                        if (el && document.activeElement !== el) { el.focus(); el.select(); }
+                      }}
+                      onBlur={event => {
+                        renameOutput(event.currentTarget.value);
+                        setEditingOutput(false);
+                      }}
+                      onKeyDown={event => {
+                        event.stopPropagation();
+                        if (event.key === 'Enter') event.currentTarget.blur();
+                        if (event.key === 'Escape') { event.preventDefault(); setEditingOutput(false); }
+                      }}
+                    />
+                    : <span className="an-output__name" onDoubleClick={() => setEditingOutput(true)}>
+                      {traceLabel(output)}
+                    </span>}
+                  {(ctx.tracePaneMap[output.name] ?? []).map(paneBadge).map(pane => <span key={pane} className="an-pane-badge">{pane}</span>)}<span className="an-output__note">follows inputs</span>
+                  {renderOutputActions(output)}
+                </div>
+              : <CreateRow
+                {...(disabledReason ? { disabledReason } : {})}
+                {...createNote}
+                onCreate={() => analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id } })}
+              />}
+            {isEqualizer && (
+              <div className="an-eq-actions">
+                <Btn
+                  small
+                  disabled={!!disabledReason}
+                  title={disabledReason ?? 'Add an Eye diagram card on the equalized output'}
+                  onClick={() => analysisDispatch({ type: 'EQUALIZER_ADD_EYE', payload: { id: instance.id } })}
+                >
+                  Add Eye card
+                </Btn>
+                <Btn
+                  small
+                  disabled={!!disabledReason}
+                  title={disabledReason ?? 'Open Eye panes for the source and equalized output side by side'}
+                  onClick={() => analysisDispatch({ type: 'EQUALIZER_COMPARE_EYES', payload: { id: instance.id } })}
+                >
+                  Compare eyes
+                </Btn>
               </div>
-            : <CreateRow
-              {...(disabledReason ? { disabledReason } : {})}
-              {...createNote}
-              onCreate={() => analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id } })}
-            />
+            )}
+          </>
         ) : null}
         </Results>
       </AnalysisCard>

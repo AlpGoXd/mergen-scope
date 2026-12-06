@@ -31,6 +31,8 @@ export type AnalysisAction =
   | { type: 'ADD_ANALYSIS'; payload: { toolId: string; source: AnalysisInstance['source']; params?: Record<string, ParameterValue>; outputKey?: string } }
   | { type: 'REMOVE_ANALYSIS'; payload: { id: string } }
   | { type: 'SHOW_EYE_PANE'; payload: { id: string; paneId?: string } }
+  | { type: 'EQUALIZER_ADD_EYE'; payload: { id: string } }
+  | { type: 'EQUALIZER_COMPARE_EYES'; payload: { id: string } }
   | { type: 'SET_ANALYSIS_PARAMS'; payload: { id: string; params: Record<string, ParameterValue> } }
   | { type: 'RENAME_EYE_MASK_COPIES'; payload: {
     mask: SavedEyeMask;
@@ -147,6 +149,8 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
     case 'SHOW_EYE_PANE':
+    case 'EQUALIZER_ADD_EYE':
+    case 'EQUALIZER_COMPARE_EYES':
     case 'CREATE_ANALYSIS_OUTPUT':
     case 'FREEZE_ANALYSIS_COPY': return state; // Aggregate workspace owns trace and pane changes.
     case 'TOGGLE_PANEL': {
