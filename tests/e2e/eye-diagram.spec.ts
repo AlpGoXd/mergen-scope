@@ -20,6 +20,16 @@ async function openNoisyEye(page: Page) {
   return { card, eye, pane: page.getByTestId('chart-pane-pane-2') };
 }
 
+async function dragEyeOntoPane(page: Page, source: Locator, target: Locator) {
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent('dragstart', { dataTransfer });
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await expect(target.getByText('Show Eye diagram here', { exact: true })).toBeVisible();
+  await target.dispatchEvent('drop', { dataTransfer });
+  await source.dispatchEvent('dragend', { dataTransfer });
+  await dataTransfer.dispose();
+}
+
 test('a closed Eye can be shown in an empty pane by dragging its card', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { card, eye, pane } = await openNoisyEye(page);
@@ -34,12 +44,7 @@ test('a closed Eye can be shown in an empty pane by dragging its card', async ({
   const picker = target.getByRole('button', { name: 'Show Eye diagram · Eye diagram', exact: true });
   await expect(picker).toBeVisible();
   const handle = card.getByTestId(/^analysis-drag-handle-/);
-  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
-  await handle.dispatchEvent('dragstart', { dataTransfer });
-  await target.dispatchEvent('dragover', { dataTransfer });
-  await expect(target.getByText('Show Eye diagram here', { exact: true })).toBeVisible();
-  await target.dispatchEvent('drop', { dataTransfer });
-  await handle.dispatchEvent('dragend', { dataTransfer });
+  await dragEyeOntoPane(page, handle, target);
   await expect(target.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
   await expect(card.locator('.an-eye-output')).toHaveText(/Shown in\s*P2\s*Eye pane/);
 
@@ -47,6 +52,38 @@ test('a closed Eye can be shown in an empty pane by dragging its card', async ({
   await expect(picker).toBeVisible();
   await picker.click();
   await expect(target.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+});
+
+test('dragging the Eye row from the Traces list shows and moves its pane', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { eye, pane } = await openNoisyEye(page);
+  const viewRow = page.getByTestId(/^view-output-/);
+  const badge = viewRow.getByRole('img', { name: /^Pane \d+ is the Eye pane/ });
+  await pane.getByRole('button', { name: /^Eye · .+\. Locked chart type$/ }).click();
+  await page.locator('.ui-popover[aria-label="Chart type"]').getByRole('button', { name: 'Close eye', exact: true }).click();
+  await expect(eye).toHaveCount(0);
+  await expect(viewRow).toHaveAttribute('draggable', 'true');
+  await expect(viewRow.locator('.lp-trace--view')).toHaveCSS('cursor', 'grab');
+
+  await setGrid(page, 2, 2);
+  const first = page.getByTestId('chart-pane-pane-3');
+  const second = page.getByTestId('chart-pane-pane-4');
+  await expect(first.getByRole('button', { name: 'Show Eye diagram · Eye diagram', exact: true })).toBeVisible();
+  await dragEyeOntoPane(page, viewRow, first);
+  await expect(first.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(badge).toHaveText('P2');
+
+  await expect(second.getByTestId('empty-trace-pane-dropzone')).toBeVisible();
+  await dragEyeOntoPane(page, viewRow, second);
+  await expect(second.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(first.getByTestId('empty-trace-pane-dropzone')).toBeVisible();
+  await expect(badge).toHaveText('P3');
+  await expect(eye).toHaveCount(1);
+
+  await page.keyboard.press('Control+z');
+  await expect(first.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
+  await expect(second.getByTestId('empty-trace-pane-dropzone')).toBeVisible();
+  await expect(badge).toHaveText('P2');
 });
 
 test('dragging the Eye header swaps it with the chart and updates the card pane badge', async ({ page }) => {
@@ -366,7 +403,8 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
 
   const row = page.locator('[data-testid^="trace-row-"]').first();
   const viewRow = row.locator('xpath=following-sibling::*[1]').and(page.getByTestId(/^view-output-/));
-  await expect(viewRow).toContainText('Eye pane · 2 UI · PLL');
+  await expect(viewRow).toContainText('Eye pane · 2 UI · Receiver');
+  await expect(viewRow.getByTitle('Eye diagram · Drag onto a pane to show or move the eye. Click to select its pane.', { exact: true })).toBeVisible();
   const badge = viewRow.getByTitle('Pane 2 is the Eye pane of this card. Close it from the card.', { exact: true });
   await expect(badge).toHaveText('P2');
   await expect(viewRow.locator('.lp-trace__view-icon svg')).toBeVisible();
@@ -408,10 +446,11 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
   await expect(eye).toHaveCount(0);
   await expect(badge).toHaveCount(0);
   await expect(viewRow).toContainText('Not shown · closed');
+  await expect(viewRow.getByTitle('Eye diagram · Not shown. Drag onto a pane, or use — to pick one.', { exact: true })).toBeVisible();
   await expect(card).toBeVisible();
   const showView = viewRow.getByRole('button', { name: 'Show in a pane', exact: true });
   await expect(showView).toHaveText('—');
-  await showView.click();
+  await showView.press('Enter');
   await page.getByRole('menu', { name: 'Show in a pane' }).getByRole('menuitemcheckbox', { name: 'New Eye pane' }).click();
   await expect(eye).toBeVisible();
 
