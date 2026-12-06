@@ -1,6 +1,7 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
 import { MIN_EDGES } from './clock';
+import { eyeMaskName, eyeMaskReference } from './masks';
 import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
 import type { EyeMessage, EyeResult, EyeTiming } from './types';
 
@@ -112,7 +113,7 @@ export function eyeCardMessage(message: EyeMessage, sourcePane?: string, showSta
   }
 }
 
-export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels = 'auto', customLevels = ''): EyeCardGroup[] {
+export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels = 'auto', customLevels = '', maskId?: unknown): EyeCardGroup[] {
   const measured = result?.measurements;
   const amplitude = measured?.amplitude;
   const timing = measured?.timing;
@@ -198,7 +199,28 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
         ] },
     );
   }
+  const name = eyeMaskName(maskId) ?? result?.mask?.name;
+  const mask = result?.mask?.name === name ? result?.mask : undefined;
+  const margin = mask?.marginPercent === Infinity ? 'Unlimited'
+    : mask && !mask.passes && mask.marginPercent > -0.005 ? '−0.00 %' : scalar(mask?.marginPercent, '%');
+  const reference = eyeMaskReference(maskId);
+  groups.push({
+    id: 'mask', label: 'Mask',
+    summary: mask ? compact(mask.name, eyeMaskHitsText(mask.hits), margin) : name ?? 'no mask',
+    rows: name ? [
+      { label: 'Hits', value: mask ? formatCount(mask.hits) : DASH },
+      { label: 'Hit ratio', value: mask && mask.hitRatio > 0 && mask.hitRatio < 0.00005 ? '<0.005 %' : scalar(mask ? 100 * mask.hitRatio : null, '%', 3) },
+      { label: 'Margin', value: margin },
+      { label: 'Result', value: mask ? mask.passes ? 'Pass' : 'Fail' : DASH,
+        ...(mask ? { tone: mask.passes ? 'success' : 'danger' } : {}) },
+      ...(reference ? [{ label: 'Reference', value: reference }] : []),
+    ] : [],
+  });
   return groups;
+}
+
+export function eyeMaskHitsText(hits: number): string {
+  return `${formatCount(hits)} ${hits === 1 ? 'hit' : 'hits'}`;
 }
 
 export function eyeResultsText(groups: readonly EyeCardGroup[]): string {

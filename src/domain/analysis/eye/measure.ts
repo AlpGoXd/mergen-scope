@@ -350,5 +350,5 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     },
     eyes, levelSpacing, eyeSkewS,
   };
-  return { measurements, levels, openings };
+  return { measurements, levels, openings, crossingUI: primary?.all.count ? primary.all.mean : 0 };
 }

@@ -65,10 +65,10 @@ export interface AnalysisCardProps {
 
 export type ParamControl =
   | { type: 'number'; value: string; unit?: string; invalid?: boolean; placeholder?: string; disabled?: boolean; syncValue?: boolean; suffix?: string; onCommit: (text: string) => string | void }
-  | { type: 'select'; value: string; title?: string; /** trace pickers: the trace colour */ hue?: number; swatch?: RampSwatchStyle; onOpen: (anchor: HTMLElement) => void }
+  | { type: 'select'; value: string; title?: string; expanded?: boolean; /** trace pickers: the trace colour */ hue?: number; swatch?: RampSwatchStyle; onOpen: (anchor: HTMLElement) => void }
   | { type: 'segmented'; options: { value: string; label: string; disabledReason?: string }[]; value: string; onChange: (value: string) => void };
 
-export interface ParamField { id: string; label: string; control: ParamControl; note?: string }
+export interface ParamField { id: string; label: string; control: ParamControl; note?: string; detail?: ReactNode }
 
 /** One crossing. Only the value that changes is shown: for a V line every crossing has the line's x,
  *  so `value` is y ("−9.20 dB"); for an H line or a threshold level it is x ("2.398 12 GHz").

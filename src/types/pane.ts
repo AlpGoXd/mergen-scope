@@ -33,13 +33,13 @@ export interface PolarSettings {
 export const DEFAULT_POLAR_SETTINGS: PolarSettings = { radius: 'auto', zero: 'right', direction: 'ccw', manual: null, range: null };
 export interface EyePaneSettings {
   readonly density: 'log' | 'linear';
-  readonly overlays: { readonly opening: boolean; readonly crossings: boolean; readonly legend: boolean };
+  readonly overlays: { readonly opening: boolean; readonly crossings: boolean; readonly mask: boolean; readonly legend: boolean };
   readonly xAxis: 'ui' | 'time';
   readonly yRange: YDomain | null;
 }
 
 export const DEFAULT_EYE_SETTINGS: EyePaneSettings = {
-  density: 'log', overlays: { opening: true, crossings: true, legend: true }, xAxis: 'ui', yRange: null,
+  density: 'log', overlays: { opening: true, crossings: true, mask: true, legend: true }, xAxis: 'ui', yRange: null,
 };
 export interface SmithSettings {
   readonly range?: { readonly startHz: number; readonly stopHz: number } | null;

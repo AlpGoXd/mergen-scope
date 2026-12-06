@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Params } from './kit/Analysis';
+import { EyeMaskSettings } from './EyeMaskSettings';
 import type { ParamField } from './kit/types';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import {
@@ -160,7 +160,6 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       { value: 'all', label: 'Whole trace' },
       { value: 'visible', label: sourcePane ? `${sourcePane} view` : 'Pane view', disabledReason: sourcePane ? undefined : 'Show the trace in a pane first.' },
     ]),
-    picker('shading', ramps),
   ];
-  return <Params cardId={instance.id} fields={fields} />;
+  return <EyeMaskSettings instance={instance} before={fields} after={picker('shading', ramps)} onParams={onParams} />;
 }

@@ -149,7 +149,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const eyeSourcePane = eyeSourcePaneId ? `Pane ${ctx.panes.findIndex(pane => pane.id === eyeSourcePaneId) + 1}` : undefined;
   const eyeResult = isEye ? eyeResultOf(result) : undefined;
   const eyeGroups = isEye ? describeEyeCard(eyeResult, source?.units.y ?? 'V',
-    String(instance.params['levels'] ?? 'auto'), String(instance.params['customLevels'] ?? '')) : [];
+    String(instance.params['levels'] ?? 'auto'), String(instance.params['customLevels'] ?? ''), instance.params['mask']) : [];
   const { newEyePlan, choices: eyeChoices, showEye } = eyePlacement;
   const replacementId = eyeChoices.find(choice => choice.allowed && choice.id === eyePaneChoice)?.id
     ?? eyeChoices.find(choice => choice.allowed)?.id;
@@ -180,7 +180,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     }
   };
   const setSource = (patch: Partial<AnalysisInstance['source']>) => analysisDispatch({ type: 'SET_ANALYSIS_SOURCE', payload: { id: instance.id, source: { ...instance.source, ...patch } } });
-  const setParams = (patch: AnalysisInstance['params']) => analysisDispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id: instance.id, params: { ...instance.params, ...patch } } });
+  const setParams = (patch: AnalysisInstance['params']) => analysisDispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id: instance.id, params: patch } });
   const setParam = (key: string, value: ParameterValue) => setParams({ [key]: value });
   const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
   const renameEye = (name: string) => analysisDispatch({ type: 'SET_EYE_CARD_NAME', payload: { id: instance.id, name } });
@@ -402,7 +402,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const mathWarning = instance.toolId === 'trace-math' && source && second ? traceMathAdvice((instance.params['operation'] ?? 'add') as TraceMathOp, source, second) : undefined;
   // FFT names its trace before it exists and makes it in a frequency pane; its refusal reads once, on the Create row.
   const createNote = instance.toolId === 'fft' ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'FFT', note: 'Adds the spectrum in a frequency pane.' } : undefined;
-  const summary = eyeGroups.find(group => group.summary !== '—')?.summary ?? numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
+  const summary = eyeGroups.find(group => group.summary !== '—' && group.summary !== 'no mask')?.summary ?? numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
 
   const peakTable = instance.toolId === 'peak-table' ? result.outputs?.find(item => item.type === 'table') : undefined;
   const peakRows = peakTable?.type === 'table'

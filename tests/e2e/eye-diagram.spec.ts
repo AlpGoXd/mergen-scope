@@ -20,6 +20,54 @@ async function openNoisyEye(page: Page) {
   return { card, eye, pane: page.getByTestId('chart-pane-pane-2') };
 }
 
+test('searches for STM-16 and hides its overlay independently of the results', async ({ page }) => {
+  test.setTimeout(20_000);
+  const { card, eye, pane } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search masks' }).fill('OC-48');
+  const preset = page.getByRole('menuitemcheckbox', { name: /STM-16/ });
+  await expect(preset).toHaveAttribute('title', /Figure 2\/G\.957/);
+  await preset.click();
+  await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
+  await expect(card.getByRole('button', { name: /^Mask STM-16.*hits?.*%/ })).toBeVisible();
+  await expect(card.getByText('Hit ratio', { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'RX', exact: true })).toHaveCount(0);
+  await pane.getByRole('button', { name: 'Pane settings', exact: true }).click();
+  const toggle = page.locator('.ui-popover[aria-label="Pane 2 settings"]').getByRole('button', { name: 'Mask', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(eye.getByTestId('eye-mask')).toHaveCount(0);
+  await expect(card.getByText('Margin', { exact: true })).toBeVisible();
+  await toggle.click();
+  await expect(eye.getByTestId('eye-mask')).toBeVisible();
+});
+
+test('applies typed Custom mask points', async ({ page }) => {
+  test.setTimeout(20_000);
+  const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Custom…', exact: true }).click();
+  await card.getByRole('textbox', { name: 'Polygon 1' }).fill('0.15,-0.1\n0.85,-0.1\n0.85,1.1\n0.15,1.1');
+  await card.getByRole('button', { name: 'Apply mask', exact: true }).click();
+  await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
+  await expect(eye.getByTestId('eye-mask-hits')).toBeVisible();
+  await expect(card.getByText('Custom points', { exact: true })).toBeVisible();
+});
+
+test('imports a mask CSV from the Eye card', async ({ page }) => {
+  test.setTimeout(20_000);
+  const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Import mask…', exact: true }).click();
+  await (await chooser).setFiles({
+    name: 'lab-mask.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('# amplitude: volts\npolygon,time_ui,amplitude\na,0.3,-0.1\na,0.7,-0.1\na,0.5,0.15'),
+  });
+  await expect(eye.getByTestId('eye-mask')).toBeVisible();
+  await expect(card.getByText('Imported CSV', { exact: true })).toBeVisible();
+});
+
 function headerFits(header: Locator) {
   return header.evaluate(element => {
     const outer = element.getBoundingClientRect();
@@ -532,7 +580,8 @@ for (const [theme, contrast, size, neutral, tintedDarkBackground] of [
       }
       if (background === paneBackground) await expect(eye.locator('.eye-grid')).toHaveCSS('stroke', paneGrid);
       const outline = await bars.evaluate(element => getComputedStyle(element).stroke);
-      await expect(eye.getByTestId('eye-crossing').first()).toHaveCSS('stroke', outline);
+      expect(outline).toBe(foreground);
+      await expect(eye.getByTestId('eye-crossing').first()).toHaveCSS('stroke', foreground);
       await expect(tag).toHaveCSS('stroke', background);
       await expect(halo).toHaveCSS('stroke', background);
       await expect(header.getByRole('button', { name: 'Opening', exact: true })).toBeVisible();
@@ -581,6 +630,8 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
   const { pane, card } = await openNoisyEye(page);
   await card.getByRole('button', { name: 'Shading: Trace hue', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true }).click();
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /STM-16/ }).click();
   const settingsButton = pane.getByRole('button', { name: 'Pane settings', exact: true });
   const settings = page.locator('.ui-popover[aria-label="Pane 2 settings"]');
   await settingsButton.click();
@@ -596,6 +647,8 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
       && svg.querySelector('g.eye-dark-plot[clip-path] > rect')?.getAttribute('style')?.includes('fill: oklch(0.17 0.016 255)')
       && Array.from(svg.querySelectorAll('text')).some(text => text.textContent === 'rare')
       && Array.from(svg.querySelectorAll('text')).some(text => text.textContent === 'often')
+      && Array.from(svg.querySelectorAll('text')).some(text => text.textContent?.startsWith('STM-16 / OC-48 · '))
+      && svg.querySelectorAll('polygon').length > 0
       && svg.querySelectorAll('button').length === 0;
   })).toBe(true);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

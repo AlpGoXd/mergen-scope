@@ -206,6 +206,41 @@ describe('Eye workspace ownership', () => {
       ...card, params: { ...card.params, customLevels: '0, 0' },
     })) })).toBeNull();
   });
+
+  it('migrates the Mask overlay default and round trips both saved mask definitions', () => {
+    const snapshot = savedEyeWorkspace();
+    const old = migrateWorkspaceV5({
+      ...snapshot,
+      analyses: snapshot.analyses?.map(card => ({ ...card, params: { shading: 'grey' } })),
+      panes: snapshot.panes.map(pane => pane.settings.eye ? {
+        ...pane, settings: { ...pane.settings, eye: {
+          ...pane.settings.eye, overlays: { opening: false, crossings: true, legend: false },
+        } },
+      } : pane),
+    });
+    expect(old?.panes[1]?.settings.eye).toMatchObject({
+      density: 'linear', xAxis: 'time', overlays: { opening: false, crossings: true, mask: true, legend: false },
+    });
+    const restored = old && workspaceFromSnapshot(initialWorkspaceState(), old);
+    if (!restored) throw new Error('Missing restored workspace');
+    expect(restored.analysis.analyses[0]?.params['mask']).toBe('none');
+    const customMask = '# amplitude: normalized\npolygon,time_ui,amplitude\n1,0.4,0.2\n1,0.6,0.2\n1,0.5,0.8';
+    const importedMask = customMask.replace('normalized', 'volts');
+    const edited = workspaceReducer(restored, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { mask: 'imported', customMask, importedMask } },
+    } });
+    const eye = edited.panes.panes[1]?.settings.eye;
+    if (!eye) throw new Error('Missing Eye pane settings');
+    const hidden = workspaceReducer(edited, { slice: 'panes', action: {
+      type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { eye: { ...eye, overlays: { ...eye.overlays, mask: false } } } },
+    } });
+    const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(hidden))));
+    expect(saved?.analyses?.[0]?.params).toMatchObject({ mask: 'imported', customMask, importedMask });
+    expect(saved?.panes[1]?.settings.eye?.overlays.mask).toBe(false);
+    expect(migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, params: { ...card.params, importedMask: 'untrusted broken CSV' },
+    })) })).toBeNull();
+  });
 });
 
 it('accepts optional trace math alignment choices and rejects unknown choices', () => {

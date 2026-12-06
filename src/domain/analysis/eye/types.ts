@@ -1,4 +1,5 @@
 import type { EyeTraceData } from './outputs';
+import type { EyeMaskResult, MaskTestPoint } from './masks';
 
 export type EyeModulation = 'nrz' | `pam${3 | 4 | 5 | 6 | 7 | 8}`;
 export type EyeLevelMode = 'auto' | 'nrz' | 'pam3' | 'pam4' | 'pam6' | 'pam8' | 'custom';
@@ -20,6 +21,7 @@ export interface EyeSettings {
   readonly pllBandwidthHz?: number;
   readonly uiShown?: number;
   readonly riseFall?: '20-80' | '10-90';
+  readonly mask?: { id: string; point: MaskTestPoint; csv: string; voltsToTrace?: number | null };
 }
 
 export interface EyeTiming {
@@ -131,6 +133,7 @@ export interface EyeResult {
   readonly fold: EyeFold | null;
   readonly measurements: EyeMeasurements | null;
   readonly overlay: EyeOverlay | null;
+  readonly mask?: EyeMaskResult;
   readonly messages: readonly EyeMessage[];
   readonly captureRangeV?: readonly [number, number];
   readonly traceData?: Readonly<Partial<Record<string, EyeTraceData>>>;

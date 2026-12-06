@@ -16,6 +16,7 @@ import type { ParameterSchema } from '../types/registry-contract';
 import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance, namedTraceOutputs } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
+import { parseEyeMaskCsv } from './analysis/eye/masks';
 import { eyeFoldWindow, parseCustomEyeLevels } from './analysis/eye/signal';
 import { panXDomain } from './chart/plot-coords';
 import { SOURCE_HUES, CREATED_HUES } from './trace-palette';
@@ -76,7 +77,10 @@ function migrateEyeAnalyses(value: unknown): unknown {
     return {
       ...item,
       ...(Array.isArray(groups) ? { closedEyeGroups: groups.map((group: unknown) => group === 'pam4' ? 'pam' : group) } : {}),
-      ...(custom ? { params: { ...params, customLevels: custom.join(', ') } } : {}),
+      ...(params ? {
+        params: { mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', ...params,
+          ...(custom ? { customLevels: custom.join(', ') } : {}) },
+      } : {}),
     };
   });
 }
@@ -120,6 +124,8 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
     if (!tool || !validateParameters(tool.params as ParameterSchema, item.params).valid) return false;
     if (item.toolId === 'eye-diagram' && typeof item.params.customLevels === 'string'
       && item.params.customLevels !== '' && !parseCustomEyeLevels(item.params.customLevels).levels) return false;
+    if (item.toolId === 'eye-diagram' && [item.params.customMask, item.params.importedMask].some(csv =>
+      typeof csv === 'string' && csv !== '' && !parseEyeMaskCsv(csv).mask)) return false;
     if (tool.kind === 'math') {
       if (item.outputTraceId !== null) {
         if (
@@ -184,8 +190,13 @@ function validEye(value: unknown): value is EyePaneSettings {
     || (value.xAxis !== 'ui' && value.xAxis !== 'time')) return false;
   const { overlays, yRange } = value;
   return object(overlays) && typeof overlays.opening === 'boolean' && typeof overlays.crossings === 'boolean'
-    && typeof overlays.legend === 'boolean' && (yRange === null
+    && typeof overlays.mask === 'boolean' && typeof overlays.legend === 'boolean' && (yRange === null
       || (object(yRange) && finite(yRange.min) && finite(yRange.max) && yRange.min < yRange.max));
+}
+
+function migrateEyeSettings(value: unknown): unknown {
+  if (!object(value) || !object(value.overlays) || value.overlays.mask !== undefined) return value;
+  return { ...value, overlays: { ...value.overlays, mask: DEFAULT_EYE_SETTINGS.overlays.mask } };
 }
 
 function legacyAnalyses(snapshot: WorkspaceSnapshotV5): { analyses: AnalysisInstance[]; droppedViews: number } {
@@ -1061,6 +1072,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
         renderMode: inverted ? 'smith' : pane.renderMode,
         settings: {
           ...pane.settings,
+          ...(pane.settings.eye !== undefined ? { eye: migrateEyeSettings(pane.settings.eye) } : {}),
           axes: pane.settings.axes ?? DEFAULT_CHART_AXES,
           polar: pane.settings.polar ?? DEFAULT_POLAR_SETTINGS,
           gridMajor,
@@ -1188,6 +1200,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
     const panes: WorkspacePaneV5[] = withTableRange(sourcePanes.map((value): WorkspacePaneV5 => {
       const p = value as Record<string, unknown>;
       const s = object(p.settings) ? p.settings : {};
+      const eye = migrateEyeSettings(s.eye);
       const smith = object(s.smith) ? s.smith : {};
       const defaults = defaultPaneSettings();
       const readout = Array.isArray(smith.readout)
@@ -1213,7 +1226,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
             ...(s.axes.uiDisplay === 'ui' || s.axes.uiDisplay === 'ps' ? { uiDisplay: s.axes.uiDisplay } : {}),
           } : DEFAULT_CHART_AXES,
           polar: validPolar(s.polar) ? s.polar : DEFAULT_POLAR_SETTINGS,
-          ...(p.renderMode === 'eye' ? { eye: validEye(s.eye) ? s.eye : DEFAULT_EYE_SETTINGS } : {}),
+          ...(p.renderMode === 'eye' ? { eye: validEye(eye) ? eye : DEFAULT_EYE_SETTINGS } : {}),
           gridMajor: s.gridMajor === undefined ? p.showGrid !== false : bool('gridMajor'), gridMinor: bool('gridMinor'),
           gridMajorThickness: bounded('gridMajorThickness', 0.5, 5), gridMinorThickness: bounded('gridMinorThickness', 0.5, 5),
           gridMajorOpacity: bounded('gridMajorOpacity', 0, 1), gridMinorOpacity: bounded('gridMinorOpacity', 0, 1),

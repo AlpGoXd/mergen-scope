@@ -1,5 +1,6 @@
 import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './clock';
 import { measureEye } from './measure';
+import { measureEyeMask, resolveEyeMask } from './masks';
 import { jitterHistogramTrace, jitterSpectrumTrace, levelHistogramTrace, pulseResponseTrace, tieTrace } from './outputs';
 import { chooseLevels, eyeFoldWindow, eyeModulation, levelHistogram, MAX_EYE_SAMPLES, parseCustomEyeLevels, prepareEyeFold, readCapture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
@@ -78,7 +79,9 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), ...captureRangeV), mode, initialLevels)
     : initialLevels;
   const errorsS: number[] | undefined = traceOutputKeys.includes('jitter-histogram') ? [] : undefined;
-  const { measurements, levels, openings } = measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges, errorsS);
+  const { measurements, levels, openings, crossingUI } = measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges, errorsS);
+  const mask = settings.mask && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv);
+  const maskResult = mask && measureEyeMask(fold, mask, crossingUI, levels[0] ?? NaN, levels.at(-1) ?? NaN, settings.mask?.voltsToTrace);
   const count = estimates.length;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
   if (enoughEdges && closedEyeCount > 0 && uiCount >= 2) messages.push({ code: 'closed-eye', closedEyeCount });
@@ -92,6 +95,7 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     fold,
     measurements,
     overlay: closedEyeCount === count - 1 ? null : { openings },
+    ...(maskResult ? { mask: maskResult } : {}),
     messages,
     ...(traceOutputKeys.length ? { traceData: {
       ...(traceOutputKeys.includes('level-histogram') ? { 'level-histogram': levelHistogramTrace(centres) } : {}),

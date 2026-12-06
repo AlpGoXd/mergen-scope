@@ -3,6 +3,7 @@ import { formatAxisBound } from '../../chart/axis-range';
 import { getAdaptiveDecimalsForSpan } from '../../format';
 import type { EyePaneSettings } from '../../../types/pane';
 import { EYE_RAMP_SIZE } from './colour-maps';
+import type { EyeMaskResult, MaskPoint } from './masks';
 import { MAX_EYE_DIMENSION, MAX_EYE_PIXELS } from './signal';
 import type { EyeHistogram, EyeOverlay } from './types';
 
@@ -23,6 +24,27 @@ export function visibleEyeCrossings(overlay: EyeOverlay, view: EyeViewport, size
   return overlay.openings.flatMap(eye => eye?.crossings.filter(({ x, y }) =>
     x >= view.x.min + xInset && x <= view.x.max - xInset
     && y >= view.y.min + yInset && y <= view.y.max - yInset) ?? []);
+}
+
+export function visibleEyeMask(mask: EyeMaskResult, view: EyeViewport) {
+  const polygons: MaskPoint[][] = [];
+  const bars: { limit: number; top: number; bottom: number }[] = [];
+  for (const region of mask.regions) {
+    if (region.kind === 'polygon') {
+      if (region.points.some(([, y]) => !Number.isFinite(y))) continue;
+      const first = Math.floor(view.x.min - mask.phaseUI);
+      const end = Math.ceil(view.x.max - mask.phaseUI);
+      for (let i = first; i < end; i++) {
+        polygons.push(region.points.map(([x, y]) => [x + mask.phaseUI + i, y]));
+      }
+    } else {
+      const top = region.kind === 'upper' ? view.y.max : Math.min(view.y.max, region.limit);
+      const bottom = region.kind === 'lower' ? view.y.min : Math.max(view.y.min, region.limit);
+      if (top > bottom) bars.push({ limit: region.limit, top, bottom });
+    }
+  }
+  const marks = mask.marks.filter(([x, y]) => x >= view.x.min && x <= view.x.max && y >= view.y.min && y <= view.y.max);
+  return { polygons, bars, marks };
 }
 
 interface EyePlotBox {

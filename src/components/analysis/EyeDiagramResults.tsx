@@ -26,11 +26,11 @@ export function EyeDiagramResults({ instance, groups, result, sourcePane, reason
         <button className="an-eye-group__head" type="button" aria-expanded={open} aria-controls={id}
           onClick={() => onGroups(open ? [...closed, group.id] : closed.filter(item => item !== group.id))}>
           <span className="an-eye-group__caret" aria-hidden="true">{open ? '▾' : '›'}</span>
-          <span>{group.label}</span>
+          <span>{group.label}</span>{' '}
           <span className="an-eye-group__summary">{group.summary}</span>
         </button>
         <div id={id} hidden={!open}>
-          {open && <dl className="an-kv an-eye-group__values">
+          {open && group.rows.length > 0 && <dl className="an-kv an-eye-group__values">
             {group.rows.map(row => {
               const chip = row.tone ? `an-eye-chip an-eye-chip--${row.tone}` : undefined;
               return [

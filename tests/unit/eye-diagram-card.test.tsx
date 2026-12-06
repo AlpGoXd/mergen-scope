@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AnalysisInstanceCard } from '../../src/components/analysis/AnalysisInstanceCard';
@@ -38,6 +38,54 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
 }
 
 describe('Eye diagram card', () => {
+  it('searches mask aliases, shows measurements, and only applies valid Custom points', async () => {
+    const user = userEvent.setup();
+    const { workspace } = mountEyeCard(256);
+    const control = screen.getByRole('button', { name: 'Mask', exact: true });
+    await user.click(control);
+    const search = screen.getByRole('searchbox', { name: 'Search masks' });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: 'oc-48' } });
+    const preset = screen.getByRole('menuitemcheckbox', { name: /STM-16/ });
+    expect(preset).toHaveAttribute('title', expect.stringContaining('Figure 2/G.957'));
+    expect(screen.getAllByRole('menuitemcheckbox')).toHaveLength(1);
+    await user.click(preset);
+    expect(screen.getByRole('button', { name: /^Mask STM-16/ })).toBeVisible();
+    expect(screen.getByText('Margin', { exact: true })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'RX' })).toBeNull();
+    await user.click(control);
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Custom…' }));
+    const points = screen.getByRole('textbox', { name: 'Polygon 1' });
+    fireEvent.change(points, { target: { value: '0.4,0.25\n0.6,0.25' } });
+    await user.click(screen.getByRole('button', { name: 'Apply mask' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('at least 3');
+    expect(workspace().state.analysis.analyses[0]?.params['customMask']).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Volts', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Add polygon' }));
+    await user.click(screen.getByRole('button', { name: 'Remove polygon 2' }));
+    fireEvent.change(points, { target: { value: '0.4,-0.25\n0.6,-0.25\n0.5,0.25' } });
+    await user.click(screen.getByRole('button', { name: 'Apply mask' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(workspace().state.analysis.analyses[0]?.params['customMask']).toContain('# amplitude: volts');
+  });
+
+  it('keeps the active mask when an imported CSV is malformed', async () => {
+    const { workspace } = mountEyeCard(256);
+    const input = screen.getByLabelText('Import mask CSV');
+    const importFile = (contents: string) => {
+      const file = new File([contents], 'mask.csv', { type: 'text/csv' });
+      Object.defineProperty(file, 'text', { value: async () => contents });
+      fireEvent.change(input, { target: { files: [file] } });
+    };
+    importFile('# amplitude: volts\npolygon,time_ui,amplitude\nLab,0.4,-0.25\nLab,0.6,-0.25\nLab,0.5,0.25');
+    await waitFor(() => expect(workspace().state.analysis.analyses[0]?.params['mask']).toBe('imported'));
+    const saved = workspace().state.analysis.analyses[0]?.params['importedMask'];
+    expect(saved).toContain('1,0.4,-0.25');
+    importFile('polygon,time_ui,amplitude\nLab,0.5,NaN');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mask CSV row 2');
+    expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({ mask: 'imported', importedMask: saved });
+  });
+
   it('toggles a select at its control, switches selects and dismisses on Escape or outside press', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);

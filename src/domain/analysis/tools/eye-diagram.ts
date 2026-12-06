@@ -1,10 +1,12 @@
 import type { AnalysisOutputDeclaration, AnalysisTool } from '../../../types/registry-contract';
 import type { DataPoint } from '../../../types/trace';
+import { findYUnit } from '../../import-units';
 import { isAscendingX, traceBound } from '../../trace-math';
 import { computeEye, unavailableEye } from '../eye';
 import type { EyeSamples } from '../eye';
 import { eyeCardMessage } from '../eye/card-view';
 import { EYE_SHADINGS } from '../eye/colour-maps';
+import { EYE_MASK_PRESETS } from '../eye/masks';
 import { TOO_FEW_TIE_EDGES } from '../eye/outputs';
 import { EYE_LEVEL_MODES, MAX_EYE_SAMPLES } from '../eye/signal';
 import { denied, derived, sourceVisibleRange, timeTraceOnly } from './shared';
@@ -51,6 +53,10 @@ const params = {
   uiShown: { kind: 'number', title: 'UI shown', defaultValue: 2, min: 1, max: 8, integer: true },
   range: { kind: 'choice', title: 'Range', defaultValue: 'all', options: ['all', 'visible'] },
   riseFall: { kind: 'choice', title: 'Rise and fall', defaultValue: '20-80', options: ['20-80', '10-90'] },
+  mask: { kind: 'choice', title: 'Mask', defaultValue: 'none', options: ['none', ...EYE_MASK_PRESETS.map(preset => preset.id), 'custom', 'imported'] },
+  maskTestPoint: { kind: 'choice', title: 'Test point', defaultValue: 'tx', options: ['tx', 'rx'] },
+  customMask: { kind: 'text', title: 'Custom mask points', defaultValue: '' },
+  importedMask: { kind: 'text', title: 'Imported mask points', defaultValue: '' },
   shading: { kind: 'choice', title: 'Shading', defaultValue: 'trace-hue', options: EYE_SHADINGS.map(map => map.value) },
 } as const;
 
@@ -84,10 +90,15 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
     if (!trace) return [];
     const range = p.range === 'visible' ? sourceVisibleRange(inputs, trace) : null;
     const samples = eyeSamples(trace.data, range);
+    const yUnit = findYUnit(trace.units.y ?? 'V');
     const result = samples ? computeEye(samples, {
       levels: p.levels, customLevels: p.customLevels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
       clock: p.clock, pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
       uiShown: p.uiShown, riseFall: p.riseFall,
+      mask: p.mask === 'none' ? undefined : {
+        id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask,
+        voltsToTrace: yUnit?.base === 'V' ? 1 / yUnit.factor : null,
+      },
     }, inputs.traceOutputKeys) : unavailableEye({ code: 'too-many-samples' });
     const { timing, measurements } = result;
     const values = {

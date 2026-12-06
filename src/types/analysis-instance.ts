@@ -1,6 +1,6 @@
 import type { ParameterValue } from './registry-contract';
 
-export const EYE_RESULT_GROUPS = ['amplitude', 'timing', 'equalization', 'eyes', 'pam'] as const;
+export const EYE_RESULT_GROUPS = ['amplitude', 'timing', 'equalization', 'eyes', 'pam', 'mask'] as const;
 export type EyeResultGroupId = typeof EYE_RESULT_GROUPS[number];
 
 export interface AnalysisInstance {
