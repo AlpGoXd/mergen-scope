@@ -748,6 +748,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                 option => ({
                   id: option.value,
                   label: option.label,
+                  hint: option.hint,
                   note: option.note ?? option.disabledReason,
                   noteBelow: true,
                   swatch: option.swatch,
