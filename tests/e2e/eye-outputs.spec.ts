@@ -171,7 +171,7 @@ test('Pulse response follows the Eye card and can display ps or freeze a copy', 
   await expect(curve).toBeVisible();
   const originalPath = await curve.getAttribute('d');
   await eyeSection(card, 'Clock');
-  await card.getByRole('button', { name: 'Constant', exact: true }).click();
+  await card.getByRole('button', { name: 'Steady', exact: true }).click();
   await expect(curve).not.toHaveAttribute('d', originalPath ?? '');
   await eyeTab(card, 'Traces');
   await expect(create).toHaveAttribute('aria-pressed', 'true');

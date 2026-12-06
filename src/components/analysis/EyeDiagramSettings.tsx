@@ -4,10 +4,10 @@ import type { ParamField } from './kit/types';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import {
   eyeAutoBandwidthText, eyeBitRateText, eyeClockSummary, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
-  eyePllPresetNote, eyeSignalSummary, eyeTimingInput, eyeTimingParams, eyeViewSummary,
+  eyePllPresetLabels, eyePllPresetNote, eyeSignalSummary, eyeTimingInput, eyeTimingParams, eyeViewSummary,
 } from '../../domain/analysis/eye/card-view';
 import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
-import { EYE_PLL_PRESETS, pllPeakingDb, resolveEyePll } from '../../domain/analysis/eye/clock';
+import { EYE_PLL_PRESETS, pllPeakingDb, resolveEyePll, USB_PLL_SOURCE } from '../../domain/analysis/eye/clock';
 import type { EyeResult } from '../../domain/analysis/eye/types';
 import { parseCustomEyeLevels } from '../../domain/analysis/eye/signal';
 import { parseEngInput } from '../../domain/format';
@@ -21,6 +21,7 @@ export interface CardOption {
   label: string;
   disabledReason?: string;
   note?: string;
+  hint?: string;
   swatch?: RampSwatchStyle;
 }
 
@@ -35,12 +36,12 @@ const levelOptions: CardOption[] = [
 ];
 const { params } = eyeDiagramTool;
 const pllOptions: CardOption[] = [
-  { value: 'default', label: 'Default (bit rate ÷ 1667)' },
-  { value: 'usb-gen1', label: 'USB 3.2 Gen 1' },
-  { value: 'usb-gen2', label: 'USB 3.2 Gen 2' },
-  { value: 'custom', label: 'Custom' },
+  { value: 'default', label: eyePllPresetLabels.default, note: 'Bit rate ÷ 1667, the usual choice' },
+  { value: 'usb-gen1', label: eyePllPresetLabels['usb-gen1'], note: '10 MHz, from the USB spec', hint: USB_PLL_SOURCE },
+  { value: 'usb-gen2', label: eyePllPresetLabels['usb-gen2'], note: '15 MHz, from the USB spec', hint: USB_PLL_SOURCE },
+  { value: 'custom', label: `${eyePllPresetLabels.custom}…`, note: 'Set the tracking yourself' },
 ];
-const orderOptions: CardOption[] = [{ value: 'first', label: '1st' }, { value: 'second', label: '2nd' }];
+const orderOptions: CardOption[] = [{ value: 'first', label: 'Simple' }, { value: 'second', label: 'Standard' }];
 type NumericKey = 'offsetPs' | 'bitLengthPs' | 'pllBandwidthMHz' | 'pllDamping' | 'uiShown';
 type ChoiceKey = 'levels' | 'timing' | 'clock' | 'pllPreset' | 'pllOrder' | 'range' | 'shading';
 export type EyeSetupSection = 'signal' | 'clock' | 'view';
@@ -173,20 +174,28 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
     }),
   ];
   const clockFields = [
-    segmented('clock', [{ value: 'constant', label: 'Constant' }, { value: 'pll', label: 'PLL' }]),
+    {
+      ...segmented('clock', [{ value: 'constant', label: 'Steady' }, { value: 'pll', label: 'Like a receiver' }]),
+      note: pll ? 'Follows slow drift the way a receiver does. Only faster jitter counts.'
+        : 'One fixed clock for the whole capture. Slow drift counts as jitter.',
+    },
     ...(pll ? [
       picker('pllPreset', pllOptions, eyePllPresetNote(preset, result?.timing)),
       ...(customPll ? [
-        segmented('pllOrder', orderOptions, pllOrder => {
-          setInvalid(null);
-          onParams({ pllOrder });
-        }),
+        {
+          ...segmented('pllOrder', orderOptions, pllOrder => {
+            setInvalid(null);
+            onParams({ pllOrder });
+          }),
+          note: 'Standard is what specs use.',
+        },
         numeric('pllBandwidthMHz', bandwidthValue, {
-          unit: bandwidthValue ? 'MHz' : undefined, placeholder: eyeAutoBandwidthText(result?.timing),
-          note: 'Slow wander is followed, not counted as jitter.',
+          unit: 'MHz', placeholder: eyeAutoBandwidthText(result?.timing),
+          note: 'Drift slower than this is followed, not counted as jitter.',
         }),
         ...(model.order === 'second' ? [numeric('pllDamping', eyeTimingInput(model.damping), {
           suffix: `Peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`,
+          note: '0.707 is standard. Lower = more peaking.',
         })] : []),
       ] : []),
     ] : []),
