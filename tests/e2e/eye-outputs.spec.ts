@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { addAnalysis, analysisCard, eyeGroup, eyeSection, eyeTab, openAnalysisPanel } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
+import { addPane } from './pane-grid-helpers';
 
 test.describe.configure({ timeout: 19_000 });
 
@@ -81,6 +82,22 @@ test('Bathtub opens in log Y and moves its target reference when BER changes', a
   await expect(reference.locator('.ln-dot')).toHaveCount(2);
 });
 
+test('Bathtub uses the selected empty chart and turns on log Y', async ({ page }) => {
+  const card = await openEyeCard(page);
+  await addPane(page);
+  const pane = page.getByTestId('chart-pane-pane-3');
+  const header = pane.getByTestId('chart-pane-header-pane-3');
+  await header.locator('.ph-title').click();
+  await expect(header).toHaveClass(/is-target/);
+  await eyeTab(card, 'Traces');
+  await card.getByRole('button', { name: 'Bathtub', exact: true }).click();
+  await expect(page.locator('[data-testid^="chart-pane-header-"]')).toHaveCount(3);
+  await expect(pane.getByTestId('bathtub-reference')).toBeVisible();
+  await pane.getByRole('button', { name: 'Pane settings', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Y scale', exact: true }).getByRole('button', { name: 'Log' }))
+    .toHaveAttribute('aria-pressed', 'true');
+});
+
 test('Eye pane settings toggle the BER contour', async ({ page }) => {
   await openEyeCard(page);
   const pane = page.getByTestId('chart-pane-pane-2');
@@ -103,6 +120,7 @@ for (const [key, name, axis] of [
 ] as const) {
   test(`${name} creates one child trace and pane, selects it again, and undoes creation`, async ({ page }) => {
     const card = await openEyeCard(page);
+    await page.getByTestId('chart-pane-header-pane-2').locator('.ph-title').click();
     await eyeTab(card, 'Traces');
     const create = card.getByRole('button', { name, exact: true });
     await expect(create).toHaveAttribute('aria-pressed', 'false');
@@ -174,6 +192,7 @@ test('Pulse response follows the Eye card and can display ps or freeze a copy', 
 
 test('TIE opens an X-linked time pane and follows the source zoom', async ({ page }) => {
   const card = await openEyeCard(page);
+  await page.getByTestId('chart-pane-header-pane-2').locator('.ph-title').click();
   await eyeTab(card, 'Traces');
   const create = card.getByRole('button', { name: 'TIE', exact: true });
   await create.click();

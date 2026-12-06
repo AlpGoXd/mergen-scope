@@ -37,6 +37,15 @@ describe('analysis math lifecycle', () => {
     engine = redo(redo(engine)); expect(engine.present.traces.derivedTraces[0]?.id).toBe(output.id);
     expect(engine.present.panes.tracePaneMap[output.name]).toEqual(['pane-1']);
   });
+  it('creates same-axis Trace math in the selected empty chart', () => {
+    const grid = workspaceEngineReducer(setup(), { type: 'change', command: { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 2, rows: 1, maxGrid: 4 } } });
+    const selected = workspaceEngineReducer(grid, { type: 'change', command: { slice: 'panes', action: { type: 'SET_ACTIVE_PANE', payload: 'pane-2' } } });
+    const created = change(change(selected, add), create);
+    const output = created.present.traces.derivedTraces[0];
+    expect(output && created.present.panes.tracePaneMap[output.name]).toEqual(['pane-2']);
+    expect(created.present.panes.panes).toHaveLength(2);
+    expect(created.present.panes.tracePaneMap[a.name]).toEqual(['pane-1']);
+  });
   it('updates the same output and preserves a manual rename, with one undo per change', () => {
     let engine = change(change(setup(), add), create);
     const output = engine.present.traces.derivedTraces[0]; if (!output) throw new Error('missing output');

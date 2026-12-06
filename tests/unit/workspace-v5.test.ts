@@ -76,6 +76,7 @@ describe('Eye workspace ownership', () => {
     state = workspaceReducer(state, { slice: 'panes', action: {
       type: 'ADD_MEMBERSHIP', payload: { trace: source, allTraces: [source], targetPaneId: 'pane-1' },
     } });
+    state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_ACTIVE_PANE', payload: 'pane-2' } });
     for (const key of ['level-histogram', 'jitter-histogram', 'pulse-response', 'tie', 'jitter-spectrum']) {
       state = workspaceReducer(state, { slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key } } });
     }
@@ -300,6 +301,7 @@ it('round trips the target BER, contour setting and live Bathtub', () => {
   state = workspaceReducer(state, { slice: 'analysis', action: {
     type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { targetBer: '1e-9' } },
   } });
+  state = workspaceReducer(state, { slice: 'panes', action: { type: 'SET_ACTIVE_PANE', payload: 'pane-2' } });
   state = workspaceReducer(state, { slice: 'analysis', action: {
     type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key: 'bathtub' },
   } });

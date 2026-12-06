@@ -9,6 +9,10 @@ import type { Pane } from '../../types/pane';
 import type { WorkspaceState } from '../../stores/workspace/workspace-state';
 import { linePaneAxisUnit } from '../line-view';
 import { traceView } from './workspace-trace-view';
+import { toolAppliesTo } from '../analysis/tool-registry';
+import { eyeDiagramTool } from '../analysis/tools/eye-diagram';
+import type { AnalysisInstance } from '../../types/analysis-instance';
+import type { Trace } from '../../types/trace';
 
 const idsAt = (panes: readonly Pane[], indices: readonly number[]) => indices.flatMap(index => {
   const pane = panes[index];
@@ -99,6 +103,19 @@ export function planEyePaneReplacement(state: WorkspaceState, targetPaneId: stri
   if (!result.ok) return result;
   if (result.plan?.unplaced.length) return { ok: false as const, reason: 'Some traces have no compatible pane.' };
   return { ...result, change, index };
+}
+
+export function eyePaneSourceCapability(source: Trace | undefined) {
+  if (!source) return { allowed: false as const, reason: 'Pick a trace first.' };
+  return toolAppliesTo(eyeDiagramTool, source);
+}
+
+/** An explicit target can show a closed Eye or move one that is already shown. */
+export function planShowEyeInPane(state: WorkspaceState, card: AnalysisInstance, targetPaneId: string) {
+  if (card.toolId !== 'eye-diagram' || card.ownedPaneId === targetPaneId) return null;
+  const source = traceView(state.files, state.traces).allKnownTraces.find(trace => trace.id === card.source.traceId);
+  const capability = eyePaneSourceCapability(source);
+  return capability.allowed ? planEyePaneReplacement(state, targetPaneId) : { ok: false as const, reason: capability.reason };
 }
 
 export function planLastPaneLines(state: WorkspaceState, targetPaneId: string, memberships: Record<string, readonly string[]>) {

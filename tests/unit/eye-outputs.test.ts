@@ -216,10 +216,15 @@ function setup(input = source, initial = initialWorkspaceEngine()) {
   const engine = change(imported, { slice: 'panes', action: {
     type: 'ADD_MEMBERSHIP', payload: { trace: input, allTraces: [input], targetPaneId: 'pane-1' },
   } });
-  return change(engine, { slice: 'analysis', action: { type: 'ADD_ANALYSIS', payload: {
+  const added = change(engine, { slice: 'analysis', action: { type: 'ADD_ANALYSIS', payload: {
     toolId: 'eye-diagram', source: { traceId: input.id },
     params: { timing: 'manual', offsetPs: 31, bitLengthPs: 100, clock: 'constant' },
   } } });
+  return selectPane(added, 'pane-2');
+}
+
+function selectPane(engine: WorkspaceEngine, paneId: string) {
+  return change(engine, { slice: 'panes', action: { type: 'SET_ACTIVE_PANE', payload: paneId } });
 }
 
 function create(engine: WorkspaceEngine, key: typeof keys[number] | 'tie' | 'jitter-spectrum' | 'bathtub') {
@@ -227,6 +232,69 @@ function create(engine: WorkspaceEngine, key: typeof keys[number] | 'tie' | 'jit
 }
 
 describe('named analysis outputs', () => {
+  it('uses the selected empty chart for Bathtub, enables log Y, and undoes both together', () => {
+    const empty = change(setup(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 3, maxGrid: 4 } });
+    const before = selectPane(empty, 'pane-3');
+    const created = create(before, 'bathtub');
+    const output = created.present.traces.derivedTraces[0];
+    expect(output && created.present.panes.tracePaneMap[output.name]).toEqual(['pane-3']);
+    expect(created.present.panes.panes).toHaveLength(3);
+    expect(created.present.panes.panes.find(pane => pane.id === 'pane-3')?.settings.axes?.y).toBe('log');
+    expect(created.history.past).toHaveLength(before.history.past.length + 1);
+    const undone = workspaceEngineReducer(created, { type: 'undo' });
+    expect(undone.present.panes.panes.find(pane => pane.id === 'pane-3')).toEqual(before.present.panes.panes.find(pane => pane.id === 'pane-3'));
+    expect(undone.present.traces.derivedTraces).toHaveLength(0);
+  });
+
+  it('places Bathtub in the selected UI pane and keeps its linear Y axis', () => {
+    const pulse = create(setup(), 'pulse-response');
+    const before = selectPane(pulse, 'pane-3');
+    const after = create(before, 'bathtub');
+    const output = after.present.traces.derivedTraces[1];
+    expect(output && after.present.panes.tracePaneMap[output.name]).toEqual(['pane-3']);
+    expect(after.present.panes.panes).toHaveLength(3);
+    expect(after.present.panes.panes[2]?.settings.axes?.y ?? 'linear').toBe('linear');
+  });
+
+  it('places TIE in its source pane without adding an X link or a pane', () => {
+    const after = create(selectPane(setup(), 'pane-1'), 'tie');
+    const output = after.present.traces.derivedTraces[0];
+    expect(output && after.present.panes.tracePaneMap[output.name]).toEqual(['pane-1']);
+    expect(after.present.panes.panes).toHaveLength(2);
+    expect(after.present.panes.panes.every(pane => !pane.xLinkGroup)).toBe(true);
+  });
+
+  it('X-links TIE in a different selected chart with its source pane', () => {
+    const zoom = { left: 2e-9, right: 12e-9 };
+    const other = change(setup(), { slice: 'layout', action: { type: 'SET_GRID_SIZE', cols: 1, rows: 3, maxGrid: 4 } });
+    const time = { ...source, id: 'ch2', name: 'ch2' };
+    const imported = change(other, { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: {
+      id: 'other', fileName: 'other.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [time] },
+    } } });
+    const assigned = change(imported, { slice: 'panes', action: {
+      type: 'ADD_MEMBERSHIP', payload: { trace: time, allTraces: [time], targetPaneId: 'pane-3' },
+    } });
+    const before = change(selectPane(assigned, 'pane-3'), { slice: 'panes', action: {
+      type: 'SET_PANE_ZOOM', payload: { paneId: 'pane-1', zoom },
+    } });
+    const after = create(before, 'tie');
+    const output = after.present.traces.derivedTraces[0];
+    const sourceGroup = after.present.panes.panes[0]?.xLinkGroup;
+    expect(output && after.present.panes.tracePaneMap[output.name]).toEqual(['pane-3']);
+    expect(sourceGroup).toBeTruthy();
+    expect(after.present.panes.panes.find(pane => pane.id === 'pane-3')?.xLinkGroup).toBe(sourceGroup);
+    expect(after.present.panes.paneXZooms['pane-3']).toEqual(zoom);
+  });
+
+  it('opens a linked time pane when the selected chart shows frequency', () => {
+    const spectrum = create(setup(), 'jitter-spectrum');
+    const after = create(selectPane(spectrum, 'pane-3'), 'tie');
+    const tie = after.present.traces.derivedTraces[1];
+    expect(tie && after.present.panes.tracePaneMap[tie.name]).toEqual(['pane-4']);
+    expect(after.present.panes.panes[2]?.xLinkGroup).toBeNull();
+    expect(after.present.panes.panes[3]?.xLinkGroup).toBeTruthy();
+  });
+
   it('fills a deferred live output in place and discards responses for older settings', () => {
     const initial = initialWorkspaceEngine();
     const large = { ...source, data: Array.from({ length: EYE_WORKER_MIN_SAMPLES }, (_, i) => ({ freq: i * 5e-12, amp: 0 })) };
@@ -347,6 +415,9 @@ describe('named analysis outputs', () => {
     let engine = change(initialWorkspaceEngine(), { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: {
       id: 'noisy', fileName: noisyFixture, text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] },
     } } });
+    engine = change(engine, { slice: 'panes', action: {
+      type: 'ADD_MEMBERSHIP', payload: { trace, allTraces: [trace], targetPaneId: 'pane-1' },
+    } });
     const add = () => change(engine, { slice: 'analysis', action: { type: 'ADD_ANALYSIS', payload: {
       toolId: 'eye-diagram', source: { traceId: trace.id }, outputKey: 'bathtub',
     } } });
