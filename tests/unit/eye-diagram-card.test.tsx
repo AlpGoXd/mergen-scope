@@ -279,9 +279,28 @@ describe('Eye diagram card', () => {
     expect(workspace().state.analysis.analyses[0]?.params['timing']).toBe('auto');
   });
 
-  it('shows an automatic PLL bandwidth and lets a cleared field restore it', () => {
+  it('shows sourced PLL fields and lets a cleared Custom bandwidth restore the automatic value', async () => {
     const { workspace } = mountEyeCard(256);
+    const user = userEvent.setup();
+    const pick = async (name: string) => {
+      const picker = screen.getAllByRole('button', { name: 'PLL', exact: true })
+        .find(button => button.getAttribute('aria-haspopup') === 'menu');
+      if (!picker) throw new Error('Missing PLL preset picker');
+      await user.click(picker);
+      await user.click(screen.getByRole('menuitemcheckbox', { name, exact: true }));
+    };
     const bandwidth = () => screen.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
+    expect(bandwidth()).toHaveAttribute('readonly');
+    expect(Number((bandwidth() as HTMLInputElement).value)).toBeCloseTo(6, 2);
+    await pick('USB 3.2 Gen 2');
+    expect(bandwidth()).toHaveValue('15');
+    expect(bandwidth()).toHaveAttribute('title', expect.stringContaining('Equations 1–3'));
+    expect(screen.getByRole('textbox', { name: 'Order', exact: true })).toHaveValue('2nd');
+    expect(screen.getByRole('textbox', { name: 'Damping ζ', exact: true })).toHaveValue('0.707');
+    expect(screen.getByText('Peaking 2.1 dB')).toBeVisible();
+    await pick('Custom');
+    await user.click(screen.getByRole('button', { name: '1st', exact: true }));
+    expect(screen.queryByRole('textbox', { name: 'Damping ζ', exact: true })).not.toBeInTheDocument();
     expect(bandwidth()).toHaveValue('');
     expect(bandwidth()).toHaveAttribute('placeholder', 'auto · 6.0 MHz');
     fireEvent.change(bandwidth(), { target: { value: '15 MHz' } });

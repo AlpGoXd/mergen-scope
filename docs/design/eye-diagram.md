@@ -33,11 +33,13 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 | Bit timing | Auto · Manual | Auto | See 3.2. |
 | Offset | number, ps | found | Start of bit 1, measured from the start of the capture. Disabled (45 %) in Auto, showing the found value. |
 | Bit length | number, ps | found | Shown with the bit rate it implies ("= 10.000 Gb/s"). Disabled in Auto. |
-| Clock | Constant · PLL | PLL | PLL shows its loop bandwidth (default bit rate ÷ 1667, e.g. 6.0 MHz at 10 Gb/s). One line explains it: "Slow wander is followed, not counted as jitter." Jitter, eye width and TIE all depend on this, so it is explicit. |
+| Clock | Constant · PLL | PLL | PLL offers Default (bit rate ÷ 1667), USB 3.2 Gen 1, USB 3.2 Gen 2 and Custom. The loop bandwidth in MHz is the −3 dB corner of the clock-recovery response. Custom offers 1st and 2nd order, and 2nd order shows Damping ζ (0.3–2, default 0.707) and calculated peaking. Fixed presets show their settings read-only. The card says "Slow wander is followed, not counted as jitter." Clock recovery affects jitter, eye width and TIE. |
 | UI shown | number field | 2 | 1 – 8. More UI shows pattern effects. |
 | Range | Whole trace · Pane N view | Whole trace | "Pane N view" uses only the samples visible in the source pane. |
 | Mask | searchable menu + TX / RX | None | See 3.3. |
 | Shading | menu with a ramp swatch | Trace hue | The same setting as the Eye pane's Display › Shading (section 5). |
+
+Standard PLL presets require sourced settings. USB 3.2 Gen 1 and Gen 2 both use 2nd order and ζ = 0.707, with a 10 MHz corner for Gen 1 and a 15 MHz corner for Gen 2. The card cites the USB 3.2 Specification Rev. 1.1 (June 2022), §6.5.2, Equations 1–3 and Figures 6-14/6-15. Default retains the existing second-order loop, and older explicit bandwidths open as Custom with their original damping. [USB 3.2 specification](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
 ### 3.2 Bit timing and the bit lines
 
@@ -219,6 +221,5 @@ Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (pu
 ## 10. Open questions
 
 - Which mask presets to ship first, and where their geometry is sourced from.
-- PLL model details (order, peaking) and whether to offer a "golden PLL" per standard.
 - Whether markers make sense in an Eye pane (a marker at a time and level reading the density there).
 - Performance limits for very long captures before the worker is needed.

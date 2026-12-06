@@ -36,6 +36,32 @@ function savedEyeWorkspace(shading = 'grey', data?: readonly DataPoint[]): Works
 }
 
 describe('Eye workspace ownership', () => {
+  it.each([0, 12.5])('preserves the PLL in older v5 cards with %s MHz saved', pllBandwidthMHz => {
+    const snapshot = savedEyeWorkspace();
+    const old = {
+      ...snapshot,
+      analyses: snapshot.analyses?.map(({ params: { pllPreset: _preset, pllOrder: _order, pllDamping: _damping, ...params }, ...card }) =>
+        ({ ...card, params: { ...params, pllBandwidthMHz } })),
+    };
+    const migrated = migrateWorkspaceV5(old);
+    expect(migrated?.analyses?.[0]?.params).toMatchObject({
+      pllPreset: pllBandwidthMHz ? 'custom' : 'default', pllOrder: 'second',
+      pllDamping: pllBandwidthMHz ? Math.SQRT1_2 : 0.707, pllBandwidthMHz,
+    });
+    expect(migrateWorkspaceV5(migrated)).toEqual(migrated);
+  });
+
+  it.each(['usb-gen2', 'custom'])('round-trips the %s PLL and its saved Custom controls', pllPreset => {
+    const snapshot = savedEyeWorkspace();
+    const pll = { pllPreset, pllOrder: 'first', pllBandwidthMHz: 18, pllDamping: 1.2 };
+    const saved = {
+      ...snapshot, analyses: snapshot.analyses?.map(card => ({ ...card, params: { ...card.params, ...pll } })),
+    };
+    const migrated = migrateWorkspaceV5(saved);
+    const restored = migrated && workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    expect(restored?.analysis.analyses[0]?.params).toMatchObject(pll);
+  });
+
   it('migrates older Eye cards and round-trips named live traces and the ps display setting', () => {
     const signal = eyeSignal({ symbols: 256, samplesPerUI: 16 });
     const snapshot = savedEyeWorkspace('grey', Array.from(signal.time, (freq, i) => ({ freq, amp: signal.value[i] ?? NaN })));
