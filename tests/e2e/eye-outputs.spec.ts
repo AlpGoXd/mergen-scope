@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { addAnalysis } from './analysis-helpers';
+import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
 
 test.describe.configure({ timeout: 19_000 });
@@ -15,6 +15,37 @@ async function openEyeCard(page: Page) {
   await expect(page.getByTestId('eye-pane')).toHaveAttribute('data-eye-ready', 'true');
   return card;
 }
+
+test('the Bathtub search shortcut creates the Eye card and both panes in one Undo step', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz-noisy.csv'));
+  await acceptImport(page);
+  await openAnalysisPanel(page);
+  await page.locator('.an-panel__head').getByRole('button', { name: '+ Add analysis' }).click();
+  const menu = page.getByRole('dialog', { name: 'Add analysis', exact: true });
+  const search = menu.getByRole('textbox', { name: 'Search analyses' });
+  await search.fill('bathtub');
+  await search.press('ArrowDown');
+  await expect(menu.getByRole('option', { name: /^Eye diagram › Bathtub/ })).toHaveAttribute('aria-selected', 'true');
+  await search.press('Enter');
+
+  const card = analysisCard(page, /^Eye diagram$/);
+  const eye = page.getByTestId('eye-pane');
+  const trace = page.locator('.lp-trace--inset[title="Bathtub · CH1"]');
+  const outputPane = page.getByTestId('chart-pane-pane-3');
+  await expect(card.getByTestId('eye-output-bathtub')).toBeVisible();
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await expect(trace).toBeVisible();
+  await expect(outputPane.getByTestId('bathtub-reference')).toBeVisible();
+
+  await page.locator('.ui-toast').filter({ hasText: 'Bathtub · CH1 added to new Pane 3' }).getByTestId('toast-undo').click();
+  await expect(card).toHaveCount(0);
+  await expect(eye).toHaveCount(0);
+  await expect(trace).toHaveCount(0);
+  await expect(outputPane).toHaveCount(0);
+  await expect(page.getByTestId('chart-plot-pane-1')).toBeVisible();
+});
 
 test('Bathtub opens in log Y and moves its target reference when BER changes', async ({ page }) => {
   const card = await openEyeCard(page);

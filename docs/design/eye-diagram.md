@@ -1,6 +1,6 @@
 # Eye diagram: design guide (24 Nov 2026)
 
-Status: **designed, not built.** This guide is the written source for the eye diagram. It replaces the Eye section of the "P8 — Planned panes" board in [design-review.html](design-review.html) wherever the two differ, and it follows every rule in [design-decisions-2026-11-10.md](design-decisions-2026-11-10.md) unless it says otherwise.
+Status: **The Eye diagram and its six trace outputs are built.** See section 9 for remaining work. This guide is the written source for the eye diagram. It replaces the Eye section of the "P8 — Planned panes" board in [design-review.html](design-review.html) wherever the two differ, and it follows every rule in [design-decisions-2026-11-10.md](design-decisions-2026-11-10.md) unless it says otherwise.
 
 The mockups live in a Claude Design canvas, "Mergen Scope — Eye diagram (P8 update)", with six boards: Main (the app with the card and the Eye pane), States, Shadings, Gallery (twelve kinds of signal), Measurements, and the Create trace flow. The canvas uses simulated 10 Gb/s NRZ data; its typed numbers are examples, not measurements.
 
@@ -158,7 +158,7 @@ The outputs are **buttons inside the card**, in a "Create trace" section: **Bath
 - **A snapshot to compare:** use the output row's ⋯ › **Freeze as a copy**, then change the card. The frozen copy (its own created colour, "frozen copy · no longer follows the card") stays. The card's ⋯ › Create trace ▸ also offers a freeze command for each created output. Settings that should run side by side all the time (PLL vs constant clock, CH1 vs CH2) are **two Eye cards**, each with its own outputs.
 - **Live:** changing the card's settings updates its outputs. Removing the card keeps them as frozen traces, with Undo (Math card rules).
 - **Difference from the Touchstone matrix:** a matrix cell makes plain traces from file data, so "S11 · dB" can be added again into another pane. Eye outputs belong to their card, like a Math card's output.
-- **Search shortcut:** typing an output name in "+ Add analysis" shows "Eye diagram › Bathtub" per trace. On a trace with an Eye card it selects or creates that output; on another trace it adds an Eye card there and creates it.
+- **Search shortcut:** typing an output name in "+ Add analysis" shows "Eye diagram › Bathtub" for the selected trace. On a trace with an Eye card it selects or creates that output. On another time-domain trace it adds the Eye card and pane and creates the output in one Undo step, subject to the pane limit. On an incompatible trace the shortcut shows the Eye tool's reason.
 
 **Units and placement.** The X unit decides where a created trace can go; it never enters a pane with another X unit (the existing rule).
 
@@ -191,9 +191,11 @@ Placement order: a pane with the same X and Y unit → a new pane → "Not in a 
 
 ## 9. Build order
 
-1. **First version:** the card and the Eye pane; Levels Auto / NRZ / PAM4; Auto and Manual bit timing with the bit lines; Clock; UI shown; Range; Trace hue and Grey shading; Amplitude, Timing, ISI and equalization results; opening and crossing overlays; the states in section 3.5; workspace migration.
-2. **Next:** all six shadings; PAM3 / PAM-N and the per-eye groups; masks (Custom, Import, and sourced presets) with hits and margin; created traces TIE, pulse response, jitter histogram and spectrum, level histogram; "UI" X unit; the search shortcut.
-3. **Later:** Statistics (RJ / DJ, TJ, width at BER), the bathtub (needs the Log Y scale) and a BER contour on the eye; then an **Equalizer** Math card (CTLE / FFE) whose output trace gets its own Eye card, to see under- and over-equalization change live.
+1. **Stage 1 built.** The card and Eye pane, Auto / NRZ / PAM4 levels, Auto and Manual bit timing with bit lines, Clock, UI shown, Range, Trace hue and Grey shading, Amplitude, Timing and ISI/equalization results, opening and crossing overlays, and workspace migration.
+2. **Built in stage 2.** All six shadings, PAM3 and other PAM-N modes with per-eye groups, Custom and CSV mask entry with hits and margin, sourced STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48 and 10GBASE-SR / LR / ER masks, the UI X unit, Level histogram, Jitter histogram, Pulse response, TIE, Jitter spectrum, and the search shortcut for all six outputs.
+3. **Built in stage 3.** Estimated Statistics (RJ / DJ, TJ and width at BER), Bathtub with a Log Y scale, and the BER contour on the Eye pane.
+
+Remaining work includes the USB, PCI Express, HDMI, DisplayPort and SATA mask presets once their geometry is sourced, and the **Equalizer** Math card (CTLE / FFE) whose output trace gets its own Eye card. The sourcing, PLL, marker and performance questions are listed in section 10.
 
 ## 10. Open questions
 

@@ -81,7 +81,7 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
   kind: 'measure',
   meta: {
     id: 'eye-diagram', title: 'Eye diagram', description: 'Fold a time trace and measure the eye opening.',
-    aliases: ['eye analysis', 'jitter', 'mask', 'bathtub'],
+    aliases: ['eye analysis', 'jitter', 'mask', ...traceOutputs.map(output => output.title.toLowerCase())],
   },
   params,
   parameterUnits: { customLevels: 'V', offsetPs: 'ps', bitLengthPs: 'ps', pllBandwidthMHz: 'MHz' },
