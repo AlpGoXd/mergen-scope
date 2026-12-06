@@ -123,7 +123,8 @@ Rules:
 All of these work from one capture, in the browser. Time values are shown in UI and ps.
 
 **Amplitude**
-- Eye height: the inner distance between the one and zero rails at the eye centre (after noise).
+- Eye height is the measured inner opening at the midpoint between the crossings. Use the upper rail's 0.1st percentile and the lower rail's 99.9th percentile. Rails with fewer than 1,000 samples use the inner extrema. Each PAM eye uses its own centre and adjacent rails.
+- Eye height (3σ) is the difference between the rail means minus three times the sum of their RMS deviations. Assumes Gaussian noise. Smaller than the opening when ISI dominates.
 - Eye amplitude: mean one level − mean zero level. One / zero levels.
 - Rail noise: rms of each rail at the eye centre.
 - Q factor = (μ1 − μ0) / (σ1 + σ0); SNR in dB.

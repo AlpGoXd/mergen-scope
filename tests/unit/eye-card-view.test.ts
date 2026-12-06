@@ -13,7 +13,7 @@ const result: EyeResult = {
   messages: [],
   measurements: {
     amplitude: {
-      eyeHeightV: 0.64, eyeAmplitudeV: 0.8, oneLevelV: 0.8, zeroLevelV: 0, railNoiseRmsV: [0.02, 0.0288],
+      eyeHeightV: 0.64, eyeHeight3SigmaV: 0.654, eyeAmplitudeV: 0.8, oneLevelV: 0.8, zeroLevelV: 0, railNoiseRmsV: [0.02, 0.0288],
       qFactor: 16.4, snrDb: 21.3, crossingPercent: null, overshootPercent: null, undershootPercent: null, settlingTimeS: 20e-12,
     },
     timing: {
@@ -21,7 +21,7 @@ const result: EyeResult = {
       dcdS: null, riseTimeS: null, fallTimeS: null, slewRateVPerS: null,
     },
     equalization: { transitionMeanV: 0.352, runMeanV: 0.388, ratioDb: -0.9, verdict: 'under', ddjS: 1e-12 },
-    eyes: [{ heightV: 0.64, widthUI: 0.79, widthS: 79e-12, qFactor: 16.4, centreUI: 0.5 }],
+    eyes: [{ heightV: 0.64, height3SigmaV: 0.654, widthUI: 0.79, widthS: 79e-12, qFactor: 16.4, centreUI: 0.5 }],
     levelSpacing: null, eyeSkewS: null,
   },
 };
@@ -30,6 +30,10 @@ describe('Eye card results', () => {
   it('formats summaries, both time units, unmeasurable results, and bit rate', () => {
     const [amplitude, timing, equalization] = describeEyeCard(result);
     expect(amplitude?.summary).toBe('H 0.64 V · Q 16.4');
+    expect(amplitude?.rows.slice(0, 2)).toEqual([
+      { label: 'Eye height', value: '0.64 V' },
+      { label: 'Eye height (3σ)', value: '0.65 V', title: 'Assumes Gaussian noise. Smaller than the opening when ISI dominates.' },
+    ]);
     expect(timing?.summary).toBe('W 0.79 UI');
     expect(timing?.rows).toContainEqual({ label: 'Eye width', value: '0.79 UI', detail: '79.00 ps' });
     expect(timing?.rows).toContainEqual({ label: 'RMS jitter', value: '0.00 UI', detail: '0.00 ps' });
@@ -47,7 +51,9 @@ describe('Eye card results', () => {
     expect(groups.map(group => group.id)).toEqual(['amplitude', 'timing', 'equalization', 'eyes', 'pam', 'mask', 'statistics']);
     expect(groups[0]?.rows.some(row => row.label === 'Eye height')).toBe(false);
     expect(groups[1]?.rows.some(row => row.label === 'Eye width')).toBe(false);
-    expect(groups[3]?.rows.map(row => row.label)).toEqual(['Eye 1', 'Eye 2', 'Eye 3']);
+    expect(groups[3]?.rows.map(row => row.label)).toEqual([
+      'Eye 1', 'Eye 1 height (3σ)', 'Eye 2', 'Eye 2 height (3σ)', 'Eye 3', 'Eye 3 height (3σ)',
+    ]);
     expect(groups[4]?.label).toBe('PAM4');
     expect(groups[4]?.rows.map(row => row.label)).toEqual(['Levels', 'Level spacing (min / mean)', 'Eye skew']);
   });
@@ -87,9 +93,9 @@ describe('Eye card results', () => {
       measurements: result.measurements && {
         ...result.measurements,
         eyes: [
-          { heightV: 0.2, widthUI: 0.5, widthS: 50e-12, qFactor: 9, centreUI: 0.5 },
-          { heightV: 0.1, widthUI: 0.4, widthS: 40e-12, qFactor: 7, centreUI: 0.5 },
-          { heightV: 0.3, widthUI: 0.6, widthS: 60e-12, qFactor: 11, centreUI: 0.5 },
+          { heightV: 0.2, height3SigmaV: 0.18, widthUI: 0.5, widthS: 50e-12, qFactor: 9, centreUI: 0.5 },
+          { heightV: 0.1, height3SigmaV: 0.09, widthUI: 0.4, widthS: 40e-12, qFactor: 7, centreUI: 0.5 },
+          { heightV: 0.3, height3SigmaV: 0.29, widthUI: 0.6, widthS: 60e-12, qFactor: 11, centreUI: 0.5 },
         ],
       },
     };

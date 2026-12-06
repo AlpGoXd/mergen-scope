@@ -97,7 +97,7 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), ...captureRangeV), mode, initialLevels)
     : initialLevels;
   const { measurements, levels, openings, crossingUI, crossingErrorsS, primaryIndex } =
-    measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges);
+    measureEye(capture, centres, estimates, fit, anchors, fold, settings.riseFall ?? '20-80', enoughEdges);
   const ber = Number(settings.targetBer ?? DEFAULT_EYE_BER);
   const models = crossingErrorsS.map(fitDualDirac);
   const statistics = {

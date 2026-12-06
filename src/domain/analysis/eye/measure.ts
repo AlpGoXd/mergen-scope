@@ -2,7 +2,7 @@ import { phaseAt } from './clock';
 import type { ClockAnchor, ClockFit } from './clock';
 import { nearestLevel } from './signal';
 import type { Capture, Centre } from './signal';
-import type { EyeMeasurements, EyeOpening, EyeOverlay } from './types';
+import type { EyeFold, EyeMeasurements, EyeOpening, EyeOverlay } from './types';
 
 interface Moments {
   count: number;
@@ -174,8 +174,41 @@ function equalizationMeans(transition: readonly Moments[], run: readonly Moments
   return t > 0 && r > 0 ? { t, r, ratioDb: 20 * (Math.log10(t) - Math.log10(r)) } : null;
 }
 
+function innerEdges(fold: EyeFold, centres: readonly Centre[], labels: readonly number[], eye: number, centreUI: number) {
+  const lower: number[] = [];
+  const upper: number[] = [];
+  const { phaseUI, value } = fold;
+  for (const [i, centre] of centres.entries()) {
+    const label = labels[i];
+    const rail = label === eye ? lower : label === eye + 1 ? upper : null;
+    if (!rail) continue;
+    // Keep the same symbol decisions when resampling at the measured phase.
+    // Assigning rails from the new voltages could hide overlap between them.
+    const target = centre.ui + centreUI;
+    let after = centre.after;
+    while (after > 0 && (phaseUI[after - 1] ?? -Infinity) >= target) after--;
+    while (after < phaseUI.length && (phaseUI[after] ?? Infinity) < target) after++;
+    const right = phaseUI[after];
+    const yRight = value[after];
+    if (right === undefined || yRight === undefined) continue;
+    if (right === target) {
+      rail.push(yRight);
+      continue;
+    }
+    const left = phaseUI[after - 1];
+    const yLeft = value[after - 1];
+    if (left === undefined || yLeft === undefined || right - left > 1 || !(left < target && target < right)) continue;
+    rail.push(yLeft + (yRight - yLeft) * (target - left) / (right - left));
+  }
+  lower.sort((a, b) => b - a);
+  upper.sort((a, b) => a - b);
+  // Drop the innermost 0.1% of each rail. Short captures use the extrema.
+  return { y1: lower[Math.floor(lower.length / 1000)], y2: upper[Math.floor(upper.length / 1000)] };
+}
+
 export function measureEye(capture: Capture, centres: readonly Centre[], estimates: readonly number[], fit: ClockFit,
-  anchors: readonly ClockAnchor[], [foldMin, foldMax]: readonly [number, number], riseFall: '20-80' | '10-90', measureEdges: boolean) {
+  anchors: readonly ClockAnchor[], fold: EyeFold, riseFall: '20-80' | '10-90', measureEdges: boolean) {
+  const [foldMin, foldMax] = fold.xSpanUI;
   const rails = estimates.map(moments);
   const labels = centres.map((centre) => {
     const label = nearestLevel(centre.value, estimates);
@@ -276,6 +309,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     const summary = summaries[i];
     let opening: EyeOverlay['openings'][number] = null;
     let heightV: number | null = null;
+    let height3SigmaV: number | null = null;
     let widthUI: number | null = null;
     let centreUI: number | null = null;
     let qFactor: number | null = null;
@@ -284,28 +318,35 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       const gap = upper - lower;
       const q = gap / noiseSum;
       qFactor = Number.isFinite(q) && q > 0 ? q : null;
-      const y1 = lower + 3 * lowerNoise;
-      const y2 = upper - 3 * upperNoise;
+      const statisticalHeight = (upper - 3 * upperNoise) - (lower + 3 * lowerNoise);
       const x1 = summary.all.max;
       const x2 = summary.all.min + 1;
       const hasWidth = x2 > x1 && summary.bothDirections;
-      if (y2 > y1 && (!measureEdges || hasWidth)) heightV = y2 - y1;
-      if (heightV !== null && hasWidth) {
-        widthUI = x2 - x1;
-        centreUI = (x1 + x2) / 2;
-        const y = lower + (summary.fraction ?? 0.5) * gap;
-        const x = summary.all.mean;
-        const first = Math.ceil(foldMin - x);
-        const last = Math.floor(foldMax - x);
-        opening = {
-          height: { x: centre, y1, y2 },
-          width: { x1: x1 + shift, x2: x2 + shift, y },
-          crossings: Array.from({ length: last - first + 1 }, (_, ui) => ({ x: x + first + ui, y })),
-        };
+      if (!measureEdges || hasWidth) {
+        if (statisticalHeight > 0) height3SigmaV = statisticalHeight;
+        // A manual fold with too few edges can still report rail measurements.
+        const phase = hasWidth ? (x1 + x2) / 2 : 0.5;
+        const { y1, y2 } = innerEdges(fold, centres, labels, i, phase);
+        if (y1 !== undefined && y2 !== undefined && y2 > y1) {
+          heightV = y2 - y1;
+          if (hasWidth) {
+            widthUI = x2 - x1;
+            centreUI = phase;
+            const y = lower + (summary.fraction ?? 0.5) * gap;
+            const x = summary.all.mean;
+            const first = Math.ceil(foldMin - x);
+            const last = Math.floor(foldMax - x);
+            opening = {
+              height: { x: centreUI + shift, y1, y2 },
+              width: { x1: x1 + shift, x2: x2 + shift, y },
+              crossings: Array.from({ length: last - first + 1 }, (_, ui) => ({ x: x + first + ui, y })),
+            };
+          }
+        }
       }
     }
     openings.push(opening);
-    eyes.push({ heightV, widthUI, widthS: widthUI === null ? null : widthUI * fit.period, qFactor, centreUI });
+    eyes.push({ heightV, height3SigmaV, widthUI, widthS: widthUI === null ? null : widthUI * fit.period, qFactor, centreUI });
   }
 
   const nrz = levels.length === 2;
@@ -330,6 +371,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   const measurements: EyeMeasurements = {
     amplitude: {
       eyeHeightV: nrz ? eyes[0]?.heightV ?? null : null,
+      eyeHeight3SigmaV: nrz ? eyes[0]?.height3SigmaV ?? null : null,
       eyeAmplitudeV: amplitude, oneLevelV: one, zeroLevelV: zero, railNoiseRmsV: noise,
       qFactor: nrz ? eyes[0]?.qFactor ?? null : null,
       // Signal power is the squared half-swing for equally weighted NRZ rails.

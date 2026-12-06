@@ -369,11 +369,15 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await amplitude.click();
   await expect(amplitude).toHaveAttribute('aria-expanded', 'true');
   await expect(card.getByText('Eye height', { exact: true })).toBeVisible();
+  await expect(card.getByText('Eye height (3σ)', { exact: true })).toHaveAttribute(
+    'title', 'Assumes Gaussian noise. Smaller than the opening when ISI dominates.',
+  );
   await amplitude.click();
   await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
   await expect(card.getByText('Eye height', { exact: true })).toHaveCount(0);
   await card.getByRole('button', { name: 'Copy results', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Amplitude\tEye height\t');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Amplitude\tEye height (3σ)\t');
 
   const saved = page.waitForEvent('download');
   await page.getByTitle('Save Workspace JSON', { exact: true }).click();
