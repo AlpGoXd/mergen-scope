@@ -29,7 +29,7 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 | Setting | Control | Default | Notes |
 |---|---|---|---|
 | Trace | trace picker | the selected trace | Time-domain traces only; others greyed with the reason. |
-| Levels | menu | Auto | Auto · NRZ (2) · PAM3 · PAM4 · PAM6 · PAM8 · Custom… (2–8 levels with the user's own voltages). Auto reads the level histogram and says what it found ("Found 2 levels → NRZ"). Each row names where it is used (PAM3: USB4 v2, GDDR7, 100BASE‑T1, MLT‑3 looks alike; PAM4: PCIe 6, 200G–800G Ethernet, GDDR6X; PAM6/8: rare). With N levels the card measures N − 1 eyes. |
+| Levels | menu | Auto | Auto · NRZ (2) · PAM3 · PAM4 · PAM6 · PAM8 · Custom… (2–8 levels with the user's own voltages). Auto looks for the clearest levels across several phases of the fitted clock, independent of the display offset. It checks for direct jumps between the outer levels before reporting PAM, and notes when it finds NRZ with ISI sub-levels. Each row names where it is used (PAM3: USB4 v2, GDDR7, 100BASE‑T1, MLT‑3 looks alike; PAM4: PCIe 6, 200G–800G Ethernet, GDDR6X; PAM6/8: rare). With N levels the card measures N − 1 eyes. |
 | Bit timing | Auto · Manual | Auto | See 3.2. |
 | Offset | number, ps | found | Start of bit 1, measured from the start of the capture. Disabled (45 %) in Auto, showing the found value. |
 | Bit length | number, ps | found | Shown with the bit rate it implies ("= 10.000 Gb/s"). Disabled in Auto. |
