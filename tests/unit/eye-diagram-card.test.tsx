@@ -104,6 +104,58 @@ describe('Eye diagram card', () => {
     expect(workspace().state.analysis.analyses[0]?.params['customMask']).toContain('# amplitude: volts');
   });
 
+  it('lists the electrical masks in order and shows TX / RX only for PCIe 1.x', async () => {
+    const user = userEvent.setup();
+    const { workspace } = mountEyeCard(256);
+    const control = screen.getByRole('button', { name: 'Mask', exact: true });
+    await user.click(control);
+    const menu = screen.getByRole('menu', { name: 'Mask', exact: true });
+    expect(Array.from(menu.querySelectorAll('.lp-menu__heading'), heading => heading.textContent))
+      .toEqual(['Telecom (SDH/SONET)', 'Ethernet', 'HDMI', 'PCI Express']);
+    const search = screen.getByRole('searchbox', { name: 'Search masks' });
+    fireEvent.change(search, { target: { value: 'PCIe Gen1' } });
+    const pcie = within(menu).getByRole('menuitemcheckbox', { name: /^PCIe 1\.x/ });
+    expect(pcie).toHaveAttribute('title', expect.stringContaining('PCI Express Base Specification 1.1'));
+    await user.click(pcie);
+    const point = within(screen.getByRole('group', { name: 'Test point' }));
+    expect(point.getByRole('button', { name: 'TX', pressed: true })).toBeVisible();
+    await user.click(point.getByRole('button', { name: 'RX', pressed: false }));
+    expect(point.getByRole('button', { name: 'RX', pressed: true })).toBeVisible();
+    expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({ mask: 'pcie-1', maskTestPoint: 'rx' });
+
+    await user.click(control);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search masks' }), { target: { value: 'TMDS' } });
+    const hdmi = screen.getByRole('menuitemcheckbox', { name: /^HDMI 1\.4 TMDS \(TP1\)/ });
+    expect(hdmi).toHaveAttribute('title', expect.stringContaining('ST AN5121 Rev 3, Figure 4'));
+    await user.click(hdmi);
+    expect(screen.queryByRole('group', { name: 'Test point' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Mask HDMI 1\.4 TMDS/ })).toBeVisible();
+  });
+
+  it('lists the TP2_EQ presets in order and updates Mask rows for the found rate', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    const control = screen.getByRole('button', { name: 'Mask', exact: true });
+    await user.click(control);
+    const hdmi = screen.getAllByRole('menuitemcheckbox', { name: /^HDMI/ });
+    expect(hdmi.map(row => row.textContent)).toEqual([
+      'HDMI 1.4 TMDS (TP1)≤ 3.4 Gb/s',
+      'HDMI 2.0 TMDS (TP2_EQ)3.4–6.0 Gb/s · after equalizer',
+      'HDMI 2.1 FRL (TP2_EQ)3–12 Gb/s per lane · after equalizer',
+    ]);
+    await user.click(screen.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL/ }));
+    expect(screen.getByText('At 10.00 Gb/s: ≥ 120 mV, ≥ 0.37 UI')).toBeVisible();
+    expect(screen.getByText(/^ST AN5121 Rev 3, Figure 6/)).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Test point' })).toBeNull();
+
+    await user.click(control);
+    await user.click(screen.getByRole('menuitemcheckbox', { name: /^HDMI 2\.0 TMDS/ }));
+    expect(screen.getByText('HDMI 2.0 TP2_EQ applies to 3.4–6.0 Gb/s; this eye is 10.0 Gb/s.')).toBeVisible();
+    expect(screen.getByText(/^ST AN5121 Rev 3, Figure 5/)).toBeVisible();
+    expect(screen.getByText('Hits', { exact: true }).nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('Margin', { exact: true }).nextElementSibling).toHaveTextContent('—');
+  });
+
   it('keeps the active mask when an imported CSV is malformed', async () => {
     const { workspace } = mountEyeCard(256);
     const input = screen.getByLabelText('Import mask CSV');

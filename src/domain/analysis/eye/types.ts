@@ -136,6 +136,7 @@ export interface EyeResult {
   readonly measurements: EyeMeasurements | null;
   readonly overlay: EyeOverlay | null;
   readonly mask?: EyeMaskResult;
+  readonly maskInfo?: { readonly id: string } & ({ readonly limits: string } | { readonly reason: string });
   readonly statistics?: {
     readonly ber: number;
     readonly eyes: readonly (ReturnType<typeof jitterAtBer> | null)[];
