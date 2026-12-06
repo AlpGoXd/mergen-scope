@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Deterministic generator for synthetic demo data files.
-// Currently generates only demo-assets/s-matrix/hybrid_coupler.s4p.
+// Writes the 4-port hybrid coupler S4P and the STM-16-rate PRBS7 NRZ CSV.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -123,14 +123,57 @@ export function generateHybridCouplerS4p() {
   return `${lines.join("\n")}\n`;
 }
 
-export function writeDemoData(outPath = resolve(REPO_ROOT, "demo-assets/s-matrix/hybrid_coupler.s4p")) {
-  const content = generateHybridCouplerS4p();
+export function generatePrbs7NrzCsv() {
+  const rng = createRng(0x50524253); // "PRBS"
+  const gaussian = () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+  const bitRate = 2_488_320_000;
+  const samplesPerBit = 9;
+  const periodLength = 127;
+  // 14 periods give about 896 crossings, enough for the Bathtub tail fit.
+  const periods = 14;
+  const symbols = [];
+  let register = 0x7f;
+  // PRBS7 polynomial x^7 + x^6 + 1, MSB first.
+  for (let bit = 0; bit < periodLength; bit++) {
+    const msb = register >> 6;
+    symbols.push(msb ? 0.4 : -0.4);
+    const feedback = msb ^ ((register >> 5) & 1);
+    register = ((register << 1) & 0x7f) | feedback;
+  }
+
+  // A one-symbol postcursor adds pattern-dependent ISI to the target levels.
+  const levels = symbols.map((symbol, bit) =>
+    0.94 * symbol + 0.06 * symbols[(bit + periodLength - 1) % periodLength]);
+  const lines = ["Time (s),CH1 (V)"];
+  for (let bit = 0; bit < periods * periodLength; bit++) {
+    const previous = levels[(bit + periodLength - 1) % periodLength];
+    const target = levels[bit % periodLength];
+    const edgeCenter = 0.2 + 0.012 * gaussian();
+    const edgeDuration = 0.28;
+    for (let sample = 0; sample < samplesPerBit; sample++) {
+      const phase = sample / samplesPerBit;
+      const progress = Math.max(0, Math.min(1, (phase - edgeCenter) / edgeDuration + 0.5));
+      const edge = (1 - Math.cos(Math.PI * progress)) / 2;
+      const voltage = previous + (target - previous) * edge + 0.016 * gaussian();
+      const time = (bit * samplesPerBit + sample) / (bitRate * samplesPerBit);
+      lines.push(`${time.toExponential(5)},${fmt(voltage, 2).replace(/^(-?)0\./, "$1.")}`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function writeDemoFile(outPath, content) {
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, content, "utf8");
   return outPath;
 }
 
+export function writeDemoData(outPath = resolve(REPO_ROOT, "demo-assets/s-matrix/hybrid_coupler.s4p")) {
+  return writeDemoFile(outPath, generateHybridCouplerS4p());
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const written = writeDemoData();
-  console.log(`Wrote ${written}`);
+  console.log(`Wrote ${writeDemoData()}`);
+  const eyePath = resolve(REPO_ROOT, "demo-assets/eye/prbs7_nrz_2g5.csv");
+  console.log(`Wrote ${writeDemoFile(eyePath, generatePrbs7NrzCsv())}`);
 }

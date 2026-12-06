@@ -16,6 +16,7 @@ import spectrumIp3Raw from '../../demo-assets/spectrum/demo_cascade_ip3_-15dBm.D
 import scopeSineRaw from '../../demo-assets/scope/scope_1khz_sine_100ksps.csv?raw';
 import antennaHornRaw from '../../demo-assets/antenna/antenna_horn.s1p?raw';
 import antennaAzimuthRaw from '../../demo-assets/antenna/antenna-far-field-azimuth.csv?raw';
+import eyePrbsRaw from '../../demo-assets/eye/prbs7_nrz_2g5.csv?raw';
 
 const BUNDLED_DEMO_FILES: Readonly<Record<string, string>> = {
   'vna/ZX75BP-1450.s2p': vnaFilterRaw,
@@ -24,6 +25,7 @@ const BUNDLED_DEMO_FILES: Readonly<Record<string, string>> = {
   'scope/scope_1khz_sine_100ksps.csv': scopeSineRaw,
   'antenna/antenna_horn.s1p': antennaHornRaw,
   'antenna/antenna-far-field-azimuth.csv': antennaAzimuthRaw,
+  'eye/prbs7_nrz_2g5.csv': eyePrbsRaw,
 };
 
 function demoAssetUrl(relativePath: string): string {

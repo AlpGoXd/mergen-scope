@@ -11,6 +11,7 @@ import { buildDemoSnapshot, type ParsedDemoFileInput } from '../../src/demo/buil
 import {
   ANTENNA_RECIPE,
   DEMO_RECIPES,
+  EYE_RECIPE,
   SCOPE_RECIPE,
   S_MATRIX_RECIPE,
   SPECTRUM_RECIPE,
@@ -31,13 +32,14 @@ function loadRecipeFiles(recipe: DemoRecipe): Map<string, ParsedDemoFileInput> {
 }
 
 describe('demo recipes (SPEC 2, 4, 7)', () => {
-  it('exposes the five recipes in order', () => {
+  it('exposes the six recipes in order', () => {
     expect(DEMO_RECIPES.map((r) => r.id)).toEqual([
       'vna',
       's-matrix',
       'spectrum',
       'scope',
       'antenna',
+      'eye',
     ]);
   });
 
@@ -287,6 +289,55 @@ describe('demo recipes (SPEC 2, 4, 7)', () => {
         expect(numOut.values['frontToBack']).toBeCloseTo(23.45, 1);
       }
     }
+  });
+
+  it('builds the eye recipe with an open STM-16 eye, a time capture and a Bathtub trace', () => {
+    const snapshot = buildDemoSnapshot(EYE_RECIPE, loadRecipeFiles(EYE_RECIPE));
+    expect(snapshot.layout.grid).toMatchObject({
+      cols: 3,
+      rows: 2,
+      merges: [{ c0: 0, r0: 0, c1: 1, r1: 1 }],
+    });
+    expect(snapshot.panes.map(pane => pane.renderMode)).toEqual(['eye', 'cartesian', 'cartesian']);
+    const [eyePane, timePane, bathtubPane] = snapshot.panes;
+    expect(snapshot.activePaneId).toBe(eyePane?.id);
+    expect(bathtubPane?.settings.axes?.y).toBe('log');
+
+    const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshot)));
+    if (!migrated) throw new Error('Eye demo did not pass v5 validation');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated, false);
+    if (!restored) throw new Error('Eye demo did not restore');
+    expect(restored.analysis.analyses).toHaveLength(1);
+    const [card] = restored.analysis.analyses;
+    if (!card) throw new Error('Eye card missing');
+    expect(card).toMatchObject({ toolId: 'eye-diagram', ownedPaneId: eyePane?.id, params: { mask: 'stm-16' } });
+
+    const view = traceView(restored.files, restored.traces);
+    const capture = view.allKnownTraces.find(trace => trace.id === card.source.traceId);
+    if (!capture) throw new Error('Eye source capture missing');
+    expect(capture.domain).toBe('time');
+    expect(restored.panes.tracePaneMap[capture.name]).toEqual([timePane?.id]);
+    expect(restored.traces.derivedTraces).toHaveLength(1);
+    const [bathtub] = restored.traces.derivedTraces;
+    if (!bathtub) throw new Error('Bathtub trace missing');
+    expect(bathtub.id).toBe(card.outputTraceIds?.['bathtub']);
+    expect(bathtub.units).toEqual({ x: 'UI', y: 'BER' });
+    expect(bathtub.data.length).toBeGreaterThan(0);
+    expect(restored.panes.tracePaneMap[bathtub.name]).toEqual([bathtubPane?.id]);
+
+    const result = computeInstance(card, {
+      traces: view.allKnownTraces,
+      markers: restored.markers.markers,
+      refLines: restored.lines.refLines,
+      files: restored.files.files,
+    });
+    const eye = result.outputs?.find(output => output.type === 'eye');
+    if (!eye || eye.type !== 'eye') throw new Error('Eye result missing');
+    expect(eye.result.timing?.bitRate).toBeCloseTo(2.48832e9, -6);
+    expect(eye.result.measurements?.amplitude.eyeHeightV).toBeCloseTo(0.587, 2);
+    expect(eye.result.measurements?.timing.eyeWidthUI).toBeCloseTo(0.91, 2);
+    expect(eye.result.mask).toMatchObject({ passes: true, hits: 0 });
+    expect(eye.result.mask?.marginPercent).toBeGreaterThan(0);
   });
 
   it('fails loudly when a recipe trace matcher finds nothing', () => {

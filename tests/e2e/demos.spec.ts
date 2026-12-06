@@ -8,6 +8,7 @@ const EXPECTED_PANES: readonly { id: string; panes: number }[] = [
   { id: 'spectrum', panes: 3 },
   { id: 'scope', panes: 3 },
   { id: 'antenna', panes: 3 },
+  { id: 'eye', panes: 3 },
 ];
 
 test('drop-area button opens the chooser and Escape closes it', async ({ page }) => {
@@ -58,6 +59,19 @@ test('?demo=scope opens the scope demo directly', async ({ page }) => {
   await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(0).locator('.recharts-line').first()).toBeVisible();
   await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(1).locator('.recharts-line').first()).toBeVisible();
   await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(2)).toContainText('Harmonics');
+});
+
+test('?demo=eye opens three panes and renders the eye diagram', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html?demo=eye');
+  await expect(page).toHaveURL(/\/app\.html$/);
+  const eye = page.getByTestId('eye-pane');
+  await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  const panes = page.locator('[data-testid^="chart-pane-pane-"]');
+  await expect(panes).toHaveCount(3);
+  for (const pane of await panes.all()) {
+    await expect(pane).toBeVisible();
+  }
 });
 
 test('opening a demo over a loaded file asks replace-or-cancel', async ({ page }) => {

@@ -3,7 +3,7 @@ import type { PaneRenderMode } from '../types/pane';
 import type { ParameterValue } from '../types/registry-contract';
 import type { TouchstoneFamily, TouchstoneView } from '../types/touchstone';
 
-export type DemoId = 'vna' | 's-matrix' | 'spectrum' | 'scope' | 'antenna';
+export type DemoId = 'vna' | 's-matrix' | 'spectrum' | 'scope' | 'antenna' | 'eye';
 
 export interface DemoTouchstoneViewSpec {
   readonly family: TouchstoneFamily;
@@ -58,6 +58,8 @@ export interface DemoPaneSpec {
   readonly traces?: readonly TraceMatcher[];
   /** For mode === 'results', references DemoAnalysisSpec.key. */
   readonly resultsCardKey?: string;
+  /** For mode === 'eye', references the card that owns the pane. */
+  readonly eyeCardKey?: string;
 }
 
 export interface DemoAnalysisSpec {
@@ -66,8 +68,8 @@ export interface DemoAnalysisSpec {
   readonly toolId: string;
   readonly source: TraceMatcher;
   readonly params?: Readonly<Record<string, ParameterValue>>;
-  /** When true, runs CREATE_ANALYSIS_OUTPUT like the card's Create button. */
-  readonly createOutput?: boolean;
+  /** True for the default math output, or a key for a named trace output. */
+  readonly createOutput?: true | string;
 }
 
 export type DemoMarkerSpec =
@@ -379,12 +381,45 @@ export const ANTENNA_RECIPE: DemoRecipe = {
   openAnalysisPanel: true,
 };
 
+const eyeCapture: TraceMatcher = { kind: 'file-trace', fileName: 'prbs7_nrz_2g5.csv', index: 0 };
+
+export const EYE_RECIPE: DemoRecipe = {
+  id: 'eye',
+  title: 'Serial link (eye diagram)',
+  description: 'A PRBS7 capture folded into an eye with an STM-16 mask, jitter measurements and a bathtub plot.',
+  tags: ['Eye diagram', 'Mask', 'Jitter'],
+  files: [{ path: 'eye/prbs7_nrz_2g5.csv', fileName: eyeCapture.fileName }],
+  grid: {
+    cols: 3,
+    rows: 2,
+    merges: [{ c0: 0, r0: 0, c1: 1, r1: 1 }],
+  },
+  panes: [
+    { mode: 'eye', eyeCardKey: 'eye' },
+    { mode: 'cartesian', traces: [eyeCapture] },
+    { mode: 'cartesian', traces: [{ kind: 'analysis-output', cardKey: 'eye' }] },
+  ],
+  analyses: [
+    {
+      key: 'eye',
+      toolId: 'eye-diagram',
+      source: eyeCapture,
+      params: { mask: 'stm-16' },
+      createOutput: 'bathtub',
+    },
+  ],
+  markers: [],
+  activePaneIndex: 0,
+  openAnalysisPanel: true,
+};
+
 export const DEMO_RECIPES: readonly DemoRecipe[] = [
   VNA_RECIPE,
   S_MATRIX_RECIPE,
   SPECTRUM_RECIPE,
   SCOPE_RECIPE,
   ANTENNA_RECIPE,
+  EYE_RECIPE,
 ];
 
 export function getDemoRecipe(id: string): DemoRecipe | undefined {

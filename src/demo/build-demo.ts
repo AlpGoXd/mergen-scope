@@ -176,6 +176,22 @@ function removeTraceFromAllPanes(state: WorkspaceState, traceName: string): Work
   return next;
 }
 
+/** Move a pane appended by an analysis action into its recipe slot, keeping its settings. */
+function placeAppendedPane(state: WorkspaceState, recipe: DemoRecipe, paneId: string, targetIndex: number): WorkspaceState {
+  const target = state.panes.panes[targetIndex];
+  if (!target || state.panes.panes.length !== recipe.panes.length + 1 || state.panes.panes.at(-1)?.id !== paneId) {
+    throw new Error(`Demo recipe '${recipe.id}' could not place the new analysis pane at index ${targetIndex}`);
+  }
+  const swapped = workspaceReducer(state, {
+    slice: 'layout',
+    action: { type: 'SWAP_PANES', sourcePaneId: paneId, targetPaneId: target.id },
+  });
+  return workspaceReducer(swapped, {
+    slice: 'layout',
+    action: { type: 'SET_GRID_SIZE', cols: recipe.grid.cols, rows: recipe.grid.rows, maxGrid: 4, confirmed: true },
+  });
+}
+
 /**
  * Build a portable WorkspaceSnapshotV5 from a DemoRecipe and its parsed files
  * by driving the real workspace reducers and snapshotFromWorkspace.
@@ -281,13 +297,13 @@ export function buildDemoSnapshot(
     state = removeTraceFromAllPanes(state, traceName);
   }
 
-  // 5. Set non-results pane render modes and assign non-derived traces.
+  // 5. Configure ordinary panes and assign non-derived traces.
   const outputTraceIdByCardKey = new Map<string, string>();
   for (let i = 0; i < recipe.panes.length; i++) {
     const paneSpec = recipe.panes[i];
     const pane = state.panes.panes[i];
     if (!paneSpec || !pane) continue;
-    if (paneSpec.mode === 'results') continue;
+    if (paneSpec.mode === 'results' || paneSpec.mode === 'eye') continue;
 
     if (paneSpec.mode !== pane.renderMode) {
       state = workspaceReducer(state, {
@@ -348,11 +364,17 @@ export function buildDemoSnapshot(
     }
     cardIdByKey.set(analysisSpec.key, addedCard.id);
 
+    const eyePaneIndex = recipe.panes.findIndex(pane => pane.mode === 'eye' && pane.eyeCardKey === analysisSpec.key);
+    if (eyePaneIndex >= 0 && addedCard.ownedPaneId) {
+      state = placeAppendedPane(state, recipe, addedCard.ownedPaneId, eyePaneIndex);
+    }
+
     if (analysisSpec.createOutput) {
+      const outputKey = analysisSpec.createOutput === true ? undefined : analysisSpec.createOutput;
       const beforeDerivedIds = new Set(state.traces.derivedTraces.map((t) => t.id));
       state = workspaceReducer(state, {
         slice: 'analysis',
-        action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: addedCard.id } },
+        action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: addedCard.id, key: outputKey } },
         maxGrid,
       });
       const createdTrace = state.traces.derivedTraces.find((t) => !beforeDerivedIds.has(t.id));
@@ -362,6 +384,16 @@ export function buildDemoSnapshot(
         );
       }
       outputTraceIdByCardKey.set(analysisSpec.key, createdTrace.id);
+      if (outputKey !== undefined && state.panes.panes.length > recipe.panes.length) {
+        const outputPaneIndex = recipe.panes.findIndex(pane => pane.traces?.some(
+          matcher => matcher.kind === 'analysis-output' && matcher.cardKey === analysisSpec.key,
+        ));
+        const outputPaneId = state.panes.tracePaneMap[createdTrace.name]?.[0];
+        if (!outputPaneId) {
+          throw new Error(`Demo recipe '${recipe.id}' could not find the pane for analysis output '${outputKey}'`);
+        }
+        state = placeAppendedPane(state, recipe, outputPaneId, outputPaneIndex);
+      }
     }
   }
 
@@ -370,6 +402,14 @@ export function buildDemoSnapshot(
     const paneSpec = recipe.panes[i];
     const pane = state.panes.panes[i];
     if (!paneSpec || !pane) continue;
+
+    if (paneSpec.mode === 'eye') {
+      const cardId = paneSpec.eyeCardKey && cardIdByKey.get(paneSpec.eyeCardKey);
+      if (pane.renderMode !== 'eye' || !state.analysis.analyses.some(card => card.id === cardId && card.ownedPaneId === pane.id)) {
+        throw new Error(`Demo recipe '${recipe.id}' eye pane at index ${i} must be owned by its eyeCardKey`);
+      }
+      continue;
+    }
 
     if (paneSpec.mode === 'results') {
       if (!paneSpec.resultsCardKey) {

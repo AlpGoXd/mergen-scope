@@ -8,24 +8,27 @@ const DEMO_ASSETS_DIR = resolve('demo-assets');
 afterEach(() => vi.unstubAllGlobals());
 
 describe('demo recipe loader', () => {
-  it('fetches recipe data files over HTTP, parses them, and builds a v5 snapshot', async () => {
-    const s2pText = readFileSync(join(DEMO_ASSETS_DIR, 'vna/ZX75BP-1450.s2p'), 'utf8');
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, text: async () => s2pText });
+  it.each([
+    ['vna', 'vna/ZX75BP-1450.s2p'],
+    ['eye', 'eye/prbs7_nrz_2g5.csv'],
+  ] as const)('fetches %s recipe data over HTTP and builds a v5 snapshot', async (id, path) => {
+    const text = readFileSync(join(DEMO_ASSETS_DIR, path), 'utf8');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, text: async () => text });
     vi.stubGlobal('fetch', fetchMock);
 
-    const snapshot = await loadDemoRecipeSnapshot('vna');
+    const snapshot = await loadDemoRecipeSnapshot(id);
 
-    expect(fetchMock).toHaveBeenCalledWith('./demo-assets/vna/ZX75BP-1450.s2p');
+    expect(fetchMock).toHaveBeenCalledWith(`./demo-assets/${path}`);
     expect(snapshot.version).toBe(5);
     expect(snapshot.panes.length).toBe(3);
   });
 
-  it('uses bundled ?raw assets without fetching when opened from file://', async () => {
+  it.each(['scope', 'eye'] as const)('uses bundled ?raw assets without fetching for %s from file://', async (id) => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('window', { location: { protocol: 'file:' } });
 
-    const json = await loadDemoRecipeJson('scope');
+    const json = await loadDemoRecipeJson(id);
     const parsed = JSON.parse(json) as { version?: number; panes?: unknown[] };
 
     expect(parsed.version).toBe(5);
