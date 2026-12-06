@@ -465,7 +465,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   };
   const pickTrace = (anchor: HTMLElement) => openSelect(anchor, 'Trace', traceOptions, source?.id ?? '', value => setSource({ traceId: value }));
 
-  const eyeTraces = isEye ? (
+  const eyePlots = isEye ? (
     <section aria-label="Create trace" className="an-eye-create">
       <div>Create trace</div>
       <div className="an-eye-create__buttons">
@@ -567,7 +567,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           : fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
         {isEye && <>
           <EyeKeyStrip numbers={eyeNumbers} />
-          <EyeCardTabs cardId={instance.id} hasSource={!!source} traceCount={namedOutputs.filter(output => output.trace).length}
+          <EyeCardTabs cardId={instance.id} hasSource={!!source} plotCount={namedOutputs.filter(output => output.trace).length}
             results={<EyeDiagramResults instance={instance} groups={eyeGroups} result={eyeResult} sourcePane={eyeSourcePane}
               reason={result.reason} closed={closedEyeGroups} onGroups={setClosedEyeGroups} onParams={setParams}
               targetBer={{ id: 'targetBer', label: berField.title, control: {
@@ -578,7 +578,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             setup={<EyeDiagramSettings key={source?.id} instance={instance} result={eyeResult} source={source} sourcePane={eyeSourcePane}
               traceField={traceField} hue={eyeHue} theme={theme === 'light' ? 'light' : 'dark'} openSelect={openSelect} onParams={setParams}
               openSections={eyeSetupOpen} onSections={setEyeSetupOpen} />}
-            traces={eyeTraces} />
+            plots={eyePlots} />
           {newEyePlan && !newEyePlan.ok && source && <div data-message-code={newEyePlan.code}>
             <CardMsg tone="info" text="No pane is free.">
               <div className="an-eye-placement">

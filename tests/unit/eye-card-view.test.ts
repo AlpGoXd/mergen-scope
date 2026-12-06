@@ -113,9 +113,9 @@ describe('Eye card results', () => {
     expect(eyeClockSummary({ ...clock, pllPreset: 'usb-gen1' }, undefined)).toBe('Receiver · USB 3.2 Gen 1 · 10 MHz');
     expect(eyeClockSummary({ ...clock, pllPreset: 'custom', pllOrder: 'first', pllBandwidthMHz: 4 }, 10e9)).toBe('Receiver · Custom · 4.0 MHz');
     expect(eyeClockSummary(clock, undefined)).toBe('Receiver · Standard');
-    expect(eyeViewSummary({ uiShown: 2, range: 'all', shading: 'trace-hue' })).toBe('2 UI · Whole trace · Trace hue');
-    expect(eyeViewSummary({ uiShown: 1, range: 'visible', shading: 'viridis' }, 'Pane 2')).toBe('1 UI · Pane 2 view · Viridis');
-    expect(eyeViewSummary({ uiShown: 1, range: 'visible', shading: 'nope' })).toBe('1 UI · Pane view · Trace hue');
+    expect(eyeViewSummary({ uiShown: 2, range: 'all' })).toBe('2 UI · Whole trace');
+    expect(eyeViewSummary({ uiShown: 1, range: 'visible' }, 'Pane 2')).toBe('1 UI · Pane 2 view');
+    expect(eyeViewSummary({ uiShown: 1, range: 'visible' })).toBe('1 UI · Pane view');
   });
 
   it('describes how much drift each receiver preset follows', () => {

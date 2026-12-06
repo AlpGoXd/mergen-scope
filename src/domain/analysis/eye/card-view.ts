@@ -1,7 +1,6 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
 import { DEFAULT_PLL_DIVISOR, EYE_PLL_PRESETS, MIN_EDGES, resolveEyePll } from './clock';
-import { eyeShading, EYE_SHADINGS } from './colour-maps';
 import { eyeMaskName, eyeMaskReference } from './masks';
 import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
 import { DEFAULT_EYE_BER, eyeBerLabel, TOO_FEW_TAIL_CROSSINGS } from './statistics';
@@ -216,10 +215,9 @@ export function eyePllPresetNote(preset: string, timing: EyeTiming | null | unde
   return `Follows drift slower than ${bandwidth}.`;
 }
 
-export function eyeViewSummary(settings: { uiShown: number; range: string; shading: string }, sourcePane?: string): string {
+export function eyeViewSummary(settings: { uiShown: number; range: string }, sourcePane?: string): string {
   const range = settings.range === 'visible' ? sourcePane ? `${sourcePane} view` : 'Pane view' : 'Whole trace';
-  const shading = EYE_SHADINGS.find(map => map.value === eyeShading(settings.shading))?.label;
-  return compact(`${settings.uiShown} UI`, range, shading ?? false);
+  return compact(`${settings.uiShown} UI`, range);
 }
 
 export function describeEyeCard(result: EyeResult | undefined, unit = 'V', levels = 'auto', customLevels = '', maskId?: unknown, userMask?: unknown): EyeCardGroup[] {

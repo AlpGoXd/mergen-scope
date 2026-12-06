@@ -206,7 +206,6 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       { value: 'all', label: 'Whole trace' },
       { value: 'visible', label: sourcePane ? `${sourcePane} view` : 'Pane view', disabledReason: sourcePane ? undefined : 'Show the trace in a pane first.' },
     ]),
-    picker('shading', ramps),
   ];
   const sections: { id: EyeSetupSection; label: string; summary: string; fields: ParamField[] }[] = [
     { id: 'signal', label: 'Signal', summary: eyeSignalSummary(result, choice('levels'), customLevels), fields: signalFields },
@@ -214,10 +213,11 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       clock: choice('clock'), pllPreset: preset, pllOrder: choice('pllOrder'), pllDamping: number('pllDamping'), pllBandwidthMHz: bandwidth,
     }, result?.timing?.bitRate) },
     { id: 'view', label: 'View', fields: viewFields, summary: eyeViewSummary({
-      uiShown: number('uiShown'), range: choice('range'), shading: choice('shading'),
+      uiShown: number('uiShown'), range: choice('range'),
     }, sourcePane) },
   ];
   return <>
+    <Params cardId={instance.id} fields={[picker('shading', ramps)]} />
     {sections.map(section => {
       const open = openSections.includes(section.id);
       const id = `${instance.id}-eye-setup-${section.id}`;
