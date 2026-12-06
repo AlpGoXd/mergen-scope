@@ -199,7 +199,20 @@ Placement order: a pane with the same X and Y unit → a new pane → "Not in a 
 
 Sourced masks now include STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48, 10GBASE-SR / LR / ER, HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL at TP2_EQ for already-equalized traces, and PCIe 1.x at TX and RX.
 
-The **Equalizer** Math card (CTLE / FFE) remains planned to produce an equalized trace from a raw capture for the Eye card. Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
+### Future work: the Equalizer card
+
+A Math card (like Trace math or FFT) that takes a raw capture and outputs the same signal after a receiver-style equalizer; the output gets its own Eye card, so the eye before and after equalization can be compared side by side, and the TP2_EQ masks give a real verdict on a raw capture. Without it, those masks need a trace that is already equalized (simulation, scope equalizer, or a capture after the receiver).
+
+How the user enters each stage (order CTLE → FFE → DFE, each optional):
+
+- **CTLE:** DC gain and peaking frequency (the standard one-zero, two-pole response, drawn as a frequency plot on the card); or zero and pole frequencies typed directly; or a **measured response** taken from a trace (a Touchstone S21 or a CSV of gain and phase against frequency). Spec reference curves only where a public source gives them (PCIe 3.0+ curves are members-only).
+- **FFE:** pre- and post-cursor tap count and weights (e.g. c−1 = −0.1, c0 = 0.75, c+1 = −0.15), spaced one UI at the Eye card's bit rate; a de-emphasis shortcut (−3.5 dB, −6 dB).
+- **DFE:** tap weights typed, or **Auto** from the measured pulse response (cancels h+1, h+2 …). It works on bit decisions at the bit centres, so it may be an "eye after DFE" option in the Eye card rather than a filtered trace.
+- **Auto-optimise:** try the CTLE steps and FFE presets and keep the setting with the largest eye height, as compliance tools do.
+
+Build order and effort: (1) CTLE + FFE and the card, about one Eye stage, low risk; the care points are the capture's start and end, filter delay, and non-uniform sample spacing; (2) Auto-optimise, medium (many eye computations: cap samples or show progress); (3) DFE, medium and the trickiest.
+
+Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
 
 ## 10. Open questions
 
