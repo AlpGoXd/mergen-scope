@@ -40,7 +40,8 @@ export function createInstance(id: string, toolId: string, source: AnalysisInsta
   return {
     id, toolId, params: { ...validated.values }, source: { ...source }, collapsed: false, outputTraceId: null,
     ...(namedTraceOutputs(toolId).length ? { outputTraceIds: {} } : {}),
-    ...(toolId === 'eye-diagram' ? { ownedPaneId: null, closedEyeGroups: [] } : {}),
+    // closedEyeGroups stays unset until the user toggles a group; the card then opens only its first group.
+    ...(toolId === 'eye-diagram' ? { ownedPaneId: null } : {}),
   };
 }
 

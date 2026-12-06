@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
-import { addAnalysis, analysisCard } from './analysis-helpers';
+import { addAnalysis, analysisCard, eyeTab } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
 
 const lossyCapture = resolve('tests/fixtures/eye-prbs7-lossy.csv');
@@ -34,6 +34,8 @@ test('equalizes a lossy PRBS7 capture with 6 dB CTLE peaking and opens the eye o
   const eyeCards = analysisCard(page, /^Eye diagram/);
   await expect(eyeCards).toHaveCount(2);
 
+  await eyeTab(eyeCards.nth(0), 'Results');
+  await eyeTab(eyeCards.nth(1), 'Results');
   const sourceAmp = await eyeCards.nth(0).getByRole('button', { name: /^Amplitude / }).textContent();
   const eqAmp = await eyeCards.nth(1).getByRole('button', { name: /^Amplitude / }).textContent();
 

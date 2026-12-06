@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
+import { addAnalysis, analysisCard, eyeGroup, eyeSection, eyeTab, openAnalysisPanel } from './analysis-helpers';
 import { armTool, centerOf, dragZoomX, plotView, pointAt, span } from './chart-helpers';
 import { acceptImport } from './import-helpers';
 import { setGrid } from './pane-grid-helpers';
@@ -172,6 +172,7 @@ test('Source pane bit grips update timing with one Undo and leave marker placeme
   await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
+  await eyeTab(card, 'Setup');
   const source = page.getByTestId('chart-plot-pane-1');
   const left = source.getByTestId('eye-bit-line-left');
   const right = source.getByTestId('eye-bit-line-right');
@@ -372,6 +373,7 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
 
 test('Shading closes when its control is clicked again in the card and pane settings', async ({ page }) => {
   const { card, pane } = await openNoisyEye(page);
+  await eyeSection(card, 'View');
   const cardShading = card.getByRole('button', { name: 'Shading: Trace hue' });
   const cardMaps = page.getByRole('menu', { name: 'Shading', exact: true });
   await cardShading.click();
@@ -395,6 +397,7 @@ test('Shading closes when its control is clicked again in the card and pane sett
 test('Eye pane paints density and shares one shading change with the card', async ({ page }) => {
   test.setTimeout(20_000);
   const { eye, pane, card } = await openNoisyEye(page);
+  await eyeSection(card, 'View');
   const canvas = eye.getByTestId('eye-density');
   await expect.poll(() => canvas.evaluate(element => {
     if (!(element instanceof HTMLCanvasElement) || !element.width || !element.height) return 0;
@@ -496,7 +499,9 @@ test('Eye view keeps the opening centred at 1 and 3 UI', async ({ page }) => {
   await page.getByTestId('app-open-input').setInputFiles(resolve('tests/fixtures/eye-prbs7-nrz.csv'));
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
+  await eyeSection(card, 'Clock');
   await card.getByRole('button', { name: 'Constant', exact: true }).click();
+  await eyeSection(card, 'View');
   const uiShown = card.getByRole('textbox', { name: 'UI shown', exact: true });
   const eye = page.getByTestId('eye-pane');
   const bars = eye.getByTestId('eye-opening').locator('path').first();
@@ -626,6 +631,7 @@ for (const [theme, contrast, size, neutral, tintedDarkBackground] of [
     }, { theme, contrast, size, neutral });
     await page.setViewportSize({ width: 1440, height: 900 });
     const { eye, pane, card } = await openNoisyEye(page);
+    await eyeSection(card, 'View');
     const raster = eye.locator('.eye-raster');
     const cartesian = page.getByTestId('chart-plot-pane-1');
     const paneBackground = await cartesian.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -716,8 +722,10 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
     localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: 'high', neutral: 'moss' }));
   });
   const { pane, card } = await openNoisyEye(page);
+  await eyeSection(card, 'View');
   await card.getByRole('button', { name: 'Shading: Trace hue', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true }).click();
+  await eyeTab(card, 'Results');
   await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /STM-16/ }).click();
@@ -754,6 +762,7 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
 test('Eye card measures with the USB Gen 1 PLL and a first-order Custom PLL', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await eyeSection(card, 'Clock');
   const clock = card.getByRole('group', { name: 'Clock', exact: true });
   const preset = card.getByRole('button', { name: 'PLL', exact: true }).and(card.locator('[aria-haspopup="menu"]'));
   await clock.getByRole('button', { name: 'Constant', exact: true }).click();
@@ -774,6 +783,7 @@ test('Eye card measures with the USB Gen 1 PLL and a first-order Custom PLL', as
   await card.getByRole('button', { name: '1st', exact: true }).click();
   await expect(damping).toHaveCount(0);
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await eyeGroup(card, 'Timing');
   await expect(card.getByText('RMS jitter', { exact: true }).locator('xpath=following-sibling::dd[1]')).toContainText('ps');
 });
 
@@ -786,25 +796,34 @@ test('Eye card updates measurements and display when Clock, Levels and UI shown 
   const card = await addAnalysis(page, 'Eye diagram');
   const eye = page.getByTestId('eye-pane');
   await expect(eye).toHaveAttribute('data-eye-ready', 'true');
+  await eyeSection(card, 'Signal');
   await expect(card.getByText('Found 2 levels → NRZ')).toBeVisible();
 
+  await eyeGroup(card, 'Timing');
   const jitter = card.getByText('RMS jitter', { exact: true }).locator('xpath=following-sibling::dd[1]');
   await expect(jitter).toContainText('ps');
   const pllJitter = await jitter.innerText();
+  await eyeSection(card, 'Clock');
   await card.getByRole('button', { name: 'Constant', exact: true }).click();
   await expect(card.getByRole('textbox', { name: 'Loop bandwidth' })).toHaveCount(0);
+  await eyeTab(card, 'Results');
   await expect(jitter).not.toHaveText(pllJitter);
   await expect(jitter).toContainText('ps');
 
+  await eyeSection(card, 'View');
   const uiShown = card.getByRole('textbox', { name: 'UI shown', exact: true });
   await uiShown.fill('4');
   await uiShown.press('Enter');
   await expect(card.locator('.an-eye-output')).toContainText('Eye pane · 4 UI');
   await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,3.5');
 
+  await eyeSection(card, 'Signal');
   await card.getByRole('button', { name: 'Levels', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /^PAM4/ }).click();
+  await eyeTab(card, 'Results');
   await expect(card.getByRole('button', { name: /^Eyes/ })).toBeVisible();
+  await eyeGroup(card, 'Eyes');
+  await eyeGroup(card, 'PAM4');
   await expect(card.getByText('Eye 3', { exact: true })).toBeVisible();
   await expect(card.getByText('Level spacing (min / mean)', { exact: true })).toBeVisible();
   await expect(card.getByText('Eye width', { exact: true })).toHaveCount(0);
@@ -817,13 +836,16 @@ test('PAM4 draws three eyes and accepts custom voltages', async ({ page }) => {
   await acceptImport(page);
   const card = await addAnalysis(page, 'Eye diagram');
   const eye = page.getByTestId('eye-pane');
+  await eyeSection(card, 'Signal');
   await expect(card.getByText('Found 4 levels → PAM4')).toBeVisible();
   await expect(eye.getByTestId('eye-opening')).toHaveCount(3);
   await expect(eye.getByTestId('eye-crossing')).toHaveCount(6);
+  await eyeTab(card, 'Results');
   const eyes = card.getByRole('button', { name: /^Eyes/ });
   await expect(eyes).toContainText('Worst: eye');
   await expect(card.getByRole('button', { name: /^PAM4/ })).toBeVisible();
 
+  await eyeSection(card, 'Signal');
   await card.getByRole('button', { name: 'Levels', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /^Custom…/ }).click();
   const voltages = card.getByRole('textbox', { name: 'Custom levels', exact: true });

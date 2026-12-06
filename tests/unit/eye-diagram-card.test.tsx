@@ -43,7 +43,99 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0, jitterUI 
   return { workspace, timing: computeEye({ time, value: signal.value }).timing };
 }
 
+const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
+const openSection = (name: RegExp) => {
+  const head = screen.getByRole('button', { name });
+  if (head.getAttribute('aria-expanded') !== 'true') fireEvent.click(head);
+};
+
 describe('Eye diagram card', () => {
+  it('shows key numbers and Results, Setup and Traces tabs, with the Traces count following created outputs', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    const keys = screen.getByLabelText('Key numbers');
+    expect(Array.from(keys.querySelectorAll('dt'), cell => cell.textContent)).toEqual(['Height', 'Width', 'Q', 'TJ@1e-12']);
+    expect(screen.getByRole('tablist', { name: 'Eye card sections' })).toBeVisible();
+    expect(screen.getAllByRole('tab').map(item => item.textContent)).toEqual(['Results', 'Setup', 'Traces · 0']);
+    expect(tab('Results')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Results')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
+    expect(screen.getByRole('button', { name: /^Amplitude/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Levels', exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Create trace' })).not.toBeInTheDocument();
+
+    await user.click(tab(/^Traces/));
+    const create = screen.getByRole('region', { name: 'Create trace' });
+    await user.click(within(create).getByRole('button', { name: 'Bathtub', exact: true }));
+    expect(tab(/^Traces/)).toHaveTextContent('Traces · 1');
+    expect(screen.getByTestId('eye-output-bathtub')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Remove Bathtub', exact: true }));
+    expect(tab(/^Traces/)).toHaveTextContent('Traces · 0');
+  });
+
+  it('moves between tabs with the arrow keys and keeps the shown pane row under every tab', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    tab('Results').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(tab('Setup')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Setup')).toHaveFocus();
+    expect(tab('Results')).toHaveAttribute('tabindex', '-1');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(tab(/^Traces/)).toHaveAttribute('aria-selected', 'true');
+    for (const name of ['Results', 'Setup', /^Traces/]) {
+      await user.click(tab(name));
+      expect(screen.getByText('Shown in')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Copy results' })).toBeVisible();
+    }
+  });
+
+  it('holds the settings in Signal, Clock and View sections with a summary each', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    await user.click(tab('Setup'));
+    const signal = screen.getByRole('button', { name: /^Signal/ });
+    const clock = screen.getByRole('button', { name: /^Clock/ });
+    const view = screen.getByRole('button', { name: /^View/ });
+    expect(signal).toHaveAttribute('aria-expanded', 'true');
+    expect(clock).toHaveAttribute('aria-expanded', 'false');
+    expect(view).toHaveAttribute('aria-expanded', 'false');
+    expect(signal).toHaveTextContent('NRZ · 10.000 Gb/s');
+    expect(clock).toHaveTextContent('PLL · 6.0 MHz · 2nd');
+    expect(view).toHaveTextContent('2 UI · Whole trace · Trace hue');
+    expect(screen.getByRole('button', { name: 'Levels', exact: true })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Constant', exact: true })).not.toBeInTheDocument();
+    await user.click(clock);
+    await user.click(screen.getByRole('button', { name: 'Constant', exact: true }));
+    expect(clock).toHaveTextContent('Constant');
+    await user.click(tab('Results'));
+    await user.click(tab('Setup'));
+    expect(screen.getByRole('button', { name: /^Clock/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('opens only the first result group until a group is toggled, and Expand all opens every group', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    const head = (name: RegExp) => screen.getByRole('button', { name });
+    expect(head(/^Amplitude/)).toHaveAttribute('aria-expanded', 'true');
+    for (const name of [/^Timing/, /^ISI and equalization/, /^Mask no mask/, /^Statistics/]) {
+      expect(head(name)).toHaveAttribute('aria-expanded', 'false');
+    }
+    await user.click(screen.getByRole('button', { name: 'Eye diagram actions', exact: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'Expand all groups' }));
+    for (const name of [/^Amplitude/, /^Timing/, /^ISI and equalization/, /^Mask no mask/, /^Statistics/]) {
+      expect(head(name)).toHaveAttribute('aria-expanded', 'true');
+    }
+  });
+
+  it('collapses the card to its key numbers', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    const head = document.querySelector('.an-card__head');
+    if (!head) throw new Error('Missing card head');
+    await user.click(head);
+    expect(document.querySelector('.an-card__summary')?.textContent).toMatch(/^H \S+ V · W \S+ UI/);
+  });
+
   it('puts the only Mask picker inside the group, collapsed by default', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
@@ -65,18 +157,20 @@ describe('Eye diagram card', () => {
   it('updates the estimated jitter, width and live Bathtub tag when Target BER changes', async () => {
     const user = userEvent.setup();
     mountEyeCard(4096, false, 0, 0.03);
-    expect(screen.getByRole('button', { name: /Statistics estimated TJ/ })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /Statistics estimated TJ/ }));
     expect(screen.getByText(/Below .* UI these are rough/)).toBeVisible();
     const value = (label: string) => screen.getByText(label, { exact: true }).nextElementSibling?.textContent;
     const tj = value('TJ @ 1e-12');
     const width = value('Eye width @ 1e-12');
     expect(tj).toMatch(/UI.*ps/);
     expect(width).toMatch(/UI.*ps/);
+    await user.click(tab(/^Traces/));
     await user.click(screen.getByRole('button', { name: 'Bathtub', exact: true }));
     const tag = screen.getByTestId('bathtub-reference');
     expect(tag).toHaveTextContent(/W @ 1e-12 0\.\d+ UI/);
     expect(width).toContain(tag.textContent?.match(/(0\.\d+ UI)/)?.[1]);
     expect(tag.querySelectorAll('.ln-dot')).toHaveLength(2);
+    await user.click(tab('Results'));
     await user.click(screen.getByRole('button', { name: 'Target BER', exact: true }));
     await user.click(screen.getByRole('menuitemcheckbox', { name: '1e-9', exact: true }));
     await waitFor(() => expect(value('TJ @ 1e-9')).not.toEqual(tj));
@@ -87,6 +181,7 @@ describe('Eye diagram card', () => {
 
   it('explains missing tail fits in a short capture', () => {
     mountEyeCard(256);
+    openSection(/^Statistics/);
     expect(screen.getByText('RJ rms', { exact: true }).nextElementSibling).toHaveTextContent('—');
     expect(screen.getByText(/Too few distinct crossings in the tails/)).toBeVisible();
   });
@@ -217,6 +312,8 @@ describe('Eye diagram card', () => {
   it('toggles a select at its control, switches selects and dismisses on Escape or outside press', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
+    await user.click(tab('Setup'));
+    await user.click(screen.getByRole('button', { name: /^View/ }));
     const card = screen.getByRole('article', { name: 'Eye diagram' });
     const shading = within(card).getByRole('button', { name: 'Shading: Trace hue' });
     const levels = within(card).getByRole('button', { name: 'Levels', exact: true });
@@ -260,6 +357,7 @@ describe('Eye diagram card', () => {
   it('saves sorted Custom levels and keeps the last valid voltages when an edit fails', async () => {
     const user = userEvent.setup();
     const { workspace } = mountEyeCard(256);
+    await user.click(tab('Setup'));
     await user.click(screen.getByRole('button', { name: 'Levels', exact: true }));
     const menu = within(screen.getByRole('menu', { name: 'Levels' }));
     expect(menu.getAllByRole('menuitemcheckbox').map(row => row.getAttribute('aria-label') ?? row.textContent))
@@ -273,7 +371,9 @@ describe('Eye diagram card', () => {
     };
     await enter('0.5, -0.5, 0');
     expect(input()).toHaveValue('-0.5, 0, 0.5');
+    await user.click(tab('Results'));
     expect(screen.getByRole('button', { name: /^PAM3/ })).toBeVisible();
+    await user.click(tab('Setup'));
     await enter('0, 100');
     expect(input()).toHaveAttribute('aria-invalid', 'true');
     expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({
@@ -284,6 +384,7 @@ describe('Eye diagram card', () => {
   it('prefills the found trace-time timing in one undo step and enables editing in Manual', () => {
     const { workspace, timing } = mountEyeCard(256);
     if (!timing) throw new Error('Fixture timing was unavailable');
+    fireEvent.click(tab('Setup'));
     const offset = () => screen.getByRole('textbox', { name: 'Offset', exact: true });
     const bitLength = () => screen.getByRole('textbox', { name: 'Bit length', exact: true });
     expect(offset()).toBeDisabled();
@@ -307,6 +408,8 @@ describe('Eye diagram card', () => {
   it('shows sourced PLL fields and lets a cleared Custom bandwidth restore the automatic value', async () => {
     const { workspace } = mountEyeCard(256);
     const user = userEvent.setup();
+    fireEvent.click(tab('Setup'));
+    openSection(/^Clock/);
     const pick = async (name: string) => {
       const picker = screen.getAllByRole('button', { name: 'PLL', exact: true })
         .find(button => button.getAttribute('aria-haspopup') === 'menu');
@@ -355,10 +458,14 @@ describe('Eye diagram card', () => {
 
   it('updates displayed jitter when the clock changes on a capture with wander', () => {
     mountEyeCard(1536, false, 0.12);
+    openSection(/^Timing/);
     const jitter = () => screen.getByText('RMS jitter', { exact: true }).nextElementSibling;
     expect(jitter()).toHaveTextContent('ps');
     const pll = jitter()?.textContent;
+    fireEvent.click(tab('Setup'));
+    openSection(/^Clock/);
     fireEvent.click(screen.getByRole('button', { name: 'Constant', exact: true }));
+    fireEvent.click(tab('Results'));
     expect(jitter()).toHaveTextContent('ps');
     expect(jitter()?.textContent).not.toBe(pll);
   });

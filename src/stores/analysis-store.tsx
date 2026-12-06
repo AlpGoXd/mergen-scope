@@ -125,8 +125,8 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       const { id, groups } = action.payload;
       const analyses = state.analyses.map(instance => {
         if (instance.id !== id || instance.toolId !== 'eye-diagram') return instance;
-        const current = instance.closedEyeGroups ?? [];
-        return current.length === groups.length && groups.every(group => current.includes(group))
+        const current = instance.closedEyeGroups;
+        return current && current.length === groups.length && groups.every(group => current.includes(group))
           ? instance : { ...instance, closedEyeGroups: [...groups] };
       });
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
-import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
+import { addAnalysis, analysisCard, eyeTab, openAnalysisPanel } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
 
 test('creates, renames, deletes and restores a mask while its Eye card keeps measuring', async ({ page }) => {
@@ -54,6 +54,7 @@ test('creates, renames, deletes and restores a mask while its Eye card keeps mea
   // Recent appears above the catalog and both rows add the same tool.
   await addMenu.getByRole('option').filter({ has: page.getByText('Eye diagram', { exact: true }) }).first().click();
   const secondCard = analysisCard(page, 'Eye diagram').nth(1);
+  await eyeTab(secondCard, 'Results');
   await secondCard.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await secondCard.getByRole('button', { name: 'Mask', exact: true }).click();
   const saved = page.getByRole('menuitemcheckbox', { name: /^Hex 2\s*Hexagon$/ });

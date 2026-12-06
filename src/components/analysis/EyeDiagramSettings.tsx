@@ -3,8 +3,8 @@ import { Params } from './kit/Analysis';
 import type { ParamField } from './kit/types';
 import { eyeDiagramTool } from '../../domain/analysis/tools/eye-diagram';
 import {
-  eyeAutoBandwidthText, eyeBitRateText, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
-  eyeTimingInput, eyeTimingParams,
+  eyeAutoBandwidthText, eyeBitRateText, eyeClockSummary, eyeFoundLevelsText, eyeFoundTimingText, eyeOffsetFromStart, eyeOffsetInTrace,
+  eyeSignalSummary, eyeTimingInput, eyeTimingParams, eyeViewSummary,
 } from '../../domain/analysis/eye/card-view';
 import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
 import { EYE_PLL_PRESETS, pllPeakingDb, resolveEyePll, USB_PLL_SOURCE } from '../../domain/analysis/eye/clock';
@@ -43,6 +43,7 @@ const pllOptions: CardOption[] = [
 const orderOptions: CardOption[] = [{ value: 'first', label: '1st' }, { value: 'second', label: '2nd' }];
 type NumericKey = 'offsetPs' | 'bitLengthPs' | 'pllBandwidthMHz' | 'pllDamping' | 'uiShown';
 type ChoiceKey = 'levels' | 'timing' | 'clock' | 'pllPreset' | 'pllOrder' | 'range' | 'shading';
+export type EyeSetupSection = 'signal' | 'clock' | 'view';
 
 interface EyeDiagramSettingsProps {
   instance: AnalysisInstance;
@@ -54,9 +55,11 @@ interface EyeDiagramSettingsProps {
   theme: Theme;
   openSelect: (anchor: HTMLElement, title: string, options: CardOption[], value: string, onPick: (value: string) => void) => void;
   onParams: (patch: AnalysisInstance['params']) => void;
+  openSections: readonly EyeSetupSection[];
+  onSections: (open: readonly EyeSetupSection[]) => void;
 }
 
-export function EyeDiagramSettings({ instance, result, source, sourcePane, traceField, hue, theme, openSelect, onParams }: EyeDiagramSettingsProps) {
+export function EyeDiagramSettings({ instance, result, source, sourcePane, traceField, hue, theme, openSelect, onParams, openSections, onSections }: EyeDiagramSettingsProps) {
   const [invalid, setInvalid] = useState<NumericKey | null>(null);
   const [customError, setCustomError] = useState<string>();
   const data = source?.data;
@@ -154,7 +157,7 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       },
     },
   };
-  const fields = [
+  const signalFields = [
     traceField,
     picker('levels', levelOptions, choice('levels') === 'auto' ? eyeFoundLevelsText(result?.levels) : undefined),
     ...(choice('levels') === 'custom' ? [customField] : []),
@@ -169,6 +172,8 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       unit: 'ps', disabled: auto, placeholder: '—', suffix: eyeBitRateText(period),
       note: auto && found ? eyeFoundTimingText(found, sourcePane) : undefined,
     }),
+  ];
+  const clockFields = [
     segmented('clock', [{ value: 'constant', label: 'Constant' }, { value: 'pll', label: 'PLL' }]),
     ...(pll ? [
       picker('pllPreset', pllOptions),
@@ -187,11 +192,39 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
         readOnly: !customPll, title: pllSource, suffix: `Peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`,
       })] : []),
     ] : []),
+  ];
+  const viewFields = [
     numeric('uiShown', String(number('uiShown'))),
     picker('range', [
       { value: 'all', label: 'Whole trace' },
       { value: 'visible', label: sourcePane ? `${sourcePane} view` : 'Pane view', disabledReason: sourcePane ? undefined : 'Show the trace in a pane first.' },
     ]),
+    picker('shading', ramps),
   ];
-  return <Params cardId={instance.id} fields={[...fields, picker('shading', ramps)]} />;
+  const sections: { id: EyeSetupSection; label: string; summary: string; fields: ParamField[] }[] = [
+    { id: 'signal', label: 'Signal', summary: eyeSignalSummary(result, choice('levels'), customLevels), fields: signalFields },
+    { id: 'clock', label: 'Clock', fields: clockFields, summary: eyeClockSummary({
+      clock: choice('clock'), pllPreset: preset, pllOrder: choice('pllOrder'), pllDamping: number('pllDamping'), pllBandwidthMHz: bandwidth,
+    }, result?.timing?.bitRate) },
+    { id: 'view', label: 'View', fields: viewFields, summary: eyeViewSummary({
+      uiShown: number('uiShown'), range: choice('range'), shading: choice('shading'),
+    }, sourcePane) },
+  ];
+  return <>
+    {sections.map(section => {
+      const open = openSections.includes(section.id);
+      const id = `${instance.id}-eye-setup-${section.id}`;
+      return <div className="an-eye-group" key={section.id}>
+        <button className="an-eye-group__head" type="button" aria-expanded={open} aria-controls={id}
+          onClick={() => onSections(open ? openSections.filter(item => item !== section.id) : [...openSections, section.id])}>
+          <span className="an-eye-group__caret" aria-hidden="true">{open ? '▾' : '›'}</span>
+          <span>{section.label}</span>{' '}
+          <span className="an-eye-group__summary">{section.summary}</span>
+        </button>
+        <div id={id} className="an-eye-setup__body" hidden={!open}>
+          {open && <Params cardId={instance.id} fields={section.fields} />}
+        </div>
+      </div>;
+    })}
+  </>;
 }
