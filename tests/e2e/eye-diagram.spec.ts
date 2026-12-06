@@ -470,7 +470,8 @@ test('Eye view row in the Traces list supports navigation, folding, highlight an
 
 test('Shading closes when its control is clicked again in the card and pane settings', async ({ page }) => {
   const { card, pane } = await openNoisyEye(page);
-  await eyeSection(card, 'View');
+  await eyeTab(card, 'Setup');
+  await expect(card.getByRole('button', { name: /^View\b/ })).toHaveAttribute('aria-expanded', 'false');
   const cardShading = card.getByRole('button', { name: 'Shading: Trace hue' });
   const cardMaps = page.getByRole('menu', { name: 'Shading', exact: true });
   await cardShading.click();
@@ -494,7 +495,7 @@ test('Shading closes when its control is clicked again in the card and pane sett
 test('Eye pane paints density and shares one shading change with the card', async ({ page }) => {
   test.setTimeout(20_000);
   const { eye, pane, card } = await openNoisyEye(page);
-  await eyeSection(card, 'View');
+  await eyeTab(card, 'Setup');
   const canvas = eye.getByTestId('eye-density');
   await expect.poll(() => canvas.evaluate(element => {
     if (!(element instanceof HTMLCanvasElement) || !element.width || !element.height) return 0;
@@ -728,7 +729,7 @@ for (const [theme, contrast, size, neutral, tintedDarkBackground] of [
     }, { theme, contrast, size, neutral });
     await page.setViewportSize({ width: 1440, height: 900 });
     const { eye, pane, card } = await openNoisyEye(page);
-    await eyeSection(card, 'View');
+    await eyeTab(card, 'Setup');
     const raster = eye.locator('.eye-raster');
     const cartesian = page.getByTestId('chart-plot-pane-1');
     const paneBackground = await cartesian.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -819,7 +820,7 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
     localStorage.setItem('mergen-app-preferences', JSON.stringify({ contrast: 'high', neutral: 'moss' }));
   });
   const { pane, card } = await openNoisyEye(page);
-  await eyeSection(card, 'View');
+  await eyeTab(card, 'Setup');
   await card.getByRole('button', { name: 'Shading: Trace hue', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true }).click();
   await eyeTab(card, 'Results');
