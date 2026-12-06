@@ -15,7 +15,7 @@ const trace = makeTestTrace({
   data: Array.from(signal.time, (freq, index) => ({ freq, amp: signal.value[index] ?? NaN })),
 });
 
-function EyeWorkspace() {
+function EyeWorkspace({ mask }: { mask: string }) {
   const { dispatch } = useAggregateWorkspace();
   useKeyboard();
   useEffect(() => {
@@ -23,13 +23,13 @@ function EyeWorkspace() {
       id: 'scope-file', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] },
     } } });
     dispatch({ slice: 'analysis', action: { type: 'ADD_ANALYSIS', payload: {
-      toolId: 'eye-diagram', source: { traceId: trace.id },
+      toolId: 'eye-diagram', source: { traceId: trace.id }, params: { mask },
     } } });
-  }, [dispatch]);
+  }, [dispatch, mask]);
   return <ChartPane paneId="pane-2" />;
 }
 
-function mountEye() {
+function mountEye(mask = 'none') {
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     disconnect() {}
@@ -38,7 +38,7 @@ function mountEye() {
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(270);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   Object.defineProperty(SVGElement.prototype, 'getBBox', { configurable: true, value: () => new DOMRect(0, -10, 54, 13) });
-  render(<StoreRoot><EyeWorkspace /></StoreRoot>);
+  render(<StoreRoot><EyeWorkspace mask={mask} /></StoreRoot>);
   const eye = screen.getByTestId('eye-pane');
   expect(eye).toHaveAttribute('data-eye-ready', 'true');
   return eye;
@@ -48,6 +48,25 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(SVGElement.prototype, 'getBBox');
+});
+
+it('draws solid mask regions and toggles them from the pane settings', () => {
+  const plot = within(mountEye('stm-16'));
+  const overlay = plot.getByTestId('eye-mask');
+  const polygons = overlay.querySelectorAll('polygon');
+  expect(polygons.length).toBeGreaterThanOrEqual(2);
+  expect(polygons[0]?.parentElement).toHaveAttribute('stroke', 'var(--text)');
+  expect(polygons[0]?.parentElement).not.toHaveAttribute('stroke-dasharray');
+  expect(overlay).toHaveTextContent(/STM-16 \/ OC-48 · .*hits?/);
+  const header = within(screen.getByTestId('chart-pane-header-pane-2'));
+  expect(header.queryByRole('button', { name: 'Mask', exact: true })).toBeNull();
+  fireEvent.click(header.getByRole('button', { name: 'Pane settings', exact: true }));
+  const settings = within(screen.getByLabelText('Pane 2 settings', { selector: '.ui-popover' }));
+  const toggle = settings.getByRole('button', { name: 'Mask', exact: true });
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(plot.queryByTestId('eye-mask')).toBeNull();
 });
 
 it('keeps the header toggles and settings synchronized with one overlay state', () => {
@@ -63,6 +82,7 @@ it('keeps the header toggles and settings synchronized with one overlay state', 
   expect(halo).toHaveAttribute('stroke-width', '4.5');
   expect(halo).toHaveAttribute('stroke-linecap', 'round');
   expect(bars).toHaveAttribute('stroke', 'var(--text)');
+  expect(plot.getAllByTestId('eye-crossing')[0]).toHaveAttribute('stroke', bars?.getAttribute('stroke'));
   expect(bars).toHaveAttribute('stroke-width', '1.5');
   expect(halo).toHaveAttribute('d', bars?.getAttribute('d'));
   fireEvent.click(opening);

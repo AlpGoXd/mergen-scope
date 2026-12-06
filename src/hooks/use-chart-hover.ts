@@ -6,12 +6,14 @@ import { traceXGroup } from '../domain/pane-placement';
 import { usePointerReadoutPublisher } from '../stores/pointer-readout-store';
 import { useSharedHoverPublisher, useSharedHoverValue } from '../stores/shared-hover-store';
 import type { Trace } from '../types/trace';
+import type { XAxisFormat } from '../domain/format';
 
 interface ChartHoverOptions {
   paneId: string;
   paneTraces: readonly Trace[];
   activeTrace: Trace | null;
   visibleXSpan: number;
+  xFormat?: XAxisFormat;
   resolveTraceColor: (name: string) => string;
   isExport: boolean;
   isSmith: boolean;
@@ -19,7 +21,7 @@ interface ChartHoverOptions {
 }
 
 export function useChartHover({
-  paneId, paneTraces, activeTrace, visibleXSpan, resolveTraceColor, isExport, isSmith, subscribeGhost = true,
+  paneId, paneTraces, activeTrace, visibleXSpan, resolveTraceColor, isExport, isSmith, subscribeGhost = true, xFormat,
 }: ChartHoverOptions) {
   const [hoverFreq, setHoverFreq] = useState<number | null>(null);
   const publishHover = useSharedHoverPublisher();
@@ -51,7 +53,7 @@ export function useChartHover({
   const updateHover = (freq: number, resolveAmp: () => number | null) => {
     setHoverFreq(freq);
     if (paneXUnit) publishHover({ paneId, xUnit: paneXUnit, value: freq }, paneId);
-    const readout = formatChartPointerReadout(freq, resolveAmp(), visibleXSpan, activeTrace);
+    const readout = formatChartPointerReadout(freq, resolveAmp(), visibleXSpan, activeTrace, xFormat);
     if (readout !== null) publishReadout(readout, paneId);
   };
 

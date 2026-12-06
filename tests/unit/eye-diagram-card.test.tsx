@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AnalysisInstanceCard } from '../../src/components/analysis/AnalysisInstanceCard';
+import { TraceReferenceLayer } from '../../src/components/chart/LinesLayer';
 import { computeEye } from '../../src/domain/analysis/eye';
 import { AggregateWorkspaceProvider, initialWorkspaceState, useAggregateWorkspace, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import { eyeSignal } from './eye-signal';
 import { makeTestTrace } from './helpers';
 
-function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
-  const signal = eyeSignal({ symbols, samplesPerUI: 12, wanderUI, wanderPeriodUI: 1024 });
+function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0, jitterUI = 0) {
+  const signal = eyeSignal({ symbols, samplesPerUI: 12, wanderUI, wanderPeriodUI: 1024, jitterUI });
   const time = signal.time.map(seconds => seconds + 1e-9);
   const trace = makeTestTrace({
     id: 'ch1', name: 'CH1', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' },
@@ -26,7 +27,12 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
   function Card() {
     current = useAggregateWorkspace();
     const instance = current.state.analysis.analyses[0];
-    return instance ? <AnalysisInstanceCard instance={instance} /> : null;
+    return instance ? <>
+      <AnalysisInstanceCard instance={instance} />
+      <svg><TraceReferenceLayer traces={current.state.traces.derivedTraces}
+        resolveColor={() => 'oklch(0.5 0.15 250)'} offset={{ left: 0, top: 0, width: 300, height: 200 }}
+        xAxisMap={{ x: { scale: value => value * 300 } }} yAxisMap={{ y: { scale: value => -8 * Math.log10(value) } }} /></svg>
+    </> : null;
   }
   const workspace = () => {
     if (!current) throw new Error('Missing workspace');
@@ -38,6 +44,83 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
 }
 
 describe('Eye diagram card', () => {
+  it('updates the estimated jitter, width and live Bathtub tag when Target BER changes', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(4096, false, 0, 0.03);
+    expect(screen.getByRole('button', { name: /Statistics estimated TJ/ })).toBeVisible();
+    expect(screen.getByText(/Below .* UI these are rough/)).toBeVisible();
+    const value = (label: string) => screen.getByText(label, { exact: true }).nextElementSibling?.textContent;
+    const tj = value('TJ @ 1e-12');
+    const width = value('Eye width @ 1e-12');
+    expect(tj).toMatch(/UI.*ps/);
+    expect(width).toMatch(/UI.*ps/);
+    await user.click(screen.getByRole('button', { name: 'Bathtub', exact: true }));
+    const tag = screen.getByTestId('bathtub-reference');
+    expect(tag).toHaveTextContent(/W @ 1e-12 0\.\d+ UI/);
+    expect(width).toContain(tag.textContent?.match(/(0\.\d+ UI)/)?.[1]);
+    expect(tag.querySelectorAll('.ln-dot')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Target BER', exact: true }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: '1e-9', exact: true }));
+    await waitFor(() => expect(value('TJ @ 1e-9')).not.toEqual(tj));
+    expect(value('Eye width @ 1e-9')).not.toEqual(width);
+    expect(tag).toHaveTextContent(/W @ 1e-9 0\.\d+ UI/);
+    expect(value('Eye width @ 1e-9')).toContain(tag.textContent?.match(/(0\.\d+ UI)/)?.[1]);
+  });
+
+  it('explains missing tail fits in a short capture', () => {
+    mountEyeCard(256);
+    expect(screen.getByText('RJ rms', { exact: true }).nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText(/Too few distinct crossings in the tails/)).toBeVisible();
+  });
+
+  it('searches mask aliases, shows measurements, and only applies valid Custom points', async () => {
+    const user = userEvent.setup();
+    const { workspace } = mountEyeCard(256);
+    const control = screen.getByRole('button', { name: 'Mask', exact: true });
+    await user.click(control);
+    const search = screen.getByRole('searchbox', { name: 'Search masks' });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: 'oc-48' } });
+    const preset = screen.getByRole('menuitemcheckbox', { name: /STM-16/ });
+    expect(preset).toHaveAttribute('title', expect.stringContaining('Figure 2/G.957'));
+    expect(screen.getAllByRole('menuitemcheckbox')).toHaveLength(1);
+    await user.click(preset);
+    expect(screen.getByRole('button', { name: /^Mask STM-16/ })).toBeVisible();
+    expect(screen.getByText('Margin', { exact: true })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'RX' })).toBeNull();
+    await user.click(control);
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Custom…' }));
+    const points = screen.getByRole('textbox', { name: 'Polygon 1' });
+    fireEvent.change(points, { target: { value: '0.4,0.25\n0.6,0.25' } });
+    await user.click(screen.getByRole('button', { name: 'Apply mask' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('at least 3');
+    expect(workspace().state.analysis.analyses[0]?.params['customMask']).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Volts', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Add polygon' }));
+    await user.click(screen.getByRole('button', { name: 'Remove polygon 2' }));
+    fireEvent.change(points, { target: { value: '0.4,-0.25\n0.6,-0.25\n0.5,0.25' } });
+    await user.click(screen.getByRole('button', { name: 'Apply mask' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(workspace().state.analysis.analyses[0]?.params['customMask']).toContain('# amplitude: volts');
+  });
+
+  it('keeps the active mask when an imported CSV is malformed', async () => {
+    const { workspace } = mountEyeCard(256);
+    const input = screen.getByLabelText('Import mask CSV');
+    const importFile = (contents: string) => {
+      const file = new File([contents], 'mask.csv', { type: 'text/csv' });
+      Object.defineProperty(file, 'text', { value: async () => contents });
+      fireEvent.change(input, { target: { files: [file] } });
+    };
+    importFile('# amplitude: volts\npolygon,time_ui,amplitude\nLab,0.4,-0.25\nLab,0.6,-0.25\nLab,0.5,0.25');
+    await waitFor(() => expect(workspace().state.analysis.analyses[0]?.params['mask']).toBe('imported'));
+    const saved = workspace().state.analysis.analyses[0]?.params['importedMask'];
+    expect(saved).toContain('1,0.4,-0.25');
+    importFile('polygon,time_ui,amplitude\nLab,0.5,NaN');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mask CSV row 2');
+    expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({ mask: 'imported', importedMask: saved });
+  });
+
   it('toggles a select at its control, switches selects and dismisses on Escape or outside press', async () => {
     const user = userEvent.setup();
     mountEyeCard(256);
@@ -79,6 +162,30 @@ describe('Eye diagram card', () => {
     expect(screen.getByRole('article', { name: 'Reference capture' })).toBeVisible();
     rename('Reference capture', '');
     expect(screen.getByRole('article', { name: 'Eye diagram' })).toBeVisible();
+  });
+
+  it('saves sorted Custom levels and keeps the last valid voltages when an edit fails', async () => {
+    const user = userEvent.setup();
+    const { workspace } = mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Levels', exact: true }));
+    const menu = within(screen.getByRole('menu', { name: 'Levels' }));
+    expect(menu.getAllByRole('menuitemcheckbox').map(row => row.getAttribute('aria-label') ?? row.textContent))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/PAM3/), expect.stringMatching(/PAM6/), expect.stringMatching(/PAM8/)]));
+    await user.click(menu.getByRole('menuitemcheckbox', { name: /^Custom…/ }));
+    const input = () => screen.getByRole('textbox', { name: 'Custom levels' });
+    const enter = async (value: string) => {
+      await user.clear(input());
+      await user.type(input(), value);
+      await user.keyboard('{Enter}');
+    };
+    await enter('0.5, -0.5, 0');
+    expect(input()).toHaveValue('-0.5, 0, 0.5');
+    expect(screen.getByRole('button', { name: /^PAM3/ })).toBeVisible();
+    await enter('0, 100');
+    expect(input()).toHaveAttribute('aria-invalid', 'true');
+    expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({
+      levels: 'custom', customLevels: '-0.5, 0, 0.5',
+    });
   });
 
   it('prefills the found trace-time timing in one undo step and enables editing in Manual', () => {

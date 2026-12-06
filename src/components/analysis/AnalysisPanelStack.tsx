@@ -9,6 +9,7 @@ import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { listAddableTools } from '../../domain/analysis/tool-registry';
+import { namedTraceOutputs } from '../../domain/analysis/instances';
 import { analysisCardTitle, canShowInResultsPane } from '../../domain/analysis/results-pane-view';
 import { useListReorder } from '../../hooks/use-list-reorder';
 import { ANALYSIS_DRAG_MIME, beginAnalysisCardDrag, endAnalysisCardDrag } from '../panes/results-drag';
@@ -44,6 +45,7 @@ export function AnalysisPanelStack() {
   const [filter, setFilter] = useState<AddMenuFilter>('all');
   const [activeId, setActiveId] = useState<string | undefined>(undefined);
   const [recent, setRecent] = useState<string[]>(readRecent);
+  const traceId = ctx.targetTrace?.id ?? null;
 
   const items = useMemo<AddMenuItem[]>(() => listAddableTools({ trace: ctx.targetTrace, inputs: ctx.inputs, analyses }).map(item => ({
     id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description, aliases: item.aliases,
@@ -51,20 +53,32 @@ export function AnalysisPanelStack() {
   })), [ctx.targetTrace, ctx.inputs, analyses]);
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return items.filter(item => (filter === 'all' || item.kind === filter)
-      && [item.title, item.note ?? '', ...(item.aliases ?? [])].some(text => text.toLowerCase().includes(term)));
+    const byKind = items.filter(item => filter === 'all' || item.kind === filter);
+    const matching = byKind.filter(item =>
+      [item.title, item.note, ...(item.aliases ?? [])].some(value => value.toLowerCase().includes(term)));
+    if (!term) return matching;
+    const shortcuts = byKind.flatMap(item => namedTraceOutputs(item.id)
+      .filter(output => output.title?.toLowerCase().includes(term))
+      .map(output => ({
+        id: `${item.id}/${output.key}`, kind: item.kind, title: `${item.title} › ${output.title}`,
+        note: 'Create or select this trace.', disabledReason: item.disabledReason,
+      })));
+    return [...shortcuts.sort((a, b) => a.title.localeCompare(b.title)), ...matching];
   }, [items, filter, query]);
   const recentItems = recent.map(id => items.find(item => item.id === id)).filter((item): item is AddMenuItem => item !== undefined && (filter === 'all' || item.kind === filter));
 
   const close = () => { setAnchor(null); setQuery(''); setActiveId(undefined); };
   const pick = (id: string) => {
-    const picked = items.find(item => item.id === id);
+    const picked = visible.find(item => item.id === id);
     if (!picked || picked.disabledReason) return;
-    const traceId = ctx.targetTrace?.id ?? null;
     const other = ctx.visibleTraces.find(trace => trace.id !== traceId);
-    analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId: id, source: { traceId, ...(id === 'trace-math' ? { secondTraceId: other?.id ?? null } : {}) } } });
+    const [toolId = id, outputKey] = id.split('/');
+    const owners = outputKey ? analyses.filter(card => card.toolId === toolId && card.source.traceId === traceId) : [];
+    const owner = outputKey ? owners.find(card => card.outputTraceIds?.[outputKey]) ?? owners[0] : undefined;
+    if (owner) analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: owner.id, key: outputKey } });
+    else analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId, outputKey, source: { traceId, ...(id === 'trace-math' ? { secondTraceId: other?.id ?? null } : {}) } } });
     uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
-    const next = [id, ...recent.filter(entry => entry !== id)].slice(0, 3);
+    const next = [toolId, ...recent.filter(entry => entry !== toolId)].slice(0, 3);
     setRecent(next); writeRecent(next);
     close();
   };
@@ -125,10 +139,15 @@ export function AnalysisPanelStack() {
           <div onKeyDown={event => {
             if (event.key === 'ArrowDown') { event.preventDefault(); move(1); }
             else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); }
-            else if (event.key === 'Enter' && activeId) { event.preventDefault(); pick(activeId); }
+            else if (event.key === 'Enter' && activeId && event.target instanceof HTMLInputElement) {
+              event.preventDefault();
+              pick(activeId);
+            }
           }}>
             <AddAnalysisMenu query={query} filter={filter} {...(recentItems.length ? { recent: recentItems } : {})} items={visible}
-              {...(activeId ? { activeId } : {})} onQuery={setQuery} onFilter={setFilter} onPick={pick} />
+              {...(activeId ? { activeId } : {})}
+              onQuery={value => { setQuery(value); setActiveId(undefined); }}
+              onFilter={value => { setFilter(value); setActiveId(undefined); }} onPick={pick} />
           </div>
         </PopoverAt>
       ) : null}

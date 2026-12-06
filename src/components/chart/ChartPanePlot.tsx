@@ -7,6 +7,8 @@ import {
 import { sampleDotsVisible, visibleSampleCount } from '../../domain/dots-and-symbols';
 import { PAPER_LINE_PT, ptToCssPx } from '../../domain/export-image';
 import { formatAdaptiveXAxisValue, formatScalarWithUnit } from '../../domain/format';
+import type { XAxisFormat } from '../../domain/format';
+import { pulseCursors } from '../../domain/analysis/eye/outputs';
 import type { MergedPaneRow } from '../../domain/pane-data';
 import { computeHorizontalIntersections, computeVerticalIntersections } from '../../domain/ref-lines';
 import { traceWidth } from '../../domain/trace-palette';
@@ -24,7 +26,7 @@ import type { AxisInfo } from '../../types/units';
 import { ExportFrame } from './export/ExportFrame';
 import type { ExportView } from './export/export-context';
 import { GhostCrosshair } from './GhostCrosshair';
-import { CrossingsLayer, LinesLayer, LogGrid } from './LinesLayer';
+import { CrossingsLayer, LinesLayer, LogGrid, TraceReferenceLayer } from './LinesLayer';
 import type { LinesLayerProps, PlotView } from './LinesLayer';
 import { PaneOverlaysLayer } from './PaneOverlaysLayer';
 import { EYE_BIT_TAG_ROW_HEIGHT, EyeBitLinesLayer } from './EyeBitLinesLayer';
@@ -63,7 +65,7 @@ interface ChartPanePlotProps {
   xAxis: ReactElement;
   yAxis: ReactElement;
   paneTraces: Trace[];
-  activePaneTrace: Trace | null;
+  xFormat: XAxisFormat;
   visibleXSpan: number;
   resolveTraceColor: (name: string) => string;
   traceSymbol: ReturnType<typeof useTraceSymbols>;
@@ -101,7 +103,7 @@ function markerGlyphPolygonPoints(type: 'normal' | 'delta' | 'peak', cx: number,
 
 export const ChartPanePlot = React.memo(function ChartPanePlot({
   paneId, plotData, plotView, lineChartRef, mouseEvents, settings, exportView, axisInfo, xAxis, yAxis,
-  paneTraces, activePaneTrace, visibleXSpan, resolveTraceColor, traceSymbol, huePalette, colorAssignments,
+  paneTraces, xFormat, visibleXSpan, resolveTraceColor, traceSymbol, huePalette, colorAssignments,
   crosshairX, paneXUnit, paneMarkers, selectedMkrIdx, linesLayer, paneRefLines,
   eyeCards, eyeBitTraces, hideXTicks, onEyeBitGripDown,
   vDeltaPairs, hDeltaPairs, colors, dragStart, dragCurrent, dragBoxY, axisSettings, displayTraces, logRows,
@@ -148,6 +150,21 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
       ))}
       {crosshairX != null && <ReferenceLine x={crosshairX} stroke="color-mix(in oklch, var(--accent) 60%, var(--plot))" strokeDasharray="4 4" strokeWidth={1} />}
       {!isExport && <Customized component={<GhostCrosshair paneId={paneId} xUnit={paneXUnit} active={crosshairX !== null} />} />}
+      {paneTraces.flatMap(trace => pulseCursors(trace).map(({ x, y, label }) => (
+        <ReferenceDot key={`${trace.id}-pulse-${x}`} x={x} y={y} r={4} isFront
+          shape={({ cx, cy }: { readonly cx?: number; readonly cy?: number }) => {
+            if (cx === undefined || cy === undefined || !Number.isFinite(cx) || !Number.isFinite(cy)) return <g />;
+            const plot = plotView?.plot;
+            if (plot && (cx - 5 < plot.left || cx + 5 > plot.left + plot.width || cy - 5 < plot.top || cy + 5 > plot.top + plot.height)) return <g />;
+            const color = resolveTraceColor(trace.name);
+            return <g pointerEvents="none" data-testid="pulse-cursor">
+              <circle cx={cx} cy={cy} r={4} stroke="var(--plot)" strokeWidth={4} fill="var(--plot)" />
+              <circle cx={cx} cy={cy} r={4} stroke={color} strokeWidth={1.5} fill="none" />
+              <text x={cx} y={cy + (plot && cy - plot.top < 20 ? 15 : -8)} textAnchor="middle" fill={color}
+                fontSize={exportView?.tagPx ?? 'var(--font-label)'} stroke="var(--plot)" strokeWidth={3} paintOrder="stroke">{label}</text>
+            </g>;
+          }} />
+      )))}
       {settings.showMarkers && paneMarkers.map(({ marker, index }) => {
         const trace = axisSettings.phase === 'unwrapped' ? displayTraces.find(trace => trace.name === marker.trace) : undefined;
         const amplitude = trace ? placeMarker(trace, marker.freq).amp : marker.amp;
@@ -155,10 +172,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
         const color = resolveTraceColor(marker.trace || '');
         const isSelected = !isExport && index === selectedMkrIdx;
         const labelPrefix = marker.type === 'delta' ? `DM${index + 1}` : `M${index + 1}`;
-        const labelText = `${labelPrefix} ${formatAdaptiveXAxisValue(marker.freq, visibleXSpan, {
-          domain: activePaneTrace?.domain ?? 'frequency',
-          unit: activePaneTrace?.units.x ?? (activePaneTrace?.domain === 'time' ? 's' : 'Hz'),
-        })}${marker.interpolated ? ' (interp)' : ''}`;
+        const labelText = `${labelPrefix} ${formatAdaptiveXAxisValue(marker.freq, visibleXSpan, xFormat)}${marker.interpolated ? ' (interp)' : ''}`;
         return (
           <ReferenceDot
             key={`m-${index}`}
@@ -256,6 +270,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
         );
       })}
       <Customized component={<LinesLayer {...linesLayer} />} />
+      {settings.showReferenceLines && logY && <Customized component={<TraceReferenceLayer traces={paneTraces} resolveColor={resolveTraceColor} />} />}
       <Customized component={<PaneOverlaysLayer paneId={paneId} />} />
       <Customized component={<SymbolsLayer traces={displayTraces} showDots={settings.showSampleDots} symbolSetting={isExport ? 'always' : undefined} markScale={exportView?.markScale} colorTheme={exportView?.colorTheme} paperTone={exportView?.paperTone} resolveColorOverride={resolveTraceColorForTrace} traceSymbolOverride={traceSymbol} huePaletteOverride={huePalette} />} />
       {/* ΔX between V-line delta pairs */}
@@ -263,7 +278,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
         const lo = Math.min(a.value, b.value);
         const hi = Math.max(a.value, b.value);
         const delta = hi - lo;
-        const deltaText = `ΔX = ${formatAdaptiveXAxisValue(delta, delta, { domain: axisInfo.axisDomain, unit: axisInfo.axisDomain === 'time' ? 's' : 'Hz' })}`;
+        const deltaText = `ΔX = ${formatAdaptiveXAxisValue(delta, delta, xFormat)}`;
         const dColor = colors?.refV ?? '#d48a2b';
         return (
           <ReferenceArea key={`vd-${a.id}-${b.id}`} x1={lo} x2={hi} fill={dColor} fillOpacity={0.06} strokeOpacity={0}

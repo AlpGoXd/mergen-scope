@@ -491,7 +491,7 @@ function buildLatex(job: Job, info: ExportPlotInfo | null, state: StageSnapshot,
   return latexDocument({
     paneName: title,
     date: new Date(),
-    x: { min: xMin, max: xMax, label: info.xLabel, unit: info.xUnit, scale: options ? info.autoX : undefined, ticks: info.xTicks, logarithmic: info.xScale === 'log' },
+    x: { min: xMin, max: xMax, label: info.xLabel, unit: info.xUnit, scale: options || info.xFormat?.psFactor || info.xUnit === 'UI' ? info.autoX : undefined, ticks: info.xTicks, logarithmic: info.xScale === 'log' },
     y: { min: yMin, max: yMax, label: info.yLabel, scale: options ? info.autoY : undefined, ticks: info.yTicks, logarithmic: info.yScale === 'log' },
     grid: options?.grid, legend, caption: options?.include.title, markerTags: showMarkerTags, linePt: options?.paperLine, textPt: options?.paperText,
     traces: displayTraces.map(trace => {
@@ -505,7 +505,7 @@ function buildLatex(job: Job, info: ExportPlotInfo | null, state: StageSnapshot,
       const display = displayTraces[at];
       const amplitude = display && display !== state.paneTraces[at] ? placeMarker(display, marker.freq).amp : marker.amp;
       if (!Number.isFinite(amplitude) || (info.xScale === 'log' && marker.freq <= 0) || (info.yScale === 'log' && amplitude <= 0)) return [];
-      const value = formatAdaptiveXAxisValue(marker.freq, span, { domain: first?.domain ?? 'frequency', unit: first?.units.x ?? (first?.domain === 'time' ? 's' : 'Hz') });
+      const value = formatAdaptiveXAxisValue(marker.freq, span, info.xFormat ?? { domain: first?.domain ?? 'frequency', unit: first?.units.x ?? (first?.domain === 'time' ? 's' : 'Hz') });
       const id = `${marker.type === 'delta' ? 'DM' : 'M'}${index + 1}`;
       const tag = paperTags?.[id];
       return [{ label: tag?.text ?? `${id} ${value}`, x: marker.freq, y: amplitude, trace: at,

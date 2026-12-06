@@ -56,7 +56,13 @@ export function parseAxisValue(
   if (!text) return { ok: false, reason: 'Enter a number' };
 
   const trimmedUnit = String(unit ?? '').trim();
-  const baseUnit = trimmedUnit && (isPrefixableUnit(trimmedUnit) || /^db/i.test(trimmedUnit))
+  if (trimmedUnit === 'ps') {
+    const parsed = parseEngInput(text, { baseUnit: 's' });
+    if (!parsed.ok) return { ok: false, reason: parseFailureMessage(parsed.reason, trimmedUnit) };
+    const value = /[a-zµμ]$/i.test(text) ? parsed.value * 1e12 : parsed.value;
+    return Number.isFinite(value) ? { ok: true, value } : { ok: false, reason: 'Number is out of range' };
+  }
+  const baseUnit = trimmedUnit && (isPrefixableUnit(trimmedUnit) || /^db/i.test(trimmedUnit) || /^ui$/i.test(trimmedUnit))
     ? trimmedUnit
     : undefined;
 

@@ -36,6 +36,8 @@ export interface ChartLineProps {
   label: string;               // "V1"
   /** How many panes show this line; > 1 adds " · n" to the label. */
   paneCount: number;
+  /** Fixed reference carried by a trace, with value tags stacked at the same level. */
+  valueTag?: { x: number; row: number };
   lit?: boolean;
   selected?: boolean;
   onHover?: (hovering: boolean) => void;

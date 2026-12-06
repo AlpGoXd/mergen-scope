@@ -8,7 +8,8 @@
 // ---------------------------------------------------------------------------
 // Canonical scalar formatting and parsing live with the unit rules. Keep this
 // re-export as a convenient public surface for formatting callers.
-import { angleAxisUnit, isLogUnit, isUnitlessAxisUnit } from "./units";
+import { angleAxisUnit, isLogUnit, isUnitlessAxisUnit, normalizeUnitName } from "./units";
+import type { Trace } from '../types/trace';
 export { formatEng, parseEngInput } from "./units";
 export type {
   ParseEngInputFailureReason,
@@ -258,14 +259,37 @@ function prefixableXUnit(unit: string | null | undefined): string | null {
   return null;
 }
 
+export interface XAxisFormat {
+  readonly domain?: "frequency" | "time" | null;
+  readonly unit?: string | null;
+  /** Stored X units per displayed picosecond. */
+  readonly psFactor?: number;
+}
+
+export function uiPicosecondFactor(traces: readonly Trace[]): number | undefined {
+  const period = traces[0]?.parameters?.['bitLengthS'];
+  if (typeof period !== 'number' || !Number.isFinite(period) || period <= 0
+    || !traces.every(trace => normalizeUnitName(trace.units.x) === 'ui' && trace.parameters?.['bitLengthS'] === period)) return undefined;
+  const factor = 1e-12 / period;
+  return Number.isFinite(factor) && Number.isFinite(5 / factor) ? factor : undefined;
+}
+
+export function traceXAxisFormat(trace?: (Pick<Trace, 'domain' | 'units'> & Partial<Pick<Trace, 'parameters'>>) | null, uiPsFactor?: number): XAxisFormat {
+  const domain = trace?.domain ?? 'frequency';
+  const unit = trace?.units.x ?? (domain === 'time' ? 's' : 'Hz');
+  const normalized = normalizeUnitName(unit);
+  const psFactor = normalized === 'ui' ? uiPsFactor
+    : normalized === 's' && trace?.parameters?.['transform'] === 'jitter-histogram' ? 1e-12 : undefined;
+  return { domain, unit: normalized === 'ui' ? 'UI' : unit, psFactor };
+}
+
 export function formatAdaptiveXAxisValue(
   value: number,
   visibleSpan: number,
-  options?: {
-    readonly domain?: "frequency" | "time" | null;
-    readonly unit?: string | null;
-  },
+  options?: XAxisFormat,
 ): string {
+  if (!Number.isFinite(value)) return '--';
+  if (options?.psFactor) return formatFixedEngineeringValue(value, options.psFactor, getAdaptiveDecimalsForSpan(visibleSpan, options.psFactor), ' ps');
   const domain = options?.domain ?? null;
   const unit = options?.unit ?? null;
   const angle = angleAxisUnit(unit);
@@ -278,6 +302,7 @@ export function formatAdaptiveXAxisValue(
   }
 
   const trimmedUnit = String(unit ?? "").trim();
+  if (normalizeUnitName(trimmedUnit) === 'ui') return formatFixedEngineeringValue(value, 1, getAdaptiveDecimalsForSpan(visibleSpan), ' UI');
   if (trimmedUnit) {
     if (isLogUnit(trimmedUnit)) {
       const n = Number(value);
@@ -307,15 +332,25 @@ export function formatAdaptiveXAxisValue(
  * (1423 → "1.423k", 0.005 → "5m"); the unit itself stays on the axis title.
  * dB-family units are logarithmic, so they keep plain numbers.
  */
+export function jitterYAxisQuantity(trace: Trace | null | undefined): string | undefined {
+  if (trace?.units.y !== 's') return undefined;
+  const transform = trace.parameters?.['transform'];
+  if (transform === 'tie') return 'TIE';
+  if (transform === 'jitter-spectrum') return 'RMS jitter';
+  return undefined;
+}
+
 export function makeYAxisTickFormatter(
   range: { readonly min: number; readonly max: number } | null,
   unit: string | null | undefined,
+  fixedFactor?: number,
 ): (value: number) => string {
   if (String(unit ?? "").trim().toLowerCase().startsWith("db")) {
     return (value) => (Number.isFinite(value) ? value.toFixed(1) : "");
   }
   const reference = range ? Math.max(Math.abs(range.min), Math.abs(range.max)) : 0;
-  const choice = reference > 0 ? choosePrefixEntry(reference) : { factor: 1, prefix: "" };
+  const choice = fixedFactor ? { factor: fixedFactor, prefix: "" }
+    : reference > 0 ? choosePrefixEntry(reference) : { factor: 1, prefix: "" };
   const span = range ? range.max - range.min : 0;
   const digits = getAdaptiveDecimalsForSpan(span, choice.factor);
   return (value) => {
@@ -328,10 +363,7 @@ export function makeYAxisTickFormatter(
 export function formatAdaptiveXAxisTickLabels(
   values: readonly number[],
   visibleSpan: number,
-  options?: {
-    readonly domain?: "frequency" | "time" | null;
-    readonly unit?: string | null;
-  },
+  options?: XAxisFormat,
 ): string[] {
   const domain = options?.domain ?? null;
   const unit = options?.unit ?? null;
@@ -354,8 +386,9 @@ export function formatAdaptiveXAxisTickLabels(
   const baseUnit = explicitPrefixable ?? (domain === "time" ? "s" : "Hz");
   const reference = finiteValues.reduce((max, value) => Math.max(max, Math.abs(value)), Math.abs(visibleSpan));
   const usePlainScale = Boolean(angle) || unitless || isLog || customNonPrefixable;
-  const choice = usePlainScale ? { factor: 1, prefix: "" } : choosePrefixEntry(Math.max(reference, 1e-12));
-  const suffix = angle === 'rad' ? ' rad'
+  const choice = options?.psFactor ? { factor: options.psFactor, prefix: "" }
+    : usePlainScale ? { factor: 1, prefix: "" } : choosePrefixEntry(Math.max(reference, 1e-12));
+  const suffix = options?.psFactor ? ' ps' : angle === 'rad' ? ' rad'
     : angle ? angle
     : unitless || isLog || customNonPrefixable ? ""
     : baseUnit === "s" ? `${choice.prefix}${baseUnit}`

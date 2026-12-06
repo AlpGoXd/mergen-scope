@@ -2,10 +2,11 @@ import type { AxisScale, ChartAxesSettings, YDomain } from '../../types/pane';
 import type { DataPoint, Trace } from '../../types/trace';
 import { formatEngineeringValue } from '../format';
 import { makeNiceTicks, NICE_TICK_COUNT } from '../trace-math';
-import { isLogUnit } from '../units';
+import { isLogUnit, normalizeUnitName } from '../units';
 import { traceBands } from '../sweep-bands';
 import { dataBounds, mergePaneData } from '../pane-data';
 import type { MergedPaneRow } from '../pane-data';
+import { bathtubReference } from '../analysis/eye/statistics';
 
 export function toAxisSpace(value: number, scale: AxisScale): number {
   return scale === 'log' ? Math.log10(value) : value;
@@ -105,7 +106,14 @@ export function chartAxisData(traces: Trace[], settings: ChartAxesSettings, rang
         rows.push(row);
       }
     }
-    if (logY) omitted += trace.data.filter(point => (!range || point.freq >= range.left && point.freq <= range.right) && !logSample(point, settings.x, settings.y)).length;
+    if (logY) {
+      omitted += trace.data.filter(point => (!range || point.freq >= range.left && point.freq <= range.right) && !logSample(point, settings.x, settings.y)).length;
+      const reference = bathtubReference(trace);
+      if (reference && rows.length) {
+        min = Math.min(min, reference.ber);
+        max = Math.max(max, reference.ber);
+      }
+    }
     byTrace.set(trace.name, rows);
   }
   return { displayTraces, byTrace, omitted, logYFit: positiveDomain(min, max) ?? { min: 1, max: 10 } };
@@ -136,6 +144,9 @@ export function logTicks(domain: YDomain): LogTick[] {
   return ticks;
 }
 
-export function logTickLabel(value: number): string {
+export function logTickLabel(value: number, unit?: string | null): string {
+  if (normalizeUnitName(unit) === 'ber') {
+    return value === 1 ? '1' : Number(value.toPrecision(4)).toExponential();
+  }
   return value < 1e-12 || value >= 1e15 ? value.toExponential(2) : formatEngineeringValue(value, '', 4).trim().replace(' ', '');
 }

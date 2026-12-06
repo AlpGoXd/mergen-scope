@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { formatAdaptiveXAxisValue, formatEngineeringValue, formatScalarWithUnit } from '../../domain/format';
+import { formatAdaptiveXAxisValue, formatEngineeringValue, formatScalarWithUnit, traceXAxisFormat } from '../../domain/format';
+import { parseAxisValue } from '../../domain/chart/axis-range';
 import { parseEngInput } from '../../domain/units';
 import type { RefLine } from '../../types/ref-line';
 import type { Trace } from '../../types/trace';
@@ -81,8 +82,10 @@ export function formatWithUnit(value: number, unit: string | null | undefined): 
   return formatScalarWithUnit(value, unit, { digits: 3 });
 }
 
-export function formatTraceXValue(value: number, trace: Trace | null, visibleSpan?: number): string {
+export function formatTraceXValue(value: number, trace: Trace | null, visibleSpan?: number, uiPsFactor?: number): string {
   const hasVisibleSpan = Number.isFinite(visibleSpan) && (visibleSpan ?? 0) > 0;
+  const xFormat = traceXAxisFormat(trace, uiPsFactor);
+  if (xFormat.psFactor || xFormat.unit === 'UI') return formatAdaptiveXAxisValue(value, visibleSpan ?? (Math.abs(value) || 1), xFormat);
   if (!trace) {
     return hasVisibleSpan
       ? formatAdaptiveXAxisValue(value, visibleSpan!, { domain: 'frequency', unit: 'Hz' })
@@ -111,12 +114,21 @@ export function formatRefLineValue(refLine: RefLine, selectedTrace: Trace | null
   return formatWithUnit(refLine.value, selectedTrace?.units.y ?? null);
 }
 
-export function parseEngineeringInput(text: string, trace: Trace | null): number | null {
+export function parseEngineeringInput(text: string, trace: Trace | null, uiPsFactor?: number): number | null {
+  const { unit, psFactor } = traceXAxisFormat(trace, uiPsFactor);
+  if (psFactor) {
+    if (unit === 'UI' && /ui\s*$/i.test(text)) {
+      const result = parseEngInput(text, { baseUnit: 'UI' });
+      return result.ok ? result.value : null;
+    }
+    const result = parseAxisValue(text, 'ps');
+    return result.ok && Number.isFinite(result.value * psFactor) ? result.value * psFactor : null;
+  }
   const baseUnit = trace?.domain === 'time'
     ? 's'
     : trace?.domain === 'frequency'
       ? 'Hz'
       : undefined;
-  const result = parseEngInput(text, { baseUnit });
+  const result = parseEngInput(text, { baseUnit: unit === 'UI' ? unit : baseUnit });
   return result.ok ? result.value : null;
 }

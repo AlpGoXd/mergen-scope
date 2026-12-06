@@ -66,6 +66,7 @@ interface EngineeringUnit {
 
 const ENGINEERING_UNITS: readonly EngineeringUnit[] = [
   { symbol: "Hz", dimension: "frequency", prefixable: true, aliases: ["hz"] },
+  { symbol: "UI", dimension: "unit-interval", prefixable: false, aliases: ["ui"] },
   {
     symbol: "s",
     dimension: "time",
@@ -414,6 +415,7 @@ export function xAxisQuantityName(unit: string | null | undefined, domain: 'freq
   const raw = (unit ?? '').trim();
   if (!raw) return domain === 'time' ? 'Time' : 'Frequency';
   const norm = normalizeUnitName(raw);
+  if (norm === 'ui') return 'Unit interval';
   if (norm === 's' || norm === 'sec' || norm === 'secs' || norm === 'second' || norm === 'seconds') return 'Time';
   if (norm === 'hz') return 'Frequency';
   if (norm === 'v' || norm === 'mv' || norm === 'µv' || norm === 'μv' || norm === 'dbv') return 'Voltage';
@@ -431,7 +433,7 @@ export function xAxisLabelForUnit(unit: string | null | undefined, domain: 'freq
   if (isUnitlessAxisUnit(unit)) return 'X';
   const raw = (unit ?? '').trim();
   const effective = raw || (domain === 'time' ? 's' : 'Hz');
-  const displayUnit = /^ohm$/i.test(effective) ? 'Ω' : effective;
+  const displayUnit = /^ohm$/i.test(effective) ? 'Ω' : /^ui$/i.test(effective) ? 'UI' : effective;
   const quantity = xAxisQuantityName(effective, domain);
   return `${quantity} (${displayUnit})`;
 }
@@ -512,6 +514,7 @@ export function getYAxisTextForUnit(
   const u = (unit ?? "").trim();
   const norm = normalizeUnitName(u);
   if (!u) return "Amplitude";
+  if (norm === "count") return "Count";
   if (norm === "dbm" || norm === "dbw") return `Power (${u})`;
   if (norm === "dbuv" || norm === "db\u00b5v" || norm === "db\u03bcv" || norm === "dbmv") return `Level (${u})`;
   if (norm === "db") {
@@ -584,7 +587,7 @@ export function deriveAxisInfo(
   const xUnitStr = domainType === "time" ? "s" : (fUnit ?? "Hz");
 
   return {
-    xLabel: `${xName} (${xUnitStr})`,
+    xLabel: normalizeUnitName(target?.units.x) === "ui" ? xAxisLabelForUnit("UI", domainType) : `${xName} (${xUnitStr})`,
     yLabel: hasData ? yLabel : "",
     yUnit: yUnit ?? "",
     hasMixedYUnits: unitKeys.length > 1,

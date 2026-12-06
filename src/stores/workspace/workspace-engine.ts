@@ -17,6 +17,7 @@ import { captureWorkspace, restoreWorkspaceMemento, sameValue } from './workspac
 import type { WorkspaceMemento } from './workspace-memento';
 import { workspaceReducer } from './workspace-reducer';
 import { traceReducer } from '../trace-store';
+import { paneName } from '../../domain/line-view';
 
 export interface WorkspaceEngine {
   readonly present: WorkspaceState;
@@ -163,12 +164,26 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const next = sameValue(slots, reduced.ui.traceHueSlots) ? reduced : { ...reduced, ui: { ...reduced.ui, traceHueSlots: slots } };
   if (next === engine.present) return engine;
   if (isSessionEdit(engine.paneSession, command)) return { ...engine, present: next };
+  const namedCreation = command.slice === 'analysis' && (
+    (command.action.type === 'CREATE_ANALYSIS_OUTPUT' && command.action.payload.key !== undefined)
+    || (command.action.type === 'ADD_ANALYSIS' && command.action.payload.outputKey !== undefined)
+  );
+  const created = namedCreation && next.traces.derivedTraces.length > engine.present.traces.derivedTraces.length
+    ? next.traces.derivedTraces.at(-1) : undefined;
+  if (namedCreation && !created && next.analysis === engine.present.analysis) return { ...engine, present: next };
   if (engine.gesture || !(action.record ?? recordable(command))) return { ...engine, present: next };
   // Keep imports and other workspace edits outside the session so Esc cannot roll them back.
   if (engine.paneSession) engine = finishPaneSession(engine);
   const result = recordTransaction(engine.history, captureWorkspace(engine.present), captureWorkspace(next), sameValue);
   // A toast is raised only for the kinds in the toast policy; any other change stays silent.
   let toastMessage = action.toastKind ? action.toastMessage : undefined;
+  if (created) {
+    const paneId = next.panes.tracePaneMap[created.name]?.[0];
+    const inNewPane = paneId && !engine.present.panes.panes.some(pane => pane.id === paneId);
+    toastMessage = paneId
+      ? `${created.dn} added to ${inNewPane ? 'new ' : ''}${paneName(next.panes.panes, paneId)}`
+      : `${created.dn} · Not in a pane`;
+  }
   if (action.command.slice === 'open-data') {
     const ids = new Set(action.command.inputs.map(input => input.id));
     const opened = next.files.files.filter(file => ids.has(String(file.id)) && !file.error).length;

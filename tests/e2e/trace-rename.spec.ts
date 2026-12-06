@@ -47,7 +47,7 @@ test('a math output rename is shared with the trace list', async ({ page }) => {
   await card.getByRole('textbox').first().fill('7');
   await card.getByRole('textbox').first().press('Enter');
   await expect(card.locator('.an-output__name')).toHaveText('Smoothed custom');
-  await card.locator('.an-icon-btn--more').click();
+  await card.getByRole('button', { name: 'Smooth actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Reset name' }).click();
   await expect(card.locator('.an-output__name')).not.toHaveText('Smoothed custom');
 });

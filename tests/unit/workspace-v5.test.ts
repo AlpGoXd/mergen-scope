@@ -11,11 +11,13 @@ import type { WizardConfig } from '../../src/types/file';
 import type { PaneGrid } from '../../src/types/pane-grid';
 import type { WorkspaceSnapshotV5 } from '../../src/types/workspace-v5';
 import { makeTestTrace } from './helpers';
-import { DEFAULT_EYE_SETTINGS } from '../../src/types/pane';
+import { DEFAULT_CHART_AXES, DEFAULT_EYE_SETTINGS } from '../../src/types/pane';
 import { EYE_SHADINGS } from '../../src/domain/analysis/eye/colour-maps';
+import type { DataPoint } from '../../src/types/trace';
+import { eyeSignal } from './eye-signal';
 
-function savedEyeWorkspace(shading = 'grey'): WorkspaceSnapshotV5 {
-  const trace = makeTestTrace({ id: 'scope', name: 'scope', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' } });
+function savedEyeWorkspace(shading = 'grey', data?: readonly DataPoint[]): WorkspaceSnapshotV5 {
+  const trace = makeTestTrace({ id: 'scope', name: 'scope', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' }, ...(data ? { data } : {}) });
   const imported = workspaceReducer(initialWorkspaceState(), { slice: 'files', action: {
     type: 'ADD_PARSED_FILE', payload: { id: 'scope-file', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] } },
   } });
@@ -33,6 +35,54 @@ function savedEyeWorkspace(shading = 'grey'): WorkspaceSnapshotV5 {
 }
 
 describe('Eye workspace ownership', () => {
+  it('migrates older Eye cards and round-trips named live traces and the ps display setting', () => {
+    const signal = eyeSignal({ symbols: 256, samplesPerUI: 16 });
+    const snapshot = savedEyeWorkspace('grey', Array.from(signal.time, (freq, i) => ({ freq, amp: signal.value[i] ?? NaN })));
+    const old = migrateWorkspaceV5({
+      ...snapshot, analyses: snapshot.analyses?.map(({ outputTraceIds: _ids, ...card }) => card),
+    });
+    expect(old?.analyses?.[0]?.outputTraceIds).toEqual({});
+    let state = old && workspaceFromSnapshot(initialWorkspaceState(), old);
+    if (!state) throw new Error('Missing workspace');
+    const source = traceView(state.files, state.traces).allKnownTraces.find(trace => trace.id === 'scope');
+    if (!source) throw new Error('Missing source');
+    state = workspaceReducer(state, { slice: 'panes', action: {
+      type: 'ADD_MEMBERSHIP', payload: { trace: source, allTraces: [source], targetPaneId: 'pane-1' },
+    } });
+    for (const key of ['level-histogram', 'jitter-histogram', 'pulse-response', 'tie', 'jitter-spectrum']) {
+      state = workspaceReducer(state, { slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key } } });
+    }
+    const pulse = state.traces.derivedTraces[2];
+    const paneId = pulse && state.panes.tracePaneMap[pulse.name]?.[0];
+    if (!pulse || !paneId || !pulse.data.length) throw new Error('Missing pulse response');
+    state = workspaceReducer(state, { slice: 'panes', action: {
+      type: 'SET_PANE_SETTINGS', payload: { paneId, patch: { axes: { ...DEFAULT_CHART_AXES, uiDisplay: 'ps' } } },
+    } });
+    const saved = snapshotFromWorkspace(state);
+    if (!saved) throw new Error('Missing saved workspace');
+    const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify({ kind: 'mergen-scope-workspace', version: 5, snapshot: saved })));
+    const restored = migrated && workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    expect(restored?.analysis.analyses[0]?.outputTraceIds).toEqual(state.analysis.analyses[0]?.outputTraceIds);
+    expect(restored?.traces.derivedTraces).toEqual(state.traces.derivedTraces);
+    expect(restored?.panes.panes.find(pane => pane.id === paneId)?.settings.axes?.uiDisplay).toBe('ps');
+    expect(restored?.traces.derivedTraces[2]).toMatchObject({
+      units: { x: 'UI', y: 'V' }, parameters: { bitLengthS: expect.any(Number), pulseCursors: expect.any(Array) },
+    });
+    const tie = restored?.traces.derivedTraces[3];
+    const tiePaneId = tie && restored?.panes.tracePaneMap[tie.name]?.[0];
+    const group = restored?.panes.panes.find(pane => pane.id === 'pane-1')?.xLinkGroup;
+    expect(group).toBeTruthy();
+    expect(restored?.panes.panes.find(pane => pane.id === tiePaneId)?.xLinkGroup).toBe(group);
+    expect(tie?.units).toEqual({ x: 's', y: 's' });
+    expect(restored?.traces.derivedTraces[4]?.units).toEqual({ x: 'Hz', y: 's' });
+    expect(migrateWorkspaceV5({
+      ...saved, analyses: saved.analyses?.map(card => ({ ...card, outputTraceIds: { 'pulse-response': 'missing' } })),
+    })).toBeNull();
+    expect(migrateWorkspaceV5({
+      ...saved, analyses: saved.analyses?.map(card => ({ ...card, outputTraceIds: { unknown: pulse.id } })),
+    })).toBeNull();
+  });
+
   it('round trips a renamed Eye card and accepts older cards without a name', () => {
     const snapshot = savedEyeWorkspace();
     const state = workspaceFromSnapshot(initialWorkspaceState(), snapshot);
@@ -139,6 +189,84 @@ describe('Eye workspace ownership', () => {
       ...instance, closedEyeGroups: ['unknown'],
     })) })).toBeNull();
   });
+
+  it('round trips sorted Custom levels and migrates the legacy collapsed PAM4 group', () => {
+    const snapshot = savedEyeWorkspace();
+    const migrated = migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, closedEyeGroups: ['pam4'], params: { ...card.params, levels: 'custom', customLevels: '0.5, -0.5, 0' },
+    })) });
+    if (!migrated) throw new Error('Missing migrated workspace');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    if (!restored) throw new Error('Missing restored workspace');
+    const saved = snapshotFromWorkspace(restored);
+    expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)))?.analyses?.[0]).toMatchObject({
+      params: { levels: 'custom', customLevels: '-0.5, 0, 0.5' }, closedEyeGroups: ['pam'],
+    });
+    expect(migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, params: { ...card.params, customLevels: '0, 0' },
+    })) })).toBeNull();
+  });
+
+  it('migrates the Mask overlay default and round trips both saved mask definitions', () => {
+    const snapshot = savedEyeWorkspace();
+    const old = migrateWorkspaceV5({
+      ...snapshot,
+      analyses: snapshot.analyses?.map(card => ({ ...card, params: { shading: 'grey' } })),
+      panes: snapshot.panes.map(pane => pane.settings.eye ? {
+        ...pane, settings: { ...pane.settings, eye: {
+          ...pane.settings.eye, overlays: { opening: false, crossings: true, legend: false },
+        } },
+      } : pane),
+    });
+    expect(old?.panes[1]?.settings.eye).toMatchObject({
+      density: 'linear', xAxis: 'time', overlays: { opening: false, crossings: true, mask: true, legend: false, berContour: false },
+    });
+    const restored = old && workspaceFromSnapshot(initialWorkspaceState(), old);
+    if (!restored) throw new Error('Missing restored workspace');
+    expect(restored.analysis.analyses[0]?.params['mask']).toBe('none');
+    expect(restored.analysis.analyses[0]?.params['targetBer']).toBe('1e-12');
+    const customMask = '# amplitude: normalized\npolygon,time_ui,amplitude\n1,0.4,0.2\n1,0.6,0.2\n1,0.5,0.8';
+    const importedMask = customMask.replace('normalized', 'volts');
+    const edited = workspaceReducer(restored, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { mask: 'imported', customMask, importedMask } },
+    } });
+    const eye = edited.panes.panes[1]?.settings.eye;
+    if (!eye) throw new Error('Missing Eye pane settings');
+    const hidden = workspaceReducer(edited, { slice: 'panes', action: {
+      type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { eye: { ...eye, overlays: { ...eye.overlays, mask: false } } } },
+    } });
+    const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(hidden))));
+    expect(saved?.analyses?.[0]?.params).toMatchObject({ mask: 'imported', customMask, importedMask });
+    expect(saved?.panes[1]?.settings.eye?.overlays.mask).toBe(false);
+    expect(migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, params: { ...card.params, importedMask: 'untrusted broken CSV' },
+    })) })).toBeNull();
+  });
+});
+
+it('round trips the target BER, contour setting and live Bathtub', () => {
+  const signal = eyeSignal({ symbols: 2300, samplesPerUI: 12, jitterUI: 0.025 });
+  const snapshot = savedEyeWorkspace('grey', Array.from(signal.time, (freq, i) => ({ freq, amp: signal.value[i] ?? NaN })));
+  const restored = workspaceFromSnapshot(initialWorkspaceState(), snapshot);
+  const eye = restored?.panes.panes[1]?.settings.eye;
+  if (!restored || !eye) throw new Error('Missing restored Eye workspace');
+  let state = workspaceReducer(restored, { slice: 'panes', action: {
+    type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { eye: { ...eye, overlays: { ...eye.overlays, berContour: true } } } },
+  } });
+  state = workspaceReducer(state, { slice: 'analysis', action: {
+    type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { targetBer: '1e-9' } },
+  } });
+  state = workspaceReducer(state, { slice: 'analysis', action: {
+    type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key: 'bathtub' },
+  } });
+  const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(state))));
+  const reopened = saved && workspaceFromSnapshot(initialWorkspaceState(), saved);
+  expect(reopened?.analysis.analyses[0]?.params['targetBer']).toBe('1e-9');
+  expect(reopened?.panes.panes[1]?.settings.eye?.overlays.berContour).toBe(true);
+  expect(reopened?.panes.panes[2]?.settings.axes?.y).toBe('log');
+  const output = reopened?.traces.derivedTraces[0];
+  expect(output).toMatchObject({ units: { x: 'UI', y: 'BER' }, parameters: { bathtub: { ber: 1e-9, opening: expect.any(Array) } } });
+  expect(reopened?.analysis.analyses[0]?.outputTraceIds?.['bathtub']).toBe(output?.id);
 });
 
 it('accepts optional trace math alignment choices and rejects unknown choices', () => {

@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { chartAxisData, logTickLabel, logTicks, logXReason, logYReason, suggestLog, unwrapPhase } from '../../src/domain/chart/axis-scale';
 import { panXDomain, pixelToAxisValue, wheelAxisDomain } from '../../src/domain/chart/plot-coords';
 import { makeTestTrace } from './helpers';
+import { BATHTUB_FLOOR, bathtubTrace } from '../../src/domain/analysis/eye/statistics';
 
 it('draws decades, minor subdivisions, and short-range ticks with SI labels', () => {
   const ticks = logTicks({ min: 10000, max: 8.5e9 });
@@ -25,6 +26,22 @@ it('maps and zooms around the cursor using ratios and pans within positive bound
   expect(zoom).not.toBeNull();
   expect((zoom?.min ?? 0) * (zoom?.max ?? 0)).toBeCloseTo(10000);
   expect(wheelAxisDomain({ min: 10, max: 1000 }, 1, null, true, 'log')?.min).toBeCloseTo(10 ** 1.3);
+});
+
+it('includes the Bathtub floor and maximum in the fitted range and labels BER in exponent form', () => {
+  const output = bathtubTrace([{ earlyS: -5e-12, lateS: 5e-12, rjS: 1e-12 }], 1e-10, 1e-12);
+  const trace = makeTestTrace({
+    data: output.data,
+    units: { x: 'UI', y: 'BER' },
+    parameters: { transform: 'bathtub', bathtub: output.bathtub },
+  });
+  const { logYFit } = chartAxisData([trace], { x: 'linear', y: 'log', phase: 'wrapped' }, null);
+  expect(logYFit).toEqual({ min: BATHTUB_FLOOR, max: Math.max(...output.data.map(point => point.amp)) });
+  expect(logTicks(logYFit).filter(tick => tick.label).map(tick => logTickLabel(tick.value, 'BER')))
+    .toEqual(Array.from({ length: 18 }, (_, i) => `1e-${18 - i}`));
+  expect(logTickLabel(0.0025, 'BER')).toBe('2.5e-3');
+  expect(logTickLabel(1, 'BER')).toBe('1');
+  expect(logTickLabel(1e-16, 'V')).toBe('1.00e-16');
 });
 
 it('preserves gaps, counts omitted samples, unwraps successive phases and leaves source samples intact', () => {

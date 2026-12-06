@@ -4,6 +4,7 @@ import type { PaneGrid } from '../types/pane-grid';
 import type { ExportBox } from './export-document';
 import { shortName } from './footer-state';
 import { angleAxisUnit, isDecibelGain, isLinearGain, isUnitlessAxisUnit, xAxisQuantityName } from './units';
+import { jitterYAxisQuantity } from './format';
 
 const PREFIXES: Readonly<Record<number, string>> = { [-12]: 'p', [-9]: 'n', [-6]: 'µ', [-3]: 'm', 0: '', 3: 'k', 6: 'M', 9: 'G', 12: 'T' };
 
@@ -57,7 +58,7 @@ export function exportAxisTitle(axis: ExportAxis, mode: 'auto' | 'edit' | 'off',
   const title = custom?.trim();
   if (mode !== 'edit' || !title) return axis.title;
   if (!axis.annotation || title.endsWith(axis.annotation)) return title;
-  const quantity = title.replace(/\s*\((?:[pnumkMGTµ]?(?:Hz|s|V|W|A|Ω|Ohm|S|F|H)|dB(?:m|W)?|deg)\)\s*$/u, '');
+  const quantity = title.replace(/\s*\((?:[pnumkMGTµ]?(?:Hz|s|V|W|A|Ω|Ohm|S|F|H)|dB(?:m|W)?|deg|UI)\)\s*$/u, '');
   return `${quantity} ${axis.annotation}`.trim();
 }
 
@@ -66,7 +67,7 @@ export function exportTick(axis: ExportAxis, value: number): string {
   return (Math.abs(scaled) < 0.5 * 10 ** -axis.digits ? 0 : scaled).toFixed(axis.digits);
 }
 
-export function autoExportAxes(trace: Trace | undefined, x: readonly [number, number], y: readonly [number, number], xTicks?: readonly number[], yTicks?: readonly number[], mixedY = false) {
+export function autoExportAxes(trace: Trace | undefined, x: readonly [number, number], y: readonly [number, number], xTicks?: readonly number[], yTicks?: readonly number[], mixedY = false, psFactor?: number) {
   const time = trace?.domain === 'time';
   const angle = angleAxisUnit(trace?.units.x);
   const unitlessX = isUnitlessAxisUnit(trace?.units.x);
@@ -83,7 +84,16 @@ export function autoExportAxes(trace: Trace | undefined, x: readonly [number, nu
             network?.view === 'Real' ? 'Real' : network?.view === 'Imag' ? 'Imaginary' :
               normalized === 'db' || network?.view === 'Mag' ? 'Magnitude' : 'Amplitude';
   const xQuantity = xAxisQuantityName(trace?.units.x, time ? 'time' : 'frequency');
-  return { x: engineeringExportAxis(xQuantity, xUnit, x, xTicks), y: engineeringExportAxis(quantity, yUnit, y, yTicks) };
+  const xAxis = psFactor ? {
+    ...engineeringExportAxis('Time', 'ps', [x[0] / psFactor, x[1] / psFactor], xTicks?.map(value => value / psFactor)),
+    factor: psFactor,
+  } : engineeringExportAxis(xQuantity, xUnit, x, xTicks);
+  const jitterQuantity = mixedY ? undefined : jitterYAxisQuantity(trace);
+  const yAxis = jitterQuantity ? {
+    ...engineeringExportAxis(jitterQuantity, 'ps', [y[0] / 1e-12, y[1] / 1e-12], yTicks?.map(value => value / 1e-12)),
+    factor: 1e-12,
+  } : engineeringExportAxis(quantity, yUnit, y, yTicks);
+  return { x: xAxis, y: yAxis };
 }
 
 /** Match the user-facing parameter/view label used in the Traces list for automatic network traces. */

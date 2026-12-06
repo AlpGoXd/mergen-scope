@@ -18,8 +18,8 @@ const result: EyeResult = {
       dcdS: null, riseTimeS: null, fallTimeS: null, slewRateVPerS: null,
     },
     equalization: { transitionMeanV: 0.352, runMeanV: 0.388, ratioDb: -0.9, verdict: 'under', ddjS: 1e-12 },
-    eyes: [{ heightV: 0.64, widthUI: 0.79, widthS: 79e-12, qFactor: 16.4 }],
-    rlm: null,
+    eyes: [{ heightV: 0.64, widthUI: 0.79, widthS: 79e-12, qFactor: 16.4, centreUI: 0.5 }],
+    levelSpacing: null, eyeSkewS: null,
   },
 };
 
@@ -40,10 +40,12 @@ describe('Eye card results', () => {
 
   it('lists three eyes and replaces NRZ-specific rows for PAM4', () => {
     const groups = describeEyeCard(result, 'V', 'pam4');
-    expect(groups.map(group => group.id)).toEqual(['amplitude', 'timing', 'equalization', 'eyes', 'pam4']);
+    expect(groups.map(group => group.id)).toEqual(['amplitude', 'timing', 'equalization', 'eyes', 'pam', 'mask', 'statistics']);
     expect(groups[0]?.rows.some(row => row.label === 'Eye height')).toBe(false);
     expect(groups[1]?.rows.some(row => row.label === 'Eye width')).toBe(false);
     expect(groups[3]?.rows.map(row => row.label)).toEqual(['Eye 1', 'Eye 2', 'Eye 3']);
+    expect(groups[4]?.label).toBe('PAM4');
+    expect(groups[4]?.rows.map(row => row.label)).toEqual(['Levels', 'Level spacing (min / mean)', 'Eye skew']);
   });
 
   it('renders a closed NRZ eye inline and withholds its height and width', () => {

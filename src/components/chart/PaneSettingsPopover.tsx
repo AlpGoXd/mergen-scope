@@ -106,6 +106,7 @@ export interface PaneAxes {
   readonly suggestLog: boolean;
   readonly hasPhase: boolean;
   readonly gainMode: ChartAxesSettings['gain'] | null;
+  readonly canDisplayUiAsPs?: boolean;
   readonly onChange: (values: ChartAxesSettings) => void;
 }
 
@@ -244,7 +245,7 @@ export function PaneSettingsPopover({
               </Section>
               <Section title="Overlay">
                 <Row label="Show">
-                  {([['opening', 'Opening'], ['crossings', 'Crossings'], ['legend', 'Legend']] as const).map(([key, label]) =>
+                  {([['opening', 'Opening'], ['crossings', 'Crossings'], ['mask', 'Mask'], ['legend', 'Legend'], ['berContour', 'BER contour']] as const).map(([key, label]) =>
                     <Chip key={key} label={label} on={eye.overlays[key]}
                       onToggle={() => eyeChrome?.toggleOverlay(key)} />)}
                 </Row>
@@ -374,6 +375,11 @@ export function PaneSettingsPopover({
             {!table && !polar && current !== 'eye' && current !== 'results' && <Section title="Axes">
               {axes ? <>
                 <Row label="X scale"><AxisScaleChoices axis="x" axes={axes} />{axes.suggestLog && <span className="t-caption">Log suggested</span>}</Row>
+                {axes.canDisplayUiAsPs && <Row label="X axis"><div role="group" aria-label="X axis">
+                  {(['ui', 'ps'] as const).map(value => <Btn key={value} variant="slate" small
+                    active={(axes.values.uiDisplay ?? 'ui') === value} aria-pressed={(axes.values.uiDisplay ?? 'ui') === value}
+                    onClick={() => axes.onChange({ ...axes.values, uiDisplay: value })}>{value === 'ui' ? 'UI' : 'ps'}</Btn>)}
+                </div></Row>}
                 {axes.gainMode && <Row label="Gain display"><div role="group" aria-label="Gain display">
                   {(['db', 'linear'] as const).map(value => <Btn key={value} variant="slate" small
                     active={axes.gainMode === value} aria-pressed={axes.gainMode === value}

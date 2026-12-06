@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { XAxis, YAxis } from 'recharts';
 import { autoExportAxes, exportAxisTitle, exportTick, fitAxisTitle } from '../../domain/export-plot';
-import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue } from '../../domain/format';
+import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue, jitterYAxisQuantity } from '../../domain/format';
+import type { XAxisFormat } from '../../domain/format';
 import { makeNiceTicks, NICE_TICK_COUNT } from '../../domain/trace-math';
 import type { Trace } from '../../types/trace';
 import type { AxisInfo } from '../../types/units';
@@ -9,7 +10,12 @@ import type { ExportView } from './export/export-context';
 import type { PlotView } from './LinesLayer';
 import type { AxisScale } from '../../types/pane';
 import { logTickLabel, logTicks } from '../../domain/chart/axis-scale';
-import { isDecibelGain, isLinearGain, isUnitlessAxisUnit, xAxisLabelForUnit } from '../../domain/units';
+import { isDecibelGain, isLinearGain, isUnitlessAxisUnit, normalizeUnitName, xAxisLabelForUnit } from '../../domain/units';
+
+function niceYTicks({ min, max }: { min: number; max: number }, factor = 1) {
+  const ticks = makeNiceTicks({ min: min / factor, max: max / factor }, NICE_TICK_COUNT);
+  return factor === 1 ? ticks : ticks?.map(tick => tick * factor);
+}
 
 interface ChartPaneAxesOptions {
   paneId: string;
@@ -23,27 +29,34 @@ interface ChartPaneAxesOptions {
   labelRoom: number;
   yAxisWidth: number;
   formatYTick: (value: number) => string;
+  logYTicks: number[] | undefined;
   hideXTicks: boolean;
   exportView: ExportView | undefined;
   xScale: AxisScale;
+  xFormat: XAxisFormat;
   yScale: AxisScale;
 }
 
 // Recharts reads direct XAxis and YAxis children before rendering them.
 export function useChartPaneAxes({
   paneId, paneTraces, activePaneTrace, axisInfo, xDomain, yDomain, visibleXSpan, plotView,
-  labelRoom, yAxisWidth, formatYTick, hideXTicks, exportView, xScale, yScale,
+  labelRoom, yAxisWidth, formatYTick, logYTicks, hideXTicks, exportView, xScale, yScale, xFormat,
 }: ChartPaneAxesOptions) {
   const isExport = exportView !== undefined;
   const appearance = exportView?.appearance;
   const xAxisLabelText = useMemo(() => {
+    if (xFormat.psFactor) return 'Time (ps)';
     if (!activePaneTrace) return axisInfo.xLabel;
     return xAxisLabelForUnit(activePaneTrace.units.x, activePaneTrace.domain);
-  }, [activePaneTrace, axisInfo.xLabel]);
+  }, [activePaneTrace, axisInfo.xLabel, xFormat.psFactor]);
 
   const yAxisLabelText = useMemo(() => {
     if (!activePaneTrace) return axisInfo.yLabel;
+    const jitterQuantity = jitterYAxisQuantity(activePaneTrace);
+    if (jitterQuantity) return `${jitterQuantity} (ps)`;
     const yUnit = activePaneTrace.units.y ? String(activePaneTrace.units.y) : '';
+    if (yUnit === 'count') return 'Count';
+    if (yUnit === 'BER') return 'BER';
     if (isDecibelGain(activePaneTrace.units.x, yUnit)) return `Gain (${yUnit})`;
     if (isLinearGain(activePaneTrace.units.x, yUnit)) return 'Gain (ratio)';
     const source = activePaneTrace.kind === 'raw' ? activePaneTrace.networkSource : undefined;
@@ -68,26 +81,27 @@ export function useChartPaneAxes({
 
   const xTickValues = useMemo(() => xScale === 'log' && xDomain
     ? logTicks(xDomain).filter(tick => tick.label).map(tick => tick.value) : makeNiceTicks(xDomain, NICE_TICK_COUNT), [xDomain, xScale]);
+  const yPicosecondFactor = jitterYAxisQuantity(activePaneTrace) ? 1e-12 : undefined;
   const yTickValues = useMemo(() => {
+    if (logYTicks) return logYTicks;
     if (Array.isArray(yDomain) && yDomain[0] !== 'auto') {
       const domain = { min: yDomain[0], max: Number(yDomain[1]) };
-      return yScale === 'log' ? logTicks(domain).filter(tick => tick.label).map(tick => tick.value) : makeNiceTicks(domain, NICE_TICK_COUNT);
+      return niceYTicks(domain, yPicosecondFactor);
     }
     return undefined;
-  }, [yDomain, yScale]);
+  }, [yDomain, logYTicks, yPicosecondFactor]);
   const xTickLabelMap = useMemo(() => {
     const ticks = xTickValues ?? [];
-    const labels = formatAdaptiveXAxisTickLabels(ticks, visibleXSpan, {
-      domain: activePaneTrace?.domain ?? 'frequency',
-      unit: activePaneTrace?.units.x ?? (activePaneTrace?.domain === 'time' ? 's' : 'Hz'),
-    });
+    const labels = formatAdaptiveXAxisTickLabels(ticks, visibleXSpan, xFormat);
     return new Map(ticks.map((tick, index) => [tick, labels[index] ?? '--']));
-  }, [activePaneTrace?.domain, activePaneTrace?.units.x, visibleXSpan, xTickValues]);
-  const exportYTicks = useMemo(() => yScale === 'log' ? yTickValues : isExport && plotView?.y ? makeNiceTicks({ min: plotView.y[0], max: plotView.y[1] }, NICE_TICK_COUNT) : undefined, [isExport, plotView?.y, yScale, yTickValues]);
+  }, [xFormat, visibleXSpan, xTickValues]);
+  const exportYTicks = useMemo(() => yScale === 'log' ? yTickValues
+    : isExport && plotView?.y ? niceYTicks({ min: plotView.y[0], max: plotView.y[1] }, yPicosecondFactor) : undefined,
+  [isExport, plotView?.y, yScale, yTickValues, yPicosecondFactor]);
   const axes = useMemo(() => {
     if (!isExport || !plotView?.x || !plotView.y) return null;
-    return autoExportAxes(paneTraces[0], plotView.x, plotView.y, xTickValues, exportYTicks, new Set(paneTraces.map(trace => trace.units.y)).size > 1);
-  }, [isExport, plotView, paneTraces, xTickValues, exportYTicks]);
+    return autoExportAxes(paneTraces[0], plotView.x, plotView.y, xTickValues, exportYTicks, new Set(paneTraces.map(trace => trace.units.y)).size > 1, xFormat.psFactor);
+  }, [isExport, plotView, paneTraces, xTickValues, exportYTicks, xFormat.psFactor]);
   const editedTitles = appearance?.axisTitles === 'edit' ? appearance.paneTitles[paneId] : undefined;
   const exportXTitle = axes ? exportAxisTitle(axes.x, appearance?.axisTitles ?? 'auto', editedTitles?.x) : xAxisLabelText;
   const exportYTitle = axes ? exportAxisTitle(axes.y, appearance?.axisTitles ?? 'auto', editedTitles?.y) : yAxisLabelText;
@@ -96,9 +110,9 @@ export function useChartPaneAxes({
     const legacy = !appearance;
     exportOnPlot({
       x: plotView.x, y: plotView.y, xLabel: legacy ? xAxisLabelText : exportXTitle, xUnit: exportXUnit,
-      yLabel: legacy ? yAxisLabelText : exportYTitle, autoX: axes.x, autoY: axes.y, xTicks: xTickValues, yTicks: exportYTicks, xScale, yScale,
+      yLabel: legacy ? yAxisLabelText : exportYTitle, autoX: axes.x, autoY: axes.y, xTicks: xTickValues, yTicks: exportYTicks, xScale, yScale, xFormat,
     });
-  }, [exportOnPlot, plotView, axes, appearance, exportXTitle, exportYTitle, exportXUnit, xAxisLabelText, yAxisLabelText, xTickValues, exportYTicks, xScale, yScale]);
+  }, [exportOnPlot, plotView, axes, appearance, exportXTitle, exportYTitle, exportXUnit, xAxisLabelText, yAxisLabelText, xTickValues, exportYTicks, xScale, yScale, xFormat]);
 
   const xAxis = (
     <XAxis
@@ -113,10 +127,7 @@ export function useChartPaneAxes({
       fontSize={'var(--font-label)'}
       tickSize={exportView?.tikzStyle ? -4 : undefined}
       tickMargin={exportView?.tikzStyle ? 12 : undefined}
-      tickFormatter={(value) => xScale === 'log' ? logTickLabel(Number(value)) : appearance && axes ? exportTick(axes.x, Number(value)) : xTickLabelMap.get(Number(value)) ?? formatAdaptiveXAxisValue(Number(value), visibleXSpan, {
-        domain: activePaneTrace?.domain ?? 'frequency',
-        unit: activePaneTrace?.units.x ?? (activePaneTrace?.domain === 'time' ? 's' : 'Hz'),
-      })}
+      tickFormatter={(value) => xScale === 'log' && !xFormat.psFactor ? logTickLabel(Number(value)) : appearance && axes ? exportTick(axes.x, Number(value)) : xTickLabelMap.get(Number(value)) ?? formatAdaptiveXAxisValue(Number(value), visibleXSpan, xFormat)}
       label={hideXTicks || (appearance && !exportXTitle) ? undefined : { value: appearance ? exportXTitle : xAxisLabelText, position: 'insideBottom', offset: -5, style: { fontSize: 'var(--font-label)', fill: 'var(--muted)', textAnchor: 'middle' } }}
     />
   );
@@ -126,12 +137,14 @@ export function useChartPaneAxes({
       domain={yDomain}
       allowDataOverflow={Array.isArray(yDomain) && yDomain[0] !== 'auto'}
       ticks={appearance ? exportYTicks ?? yTickValues : yTickValues}
+      // Keep the floor labeled when Recharts skips decades on a short BER pane.
+      interval={yScale === 'log' && normalizeUnitName(activePaneTrace?.units.y) === 'ber' ? 'preserveStartEnd' : undefined}
       stroke="var(--muted)"
       tickSize={exportView?.tikzStyle ? -4 : undefined}
       tickMargin={exportView?.tikzStyle ? 12 : undefined}
       fontSize={'var(--font-label)'}
       width={yAxisWidth}
-      tickFormatter={value => yScale === 'log' ? logTickLabel(Number(value)) : appearance && axes ? exportTick(axes.y, Number(value)) : formatYTick(value)}
+      tickFormatter={value => yScale !== 'log' && appearance && axes ? exportTick(axes.y, Number(value)) : formatYTick(Number(value))}
 
       label={appearance && !exportYTitle ? undefined : { value: appearance ? fitAxisTitle(exportYTitle, labelRoom, (exportView?.labelPx ?? 12) * (exportView?.paper ? 0.5 : 0.58)) : fittedYLabel, angle: -90, position: 'insideLeft', offset: 10, style: { fontSize: 'var(--font-label)', fill: 'var(--muted)', textAnchor: 'middle' } }}
     />

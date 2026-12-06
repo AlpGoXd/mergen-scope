@@ -1,9 +1,12 @@
 import { phaseBetween } from './clock';
 import type { ClockAnchor, ClockFit } from './clock';
-import type { EyeFold, EyeHistogram, EyeSamples } from './types';
+import type { EyeFold, EyeHistogram, EyeLevelMode, EyeModulation, EyeSamples } from './types';
 
 export const MAX_EYE_SAMPLES = 10_000_000;
 const LEVEL_BINS = 256;
+const FIXED_LEVEL_COUNTS = { nrz: 2, pam3: 3, pam4: 4, pam6: 6, pam8: 8 } as const;
+const AUTO_LEVEL_COUNTS: readonly number[] = Object.values(FIXED_LEVEL_COUNTS);
+export const EYE_LEVEL_MODES = ['auto', 'nrz', 'pam3', 'pam4', 'pam6', 'pam8', 'custom'] as const;
 export const MAX_EYE_PIXELS = 16_777_216;
 export const MAX_EYE_DIMENSION = 16_384;
 
@@ -64,7 +67,44 @@ export function levelHistogram(values: Iterable<number>, min: number, max: numbe
       bin.mean += (value - bin.mean) / bin.count;
     }
   }
-  return bins.filter((bin) => bin.count > 0);
+  return bins;
+}
+
+export function eyeModulation(count: number): EyeModulation {
+  switch (count) {
+    case 3: return 'pam3';
+    case 4: return 'pam4';
+    case 5: return 'pam5';
+    case 6: return 'pam6';
+    case 7: return 'pam7';
+    case 8: return 'pam8';
+    default: return 'nrz';
+  }
+}
+
+export function fixedEyeLevelCount(mode: string): number | undefined {
+  return Object.hasOwn(FIXED_LEVEL_COUNTS, mode) ? FIXED_LEVEL_COUNTS[mode as keyof typeof FIXED_LEVEL_COUNTS] : undefined;
+}
+
+export function parseCustomEyeLevels(text: string, range?: readonly [number, number]):
+  { levels: number[]; reason?: never } | { levels?: never; reason: string } {
+  const invalid = { reason: 'Enter 2–8 distinct voltages separated by commas.' };
+  if (text.length > 256) return invalid;
+  const entries = text.split(',');
+  if (entries.length < 2 || entries.length > 8) return invalid;
+  const levels = entries.map(entry => {
+    const value = entry.trim().replace('−', '-');
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : NaN;
+  }).sort((a, b) => a - b);
+  if (levels.some(level => !Number.isFinite(level)) || new Set(levels).size !== levels.length) return invalid;
+  if (range) {
+    const [min, max] = range;
+    const margin = (max - min) * 0.05;
+    if (levels.some(level => level < min - margin || level > max + margin)) {
+      return { reason: 'Enter voltages within the capture range, allowing 5% at either end.' };
+    }
+  }
+  return { levels };
 }
 
 export function nearestLevel(value: number, levels: readonly number[]): number {
@@ -76,9 +116,9 @@ export function nearestLevel(value: number, levels: readonly number[]): number {
   return levels.length - 1;
 }
 
-function cluster(bins: readonly LevelBin[], count: 2 | 4, total: number) {
-  const loRank = total * 0.05;
-  const hiRank = total * 0.95;
+function cluster(bins: readonly LevelBin[], count: number, total: number) {
+  const loRank = total * 0.02;
+  const hiRank = total * 0.98;
   let lo = bins[0]?.mean ?? 0;
   let hi = lo;
   let occurrences = 0;
@@ -104,27 +144,54 @@ function cluster(bins: readonly LevelBin[], count: 2 | 4, total: number) {
   return levels;
 }
 
-export function chooseLevels(bins: readonly LevelBin[], mode: 'auto' | 'nrz' | 'pam4'): number[] {
-  const total = bins.reduce((sum, bin) => sum + bin.count, 0);
-  if (mode === 'nrz') return cluster(bins, 2, total);
-  const four = cluster(bins, 4, total);
-  if (mode === 'pam4') return four;
-  const gaps = four.slice(1).map((level, i) => level - (four[i] ?? level));
-  const smallest = Math.min(...gaps);
-  if (smallest > 0 && smallest >= 0.6 * Math.max(...gaps)) {
-    const populations = [0, 0, 0, 0];
-    let concentrated = 0;
-    for (const bin of bins) {
-      const index = nearestLevel(bin.mean, four);
-      const level = four[index];
-      if (level !== undefined && Math.abs(bin.mean - level) <= 0.25 * smallest) {
-        concentrated += bin.count;
-        populations[index] = (populations[index] ?? 0) + bin.count;
+const SMOOTHING = [1, 4, 6, 4, 1];
+const MIN_PEAK_SEPARATION = 9; // Bins, over the full capture span.
+
+function histogramPeaks(bins: readonly LevelBin[]): number[] {
+  const smooth = bins.map((_, i) => SMOOTHING.reduce(
+    (height, weight, j) => height + weight * (bins[i + j - 2]?.count ?? 0) / 16, 0));
+  const highest = Math.max(...smooth);
+  const peaks = smooth.flatMap((height, i) => {
+    if (height <= (smooth[i - 1] ?? 0) || height < (smooth[i + 1] ?? 0)) return [];
+    // Measure prominence above the saddle on each side before reaching a higher
+    // peak (or the boundary). The square-root term rejects counting noise.
+    const valley = (step: number) => {
+      let low = height;
+      for (let j = i + step; j >= 0 && j < smooth.length; j += step) {
+        const sample = smooth[j] ?? 0;
+        if (sample > height) return low;
+        low = Math.min(low, sample);
       }
-    }
-    if (concentrated >= 0.78 * total && populations.every((count) => count >= 0.09 * total)) return four;
+      return 0;
+    };
+    const prominence = height - Math.max(valley(-1), valley(1));
+    if (prominence < Math.max(0.02 * highest, 0.18 * height, 1.5 * Math.sqrt(height))) return [];
+    return [{ i, prominence }];
+  }).sort((a, b) => b.prominence - a.prominence);
+  const separated: typeof peaks = [];
+  for (const peak of peaks) {
+    if (separated.every(other => Math.abs(other.i - peak.i) >= MIN_PEAK_SEPARATION)) separated.push(peak);
   }
-  return cluster(bins, 2, total);
+  return separated.sort((a, b) => a.i - b.i).flatMap(({ i }) => {
+    const nearby = bins.slice(Math.max(0, i - 2), i + 3);
+    const count = nearby.reduce((sum, bin) => sum + bin.count, 0);
+    return count ? [nearby.reduce((sum, bin) => sum + bin.mean * (bin.count / count), 0)] : [];
+  });
+}
+
+export function chooseLevels(histogram: readonly LevelBin[], mode: Exclude<EyeLevelMode, 'custom'>, fallback?: number[]): number[] {
+  const peaks = histogramPeaks(histogram);
+  const forced = fixedEyeLevelCount(mode);
+  if (forced === peaks.length) return peaks;
+  if (mode === 'auto' && AUTO_LEVEL_COUNTS.includes(peaks.length)) {
+    const meanGap = ((peaks.at(-1) ?? 0) - (peaks[0] ?? 0)) / (peaks.length - 1);
+    // A rail split by ISI or emphasis sits much closer than a separate symbol.
+    if (peaks.slice(1).every((level, i) => level - (peaks[i] ?? level) >= 0.65 * meanGap)) return peaks;
+  }
+  if (mode === 'auto' && fallback) return fallback;
+  const bins = histogram.filter(bin => bin.count > 0);
+  const total = bins.reduce((sum, bin) => sum + bin.count, 0);
+  return cluster(bins, forced ?? 2, total);
 }
 
 export interface Centre {

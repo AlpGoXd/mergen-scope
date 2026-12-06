@@ -51,7 +51,7 @@ test('trace math defines before creation, follows settings, and undoes each step
   await expect(output).toBeVisible();
   await page.keyboard.press('Control+Shift+z');
   await expect(card.getByText(warning)).toHaveCount(0);
-  await card.locator('.an-icon-btn').last().click();
+  await card.getByRole('button', { name: 'Remove Trace math', exact: true }).click();
   await expect(output).toBeVisible();
   await page.keyboard.press('Control+z');
   await openAnalysisPanel(page);

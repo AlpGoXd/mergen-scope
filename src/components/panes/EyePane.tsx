@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { eyeResultOf, useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
@@ -13,12 +13,15 @@ import { oklchHue } from '../../domain/color-hue';
 import { exportTraceName } from '../../domain/export-plot';
 import { formatCount, formatScalarWithUnit, makeYAxisTickFormatter } from '../../domain/format';
 import { makeNiceTicks } from '../../domain/trace-math';
+import { eyeMaskHitsText } from '../../domain/analysis/eye/card-view';
+import { eyeBerLabel } from '../../domain/analysis/eye/statistics';
 import { eyeRamp, eyeRampCss, eyeRampStops, eyeShading, eyeShadingOptions, eyeUsesDarkPlot } from '../../domain/analysis/eye/colour-maps';
 import type { EyeShading } from '../../domain/analysis/eye/colour-maps';
-import { EYE_CROSSING_RADIUS, EYE_OPENING_TICK_HALF, EYE_OVERLAY_HALO_WIDTH, eyeCountAt, eyeOpeningTagPositions, eyeRasterSize, eyeXTicks, paintEyeDensity, validEyeRange, visibleEyeCrossings, zoomEyeRange } from '../../domain/analysis/eye/eye-pane-model';
+import { EYE_CROSSING_RADIUS, EYE_OPENING_TICK_HALF, EYE_OVERLAY_HALO_WIDTH, eyeCountAt, eyeOpeningTagPositions, eyeRasterSize, eyeXTicks, paintEyeDensity, validEyeRange, visibleEyeCrossings, visibleEyeMask, zoomEyeRange } from '../../domain/analysis/eye/eye-pane-model';
 import type { EyeViewport } from '../../domain/analysis/eye/eye-pane-model';
 import { foldEye } from '../../domain/analysis/eye/signal';
-import type { EyeFold, EyeHistogram, EyeOverlay } from '../../domain/analysis/eye/types';
+import type { EyeFold, EyeHistogram, EyeOverlay, EyeResult } from '../../domain/analysis/eye/types';
+import type { EyeMaskResult } from '../../domain/analysis/eye/masks';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import { DEFAULT_EYE_SETTINGS } from '../../types/pane';
 import type { EyePaneSettings, Pane } from '../../types/pane';
@@ -42,6 +45,7 @@ export interface EyePaneChrome {
 
 type EyeOverlayKey = keyof EyePaneSettings['overlays'];
 const DIRECT_OVERLAYS = [['opening', 'Opening'], ['crossings', 'Crossings']] as const;
+const NO_OPENINGS: EyeOverlay['openings'] = [];
 
 interface EyePaneProps {
   readonly paneId: string;
@@ -71,11 +75,11 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
   const trace = traceById.get(instance.source.traceId ?? '');
   const { theme } = useUiState();
   const colourTheme = exportView?.colorTheme ?? (theme === 'light' ? 'light' : 'dark');
-  const resolveColor = useTraceColors(exportView?.colorTheme);
-  const traceColor = trace ? resolveColor(trace) : 'var(--accent)';
-  const hue = trace ? oklchHue(resolveColor(trace, 'palette-a')) ?? 0 : 0;
   const shading = eyeShading(instance.params['shading']);
   const darkPlot = eyeUsesDarkPlot(shading);
+  const resolveColor = useTraceColors(darkPlot && colourTheme === 'light' ? 'dark' : exportView?.colorTheme);
+  const traceColor = trace ? resolveColor(trace) : 'var(--accent)';
+  const hue = trace ? oklchHue(resolveColor(trace, 'palette-a')) ?? 0 : 0;
   const ramp = useMemo(() => eyeRamp(shading, colourTheme, hue), [shading, colourTheme, hue]);
   const legendRamp = useMemo(() => eyeRampCss(ramp), [ramp]);
   const shadingOptions = useMemo(() => eyeShadingOptions(colourTheme, hue), [colourTheme, hue]);
@@ -142,7 +146,8 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
     ? <EyePlot pane={pane} fold={fold} view={view} levelSpan={levelSpan} xTicks={xTicks} yTicks={yTicks} unit={unit}
         bitLengthS={bitLengthS} traceName={exportTraceName(trace, true)} traceColor={traceColor} ramp={ramp} shading={shading}
         darkPlot={darkPlot}
-        overlay={eye?.overlay ?? null} fit={fit} exportView={exportView} pixelRatio={pixelRatio} exportLegend={exportLegend} />
+        overlay={eye?.overlay ?? null} mask={eye?.mask} statistics={eye?.statistics}
+        fit={fit} exportView={exportView} pixelRatio={pixelRatio} exportLegend={exportLegend} />
     : <div className="eye-pane eye-pane-message" data-testid={exportView ? undefined : 'eye-pane'} data-eye-unavailable={exportView && !stale ? '' : undefined}>
         <CardMsg tone={stale ? 'info' : 'warning'} text={stale ? 'Updating the eye diagram.' : 'No eye diagram to show. Check the Eye diagram card.'} />
       </div>;
@@ -166,10 +171,12 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
 }
 
 function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS, traceName, traceColor, ramp, shading,
-  darkPlot, overlay, fit, exportView, pixelRatio, exportLegend }: {
+  darkPlot, overlay, mask, statistics, fit, exportView, pixelRatio, exportLegend }: {
   pane: Pane; fold: EyeFold; view: EyeViewport; levelSpan: number; xTicks: ReturnType<typeof eyeXTicks>; yTicks: readonly number[];
   unit: string; bitLengthS: number; traceName: string; traceColor: string; ramp: Uint8ClampedArray; overlay: EyeOverlay | null;
   shading: EyeShading; darkPlot: boolean;
+  mask?: EyeMaskResult;
+  statistics?: EyeResult['statistics'];
   fit: () => void; exportView?: ExportView; pixelRatio?: number; exportLegend: boolean;
 }) {
   const dispatch = usePaneDispatch();
@@ -235,8 +242,8 @@ function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS
     if (isExport) setImage(target.toDataURL('image/png'));
   }, [draw, isExport, histogram, ramp, settings.density]);
 
-  const plotX = (ui: number) => axisValueToPixel(ui, left, plotWidth, view.x.min, view.x.max) ?? left;
-  const plotY = (y: number) => axisValueToPixel(y, top, plotHeight, view.y.min, view.y.max, true) ?? top;
+  const plotX = useCallback((ui: number) => axisValueToPixel(ui, left, plotWidth, xMin, xMax) ?? left, [left, plotWidth, xMin, xMax]);
+  const plotY = useCallback((y: number) => axisValueToPixel(y, top, plotHeight, yMin, yMax, true) ?? top, [top, plotHeight, yMin, yMax]);
   const dataX = (x: number) => pixelToAxisValue(x, left, plotWidth, view.x.min, view.x.max);
   const dataY = (y: number) => pixelToAxisValue(y, top, plotHeight, view.y.min, view.y.max, true);
   const setX = (next: AxisRange) => {
@@ -345,9 +352,13 @@ function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS
             {xTicks.ticks.map(tick => <line key={tick.value} x1={plotX(tick.value)} x2={plotX(tick.value)} y1={top} y2={bottom} />)}
             {yTicks.map((value, index) => <line key={index} x1={left} x2={right} y1={plotY(value)} y2={plotY(value)} />)}
           </g>}
-          {overlay && settings.overlays.opening && <EyeOpeningOverlay openings={overlay.openings}
+          {mask && settings.overlays.mask && <EyeMaskOverlay mask={mask} view={view} plotX={plotX} plotY={plotY} />}
+          <EyeMeasurementOverlays openings={(settings.overlays.opening && overlay?.openings) || NO_OPENINGS}
+            statistics={settings.overlays.berContour ? statistics : undefined}
+            shift={(fold.xSpanUI[0] + fold.xSpanUI[1] - 1) / 2}
+            crossings={crossings.map(({ x, y }) => ({ x: plotX(x), y: plotY(y) }))}
             plotX={plotX} plotY={plotY} plot={{ left, top, right, bottom }} unit={unit}
-            fitX={xMin === fold.xSpanUI[0] && xMax === fold.xSpanUI[1]} />}
+            fitX={xMin === fold.xSpanUI[0] && xMax === fold.xSpanUI[1]} />
           {crossings.map(({ x, y }) => <g key={`${x}:${y}`} fill="none">
             <circle cx={plotX(x)} cy={plotY(y)} r={EYE_CROSSING_RADIUS} stroke="var(--plot)" strokeWidth={EYE_OVERLAY_HALO_WIDTH} />
             <circle data-testid="eye-crossing" cx={plotX(x)} cy={plotY(y)} r={EYE_CROSSING_RADIUS} stroke="var(--text)" strokeWidth={1.5} />
@@ -392,8 +403,38 @@ function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS
   );
 }
 
-function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, fitX }: {
+const EyeMaskOverlay = memo(function EyeMaskOverlay({ mask, view, plotX, plotY }: {
+  mask: EyeMaskResult;
+  view: EyeViewport;
+  plotX: (ui: number) => number;
+  plotY: (volts: number) => number;
+}) {
+  const { polygons, bars, marks } = visibleEyeMask(mask, view);
+  const left = plotX(view.x.min);
+  const right = plotX(view.x.max);
+  const hitPath = marks.map(([x, y]) => `M${plotX(x) - 1.5} ${plotY(y)} a1.5 1.5 0 1 0 3 0 a1.5 1.5 0 1 0 -3 0`).join(' ');
+  return <g data-testid="eye-mask">
+    <g fill="var(--text)" fillOpacity={0.12} stroke="var(--text)" strokeWidth={1}>
+      {polygons.map((points, index) => <polygon key={index} points={points.map(([x, y]) => `${plotX(x)},${plotY(y)}`).join(' ')} />)}
+      {bars.map(({ limit, top, bottom }, i) => <g key={i}>
+        <rect x={left} y={plotY(top)} width={right - left} height={plotY(bottom) - plotY(top)} stroke="none" />
+        {limit >= bottom && limit <= top && <line x1={left} x2={right} y1={plotY(limit)} y2={plotY(limit)} />}
+      </g>)}
+    </g>
+    {hitPath && <g fill="none">
+      <path d={hitPath} stroke="var(--plot)" strokeWidth={2.5} />
+      <path data-testid="eye-mask-hits" d={hitPath} stroke="var(--solid-danger)" />
+    </g>}
+    <text className="eye-caption-mono" x={left + 5} y={plotY(view.y.max) + 13} fill="var(--text)"
+      stroke="var(--plot)" strokeWidth={3} paintOrder="stroke">{mask.name} · {eyeMaskHitsText(mask.hits)}</text>
+  </g>;
+});
+
+function EyeMeasurementOverlays({ openings, statistics, shift, crossings, plotX, plotY, plot, unit, fitX }: {
   openings: EyeOverlay['openings'];
+  statistics: EyeResult['statistics'];
+  shift: number;
+  crossings: readonly { readonly x: number; readonly y: number }[];
   plotX: (ui: number) => number;
   plotY: (y: number) => number;
   plot: { left: number; top: number; right: number; bottom: number };
@@ -401,25 +442,33 @@ function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, fitX }: {
   fitX: boolean;
 }) {
   const root = useRef<SVGGElement>(null);
-  const [tagBoxes, setTagBoxes] = useState<{ height: DOMRect; width: DOMRect }[]>([]);
+  const [tagBoxes, setTagBoxes] = useState<{ openings: { height: DOMRect; width: DOMRect }[]; contours: DOMRect[] }>(
+    { openings: [], contours: [] },
+  );
   useLayoutEffect(() => {
-    const elements = root.current?.querySelectorAll<SVGGElement>('.eye-opening-tags');
-    if (!elements) return;
+    const element = root.current;
+    if (!element) return;
+    const elements = element.querySelectorAll<SVGGElement>('.eye-opening-tags');
     const tags = Array.from(elements).flatMap(group => {
       const [height, width] = group.querySelectorAll('text');
       return height && width ? [{ height, width }] : [];
     });
     // The text stays at the origin in its own coordinate system. Measuring its
     // box also accounts for the baseline and any font change after first paint.
-    const measure = () => setTagBoxes(tags.map(({ height, width }) => ({ height: height.getBBox(), width: width.getBBox() })));
+    const contourTags = Array.from(element.querySelectorAll<SVGTextElement>('.eye-contour-tag'));
+    const measure = () => setTagBoxes({
+      openings: tags.map(({ height, width }) => ({ height: height.getBBox(), width: width.getBBox() })),
+      contours: contourTags.map(tag => tag.getBBox()),
+    });
     const observer = new ResizeObserver(measure);
     for (const { height, width } of tags) {
       observer.observe(height);
       observer.observe(width);
     }
+    for (const tag of contourTags) observer.observe(tag);
     measure();
     return () => observer.disconnect();
-  }, [openings, unit]);
+  }, [openings, statistics, unit]);
 
   const eyes = openings.filter(eye => eye !== null);
   // A clean eye can open right up to the plot edges. Leave room for the cap strokes when fitted.
@@ -432,16 +481,37 @@ function EyeOpeningOverlay({ openings, plotX, plotY, plot, unit, fitX }: {
       y: plotY(width.y),
     },
   }));
-  const positions = eyeOpeningTagPositions(pixels, tagBoxes, plot);
+  const contours = statistics?.contours.flatMap(contour => contour
+    ? [contour.points.map(({ x, y }) => ({ x: plotX(x + shift), y: plotY(y) }))] : []) ?? [];
+  const contourBounds = contours.map((points, index) => ({
+    left: Math.min(...points.map(({ x }) => x)), right: Math.max(...points.map(({ x }) => x)),
+    top: Math.min(...points.map(({ y }) => y)), bottom: Math.max(...points.map(({ y }) => y)),
+    tag: tagBoxes.contours[index],
+  }));
+  const { openingTags, contourTags } = eyeOpeningTagPositions(pixels, tagBoxes.openings, plot, contourBounds, crossings);
   const tick = EYE_OPENING_TICK_HALF;
   return <g ref={root}>
+    {statistics && contours.map((contour, index) => {
+      const points = contour.map(({ x, y }) => `${x},${y}`).join(' ');
+      const position = contourTags[index];
+      const box = tagBoxes.contours[index];
+      return <g key={index} data-testid="eye-ber-contour">
+        <polygon points={points} fill="none" stroke="var(--plot)" strokeWidth={1.5 + EYE_OVERLAY_HALO_WIDTH} />
+        <polygon points={points} fill="none" stroke="var(--text)" strokeWidth={1.5} />
+        <text className="eye-contour-tag eye-caption-mono" fill="var(--text)" stroke="var(--plot)" strokeWidth={3} paintOrder="stroke"
+          visibility={position ? undefined : 'hidden'}
+          transform={position && box ? `translate(${position.x - box.x} ${position.y - box.y})` : undefined}>
+          {eyeBerLabel(statistics.ber)}
+        </text>
+      </g>;
+    })}
     {pixels.map(({ height: { x, top, bottom }, width: { left, right, y } }, index) => {
       const eye = eyes[index];
       if (!eye) return null;
       const bars = `M${x} ${top} V${bottom} M${x - tick} ${top} h${2 * tick} M${x - tick} ${bottom} h${2 * tick}`
         + ` M${left} ${y} H${right} M${left} ${y - tick} v${2 * tick} M${right} ${y - tick} v${2 * tick}`;
-      const position = positions[index];
-      const boxes = tagBoxes[index];
+      const position = openingTags[index];
+      const boxes = tagBoxes.openings[index];
       return <g key={index} data-testid="eye-opening">
         <path d={bars} fill="none" stroke="var(--plot)" strokeWidth={EYE_OVERLAY_HALO_WIDTH} strokeLinecap="round" />
         <path d={bars} fill="none" stroke="var(--text)" strokeWidth={1.5} />

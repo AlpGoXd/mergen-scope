@@ -84,7 +84,6 @@ export interface TraceRowProps {
   swatch?: ReactNode;
   interpControl?: ReactNode;
   panesControl?: ReactNode;
-  actionsControl?: ReactNode;
   name: string;
   editName?: string;
   removeName?: string;

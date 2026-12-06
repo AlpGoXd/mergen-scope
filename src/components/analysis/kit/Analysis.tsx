@@ -138,7 +138,7 @@ export function Params({ cardId, fields }: { cardId: string; fields: ParamField[
                 {c.suffix ? <span className="an-params__suffix">{c.suffix}</span> : null}
               </>
             ) : c.type === 'select' ? (
-              <ParamSelect id={id} label={f.label} noteId={noteId} control={c} />
+              <ParamSelect id={id} label={f.label} noteId={noteId} control={c} expanded={c.expanded} />
             ) : (
               <span className="an-seg" role="group" aria-labelledby={id} aria-describedby={noteId}>
                 <span id={id} hidden>{f.label}</span>
@@ -152,6 +152,7 @@ export function Params({ cardId, fields }: { cardId: string; fields: ParamField[
             )}
           </div>,
           f.note ? <div key={`${f.id}-n`} className="an-params__note" id={noteId}>{f.note}</div> : null,
+          f.detail ? <div key={`${f.id}-detail`} className="an-params__detail">{f.detail}</div> : null,
         ];
       })}
     </div>

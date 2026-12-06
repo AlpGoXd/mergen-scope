@@ -26,7 +26,7 @@ import {
   withinXAxisTolerance,
 } from '../../domain/chart/marker-placement';
 import { centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, wheelAxisDomain } from '../../domain/chart/plot-coords';
-import { chartAxisData, isPhase, logXReason, logYReason, positiveDomain, suggestLog } from '../../domain/chart/axis-scale';
+import { chartAxisData, isPhase, logTickLabel, logTicks, logXReason, logYReason, positiveDomain, suggestLog } from '../../domain/chart/axis-scale';
 import { chartGainView } from '../../domain/chart/gain-view';
 import { ampRangeInX, mergePaneData, paneExtent, plotBuckets } from '../../domain/pane-data';
 import { useTheme } from '../../hooks/use-theme';
@@ -48,7 +48,7 @@ import type { PickerTileId } from '../panes/PaneTypePicker';
 import { ResultsSourceChip } from '../panes/ResultsPaneContainer';
 import { ANALYSIS_DRAG_MIME, endAnalysisCardDrag } from '../panes/results-drag';
 import { paneTypeCompatibilityNote, summarizePaneTypeChange } from '../../domain/pane-type-change-summary';
-import { formatEngineeringValue, formatPerDivision, makeYAxisTickFormatter } from '../../domain/format';
+import { formatAdaptiveXAxisValue, formatPerDivision, jitterYAxisQuantity, makeYAxisTickFormatter, traceXAxisFormat, uiPicosecondFactor } from '../../domain/format';
 import { placeMarker } from '../../domain/markers';
 import { nextLineLabel } from '../../domain/ref-lines';
 import { makeNiceTicks, NICE_TICK_COUNT } from '../../domain/trace-math';
@@ -200,7 +200,7 @@ function sameRangeHz(
 function sameChartAxes(a: ChartAxesSettings | undefined, b: ChartAxesSettings | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.gain === b.gain && a.x === b.x && a.y === b.y && a.phase === b.phase;
+  return a.gain === b.gain && a.x === b.x && a.y === b.y && a.phase === b.phase && a.uiDisplay === b.uiDisplay;
 }
 
 function samePolarSettings(a: PolarSettings | undefined, b: PolarSettings | undefined): boolean {
@@ -527,6 +527,16 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   );
   const shownCount = TableRenderer && tableView ? tableView.traces.length : paneTraces.length;
 
+  const activePaneTrace = useMemo(() => {
+    return paneTraces.find(trace => trace.name === activeTraceName)
+      ?? paneTraces.find(trace => trace.name === selectedPaneTraceName)
+      ?? paneTraces[0]
+      ?? null;
+  }, [activeTraceName, paneTraces, selectedPaneTraceName]);
+  const uiPsFactor = useMemo(() => uiPicosecondFactor(paneMembers), [paneMembers]);
+  const xFormat = useMemo(() => traceXAxisFormat(activePaneTrace, configuredAxes.uiDisplay === 'ps' ? uiPsFactor : undefined),
+    [activePaneTrace, configuredAxes.uiDisplay, uiPsFactor]);
+
   const xDiv = useMemo(() => {
     let lo = Infinity, hi = -Infinity;
     for (const t of paneTraces) {
@@ -540,8 +550,12 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     if (!ticks || ticks.length < 2) return '—';
     const first = ticks[0], second = ticks[1];
     if (first === undefined || second === undefined) return '—';
+    if (xFormat.psFactor || xFormat.unit === 'UI') {
+      const step = second - first;
+      return `${formatAdaptiveXAxisValue(step, step, xFormat)}/div`;
+    }
     return formatPerDivision(second - first);
-  }, [paneTraces, currentXZoom, linkedFit]);
+  }, [paneTraces, currentXZoom, linkedFit, xFormat]);
 
   const yDiv = useMemo(() => {
     const fullY = paneExtent(paneTraces, null)?.y;
@@ -571,10 +585,19 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [paneSourceMarkers, gainConverted, gain.traces]);
 
   const yZoom = currentYZoom;
+  const yPicosecondFactor = jitterYAxisQuantity(activePaneTrace) ? 1e-12 : undefined;
   // Stable between renders: a hover re-renders this pane on every mouse move, and everything that depends on the Y domain would rerun.
-  const yDomain = useMemo((): [number, number] | ['auto', 'auto'] => yScale === 'log'
-    ? [yZoom && yZoom.min > 0 ? yZoom.min : logYFit.min, yZoom && yZoom.min > 0 ? yZoom.max : logYFit.max]
-    : yZoom ? [yZoom.min, yZoom.max] : ['auto', 'auto'], [yScale, yZoom, logYFit]);
+  const yDomain = useMemo((): [number, number] | ['auto', 'auto'] => {
+    if (yScale === 'log') return [yZoom && yZoom.min > 0 ? yZoom.min : logYFit.min, yZoom && yZoom.min > 0 ? yZoom.max : logYFit.max];
+    if (yZoom) return [yZoom.min, yZoom.max];
+    // Recharts fits a flat zero trace in whole units, so use ps-sized padding here.
+    const y = extent?.y;
+    if (yPicosecondFactor && y && y.min === y.max) {
+      const fit = paddedYDomain(y.min, y.max, 0.05, yPicosecondFactor);
+      if (fit) return [fit.min, fit.max];
+    }
+    return ['auto', 'auto'];
+  }, [yScale, yZoom, logYFit, extent?.y, yPicosecondFactor]);
   const visibleXSpan = currentXZoom
     ? Math.max(currentXZoom.right - currentXZoom.left, 1e-12)
     : Math.max((extent?.xMax ?? 0) - (extent?.xMin ?? 0), 1e-12);
@@ -722,13 +745,6 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     return { min, max };
   }, [paneTraces]);
 
-  const activePaneTrace = useMemo(() => {
-    return paneTraces.find((trace) => trace.name === activeTraceName)
-      ?? paneTraces.find((trace) => trace.name === selectedPaneTraceName)
-      ?? paneTraces[0]
-      ?? null;
-  }, [activeTraceName, paneTraces, selectedPaneTraceName]);
-
   // Visible Y range: the zoom window, or the data extremes when Recharts auto-scales.
   const yValueRange = useMemo((): { min: number; max: number } | null => {
     if (Array.isArray(yDomain) && yDomain[0] !== 'auto') {
@@ -738,18 +754,21 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [extent, yDomain]);
 
   const formatYTick = useMemo(
-    () => makeYAxisTickFormatter(yValueRange, activePaneTrace?.units.y),
-    [activePaneTrace?.units.y, yValueRange],
+    () => yScale === 'log' ? (value: number) => logTickLabel(value, activePaneTrace?.units.y)
+      : makeYAxisTickFormatter(yValueRange, activePaneTrace?.units.y, yPicosecondFactor),
+    [activePaneTrace?.units.y, yScale, yValueRange, yPicosecondFactor],
   );
+  const logYTicks = useMemo(() => yScale === 'log' && yValueRange
+    ? logTicks(yValueRange).filter(tick => tick.label).map(tick => tick.value) : undefined, [yScale, yValueRange]);
 
   const yAxisWidthRef = useRef<{ key: string; width: number } | null>(null);
   // A grow-only width stops the plot from shifting during pan/zoom.
   // Y axis width follows the longest tick label so ticks never run into the rotated axis title.
   // The pointer math below must use the same width, or clicks/zoom/markers land off by the difference.
   const yAxisWidth = useMemo(() => {
-    const niceTicks = makeNiceTicks(yValueRange, NICE_TICK_COUNT) ?? [];
+    const niceTicks = logYTicks ?? makeNiceTicks(yValueRange, NICE_TICK_COUNT) ?? [];
     const autoDomainTicks: number[] = [];
-    if (niceTicks.length >= 2) {
+    if (!logYTicks && niceTicks.length >= 2) {
       const first = niceTicks[0];
       const second = niceTicks[1];
       const last = niceTicks[niceTicks.length - 1];
@@ -762,14 +781,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     // Raw range edges are not drawn as labels.
     const ticks = niceTicks.length > 0 ? [...niceTicks, ...autoDomainTicks] : yValueRange ? [yValueRange.min, yValueRange.max] : [];
     const maxChars = Math.max(0, ...ticks.map((tick) => formatYTick(tick).length));
-    // shortcut: ~7px per character at --font-label; measure text with a canvas if the font becomes user-scalable
-    const measuredWidth = Math.min(110, Math.max(56, 26 + maxChars * 7));
+    // Allow for the wider digits in scientific notation at the largest label size.
+    const charWidth = logYTicks ? 9 : 7;
+    const measuredWidth = Math.min(110, Math.max(56, 26 + maxChars * charWidth));
     const key = `${traceNamesInPane.join('|')}|${activePaneTrace?.units.y ?? ''}`;
     const previous = yAxisWidthRef.current;
     const width = previous?.key === key ? Math.max(previous.width, measuredWidth) : measuredWidth;
     yAxisWidthRef.current = { key, width };
     return width;
-  }, [activePaneTrace?.units.y, formatYTick, traceNamesInPane, yValueRange]);
+  }, [activePaneTrace?.units.y, formatYTick, logYTicks, traceNamesInPane, yValueRange]);
   // The pane's real plot rectangle in client pixels (reported by the lines layer), so the cursor maps to axis values exactly.
   const plotGeometry = (): { svgLeft: number; svgTop: number; plot: PlotView['plot'] } | null => {
     const svg = chartAreaRef.current?.querySelector('svg.recharts-surface');
@@ -922,7 +942,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [paneSymbolMap]);
 
   const { hoverFreq, hoverRows, crosshairX, paneXUnit, updateHover, clearHover } = useChartHover({
-    paneId, paneTraces, activeTrace: activePaneTrace, visibleXSpan, resolveTraceColor, isExport, isSmith: isRadial, subscribeGhost: false,
+    paneId, paneTraces, activeTrace: activePaneTrace, visibleXSpan, resolveTraceColor, isExport, isSmith: isRadial, subscribeGhost: false, xFormat,
   });
 
   // The hover legend steps aside for the cursor and the hover dots (see domain/chart/legend-placement.ts).
@@ -1231,7 +1251,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const labelRoom = exportView ? Math.max(0, exportView.height - CHART_MARGIN_TOP - xAxisHeight - 10) : plotHeight;
   const { xAxis, yAxis } = useChartPaneAxes({
     paneId, paneTraces, activePaneTrace, axisInfo, xDomain, yDomain, visibleXSpan, plotView,
-    labelRoom, yAxisWidth, formatYTick, hideXTicks, exportView, xScale, yScale,
+    labelRoom, yAxisWidth, formatYTick, logYTicks, hideXTicks, exportView, xScale, yScale, xFormat,
   });
 
   // Close pane (Pane settings and the empty-pane header): traces and lines move by the closing-pane rule.
@@ -1421,12 +1441,13 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   ]);
 
   const effectiveYDomain = yZoom ?? (yScale === 'log' ? logYFit : drawnYDomain ?? resolveBaseYDomain());
-  const xAxisUnit = activePaneTrace?.units.x ?? (activePaneTrace?.domain === 'time' ? 's' : 'Hz');
+  const psFactor = xFormat.psFactor ?? 1;
+  const xAxisUnit = xFormat.psFactor ? 'ps' : xFormat.unit ?? null;
   const yAxisUnit = axisInfo.yUnit || activePaneTrace?.units.y || null;
 
   const axes: PaneAxes | null = !isRadial && !TableRenderer && paneTraces.length > 0 ? {
     x: xScale === 'log' ? 'Log' : xDiv, y: yScale === 'log' ? 'Log' : yDiv,
-    xDomain,
+    xDomain: xDomain && xFormat.psFactor ? { min: xDomain.min / psFactor, max: xDomain.max / psFactor } : xDomain,
     yDomain: effectiveYDomain,
     xUnit: xAxisUnit,
     yUnit: yAxisUnit,
@@ -1434,9 +1455,10 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     effectiveYScale: yScale,
     values: configuredAxes, xReason, yReason, hasPhase: paneTraces.some(isPhase),
     gainMode: gain.mode,
+    canDisplayUiAsPs: uiPsFactor !== undefined,
     suggestLog: suggestLog(paneDataBounds) && !xReason && xScale !== 'log',
-    xRange: xDomain ? [xDomain.min, xDomain.max].map(value => formatEngineeringValue(value, activePaneTrace?.units.x ?? '', 3).trim()).join(' → ') : '—',
-    onSetXRange: range => paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: { left: range.min, right: range.max } } }),
+    xRange: xDomain ? [xDomain.min, xDomain.max].map(value => formatAdaptiveXAxisValue(value, visibleXSpan, xFormat)).join(' → ') : '—',
+    onSetXRange: range => paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: { left: range.min * psFactor, right: range.max * psFactor } } }),
     onSetYRange: range => paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: range } }),
     onFitX: () => paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } }),
     onFitY: () => paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } }),
@@ -1484,7 +1506,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       axisSettings={axisSettings} displayTraces={displayTraces} logRows={byTrace}
       mouseEvents={mouseEvents}
       settings={settings} exportView={exportView} axisInfo={axisInfo} xAxis={xAxis} yAxis={yAxis}
-      paneTraces={paneTraces} activePaneTrace={activePaneTrace} visibleXSpan={visibleXSpan}
+      paneTraces={paneTraces} xFormat={xFormat} visibleXSpan={visibleXSpan}
       resolveTraceColor={resolveTraceColor} traceSymbol={traceSymbol} huePalette={huePalette} colorAssignments={paneColorAssignments}
       crosshairX={crosshairX} paneXUnit={paneXUnit} paneMarkers={paneMarkers} selectedMkrIdx={selectedPaneMkrIdx}
       linesLayer={linesLayer}
@@ -1714,7 +1736,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
             )}
             <ChartHoverLegend
               paneId={paneId} hoverFreq={hoverFreq} hoverRows={hoverRows} visibleXSpan={visibleXSpan}
-              activePaneTrace={activePaneTrace} legendRef={legendDodge.legendRef}
+              xFormat={xFormat} legendRef={legendDodge.legendRef}
               corner={legendDodge.corner} style={legendDodge.style}
             />
           </div>

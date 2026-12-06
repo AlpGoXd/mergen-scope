@@ -2,7 +2,7 @@ import { assert, describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
 import type { EyeResult } from '../../src/domain/analysis/eye';
 import { describeEyeCard, eyeCardMessage } from '../../src/domain/analysis/eye/card-view';
-import { eyeFoldWindow, foldEye, prepareEyeFold, readCapture } from '../../src/domain/analysis/eye/signal';
+import { eyeFoldWindow, foldEye, parseCustomEyeLevels, prepareEyeFold, readCapture } from '../../src/domain/analysis/eye/signal';
 import { findClockEdges, trackClock } from '../../src/domain/analysis/eye/clock';
 import { eyeSignal, gaussianNoise } from './eye-signal';
 
@@ -17,6 +17,61 @@ function referenceRaster({ fold }: EyeResult) {
 }
 
 describe('computeEye', () => {
+  it.each([2, 3, 4, 6, 8])('detects %i noisy levels and measures each eye', count => {
+    const gap = 1 / (count - 1);
+    const levels = Array.from({ length: count }, (_, i) => -0.5 + i * gap);
+    const noiseV = 0.012;
+    const signal = eyeSignal({ levels, noiseV, jitterUI: 0.012, irregular: true });
+    const result = computeEye(signal, {}, ['pulse-response', 'jitter-histogram', 'tie', 'jitter-spectrum', 'level-histogram']);
+    expect(result.levels?.count).toBe(count);
+    expect(result.timing?.bitLengthS).toBeCloseTo(signal.uiS, 13);
+    expect(result.measurements?.eyes).toHaveLength(count - 1);
+    expect(result.overlay?.openings.filter(Boolean)).toHaveLength(count - 1);
+    expect(result.measurements?.equalization.verdict).toBe('balanced');
+    for (const eye of result.measurements?.eyes ?? []) {
+      // Two 3σ rail edges, with some noise reduction from centre interpolation.
+      expect(Math.abs((eye.heightV ?? 0) - (gap - 6 * noiseV))).toBeLessThan(0.03);
+      expect(eye.widthUI).toBeGreaterThan(0.73);
+      expect(eye.widthUI).toBeLessThanOrEqual(1);
+      expect(eye.qFactor).toBeGreaterThan(gap / (2.5 * noiseV));
+    }
+    for (const opening of result.overlay?.openings ?? []) {
+      expect(opening?.height.x).toBe(0.5);
+      expect(opening?.crossings).toHaveLength(2);
+    }
+    for (const key of ['pulse-response', 'jitter-histogram', 'tie', 'jitter-spectrum', 'level-histogram']) {
+      expect(result.traceData?.[key]?.data.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('finds uneven PAM4 rails and reports min / mean spacing', () => {
+    const signal = eyeSignal({ levels: [-0.5, -0.18333333333333335, 0.18, 0.5], noiseV: 0.016, jitterUI: 0.01 });
+    const result = computeEye(signal);
+    expect(result.levels?.modulation).toBe('pam4');
+    expect(Math.abs((result.measurements?.levelSpacing ?? 0) - 0.95)).toBeLessThan(0.015);
+    expect(result.measurements?.eyeSkewS).toBeGreaterThan(0);
+    expect(result.measurements?.eyeSkewS).toBeLessThan(0.12 * signal.uiS);
+  });
+
+  it('uses the full custom list for classification and derives spacing from the measured levels', () => {
+    const signal = eyeSignal({ levels: [-0.5, -0.3, 0, 0.2, 0.5] });
+    const result = computeEye(signal, { ...manual, levels: 'custom', customLevels: '0.5, -.3, .2, 0, -.5' });
+    expect(result.levels).toMatchObject({ modulation: 'pam5', count: 5 });
+    expect(result.measurements?.eyes).toHaveLength(4);
+    expect(result.measurements?.levelSpacing).toBeCloseTo(0.8, 10);
+    expect(describeEyeCard(result).find(group => group.id === 'eyes')?.summary).toMatch(/^Worst: eye [13] · H 0.20 V$/);
+  });
+
+  it('sorts Custom voltages, allows rail endpoints with margin and validates capture bounds', () => {
+    expect(parseCustomEyeLevels(' 0.54, −.54, 0e0 ', [-0.5, 0.5])).toEqual({ levels: [-0.54, 0, 0.54] });
+    for (const invalid of ['', '0', '0, 0', '0, ', '0, Infinity', '0, 1e999', '0, NaN', '0, 0x1', '0,1,2,3,4,5,6,7,8']) {
+      expect(parseCustomEyeLevels(invalid).reason).toBeDefined();
+    }
+    const result = computeEye(cleanSignal, { ...manual, levels: 'custom', customLevels: '-0.56, 0.5' });
+    expect(result.messages[0]?.code).toBe('invalid-custom-levels');
+    expect(result.fold).toBeNull();
+  });
+
   it.each([false, true])('recovers noisy non-uniform timing and detects levels (PAM4 = %s)', (pam4) => {
     const signal = eyeSignal({ pam4, irregular: true, noiseV: 0.017, jitterUI: 0.015 });
     const result = computeEye(signal, { clock: 'constant' });
@@ -27,7 +82,7 @@ describe('computeEye', () => {
     expect(Math.abs((timing?.offsetS ?? 0) - signal.offsetS) / signal.uiS).toBeLessThan(0.02);
     expect(result.levels?.count).toBe(pam4 ? 4 : 2);
     if (pam4) {
-      expect(result.measurements?.rlm).toBeGreaterThan(0.97);
+      expect(result.measurements?.levelSpacing).toBeGreaterThan(0.97);
       expect(result.measurements?.eyes).toHaveLength(3);
       for (const eye of result.measurements?.eyes ?? []) {
         expect(eye.heightV).toBeGreaterThan(0.2);
@@ -219,7 +274,7 @@ describe('computeEye', () => {
 
     const baseline = computeEye(signal, settings);
     expect(baseline.levels).toMatchObject({ source: 'forced', count: 4, modulation: 'pam4' });
-    expect(baseline.measurements?.rlm).toBeCloseTo(1, 6);
+    expect(baseline.measurements?.levelSpacing).toBeCloseTo(1, 6);
     expect(baseline.measurements?.eyes.every((eye) => (eye.heightV ?? 0) > 0.32)).toBe(true);
     const reference = referenceRaster(baseline);
     assert(reference);

@@ -122,6 +122,7 @@
 .an-input__unit { flex: none; font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); }
 .an-params__suffix { flex: none; font-size: var(--font-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .an-params__note { grid-column: 2; font-size: var(--font-caption); color: var(--text-muted); line-height: var(--lh-caption); }
+.an-params__detail { grid-column: 1 / -1; min-width: 0; }
 .an-select {
   height: var(--control-sm-height); display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; max-width: 100%;
   border: 1px solid var(--border-strong); border-radius: var(--radius-input); background: var(--raised); color: var(--text);
@@ -192,6 +193,12 @@
 .an-eye-chip--warning { --eye-chip-line: var(--warning-line); --eye-chip-ink: var(--warning-ink); }
 .an-eye-chip--success { --eye-chip-line: var(--success-line); --eye-chip-ink: var(--success-ink); }
 .an-eye-chip--danger { --eye-chip-line: var(--danger-line); --eye-chip-ink: var(--danger-ink); }
+.an-eye-mask-editor { display: grid; gap: 4px; padding: 4px 0; }
+.an-eye-mask-editor__row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.an-eye-mask-editor textarea { height: auto; resize: vertical; }
+.an-eye-mask-editor .an-params__note { grid-column: auto; }
+.an-eye-mask-editor__polygons { display: grid; gap: 4px; max-height: 240px; overflow: auto; }
+.an-eye-mask-menu .an-menu__search { margin: 4px; }
 .an-eye-placement { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .an-eye-placement > span, .an-eye-placement > button { flex: none; }
 .an-eye-placement select { flex: 1; min-width: 0; }
@@ -292,4 +299,6 @@
 .an-btn--primary { background: var(--on-fill); color: var(--on-ink); border-color: var(--on-line); font-weight: var(--fw-semibold); }
 .an-output__fx { flex: none; color: var(--analysis-ink); }
 .an-output__note { flex: none; font-size: var(--font-caption); color: var(--text-muted); }
+.an-eye-create { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: var(--font-caption); }
+.an-eye-create__buttons { display: flex; flex-wrap: wrap; gap: 4px; }
 .an-icon-btn[aria-pressed='false'] { opacity: 0.55; }

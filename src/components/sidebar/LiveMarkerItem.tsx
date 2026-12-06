@@ -10,6 +10,7 @@ export function MarkerItem(props: {
   trace: Trace | null;
   traceColor: string;
   xSpan: number;
+  uiPsFactor?: number;
   isSelected: boolean;
   isVisible?: boolean;
   isRelated?: boolean;
@@ -28,7 +29,7 @@ export function MarkerItem(props: {
 }) {
   const { marker, index, trace, traceColor, xSpan, isSelected, isVisible = true, isRelated = false, onHover, paneNumbers, onSelect, onRemove, onUpdateFreq, paneNumber, refMarker = null, allMarkers = [], onUpdateRefIdx, onSetRole } = props;
   const deltaOffset = marker.type === 'delta' && refMarker ? marker.freq - refMarker.freq : null;
-  const x = `${deltaOffset != null && deltaOffset >= 0 ? '+' : ''}${formatTraceXValue(deltaOffset ?? marker.freq, trace, xSpan)}`;
+  const x = `${deltaOffset != null && deltaOffset >= 0 ? '+' : ''}${formatTraceXValue(deltaOffset ?? marker.freq, trace, xSpan, props.uiPsFactor)}`;
   const referenceControl = onUpdateRefIdx && <span onClick={event => event.stopPropagation()}><Menu label={refMarker?.label ?? (refMarker ? `M${allMarkers.findIndex(item => item.id === refMarker.id) + 1}` : 'Reference')} items={allMarkers.flatMap((item, i) => item.type !== 'delta' && i !== index ? [{ label: item.label ?? `M${i + 1}`, onSelect: () => onUpdateRefIdx(i) }] : [])} /></span>;
   const roleControl = onSetRole && marker.type !== 'delta'
     ? <span onClick={event => event.stopPropagation()}><Menu label={marker.label ? `Role ${marker.label}` : 'Role'} items={[
@@ -39,7 +40,7 @@ export function MarkerItem(props: {
   return <div data-testid={`marker-row-${index + 1}`} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)} style={{ opacity: isVisible ? 1 : .45 }}>
     <KitMarker key={`${marker.id}:${x}`} label={marker.label ?? `${marker.type === 'delta' ? 'D' : 'M'}${index + 1}`} hue={270} color={traceColor} x={x} y={formatTraceYValue(marker.amp, trace)} traceName={trace?.dn ?? marker.trace}
       panes={(paneNumbers?.length ? paneNumbers : [paneNumber]).map(n => `P${n}`)} mode={marker.interpolated ? 'interp' : 'snap'} selected={isSelected} related={isRelated} referenceControl={referenceControl} {...(roleControl ? { roleControl } : {})}
-      delta={marker.type === 'delta' ? { from: refMarker?.label ?? 'M', fromHue: 270, at: refMarker ? formatTraceXValue(refMarker.freq, trace, xSpan) : '\u2014', onChangeRef: () => {} } : undefined}
-      onX={text => { const parsed = parseEngineeringInput(text, trace); if (parsed == null) return `Not a value. Try ${x}`; onUpdateFreq(deltaOffset != null && refMarker ? refMarker.freq + parsed : parsed); return null; }} onSelect={onSelect} onRemove={onRemove} />
+      delta={marker.type === 'delta' ? { from: refMarker?.label ?? 'M', fromHue: 270, at: refMarker ? formatTraceXValue(refMarker.freq, trace, xSpan, props.uiPsFactor) : '\u2014', onChangeRef: () => {} } : undefined}
+      onX={text => { const parsed = parseEngineeringInput(text, trace, props.uiPsFactor); if (parsed == null) return `Not a value. Try ${x}`; onUpdateFreq(deltaOffset != null && refMarker ? refMarker.freq + parsed : parsed); return null; }} onSelect={onSelect} onRemove={onRemove} />
   </div>;
 }

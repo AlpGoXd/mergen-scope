@@ -15,6 +15,7 @@ import { planMatrixAdd } from '../../domain/matrix-add';
 import type { MatrixTrace } from '../../domain/matrix-add';
 import { countTraceListRows, frozenSiblingsById, secondarySourceOutputs, traceListGroups, traceListRowKey, visibleTraceListRows } from '../../domain/trace-order';
 import { createdTraceOperationLabel, eyeCardNames } from '../../domain/analysis/instances';
+import { uiPicosecondFactor } from '../../domain/format';
 import { useListReorder } from '../../hooks/use-list-reorder';
 import { defaultTraceForPane } from '../../domain/default-trace';
 import { paneName } from '../../domain/line-view';
@@ -99,6 +100,9 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
     return allKnownTraces.map(trace => ({ trace, paneIds: tracePaneMap[trace.name] ?? [], displayTrace: displays.get(trace.id) }));
   }, [allKnownTraces, allDisplayTraces, tracePaneMap]);
   const placementByTrace = useMemo(() => new Map(placementEntries.map(entry => [entry.trace.id, entry])), [placementEntries]);
+  const uiPsFactors = useMemo(() => new Map(panes.filter(pane => pane.settings.axes?.uiDisplay === 'ps').map(pane => [
+    pane.id, uiPicosecondFactor(placementEntries.filter(entry => entry.paneIds.includes(pane.id)).map(entry => entry.trace)),
+  ])), [panes, placementEntries]);
   const { traceGroups, groupIds, siblingsById, traceCount, viewCount, visibleRows, secondaryOutputs, foldedParents, unfoldedParents } = useMemo(() => {
     const traceGroups = traceListGroups(allTraces, analyses, listOrder, foldedTraceIds);
     const foldedParents: string[] = [];
@@ -955,6 +959,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                     trace={trace}
                     traceColor={traceColor}
                     xSpan={getVisibleTraceXSpan(trace)}
+                    uiPsFactor={uiPsFactors.get(paneId)}
                     isSelected={selectedMkrIdx === index}
                     isVisible={!!vis[marker.trace]}
                     isRelated={!!hoveredMarkerId && (marker.refId === hoveredMarkerId || markers.some(other => other.id === hoveredMarkerId && other.refId === marker.id))}

@@ -3,6 +3,7 @@ import { formatAxisBound } from '../../chart/axis-range';
 import { getAdaptiveDecimalsForSpan } from '../../format';
 import type { EyePaneSettings } from '../../../types/pane';
 import { EYE_RAMP_SIZE } from './colour-maps';
+import type { EyeMaskResult, MaskPoint } from './masks';
 import { MAX_EYE_DIMENSION, MAX_EYE_PIXELS } from './signal';
 import type { EyeHistogram, EyeOverlay } from './types';
 
@@ -23,6 +24,27 @@ export function visibleEyeCrossings(overlay: EyeOverlay, view: EyeViewport, size
   return overlay.openings.flatMap(eye => eye?.crossings.filter(({ x, y }) =>
     x >= view.x.min + xInset && x <= view.x.max - xInset
     && y >= view.y.min + yInset && y <= view.y.max - yInset) ?? []);
+}
+
+export function visibleEyeMask(mask: EyeMaskResult, view: EyeViewport) {
+  const polygons: MaskPoint[][] = [];
+  const bars: { limit: number; top: number; bottom: number }[] = [];
+  for (const region of mask.regions) {
+    if (region.kind === 'polygon') {
+      if (region.points.some(([, y]) => !Number.isFinite(y))) continue;
+      const first = Math.floor(view.x.min - mask.phaseUI);
+      const end = Math.ceil(view.x.max - mask.phaseUI);
+      for (let i = first; i < end; i++) {
+        polygons.push(region.points.map(([x, y]) => [x + mask.phaseUI + i, y]));
+      }
+    } else {
+      const top = region.kind === 'upper' ? view.y.max : Math.min(view.y.max, region.limit);
+      const bottom = region.kind === 'lower' ? view.y.min : Math.max(view.y.min, region.limit);
+      if (top > bottom) bars.push({ limit: region.limit, top, bottom });
+    }
+  }
+  const marks = mask.marks.filter(([x, y]) => x >= view.x.min && x <= view.x.max && y >= view.y.min && y <= view.y.max);
+  return { polygons, bars, marks };
 }
 
 interface EyePlotBox {
@@ -46,6 +68,8 @@ export function eyeOpeningTagPositions(
   openings: readonly EyeOpeningPixels[],
   sizes: readonly { readonly height: EyeTagSize; readonly width: EyeTagSize }[],
   plot: EyePlotBox,
+  contours: readonly (EyePlotBox & { readonly tag?: EyeTagSize })[] = [],
+  crossings: readonly { readonly x: number; readonly y: number }[] = [],
 ) {
   // The clearance covers both the 2.25 px bar stroke radius and the 1.5 px text halo.
   const gap = 4;
@@ -69,7 +93,7 @@ export function eyeOpeningTagPositions(
     return { x: left, y: top };
   }
 
-  return openings.map(({ height, width }, index) => {
+  const openingTags = openings.map(({ height, width }, index) => {
     const size = sizes[index];
     if (!size) return { height: null, width: null };
     const heightTag = height.bottom - height.top >= size.height.height + gap
@@ -81,6 +105,23 @@ export function eyeOpeningTagPositions(
     const widthTag = leftTag ?? (right + size.width.width <= width.right ? place(right, top, size.width) : null);
     return { height: heightTag, width: widthTag };
   });
+  const radius = EYE_CROSSING_RADIUS + EYE_OVERLAY_HALO_WIDTH / 2;
+  for (const { x, y } of crossings) {
+    occupied.push({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius });
+  }
+  const contourTags = contours.map(({ left, top, right, bottom, tag }) => {
+    if (!tag) return null;
+    const inset = 6;
+    const start = Math.max(left, plot.left) + inset;
+    const end = Math.min(right, plot.right) - inset - tag.width;
+    const upper = Math.max(top, plot.top) + inset;
+    const lower = Math.min(bottom, plot.bottom) - inset - tag.height;
+    if (start > end || upper > lower) return null;
+    const middle = (start + end) / 2;
+    return place(start, upper, tag) ?? place(end, upper, tag) ?? place(middle, upper, tag)
+      ?? place(start, lower, tag) ?? place(end, lower, tag) ?? place(middle, lower, tag);
+  });
+  return { openingTags, contourTags };
 }
 
 export function validEyeRange(range: AxisRange): boolean {

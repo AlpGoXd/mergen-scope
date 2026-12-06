@@ -1,15 +1,17 @@
-import { CardMsg } from './kit/Analysis';
+import { CardMsg, Params } from './kit/Analysis';
+import type { ParamField } from './kit/types';
 import { eyeCardMessage } from '../../domain/analysis/eye/card-view';
 import type { EyeCardGroup } from '../../domain/analysis/eye/card-view';
 import type { EyeResult } from '../../domain/analysis/eye/types';
 import type { AnalysisInstance, EyeResultGroupId } from '../../types/analysis-instance';
 
-export function EyeDiagramResults({ instance, groups, result, sourcePane, reason, onGroups }: {
+export function EyeDiagramResults({ instance, groups, result, sourcePane, reason, targetBer, onGroups }: {
   instance: AnalysisInstance;
   groups: EyeCardGroup[];
   result: EyeResult | undefined;
   sourcePane: string | undefined;
   reason: string | undefined;
+  targetBer: ParamField;
   onGroups: (closed: readonly EyeResultGroupId[]) => void;
 }) {
   const closed = instance.closedEyeGroups ?? [];
@@ -26,11 +28,20 @@ export function EyeDiagramResults({ instance, groups, result, sourcePane, reason
         <button className="an-eye-group__head" type="button" aria-expanded={open} aria-controls={id}
           onClick={() => onGroups(open ? [...closed, group.id] : closed.filter(item => item !== group.id))}>
           <span className="an-eye-group__caret" aria-hidden="true">{open ? '▾' : '›'}</span>
-          <span>{group.label}</span>
+          <span>{group.label}</span>{' '}
+          {group.badge && <><span className="t-caption">{group.badge}</span>{' '}</>}
           <span className="an-eye-group__summary">{group.summary}</span>
         </button>
         <div id={id} hidden={!open}>
-          {open && <dl className="an-kv an-eye-group__values">
+          {open && group.id === 'statistics' && <>
+            <Params cardId={instance.id} fields={[targetBer]} />
+            {result?.messages.map(message => {
+              const display = message.code === 'rough-statistics' && message.uiCount >= 100
+                ? eyeCardMessage(message, undefined, true) : undefined;
+              return display && <div key={message.code} data-message-code={message.code}><CardMsg {...display} /></div>;
+            })}
+          </>}
+          {open && group.rows.length > 0 && <dl className="an-kv an-eye-group__values">
             {group.rows.map(row => {
               const chip = row.tone ? `an-eye-chip an-eye-chip--${row.tone}` : undefined;
               return [
@@ -43,6 +54,7 @@ export function EyeDiagramResults({ instance, groups, result, sourcePane, reason
               ];
             })}
           </dl>}
+          {open && group.note && <CardMsg tone="info" text={group.note} />}
         </div>
       </div>;
     })}
