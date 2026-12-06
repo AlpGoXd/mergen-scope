@@ -8,10 +8,14 @@ import { paneName } from '../../src/domain/line-view';
 import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue, makeYAxisTickFormatter, traceXAxisFormat, uiPicosecondFactor } from '../../src/domain/format';
 import { autoExportAxes, exportTick } from '../../src/domain/export-plot';
 import { parseAxisValue } from '../../src/domain/chart/axis-range';
-import { createdTraceOperationLabel } from '../../src/domain/analysis/instances';
+import { BUILDING_EYE_REASON, computeInstance, createdTraceOperationLabel } from '../../src/domain/analysis/instances';
+import { EYE_WORKER_MIN_SAMPLES } from '../../src/domain/analysis/tools/eye-diagram';
 import { traceListGroups } from '../../src/domain/trace-order';
 import { parseMeasurementFile } from '../../src/domain/parsers/parse-file';
 import { initialWorkspaceEngine, workspaceEngineReducer } from '../../src/stores/workspace/workspace-engine';
+import { traceView } from '../../src/domain/workspace/workspace-trace-view';
+import { analysisView } from '../../src/stores/workspace/workspace-analysis';
+import { snapshotFromWorkspace } from '../../src/stores/workspace/workspace-snapshot';
 import type { WorkspaceEngine } from '../../src/stores/workspace/workspace-engine';
 import type { WorkspaceAction } from '../../src/stores/workspace/workspace-state';
 import type { DataPoint } from '../../src/types/trace';
@@ -205,15 +209,15 @@ function change(engine: WorkspaceEngine, command: WorkspaceAction): WorkspaceEng
   return workspaceEngineReducer(engine, { type: 'change', command });
 }
 
-function setup() {
-  const imported = change(initialWorkspaceEngine(), { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: {
-    id: 'scope', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [source] },
+function setup(input = source, initial = initialWorkspaceEngine()) {
+  const imported = change(initial, { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: {
+    id: 'scope', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [input] },
   } } });
   const engine = change(imported, { slice: 'panes', action: {
-    type: 'ADD_MEMBERSHIP', payload: { trace: source, allTraces: [source], targetPaneId: 'pane-1' },
+    type: 'ADD_MEMBERSHIP', payload: { trace: input, allTraces: [input], targetPaneId: 'pane-1' },
   } });
   return change(engine, { slice: 'analysis', action: { type: 'ADD_ANALYSIS', payload: {
-    toolId: 'eye-diagram', source: { traceId: source.id },
+    toolId: 'eye-diagram', source: { traceId: input.id },
     params: { timing: 'manual', offsetPs: 31, bitLengthPs: 100, clock: 'constant' },
   } } });
 }
@@ -223,6 +227,118 @@ function create(engine: WorkspaceEngine, key: typeof keys[number] | 'tie' | 'jit
 }
 
 describe('named analysis outputs', () => {
+  it('fills a deferred live output in place and discards responses for older settings', () => {
+    const initial = initialWorkspaceEngine();
+    const large = { ...source, data: Array.from({ length: EYE_WORKER_MIN_SAMPLES }, (_, i) => ({ freq: i * 5e-12, amp: 0 })) };
+    let engine = create(setup(large, { ...initial, present: { ...initial.present, deferLargeEyes: true } }), 'level-histogram');
+    const placeholder = engine.present.traces.derivedTraces[0];
+    const requested = engine.present.analysis.analyses[0];
+    const actualSource = traceView(engine.present.files, engine.present.traces).allKnownTraces.find(trace => trace.id === source.id);
+    if (!requested || !placeholder || !actualSource) throw new Error('Missing deferred Eye output');
+    expect(placeholder.data).toEqual([]);
+    expect(placeholder.parameters?.['outputReason']).toMatch(/^Building eye/);
+    engine = change(engine, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: requested.id, params: { uiShown: 3 } },
+    } });
+    const current = engine.present.analysis.analyses[0];
+    if (!current) throw new Error('Missing updated Eye card');
+    const response = (instance: typeof current): WorkspaceAction => ({
+      slice: 'eye-output-result', instance, source: actualSource, range: null,
+      result: computeInstance(instance, { traces: [source], traceOutputKeys: ['level-histogram'] }),
+    });
+    expect(change(engine, response(requested))).toBe(engine);
+    const ready = change(engine, response(current));
+    const completed = ready.present.traces.derivedTraces[0];
+    expect(completed?.id).toBe(placeholder.id);
+    expect(completed?.data.length).toBeGreaterThan(0);
+    expect(ready.history).toBe(engine.history);
+
+    engine = change(ready, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: current.id, params: { shading: 'grey' } },
+    } });
+    expect(engine.present.traces.derivedTraces[0]).toBe(completed);
+    engine = change(engine, { slice: 'lines', action: {
+      type: 'SET_PANE_VIEW', payload: { paneId: 'pane-3', view: { x: [-1, 1], y: null } },
+    } });
+    expect(engine.present.traces.derivedTraces[0]).toBe(completed);
+    engine = change(engine, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: current.id, params: { uiShown: 4 } },
+    } });
+    const pending = { id: placeholder.id, data: [], parameters: { outputReason: BUILDING_EYE_REASON } };
+    expect(engine.present.traces.derivedTraces[0]).toMatchObject(pending);
+    expect(snapshotFromWorkspace(engine.present)?.derivedTraces[0]).toMatchObject(pending);
+    expect(change(engine, response(current))).toBe(engine);
+
+    const updated = engine.present.analysis.analyses[0];
+    if (!updated) throw new Error('Missing updated Eye card');
+    const restored = change(engine, response(updated));
+    expect(restored.present.traces.derivedTraces[0]?.data.length).toBeGreaterThan(0);
+    expect(restored.present.traces.derivedTraces[0]?.parameters?.['outputReason']).toBeUndefined();
+
+    const reason = 'The eye could not be built. Try a smaller range.';
+    const failed = change(engine, { ...response(updated), result: { reason } });
+    expect(failed.present.traces.derivedTraces[0]).toMatchObject({ ...pending, parameters: { outputReason: reason } });
+  });
+
+  it('clears a TIE output and its Trace math output when the visible range or source samples change', () => {
+    const initial = initialWorkspaceEngine();
+    const { time, value } = eyeSignal({ symbols: 12_000, samplesPerUI: 20, jitterUI: 0.03 });
+    const large = { ...source, data: Array.from(time, (freq, i) => ({ freq, amp: value[i] ?? NaN })) };
+    let engine = create(setup(large, { ...initial, present: { ...initial.present, deferLargeEyes: true } }), 'tie');
+    engine = change(engine, { slice: 'analysis', action: {
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { range: 'visible' } },
+    } });
+    const card = engine.present.analysis.analyses[0];
+    const tie = engine.present.traces.derivedTraces[0];
+    const capture = traceView(engine.present.files, engine.present.traces).allKnownTraces.find(trace => trace.id === source.id);
+    if (!card || !tie || !capture) throw new Error('Missing TIE inputs');
+    const deliver = (range: { left: number; right: number } | null) => ({
+      slice: 'eye-output-result' as const, instance: card, source: capture, range,
+      result: computeInstance(card, { ...analysisView(engine.present), traces: [capture], traceOutputKeys: ['tie'] }),
+    });
+    const initialResult = deliver(null);
+    engine = change(engine, initialResult);
+    engine = change(engine, { slice: 'analysis', action: {
+      type: 'ADD_ANALYSIS', payload: { toolId: 'trace-math', source: { traceId: tie.id, secondTraceId: tie.id } },
+    } });
+    engine = change(engine, { slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-2' } } });
+    const [readyTie, readyMath] = engine.present.traces.derivedTraces;
+    expect(readyTie?.data.length).toBeGreaterThan(0);
+    expect(readyMath?.data.length).toBeGreaterThan(0);
+    engine = change(engine, { slice: 'lines', action: {
+      type: 'SET_PANE_VIEW', payload: { paneId: 'pane-3', view: { x: [0, 1e-7], y: null } },
+    } });
+    expect(engine.present.traces.derivedTraces[0]).toBe(readyTie);
+    expect(engine.present.traces.derivedTraces[1]).toBe(readyMath);
+
+    const range = { left: 5e-8, right: 1.1e-6 };
+    engine = change(engine, { slice: 'lines', action: {
+      type: 'SET_PANE_VIEW', payload: { paneId: 'pane-1', view: { x: [range.left, range.right], y: null } },
+    } });
+    const [pendingTie, pendingMath] = engine.present.traces.derivedTraces;
+    const pending = { data: [], parameters: { outputReason: BUILDING_EYE_REASON } };
+    expect(pendingTie).toMatchObject(pending);
+    expect(pendingMath).toMatchObject(pending);
+    const mathCard = engine.present.analysis.analyses[1];
+    if (!mathCard || !pendingTie) throw new Error('Missing Trace math inputs');
+    expect(computeInstance(mathCard, { traces: [pendingTie] })).toEqual({ reason: BUILDING_EYE_REASON });
+    expect(change(engine, initialResult)).toBe(engine);
+    const ranged = deliver(range);
+    engine = change(engine, ranged);
+    expect(engine.present.traces.derivedTraces[0]?.data.length).toBeGreaterThan(0);
+    expect(engine.present.traces.derivedTraces[1]?.data.length).toBeGreaterThan(0);
+
+    const files = engine.present.files;
+    engine = change(engine, { slice: 'files', action: {
+      type: 'RESTORE_FILES', payload: { ...files, files: files.files.map(file => ({
+        ...file, traces: file.traces.map(trace => ({ ...trace, data: trace.data.map(point => ({ ...point, amp: point.amp * 2 })) })),
+      })) },
+    } });
+    expect(engine.present.traces.derivedTraces[0]).toMatchObject(pending);
+    expect(engine.present.traces.derivedTraces[1]).toMatchObject(pending);
+    expect(change(engine, ranged)).toBe(engine);
+  });
+
   it('uses a log BER pane, reuses it across cards and freezes the reference on removal', () => {
     const trace = parseMeasurementFile(readFileSync(`tests/fixtures/${noisyFixture}`, 'utf8'), noisyFixture).traces[0];
     if (!trace) throw new Error('Missing noisy capture');

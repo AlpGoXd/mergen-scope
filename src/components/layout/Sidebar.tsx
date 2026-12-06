@@ -816,6 +816,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                   } : undefined}
                   subtitle={(() => {
                     if (trace.kind === 'derived') {
+                      const reason = trace.parameters?.['outputReason'];
+                      if (trace.data.length === 0 && typeof reason === 'string') return reason;
                       const [, otherSourceId] = trace.sourceTraceIds;
                       if (!otherSourceId) return undefined;
                       const otherSource = knownById.get(otherSourceId);

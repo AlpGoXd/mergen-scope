@@ -5,7 +5,8 @@ import {
   createAnalysisCacheStore,
   resolveAnalysisComputePlan,
 } from '../stores/analysis-cache-store';
-import type { AnalysisCacheStore } from '../stores/analysis-cache-store';
+import type { RasterEye } from '../stores/eye-worker';
+import type { AnalysisCacheStore, CachedReadResult } from '../stores/analysis-cache-store';
 import type { InstanceResult } from '../domain/analysis/instances';
 import type { AnalysisInstance } from '../types/analysis-instance';
 import type { AnalysisInputs } from '../types/registry-contract';
@@ -19,6 +20,7 @@ export function eyeResultOf(result: InstanceResult): EyeResult | undefined {
 export interface AnalysisQueryResult {
   readonly result: InstanceResult;
   readonly stale: boolean;
+  readonly rasterEye?: RasterEye;
 }
 
 export function useAnalysisCacheStore(): AnalysisCacheStore {
@@ -49,7 +51,7 @@ export function useCachedAnalysisResult(
     [enabled, instance, inputs, traceById],
   );
 
-  const evaluated = useMemo(() => {
+  const evaluated = useMemo<CachedReadResult>(() => {
     if (!plan) return { result: EMPTY_ANALYSIS_RESULT, stale: false, needsSync: false };
     return store.readResult(plan);
     // `version` re-evaluates after a 150 ms settle commit.
@@ -61,7 +63,7 @@ export function useCachedAnalysisResult(
   }, [store, plan, evaluated.needsSync]);
 
   return useMemo(
-    () => ({ result: evaluated.result, stale: evaluated.stale }),
-    [evaluated.result, evaluated.stale],
+    () => ({ result: evaluated.result, stale: evaluated.stale, rasterEye: evaluated.rasterEye }),
+    [evaluated.result, evaluated.stale, evaluated.rasterEye],
   );
 }

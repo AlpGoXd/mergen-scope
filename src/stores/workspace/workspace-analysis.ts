@@ -5,7 +5,8 @@ import { canPlaceMembership, traceXGroup } from '../../domain/pane-placement';
 import type { PlacementTrace } from '../../domain/pane-placement';
 import { chooseOutputPane, extentOf } from '../../domain/output-placement';
 import type { OutputPaneCandidate, XRange } from '../../domain/output-placement';
-import { paneRangesOf } from '../../domain/analysis/instances';
+import { BUILDING_EYE_REASON, paneRangesOf, recomputeOutputs } from '../../domain/analysis/instances';
+import type { EyeOutputDelivery } from '../../domain/analysis/instances';
 import { sourceVisiblePaneId } from '../../domain/analysis/tools/shared';
 import { paneXUnits } from '../../domain/x-link';
 import type { NamedTracePlacement } from '../../types/registry-contract';
@@ -18,6 +19,30 @@ import { normalizeUnitName } from '../../domain/units';
 /** What the panes show, for analysis outputs whose Range is Visible. */
 export function analysisView(state: WorkspaceState) {
   return { tracePaneMap: state.panes.tracePaneMap, paneRanges: paneRangesOf(state.lines.paneViews) };
+}
+
+export function refreshAnalysisOutputs(state: WorkspaceState, eyeResult?: EyeOutputDelivery): WorkspaceState {
+  const outputs = recomputeOutputs({
+    analyses: state.analysis.analyses,
+    traces: traceView(state.files, state.traces).allKnownTraces.filter(trace => trace.kind !== 'derived'),
+    derivedTraces: state.traces.derivedTraces,
+    view: analysisView(state),
+    deferLargeEyes: state.deferLargeEyes,
+    eyeOutputInputs: state.traces.eyeOutputInputs,
+    eyeResult,
+  });
+  const analysis = outputs.analyses.some((item, index) => item !== state.analysis.analyses[index])
+    ? { ...state.analysis, analyses: outputs.analyses } : state.analysis;
+  const traces = outputs.eyeOutputInputs !== state.traces.eyeOutputInputs
+    || outputs.derivedTraces.some((item, index) => item !== state.traces.derivedTraces[index])
+    ? { ...state.traces, derivedTraces: outputs.derivedTraces, eyeOutputInputs: outputs.eyeOutputInputs } : state.traces;
+  return analysis === state.analysis && traces === state.traces ? state : { ...state, analysis, traces };
+}
+
+export function refreshRestoredEyeOutputs(state: WorkspaceState): WorkspaceState {
+  const hasLiveEyes = state.analysis.analyses.some(item => item.toolId === 'eye-diagram' && Object.keys(item.outputTraceIds ?? {}).length);
+  const hasPending = state.traces.derivedTraces.some(trace => trace.parameters?.['outputReason'] === BUILDING_EYE_REASON);
+  return hasLiveEyes && (state.deferLargeEyes || hasPending) ? refreshAnalysisOutputs(state) : state;
 }
 
 /**

@@ -58,8 +58,13 @@ export function useAggregateWorkspace() {
   return value;
 }
 
+function initialBrowserWorkspace() {
+  const engine = initialWorkspaceEngine();
+  return typeof Worker === 'undefined' ? engine : { ...engine, present: { ...engine.present, deferLargeEyes: true } };
+}
+
 export function AggregateWorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [engine, rawHistoryDispatch] = useReducer(workspaceEngineReducer, undefined, initialWorkspaceEngine);
+  const [engine, rawHistoryDispatch] = useReducer(workspaceEngineReducer, undefined, initialBrowserWorkspace);
   const paneViewStore = useOptionalPaneViewStore();
   const latestStateRef = useRef(engine.present);
   latestStateRef.current = engine.present;

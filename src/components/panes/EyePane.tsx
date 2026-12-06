@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { eyeResultOf, useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useTraceColors } from '../../hooks/use-trace-colors';
+import type { RasterEye } from '../../stores/eye-worker';
+import type { EyeRaster } from '../../domain/analysis/eye/signal';
 import { useAnalysisState } from '../../stores/analysis-store';
 import { usePaneDispatch, usePaneState } from '../../stores/pane-store';
 import { useUiState } from '../../stores/ui-store';
@@ -68,9 +70,9 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
   pane: Pane;
 }) {
   const { inputs, traceById } = useAnalysisContext();
-  const { result, stale } = useCachedAnalysisResult(instance, inputs, traceById, true);
+  const { result, stale, rasterEye } = useCachedAnalysisResult(instance, inputs, traceById, true);
   const eye = eyeResultOf(result);
-  const fold = eye?.fold;
+  const fold = eye?.fold ?? eye?.foldBounds;
   const timing = eye?.timing;
   const trace = traceById.get(instance.source.traceId ?? '');
   const { theme } = useUiState();
@@ -140,16 +142,17 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
     return () => window.removeEventListener('mergen-fit-pane', onFit);
   }, [exportView, paneId, setSavedYRange]);
 
-  const waiting = !!exportView && stale;
+  const building = eye?.messages.some(message => message.code === 'building') === true;
+  const waiting = !!exportView && (stale || building);
   const ready = !!(fold && view && xTicks && trace && !waiting);
   const plot = fold && view && xTicks && trace && !waiting
-    ? <EyePlot pane={pane} fold={fold} view={view} levelSpan={levelSpan} xTicks={xTicks} yTicks={yTicks} unit={unit}
+    ? <EyePlot pane={pane} fold={fold} rasterEye={rasterEye} view={view} levelSpan={levelSpan} xTicks={xTicks} yTicks={yTicks} unit={unit}
         bitLengthS={bitLengthS} traceName={exportTraceName(trace, true)} traceColor={traceColor} ramp={ramp} shading={shading}
         darkPlot={darkPlot}
         overlay={eye?.overlay ?? null} mask={eye?.mask} statistics={eye?.statistics}
         fit={fit} exportView={exportView} pixelRatio={pixelRatio} exportLegend={exportLegend} />
-    : <div className="eye-pane eye-pane-message" data-testid={exportView ? undefined : 'eye-pane'} data-eye-unavailable={exportView && !stale ? '' : undefined}>
-        <CardMsg tone={stale ? 'info' : 'warning'} text={stale ? 'Updating the eye diagram.' : 'No eye diagram to show. Check the Eye diagram card.'} />
+    : <div className="eye-pane eye-pane-message" data-testid={exportView ? undefined : 'eye-pane'} data-eye-unavailable={exportView && !waiting ? '' : undefined}>
+        <CardMsg tone={building || stale ? 'info' : 'warning'} text={building ? 'Building eye…' : stale ? 'Updating the eye diagram.' : 'No eye diagram to show. Check the Eye diagram card.'} />
       </div>;
   const yStep = yTicks[1] !== undefined && yTicks[0] !== undefined ? yTicks[1] - yTicks[0] : null;
   const scale = xTicks && yStep !== null
@@ -170,9 +173,9 @@ function OwnedEyePane({ paneId, instance, pane, exportView, pixelRatio, exportLe
   }) : plot;
 }
 
-function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS, traceName, traceColor, ramp, shading,
+function EyePlot({ pane, fold, rasterEye, view, levelSpan, xTicks, yTicks, unit, bitLengthS, traceName, traceColor, ramp, shading,
   darkPlot, overlay, mask, statistics, fit, exportView, pixelRatio, exportLegend }: {
-  pane: Pane; fold: EyeFold; view: EyeViewport; levelSpan: number; xTicks: ReturnType<typeof eyeXTicks>; yTicks: readonly number[];
+  pane: Pane; fold: EyeFold | NonNullable<EyeResult['foldBounds']>; rasterEye?: RasterEye; view: EyeViewport; levelSpan: number; xTicks: ReturnType<typeof eyeXTicks>; yTicks: readonly number[];
   unit: string; bitLengthS: number; traceName: string; traceColor: string; ramp: Uint8ClampedArray; overlay: EyeOverlay | null;
   shading: EyeShading; darkPlot: boolean;
   mask?: EyeMaskResult;
@@ -220,11 +223,17 @@ function EyePlot({ pane, fold, view, levelSpan, xTicks, yTicks, unit, bitLengthS
   const { x: { min: xMin, max: xMax }, y: { min: yMin, max: yMax } } = view;
   useLayoutEffect(() => {
     if (!draw) return;
-    const rasterize = () => setHistogram(foldEye(fold, { xBins, yBins, xSpanUI: [xMin, xMax], ySpanV: [yMin, yMax] }));
-    if (isExport) { rasterize(); return; }
-    const timer = window.setTimeout(rasterize, 100);
-    return () => window.clearTimeout(timer);
-  }, [draw, fold, isExport, xBins, yBins, xMin, xMax, yMin, yMax]);
+    const raster: EyeRaster = { xBins, yBins, xSpanUI: [xMin, xMax], ySpanV: [yMin, yMax] };
+    const rasterize = () => {
+      if (rasterEye) return rasterEye(raster, setHistogram);
+      if ('phaseUI' in fold) setHistogram(foldEye(fold, raster));
+      return undefined;
+    };
+    if (isExport) return rasterize();
+    let cancel: (() => void) | undefined;
+    const timer = window.setTimeout(() => { cancel = rasterize(); }, 100);
+    return () => { window.clearTimeout(timer); cancel?.(); };
+  }, [draw, fold, rasterEye, isExport, xBins, yBins, xMin, xMax, yMin, yMax]);
   useLayoutEffect(() => {
     if (!draw) return;
     if (!histogram) {

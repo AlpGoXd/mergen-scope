@@ -3,6 +3,7 @@ import type { Trace } from '../types/trace';
 import type { Dataset } from '../types/dataset';
 import type { DisplayTrace } from '../types/display';
 import type { InterpolationStrategy } from '../types/interpolation';
+import type { EyeOutputInputs } from '../domain/analysis/instances';
 import { reconcileDerivedTraceGraph, recomputeDerivedTraces } from '../domain/derived-state';
 import { adaptDisplayTracesToLegacyTraces } from '../domain/display-trace-adapter';
 import { useFileState } from './file-store';
@@ -12,6 +13,8 @@ export interface TraceState {
   vis: Record<string, boolean>;
   listOrder?: readonly string[];
   foldedTraceIds?: readonly string[];
+  /** Runtime inputs of the delivered Eye outputs, retained with their traces in undo history. */
+  eyeOutputInputs?: ReadonlyMap<string, EyeOutputInputs>;
 }
 
 export interface TraceContextValue extends TraceState {

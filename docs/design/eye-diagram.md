@@ -193,7 +193,22 @@ Placement order: a pane with the same X and Y unit → a new pane → "Not in a 
 - **Log Y scale** next to Linear and dB, for BER.
 - Created-trace colours and nesting as for Math outputs.
 - **Workspace:** the Eye card, its settings, its Eye pane and its created traces are new saved state. This needs a migration in `workspace-migrate-v5.ts` and a test in `tests/unit/workspace-v5.test.ts` (CLAUDE.md rule).
-- Computation belongs in `src/domain/` (pure, unit-tested), following the analysis-tool contract (`appliesTo`, `params`, `compute`, `outputs`: numbers, overlay and traces). Large captures should fold and bin in a worker.
+- Computation belongs in `src/domain/` (pure, unit-tested), following the analysis-tool contract (`appliesTo`, `params`, `compute`, `outputs`: numbers, overlay and traces).
+
+### 8.1. Performance on long captures
+
+Node 25.9.0 on an Intel Core i9-13900H, using the deterministic noisy, jittered 10 Gb/s NRZ PRBS7 generator at 20 samples/UI. Each time is the median of three calls to `computeEye` with PLL and Auto levels. The second run uses the 10GBASE mask and a target BER of 1e-15. The default already computes statistics and the 1e-12 contour. Times exclude capture generation, file import, and pane rasterization. Memory is the highest reading immediately after a call for that size across both settings. It includes test-runner allocations and buffers awaiting garbage collection, and may miss a peak inside a call.
+
+| Samples | Default (ms) | Mask + BER (ms) | Max sampled heap (MiB) | Max sampled buffers (MiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 19 | 40 | 31 | 10 |
+| 1,000,000 | 115 | 203 | 64 | 76 |
+| 3,000,000 | 364 | 788 | 102 | 160 |
+| 10,000,000 | 1,280 | 2,036 | 183 | 534 |
+
+The default builds exceeded the 300 ms budget at 3 million samples and the 1 s budget at 10 million. The browser uses a worker at 200,000 selected samples and above, up to the existing 10 million limit. It transfers the paired sample buffers, keeps the fold in the worker for pane and export binning, and returns the measurements and requested output traces. Vite embeds a classic worker in the built `app.html` for offline use. Small captures and direct calls to `computeEye` run synchronously. If the worker fails or takes more than 10 seconds to return its first build, the main thread computes the eye.
+
+Shading was already excluded from the card's compute cache. Shading and density repaint the existing bins, overlay and legend switches affect display, and zoom or export dimensions can request new bins from the same fold. Range, timing, clock, levels, and UI span change the fold itself. Rise/fall thresholds, mask settings, and target BER affect later calculations but also invalidate the full-result cache, which currently rebuilds the fold. Before the worker, creating an output ran a separate fold and live refreshes batched all outputs in another fold. On large captures the card, pane, and live outputs now share the worker result. When the source, compute settings, or selected range changes, live outputs hold no samples until the matching build completes. Adding an output changes the requested keys and starts a new build.
 
 ## 9. Build order
 
@@ -222,4 +237,3 @@ Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (pu
 
 - Which mask presets to ship first, and where their geometry is sourced from.
 - Whether markers make sense in an Eye pane (a marker at a time and level reading the density there).
-- Performance limits for very long captures before the worker is needed.

@@ -1,9 +1,9 @@
-import type { AnalysisOutputDeclaration, AnalysisTool } from '../../../types/registry-contract';
-import type { DataPoint } from '../../../types/trace';
+import type { AnalysisInputs, AnalysisOutputDeclaration, AnalysisTool, ParameterValues } from '../../../types/registry-contract';
+import type { DataPoint, Trace } from '../../../types/trace';
 import { findYUnit } from '../../import-units';
 import { isAscendingX, traceBound } from '../../trace-math';
 import { computeEye, unavailableEye } from '../eye';
-import type { EyeSamples } from '../eye';
+import type { EyeResult, EyeSettings } from '../eye';
 import { eyeCardMessage } from '../eye/card-view';
 import { DEFAULT_PLL_DAMPING, EYE_PLL_ORDERS, EYE_PLL_PRESETS, MAX_PLL_DAMPING, MIN_PLL_DAMPING } from '../eye/clock';
 import { EYE_SHADINGS } from '../eye/colour-maps';
@@ -14,12 +14,27 @@ import { DEFAULT_EYE_BER, EYE_BER_OPTIONS } from '../eye/statistics';
 import { EYE_LEVEL_MODES, MAX_EYE_SAMPLES } from '../eye/signal';
 import { denied, derived, sourceVisibleRange, timeTraceOnly } from './shared';
 
-function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceVisibleRange>): EyeSamples | null {
+export const EYE_WORKER_MIN_SAMPLES = 200_000;
+
+function eyeSampleBounds(data: readonly DataPoint[], range: ReturnType<typeof sourceVisibleRange>) {
+  return range && isAscendingX(data) ? [traceBound(data, range.left), traceBound(data, range.right, true)] as const : null;
+}
+
+export function shouldDeferEye(trace: Trace | undefined, inputs: AnalysisInputs, rangeMode: unknown): boolean {
+  if (!trace || trace.data.length < EYE_WORKER_MIN_SAMPLES) return false;
+  const range = rangeMode === 'visible' ? sourceVisibleRange(inputs, trace) : null;
+  const bounds = eyeSampleBounds(trace.data, range);
+  const size = bounds ? bounds[1] - bounds[0] : trace.data.length;
+  // Oversize whole captures can be rejected synchronously without allocating arrays.
+  return size >= EYE_WORKER_MIN_SAMPLES && (size <= MAX_EYE_SAMPLES || (!!range && !bounds));
+}
+
+function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceVisibleRange>) {
   let start = 0;
   let end = data.length;
-  if (range && isAscendingX(data)) {
-    start = traceBound(data, range.left);
-    end = traceBound(data, range.right, true);
+  const bounds = eyeSampleBounds(data, range);
+  if (bounds) {
+    [start, end] = bounds;
   } else if (range) {
     // Preserve the original order so the engine can report decreasing time.
     const visible: DataPoint[] = [];
@@ -83,6 +98,65 @@ const units: Readonly<Record<string, string>> = {
 };
 const outputs = [{ type: 'numbers', units }, { type: 'eye' }, ...traceOutputs] as const satisfies readonly AnalysisOutputDeclaration[];
 
+export function prepareEyeCompute(trace: Trace, inputs: AnalysisInputs, p: ParameterValues<typeof params>) {
+  const range = p.range === 'visible' ? sourceVisibleRange(inputs, trace) : null;
+  const samples = eyeSamples(trace.data, range);
+  if (!samples) return null;
+  const yUnit = findYUnit(trace.units.y ?? 'V');
+  const settings: EyeSettings = {
+    levels: p.levels, customLevels: p.customLevels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
+    clock: p.clock, pllPreset: p.pllPreset, pllOrder: p.pllOrder, pllDamping: p.pllDamping,
+    pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
+    uiShown: p.uiShown, riseFall: p.riseFall, targetBer: p.targetBer,
+    mask: p.mask === 'none' ? undefined : {
+      id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask, userMask: p.userMask,
+      voltsToTrace: yUnit?.base === 'V' ? 1 / yUnit.factor : null,
+    },
+  };
+  return { samples, settings, traceOutputKeys: inputs.traceOutputKeys };
+}
+
+export function eyeAnalysisOutputs(trace: Trace, result: EyeResult, traceOutputKeys?: readonly string[]): ReturnType<AnalysisTool<typeof params, typeof outputs>['compute']> {
+  const { timing, measurements } = result;
+  const values = {
+    bitRate: timing?.bitRate, offset: timing?.offsetS, bitLength: timing?.bitLengthS,
+    eyeHeight: measurements?.amplitude.eyeHeightV, eyeAmplitude: measurements?.amplitude.eyeAmplitudeV,
+    qFactor: measurements?.amplitude.qFactor, snr: measurements?.amplitude.snrDb,
+    eyeWidth: measurements?.timing.eyeWidthUI, jitterRms: measurements?.timing.jitterRmsS,
+    jitterPeakToPeak: measurements?.timing.jitterPeakToPeakS, riseTime: measurements?.timing.riseTimeS,
+    fallTime: measurements?.timing.fallTimeS, equalization: measurements?.equalization.ratioDb,
+  };
+  return [
+    { type: 'numbers', values: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value ?? NaN])) },
+    { type: 'eye', result },
+    ...traceOutputs.filter(output => traceOutputKeys?.includes(output.key)).map(({ key }) => {
+      const isTie = key === 'tie';
+      const isSpectrum = key === 'jitter-spectrum';
+      const computed = result.traceData?.[key];
+      const reason = computed?.reason ?? (!computed
+        ? (isTie || isSpectrum) && result.messages.some(message => message.code === 'no-edges')
+          ? TOO_FEW_TIE_EDGES
+          : result.messages.flatMap(message => eyeCardMessage(message)?.text ?? [])[0] ?? 'Bit timing is unavailable.'
+        : undefined);
+      const isPulse = key === 'pulse-response';
+      const isBathtub = key === 'bathtub';
+      const isTime = key === 'jitter-histogram' || isTie;
+      const units = {
+        x: isTime ? 's' : isSpectrum ? 'Hz' : isPulse || isBathtub ? 'UI' : trace.units.y ?? 'Unitless',
+        y: isTie || isSpectrum ? 's' : isPulse ? trace.units.y : isBathtub ? 'BER' : 'count',
+      };
+      const output = derived(trace, computed?.data ?? [], 'derived', {
+        transform: key,
+        ...(reason ? { outputReason: reason } : {}),
+        ...(isPulse && timing ? { bitLengthS: timing.bitLengthS } : {}),
+        ...(computed?.cursors ? { pulseCursors: computed.cursors } : {}),
+        ...(computed?.bathtub ? { bathtub: computed.bathtub } : {}),
+      });
+      return { type: 'trace' as const, key, trace: { ...output, domain: isTime ? 'time' as const : 'frequency' as const, isUniform: !isTie && !isBathtub, units } };
+    }),
+  ];
+}
+
 export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
   kind: 'measure',
   meta: {
@@ -97,56 +171,9 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
   compute: (inputs, p) => {
     const trace = inputs.traces[0];
     if (!trace) return [];
-    const range = p.range === 'visible' ? sourceVisibleRange(inputs, trace) : null;
-    const samples = eyeSamples(trace.data, range);
-    const yUnit = findYUnit(trace.units.y ?? 'V');
-    const result = samples ? computeEye(samples, {
-      levels: p.levels, customLevels: p.customLevels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
-      clock: p.clock, pllPreset: p.pllPreset, pllOrder: p.pllOrder, pllDamping: p.pllDamping,
-      pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
-      uiShown: p.uiShown, riseFall: p.riseFall, targetBer: p.targetBer,
-      mask: p.mask === 'none' ? undefined : {
-        id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask, userMask: p.userMask,
-        voltsToTrace: yUnit?.base === 'V' ? 1 / yUnit.factor : null,
-      },
-    }, inputs.traceOutputKeys) : unavailableEye({ code: 'too-many-samples' });
-    const { timing, measurements } = result;
-    const values = {
-      bitRate: timing?.bitRate, offset: timing?.offsetS, bitLength: timing?.bitLengthS,
-      eyeHeight: measurements?.amplitude.eyeHeightV, eyeAmplitude: measurements?.amplitude.eyeAmplitudeV,
-      qFactor: measurements?.amplitude.qFactor, snr: measurements?.amplitude.snrDb,
-      eyeWidth: measurements?.timing.eyeWidthUI, jitterRms: measurements?.timing.jitterRmsS,
-      jitterPeakToPeak: measurements?.timing.jitterPeakToPeakS, riseTime: measurements?.timing.riseTimeS,
-      fallTime: measurements?.timing.fallTimeS, equalization: measurements?.equalization.ratioDb,
-    };
-    return [
-      { type: 'numbers', values: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value ?? NaN])) },
-      { type: 'eye', result },
-      ...traceOutputs.filter(output => inputs.traceOutputKeys?.includes(output.key)).map(({ key }) => {
-        const isTie = key === 'tie';
-        const isSpectrum = key === 'jitter-spectrum';
-        const computed = result.traceData?.[key];
-        const reason = computed?.reason ?? (!computed
-          ? (isTie || isSpectrum) && result.messages.some(message => message.code === 'no-edges')
-            ? TOO_FEW_TIE_EDGES
-            : result.messages.flatMap(message => eyeCardMessage(message)?.text ?? [])[0] ?? 'Bit timing is unavailable.'
-          : undefined);
-        const isPulse = key === 'pulse-response';
-        const isBathtub = key === 'bathtub';
-        const isTime = key === 'jitter-histogram' || isTie;
-        const units = {
-          x: isTime ? 's' : isSpectrum ? 'Hz' : isPulse || isBathtub ? 'UI' : trace.units.y ?? 'Unitless',
-          y: isTie || isSpectrum ? 's' : isPulse ? trace.units.y : isBathtub ? 'BER' : 'count',
-        };
-        const output = derived(trace, computed?.data ?? [], 'derived', {
-          transform: key,
-          ...(reason ? { outputReason: reason } : {}),
-          ...(isPulse && timing ? { bitLengthS: timing.bitLengthS } : {}),
-          ...(computed?.cursors ? { pulseCursors: computed.cursors } : {}),
-          ...(computed?.bathtub ? { bathtub: computed.bathtub } : {}),
-        });
-        return { type: 'trace' as const, key, trace: { ...output, domain: isTime ? 'time' as const : 'frequency' as const, isUniform: !isTie && !isBathtub, units } };
-      }),
-    ];
+    const request = prepareEyeCompute(trace, inputs, p);
+    const result = request ? computeEye(request.samples, request.settings, request.traceOutputKeys)
+      : unavailableEye({ code: 'too-many-samples' });
+    return eyeAnalysisOutputs(trace, result, inputs.traceOutputKeys);
   },
 };

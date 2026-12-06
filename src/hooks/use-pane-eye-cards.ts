@@ -9,7 +9,7 @@ function sameBitLinesCard(a: AnalysisInstance, b: AnalysisInstance): boolean {
   if (a === b) return true;
   if (a.id !== b.id || a.source.traceId !== b.source.traceId
     || a.source.secondTraceId !== b.source.secondTraceId || a.source.lineId !== b.source.lineId
-    || a.name !== b.name) return false;
+    || a.name !== b.name || a.outputTraceIds !== b.outputTraceIds) return false;
   // Auto timing reads the eye compute result. Shading only affects its display.
   const keys = Object.keys(a.params).filter(key => key !== 'shading');
   return keys.length === Object.keys(b.params).filter(key => key !== 'shading').length
