@@ -5,8 +5,10 @@ import { isSameSavedMask } from '../../domain/analysis/eye/saved-masks';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useToast } from '../../stores/toast-store';
 import { Btn } from '../shared/Btn';
-import { Dialog } from '../shared/Controls';
+import { Icon } from '../shared/Controls';
+import { useCenteredDialog } from '../../hooks/use-centered-dialog';
 import { addSavedMask, getSavedMasks, removeSavedMask, renameSavedMask } from './saved-masks-storage';
+import '../wizard/import-wizard.css';
 import './eye-mask-wizard.css';
 
 export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMask[]; onClose: () => void }) {
@@ -19,7 +21,8 @@ export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMas
   const field = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
   const renameButton = useRef<HTMLButtonElement>(null);
-  const errorId = useId();
+  const id = useId();
+  const dialog = useCenteredDialog(true);
   useLayoutEffect(() => {
     if (editingId) {
       field.current?.focus();
@@ -56,7 +59,7 @@ export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMas
       }
     }
     dispatch({ type: 'RENAME_EYE_MASK_COPIES', payload: { mask: previous, names } });
-    // Close the dialog so its focus trap releases the toast's Undo button.
+    // Close the dialog so the toast's Undo button is available.
     onClose();
     show({ message: `Renamed to ${renamed.name}`, undo: () => {
       const current = getSavedMasks().find(mask => mask.id === renamed.id);
@@ -81,44 +84,63 @@ export function ManageEyeMasks({ masks, onClose }: { masks: readonly SavedEyeMas
     const deleted = removeSavedMask(id);
     if (!deleted) return;
     const { mask, position } = deleted;
-    // Let the shared dialog restore focus before exposing the toast's Undo button.
     onClose();
     show({ message: `Deleted ${mask.name}`, undo: () => {
       const error = addSavedMask(mask, position);
       if (error) show({ kind: 'error', message: error });
     } });
   };
-  return <Dialog open title="Manage my masks" confirmLabel="Done"
-    onConfirm={() => { if (!edit) onClose(); }}
-    onClose={() => { if (edit) stopEditing(true); else onClose(); }} hideCancel>
-    {masks.length ? <ul className="eye-mask-manage">
-      {masks.map(mask => <li key={mask.id}>
-        <div className="eye-mask-manage__details">
-          {edit?.id === mask.id ? <div className="eye-mask-wizard__field">
-            <input ref={field} className="an-input" aria-label={`Rename ${mask.name}`}
-              aria-invalid={!!edit.error} aria-describedby={edit.error ? errorId : undefined}
-              value={edit.name} required autoComplete="off" spellCheck={false}
-              onChange={event => setDraft({ id: edit.id, name: event.currentTarget.value })}
-              onBlur={() => save(false)}
-              onKeyDown={event => {
-                if (event.key !== 'Enter') return;
-                event.preventDefault();
-                if (!event.nativeEvent.isComposing) save(true);
-              }} />
-            {edit.error && <span id={errorId} className="an-params__note eye-mask-manage__error" role="alert">{edit.error}</span>}
-          </div> : <strong>{mask.name}</strong>}
-          <div className="an-params__note">{MASK_SHAPES[mask.shape].label} · {summarizeMask(mask)}</div>
-        </div>
-        <div className="eye-mask-manage__actions">
-          <Btn small aria-label={`Rename ${mask.name}`} aria-expanded={edit?.id === mask.id}
-            onClick={event => {
-              if (edit) return;
-              renameButton.current = event.currentTarget;
-              setDraft({ id: mask.id, name: mask.name });
-            }}>Rename</Btn>
-          <Btn small aria-label={`Delete ${mask.name}`} onClick={() => remove(mask.id)}>Delete</Btn>
-        </div>
-      </li>)}
-    </ul> : <p>No saved masks.</p>}
-  </Dialog>;
+  const escape = () => { if (edit) stopEditing(true); else onClose(); };
+  return <dialog ref={dialog} className="ui-dialog iw-dialog eye-mask-manage" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}
+    onCancel={event => { event.preventDefault(); escape(); }} onKeyDown={event => {
+      if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        escape();
+      } else if (event.key === 'Enter' && !edit && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        onClose();
+      }
+    }}>
+    <header className="iw-head">
+      <h2 className="iw-title t-title" id={`${id}-title`}>Manage my masks</h2>
+      <button type="button" className="iw-close" aria-label="Close" title="Cancel (Esc)" onMouseDown={event => event.preventDefault()}
+        onClick={onClose}><Icon name="close" /></button>
+    </header>
+    <div className="iw-main eye-mask-manage__main">
+      {masks.length ? <ul className="iw-group eye-mask-manage__list">
+        {masks.map(mask => <li className="iw-group" key={mask.id}>
+          <div className="iw-result-row">
+            {edit?.id === mask.id ? <div className="iw-field">
+              <input ref={field} className="iw-input" aria-label={`Rename ${mask.name}`}
+                aria-invalid={!!edit.error} aria-describedby={edit.error ? `${id}-error` : undefined}
+                value={edit.name} required autoComplete="off" spellCheck={false}
+                onChange={event => setDraft({ id: edit.id, name: event.currentTarget.value })}
+                onBlur={() => save(false)}
+                onKeyDown={event => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  save(true);
+                }} />
+              {edit.error && <span id={`${id}-error`} className="t-caption iw-blocker" role="alert">{edit.error}</span>}
+            </div> : <strong className="t-section eye-mask-manage__name">{mask.name}</strong>}
+            <div className="iw-inline-row">
+              <Btn small aria-label={`Rename ${mask.name}`} aria-expanded={edit?.id === mask.id}
+                onClick={event => {
+                  if (edit) return;
+                  renameButton.current = event.currentTarget;
+                  setDraft({ id: mask.id, name: mask.name });
+                }}>Rename</Btn>
+              <Btn small aria-label={`Delete ${mask.name}`} onClick={() => remove(mask.id)}>Delete</Btn>
+            </div>
+          </div>
+          <div className="t-caption">{MASK_SHAPES[mask.shape].label} · {summarizeMask(mask)}</div>
+        </li>)}
+      </ul> : <p>No saved masks.</p>}
+    </div>
+    <footer className="iw-foot">
+      <span className="iw-spacer" />
+      <Btn variant="solid" onClick={() => { if (!edit) onClose(); }}>Done</Btn>
+    </footer>
+  </dialog>;
 }

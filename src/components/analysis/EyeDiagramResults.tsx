@@ -1,3 +1,4 @@
+import { EyeMaskSettings } from './EyeMaskSettings';
 import { CardMsg, Params } from './kit/Analysis';
 import type { ParamField } from './kit/types';
 import { eyeCardMessage } from '../../domain/analysis/eye/card-view';
@@ -5,16 +6,17 @@ import type { EyeCardGroup } from '../../domain/analysis/eye/card-view';
 import type { EyeResult } from '../../domain/analysis/eye/types';
 import type { AnalysisInstance, EyeResultGroupId } from '../../types/analysis-instance';
 
-export function EyeDiagramResults({ instance, groups, result, sourcePane, reason, targetBer, onGroups }: {
+export function EyeDiagramResults({ instance, groups, result, sourcePane, reason, targetBer, closed, onGroups, onParams }: {
   instance: AnalysisInstance;
   groups: EyeCardGroup[];
   result: EyeResult | undefined;
   sourcePane: string | undefined;
   reason: string | undefined;
   targetBer: ParamField;
+  closed: readonly EyeResultGroupId[];
   onGroups: (closed: readonly EyeResultGroupId[]) => void;
+  onParams: (patch: AnalysisInstance['params']) => void;
 }) {
-  const closed = instance.closedEyeGroups ?? [];
   return <>
     {reason && <CardMsg tone="warning" text={reason} />}
     {result?.messages.map(message => {
@@ -33,6 +35,7 @@ export function EyeDiagramResults({ instance, groups, result, sourcePane, reason
           <span className="an-eye-group__summary">{group.summary}</span>
         </button>
         <div id={id} hidden={!open}>
+          {group.id === 'mask' && <EyeMaskSettings key={instance.source.traceId} instance={instance} onParams={onParams} />}
           {open && group.id === 'statistics' && <>
             <Params cardId={instance.id} fields={[targetBer]} />
             {result?.messages.map(message => {

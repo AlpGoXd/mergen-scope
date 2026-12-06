@@ -23,6 +23,7 @@ async function openNoisyEye(page: Page) {
 test('searches for STM-16 and hides its overlay independently of the results', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye, pane } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search masks' }).fill('OC-48');
   const preset = page.getByRole('menuitemcheckbox', { name: /STM-16/ });
@@ -45,6 +46,7 @@ test('searches for STM-16 and hides its overlay independently of the results', a
 test('redraws the PCIe 1.x mask when switching from TX to RX', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search masks' }).fill('PCI Express 1.1');
   await page.getByRole('menuitemcheckbox', { name: /^PCIe 1\.x/ }).click();
@@ -64,6 +66,7 @@ test('redraws the PCIe 1.x mask when switching from TX to RX', async ({ page }) 
 test('applies the HDMI 1.4 TMDS transmitter mask', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   const preset = page.getByRole('menuitemcheckbox', { name: /^HDMI 1\.4 TMDS \(TP1\)/ });
   await expect(preset).toHaveAttribute('title', /ST AN5121 Rev 3, Figure 4/);
@@ -76,6 +79,7 @@ test('applies the HDMI 1.4 TMDS transmitter mask', async ({ page }) => {
 test('finds all six USB 2.0 HS masks and measures Template 1', async ({ page }) => {
   test.setTimeout(19_000);
   const { card } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search masks' }).fill('USB 2');
   const menu = page.getByRole('menu', { name: 'Mask', exact: true });
@@ -92,6 +96,7 @@ test('finds all six USB 2.0 HS masks and measures Template 1', async ({ page }) 
 test('applies the HDMI 2.1 FRL limits to a 10 Gb/s eye', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   const preset = page.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL .*after equalizer/ });
   await expect(preset).toHaveAttribute('title', /ST AN5121 Rev 3, Figure 6.*Checks an already-equalized signal/);
@@ -106,6 +111,7 @@ test('applies the HDMI 2.1 FRL limits to a 10 Gb/s eye', async ({ page }) => {
 test('shows why HDMI 2.0 TP2_EQ cannot be applied to a 10 Gb/s eye', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL/ }).click();
   await expect(eye.getByTestId('eye-mask')).toBeVisible();
@@ -122,8 +128,9 @@ test('shows why HDMI 2.0 TP2_EQ cannot be applied to a 10 Gb/s eye', async ({ pa
 test('applies typed Custom mask points', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'Custom…', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Custom points…', exact: true }).click();
   await card.getByRole('textbox', { name: 'Polygon 1' }).fill('0.15,-0.1\n0.85,-0.1\n0.85,1.1\n0.15,1.1');
   await card.getByRole('button', { name: 'Apply mask', exact: true }).click();
   await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
@@ -131,16 +138,20 @@ test('applies typed Custom mask points', async ({ page }) => {
   await expect(card.getByText('Custom points', { exact: true })).toBeVisible();
 });
 
-test('imports a mask CSV from the Eye card', async ({ page }) => {
+test('imports a mask CSV from the New mask wizard', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New mask…', exact: true }).click();
+  const wizard = page.getByRole('dialog', { name: 'New mask', exact: true });
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('menuitem', { name: 'Import mask…', exact: true }).click();
+  await wizard.getByRole('button', { name: 'Import CSV…', exact: true }).click();
   await (await chooser).setFiles({
     name: 'lab-mask.csv', mimeType: 'text/csv',
     buffer: Buffer.from('# amplitude: volts\npolygon,time_ui,amplitude\na,0.3,-0.1\na,0.7,-0.1\na,0.5,0.15'),
   });
+  await expect(wizard).toHaveCount(0);
   await expect(eye.getByTestId('eye-mask')).toBeVisible();
   await expect(card.getByText('Imported CSV', { exact: true })).toBeVisible();
 });
@@ -707,6 +718,7 @@ test('Eye pane exports shaded density without interactive chips', async ({ page 
   const { pane, card } = await openNoisyEye(page);
   await card.getByRole('button', { name: 'Shading: Trace hue', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Inferno', exact: true }).click();
+  await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: /STM-16/ }).click();
   const settingsButton = pane.getByRole('button', { name: 'Pane settings', exact: true });
