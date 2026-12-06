@@ -111,7 +111,7 @@ describe('Eye diagram card', () => {
     await user.click(control);
     const menu = screen.getByRole('menu', { name: 'Mask', exact: true });
     expect(Array.from(menu.querySelectorAll('.lp-menu__heading'), heading => heading.textContent))
-      .toEqual(['Telecom (SDH/SONET)', 'Ethernet', 'HDMI', 'PCI Express']);
+      .toEqual(['Telecom (SDH/SONET)', 'Ethernet', 'HDMI', 'PCI Express', 'USB']);
     const search = screen.getByRole('searchbox', { name: 'Search masks' });
     fireEvent.change(search, { target: { value: 'PCIe Gen1' } });
     const pcie = within(menu).getByRole('menuitemcheckbox', { name: /^PCIe 1\.x/ });
@@ -130,6 +130,22 @@ describe('Eye diagram card', () => {
     await user.click(hdmi);
     expect(screen.queryByRole('group', { name: 'Test point' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Mask HDMI 1\.4 TMDS/ })).toBeVisible();
+  });
+
+  it('finds the six USB 2.0 templates and shows the USB 3.2 minimum limits', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Mask', exact: true }));
+    const menu = within(screen.getByRole('menu', { name: 'Mask', exact: true }));
+    const search = screen.getByRole('searchbox', { name: 'Search masks' });
+    fireEvent.change(search, { target: { value: 'USB 2' } });
+    expect(menu.getAllByRole('menuitemcheckbox').map(row => row.textContent)).toEqual(
+      [1, 2, 3, 4, 5, 6].map(template => `USB 2.0 HS Template ${template}480 Mb/s`),
+    );
+    fireEvent.change(search, { target: { value: 'USB 3.1' } });
+    await user.click(menu.getByRole('menuitemcheckbox', { name: /^USB 3\.2 Gen 2/ }));
+    expect(screen.getByText('≥ 70 mV, ≥ 0.329 UI')).toBeVisible();
+    expect(screen.getByText(/^Universal Serial Bus 3\.2 Specification Revision 1\.1/)).toBeVisible();
   });
 
   it('lists the TP2_EQ presets in order and updates Mask rows for the found rate', async () => {

@@ -73,6 +73,22 @@ test('applies the HDMI 1.4 TMDS transmitter mask', async ({ page }) => {
   await expect(card.getByRole('group', { name: 'Test point' })).toHaveCount(0);
 });
 
+test('finds all six USB 2.0 HS masks and measures Template 1', async ({ page }) => {
+  test.setTimeout(19_000);
+  const { card } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search masks' }).fill('USB 2');
+  const menu = page.getByRole('menu', { name: 'Mask', exact: true });
+  await expect(menu.getByText('USB', { exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitemcheckbox')).toHaveText(
+    [1, 2, 3, 4, 5, 6].map(template => new RegExp(`^USB 2\\.0 HS Template ${template}\\s*480 Mb/s$`)),
+  );
+  await menu.getByRole('menuitemcheckbox', { name: /^USB 2\.0 HS Template 1/ }).click();
+  await expect(card.getByRole('button', { name: /^Mask USB 2\.0 HS Template 1.*\d+ hits?/ })).toBeVisible();
+  await expect(card.getByText('Hits', { exact: true })).toBeVisible();
+  await expect(card.getByText(/^Universal Serial Bus Specification Revision 2\.0, §7\.1\.2\.2, Figure 7-13/)).toBeVisible();
+});
+
 test('applies the HDMI 2.1 FRL limits to a 10 Gb/s eye', async ({ page }) => {
   test.setTimeout(19_000);
   const { card, eye } = await openNoisyEye(page);
