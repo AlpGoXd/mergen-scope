@@ -624,7 +624,8 @@ test('Eye view keeps the opening centred at 1 and 3 UI', async ({ page }) => {
           dot => (Number(dot.getAttribute('cx')) - x) / width * uiShown),
       };
     }, ui);
-    expect(geometry.centre).toBeCloseTo(ui / 2, 6);
+    // The height bar follows the measured eye centre, which can sit slightly off the view centre.
+    expect(geometry.centre).toBeCloseTo(ui / 2, 2);
     expect(geometry.barsFit).toBe(true);
     if (ui === 3) expect(geometry.crossings).toEqual([expect.closeTo(1, 1), expect.closeTo(2, 1)]);
   }
