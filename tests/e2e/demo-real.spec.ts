@@ -12,7 +12,10 @@ for (const theme of ['light', 'dark'] as const) {
 
     await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(3);
     await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(0).locator('.recharts-line').first()).toBeVisible();
-    await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(1).getByTestId('smith-pane')).toBeVisible();
+    const smithPane = page.locator('[data-testid^="chart-pane-pane-"]').nth(1).getByTestId('smith-pane');
+    await expect(smithPane).toBeVisible();
+    await expect(smithPane.getByTestId('smith-active-area')).toHaveCount(0);
+    await expect(smithPane.getByTestId('smith-active-badge')).toHaveCount(0);
     await expect(page.locator('[data-testid^="chart-pane-pane-"]').nth(2).locator('.recharts-line').first()).toBeVisible();
     await expect(page.getByTestId('chart-pane-header-pane-1')).toHaveClass(/is-target/);
     await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(2);

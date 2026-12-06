@@ -120,6 +120,7 @@ test('linked chart zoom dims out-of-band Smith data and publishes the cursor', a
   await page.getByTestId('touchstone-cell-S11').click();
   await expect(pane.getByTestId('smith-plot')).toBeVisible();
   await expect(pane.getByTestId('smith-active-area')).toBeAttached();
+  await expect(pane.getByTestId('smith-active-badge')).toBeVisible();
   await linkX(page, 1, 2);
   const chart = page.getByTestId('chart-plot-pane-1');
   const box = await chart.boundingBox();

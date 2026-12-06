@@ -65,6 +65,15 @@
 
 .smith-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--panel-padding); text-align: center; }
 
+.smith-active-badge {
+  position: absolute; top: var(--space-2); left: var(--space-2); z-index: 1; pointer-events: none;
+  max-width: calc(100% - var(--space-4));
+  padding: 2px var(--space-2);
+  border: 1px solid var(--warning-line); border-radius: var(--radius-badge);
+  background: var(--warning-tint); color: var(--warning-ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
 .smith-card {
   position: absolute; z-index: 2; pointer-events: none; white-space: nowrap;
   padding: var(--space-1) var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-control);

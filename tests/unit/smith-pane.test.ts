@@ -120,12 +120,22 @@ describe('SmithPane', () => {
     expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Smith chart, empty');
   });
 
-  it('tints the area outside the unit circle for an active port', () => {
-    show({ traces: [{ ...s11, samples: [...s11.samples, { frequencyHz: 3e9, gamma: { re: 1.3, im: 0 } }] }], markers: [marker('a', 3e9)], selectedMarkerId: 'a' });
+  it('tints the area outside the unit circle and shows an explicit badge for an active port', () => {
+    const { rerender } = show({ traces: [s11] });
+    expect(screen.queryByTestId('smith-active-area')).toBeNull();
+    expect(screen.queryByTestId('smith-active-badge')).toBeNull();
+
+    const activeS11: SmithPaneTrace = { ...s11, samples: [...s11.samples, { frequencyHz: 3e9, gamma: { re: 1.3, im: 0 } }] };
+    rerender(createElement(SmithPane, { traces: [activeS11], size, markers: [marker('a', 3e9)], selectedMarkerId: 'a' }));
     expect(screen.getByTestId('smith-active-area')).toBeInTheDocument();
+    expect(screen.getByTestId('smith-active-badge')).toHaveTextContent('Trace extends outside Smith chart (|Γ| > 1)');
     // Γ = 1.3 is Z = 50 · 2.3 / (−0.3): a negative resistance, shown as it is.
     expect(field('z')).toBe('Z−383.3 + j0.00 Ω');
     expect(field('vswr')).toBe('VSWR—');
+
+    const activeCreated: SmithPaneTrace = { ...created, samples: [...created.samples, { frequencyHz: 3e9, gamma: { re: 0, im: 1.2 } }] };
+    rerender(createElement(SmithPane, { traces: [activeS11, activeCreated], size }));
+    expect(screen.getByTestId('smith-active-badge')).toHaveTextContent('Traces extend outside Smith chart (|Γ| > 1)');
   });
 
   it('zooms with the wheel and fits again on double-click and on a fit request', () => {

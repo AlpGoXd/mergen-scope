@@ -181,7 +181,11 @@ export function SmithPane({
   const padding = labels === 'off' ? 12 : Math.round(fontPx * 2.4 + 6);
   const fit = useMemo(() => fitViewport(width, height, allGammas, padding) ?? fitViewport(width, height, allGammas, 0), [width, height, allGammas, padding]);
   const viewport = useMemo<SmithViewport | null>(() => (fit ? { width, height, center: view.center, scale: fit.scale * view.zoom } : null), [fit, width, height, view]);
-  const hasActive = useMemo(() => allGammas.some(g => Math.hypot(g.re, g.im) > 1 + 1e-9), [allGammas]);
+  const activeTraceCount = useMemo(
+    () => traces.filter(trace => trace.samples.some(sample => Math.hypot(sample.gamma.re, sample.gamma.im) > 1 + 1e-9)).length,
+    [traces],
+  );
+  const hasActive = activeTraceCount > 0;
 
   const live = useRef({ viewport, fitScale: fit?.scale ?? 0 });
   live.current = { viewport, fitScale: fit?.scale ?? 0 };
@@ -522,6 +526,12 @@ export function SmithPane({
 
             {hoverPoint && hoverTrace && <circle className="smith-hover-dot" cx={hoverPoint.x} cy={hoverPoint.y} r={4} stroke={hoverTrace.color} />}
           </svg>
+        )}
+
+        {hasActive && (
+          <div className="smith-active-badge t-caption" data-testid="smith-active-badge" role="status">
+            {activeTraceCount > 1 ? 'Traces extend outside Smith chart (|Γ| > 1)' : 'Trace extends outside Smith chart (|Γ| > 1)'}
+          </div>
         )}
 
         {traces.length === 0 && <div className="smith-empty t-caption">No reflection traces in this pane.</div>}

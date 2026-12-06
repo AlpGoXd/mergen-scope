@@ -45,6 +45,22 @@ describe("demo data assets (SPEC 3)", () => {
     }
   });
 
+  it("ZX75BP-1450.s2p stays passive (|S11| <= 1 and |S22| <= 1) across all frequencies", () => {
+    const fullPath = join(DEMO_ASSETS_DIR, "vna/ZX75BP-1450.s2p");
+    const text = readFileSync(fullPath, "utf8");
+    const parsed = parseMeasurementFile(text, "ZX75BP-1450.s2p");
+    const samples = parsed.touchstoneNetwork?.samples ?? [];
+    expect(samples.length).toBeGreaterThan(0);
+    for (const sample of samples) {
+      const s11 = sample.sMatrix[0]?.[0];
+      const s22 = sample.sMatrix[1]?.[1];
+      expect(s11).toBeDefined();
+      expect(s22).toBeDefined();
+      if (s11) expect(Math.hypot(s11.re, s11.im)).toBeLessThanOrEqual(1);
+      if (s22) expect(Math.hypot(s22.re, s22.im)).toBeLessThanOrEqual(1);
+    }
+  });
+
   it("hybrid_coupler.s4p meets the 90-degree 4-port hybrid coupler spec", () => {
     const fullPath = join(DEMO_ASSETS_DIR, "s-matrix/hybrid_coupler.s4p");
     const text = readFileSync(fullPath, "utf8");
