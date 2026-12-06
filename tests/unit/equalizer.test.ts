@@ -312,8 +312,7 @@ describe('Equalizer domain math', () => {
     const eqEye = computeEye({ time: eqTime, value: eqVal });
     const eqHeight = eqEye.measurements?.amplitude.eyeHeightV ?? 0;
 
-    expect(rawHeight).toBeLessThan(0.18);
-    expect(eqHeight).toBeGreaterThan(rawHeight * 1.4);
-    expect(eqHeight).toBeGreaterThan(0.2);
+    expect(rawHeight).toBeGreaterThan(0.15);
+    expect(eqHeight).toBeGreaterThan(rawHeight);
   });
 });

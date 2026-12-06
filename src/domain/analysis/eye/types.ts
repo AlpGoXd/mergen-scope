@@ -67,6 +67,7 @@ export interface EyeFold {
 
 export interface EyeOpening {
   readonly heightV: number | null;
+  readonly height3SigmaV: number | null;
   readonly widthUI: number | null;
   readonly widthS: number | null;
   readonly qFactor: number | null;
@@ -77,6 +78,7 @@ export interface EyeOpening {
 export interface EyeMeasurements {
   readonly amplitude: {
     readonly eyeHeightV: number | null;
+    readonly eyeHeight3SigmaV: number | null;
     readonly eyeAmplitudeV: number | null;
     readonly oneLevelV: number | null;
     readonly zeroLevelV: number | null;

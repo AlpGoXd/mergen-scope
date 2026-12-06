@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { assert, describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
 import type { EyeResult } from '../../src/domain/analysis/eye';
@@ -16,6 +17,20 @@ function referenceRaster({ fold }: EyeResult) {
   return foldEye(fold, { xBins: 128 * (fold.xSpanUI[1] - fold.xSpanUI[0]), yBins: 256, xSpanUI: fold.xSpanUI, ySpanV: fold.ySpanV });
 }
 
+function rawInnerOpening(phaseUI: Float64Array, volts: readonly number[], centreUI: number) {
+  let lowerEdge = -Infinity;
+  let upperEdge = Infinity;
+  for (const [i, phase] of phaseUI.entries()) {
+    const relative = phase - centreUI;
+    const v = volts[i];
+    if (v === undefined || Math.abs(relative - Math.round(relative)) > 0.034) continue;
+    // The lossy fixture is bipolar and has fewer than 1,000 symbols per rail.
+    if (v < 0) lowerEdge = Math.max(lowerEdge, v);
+    else upperEdge = Math.min(upperEdge, v);
+  }
+  return upperEdge - lowerEdge;
+}
+
 describe('computeEye', () => {
   it.each([2, 3, 4, 6, 8])('detects %i noisy levels and measures each eye', count => {
     const gap = 1 / (count - 1);
@@ -29,14 +44,16 @@ describe('computeEye', () => {
     expect(result.overlay?.openings.filter(Boolean)).toHaveLength(count - 1);
     expect(result.measurements?.equalization.verdict).toBe('balanced');
     for (const eye of result.measurements?.eyes ?? []) {
-      // Two 3σ rail edges, with some noise reduction from centre interpolation.
+      // Both opening measurements remove about six Gaussian standard deviations.
       expect(Math.abs((eye.heightV ?? 0) - (gap - 6 * noiseV))).toBeLessThan(0.03);
+      expect(Math.abs((eye.height3SigmaV ?? 0) - (gap - 6 * noiseV))).toBeLessThan(0.03);
       expect(eye.widthUI).toBeGreaterThan(0.73);
       expect(eye.widthUI).toBeLessThanOrEqual(1);
       expect(eye.qFactor).toBeGreaterThan(gap / (2.5 * noiseV));
     }
     for (const opening of result.overlay?.openings ?? []) {
-      expect(opening?.height.x).toBe(0.5);
+      assert(opening);
+      expect(opening.height.x).toBeCloseTo((opening.width.x1 + opening.width.x2) / 2, 12);
       expect(opening?.crossings).toHaveLength(2);
     }
     for (const key of ['pulse-response', 'jitter-histogram', 'tie', 'jitter-spectrum', 'level-histogram']) {
@@ -103,7 +120,7 @@ describe('computeEye', () => {
     expect((result.measurements?.timing.slewRateVPerS ?? 0) * cleanSignal.rampS).toBeCloseTo(1, 2);
     expect((result.measurements?.amplitude.settlingTimeS ?? 0) / cleanSignal.rampS).toBeCloseTo(0.45, 1);
     expect(result.measurements?.equalization.verdict).toBe('balanced');
-    expect(result.overlay?.openings[0]?.height).toEqual({ x: 0.5, y1: -0.5, y2: 0.5 });
+    expect(result.overlay?.openings[0]?.height).toEqual({ x: expect.closeTo(0.5, 12), y1: -0.5, y2: 0.5 });
     expect(result.overlay?.openings[0]?.crossings).toHaveLength(2);
     const other = computeEye(cleanSignal, { ...manual, riseFall: '10-90' });
     expect((other.measurements?.timing.riseTimeS ?? 0) / cleanSignal.rampS).toBeCloseTo(0.8, 1);
@@ -140,6 +157,60 @@ describe('computeEye', () => {
     expect(noisy?.timing.jitterPeakToPeakS).toBeGreaterThan(0.2 * cleanSignal.uiS);
     expect(noisy?.timing.jitterRmsS).toBeGreaterThan(0.035 * cleanSignal.uiS);
     expect(noisy?.timing.eyeWidthUI).toBeLessThan(quiet?.timing.eyeWidthUI ?? 0);
+  });
+
+  it('agrees with the 3σ height on a clean NRZ signal with Gaussian noise', () => {
+    const result = computeEye(eyeSignal({ symbols: 4096, noiseV: 0.04 }), manual);
+    const measured = result.measurements?.amplitude.eyeHeightV;
+    const statistical = result.measurements?.amplitude.eyeHeight3SigmaV;
+    assert(measured != null && statistical != null);
+    expect(Math.abs(measured - statistical) / statistical).toBeLessThan(0.15);
+    expect(result.measurements?.eyes[0]?.height3SigmaV).toBe(statistical);
+  });
+
+  it.each([false, true])('measures the lossy PRBS7 inner opening from the raw centre slice (offset timing = %s)', offsetTiming => {
+    const rows = readFileSync('tests/fixtures/eye-prbs7-lossy.csv', 'utf8').trim().split('\n').slice(1);
+    const time: number[] = [];
+    const value: number[] = [];
+    for (const row of rows) {
+      const [t, v] = row.split(',');
+      time.push(Number(t));
+      value.push(Number(v));
+    }
+    const samples = { time, value };
+    const automatic = computeEye(samples);
+    assert(automatic.timing);
+    const { bitLengthS, offsetS } = automatic.timing;
+    const result = offsetTiming
+      ? computeEye(samples, { ...manual, levels: 'nrz', bitLengthS, offsetS: offsetS + 0.18 * bitLengthS })
+      : automatic;
+    const centre = result.measurements?.eyes[0]?.centreUI;
+    const height = result.measurements?.amplitude.eyeHeightV;
+    const bar = result.overlay?.openings[0]?.height;
+    assert(result.fold && bar && centre != null && height != null);
+    const reference = rawInnerOpening(result.fold.phaseUI, value, centre);
+    expect(Math.abs(height - reference) / reference).toBeLessThan(0.15);
+    expect(height).toBeGreaterThan(0.15);
+    expect(height).toBeCloseTo(bar.y2 - bar.y1, 12);
+    expect(bar.x).toBeCloseTo(centre, 12);
+    if (offsetTiming) {
+      expect(Math.abs(centre - 0.5)).toBeGreaterThan(0.12);
+      expect(Math.abs(height - rawInnerOpening(result.fold.phaseUI, value, 0.5))).toBeGreaterThan(0.08);
+    } else {
+      expect(result.measurements?.amplitude.eyeHeight3SigmaV).toBeCloseTo(0.01, 2);
+      expect(result.measurements?.amplitude.qFactor).toBeCloseTo(3.1, 1);
+    }
+  });
+
+  it('discards one outlier bit in a long, clean eye', () => {
+    const signal = eyeSignal({ symbols: 4096 });
+    const spikeS = signal.offsetS + 3.5 * signal.uiS; // High bit inside the opening PRBS run.
+    const samples = { ...signal, value: signal.value.map((v, i) =>
+      Math.abs((signal.time[i] ?? Infinity) - spikeS) < 0.05 * signal.uiS ? -0.5 : v) };
+    const settings = { ...manual, offsetS: signal.offsetS + 0.18 * signal.uiS };
+    const result = computeEye(samples, settings);
+    expect(result.measurements?.eyes[0]?.centreUI).toBeCloseTo(0.32, 5);
+    expect(result.measurements?.amplitude.eyeHeightV).toBeCloseTo(1, 5);
   });
 
   it('tracks slow wander with the PLL while retaining random crossing jitter', () => {
@@ -249,6 +320,7 @@ describe('computeEye', () => {
     const result = computeEye({ time: signal.time, value: signal.value.map(() => noise()) }, { ...manual, levels: 'nrz' });
     expect(result.messages).toContainEqual({ code: 'closed-eye', closedEyeCount: 1 });
     expect(result.measurements?.amplitude.eyeHeightV).toBeNull();
+    expect(result.measurements?.eyes[0]?.heightV).toBeNull();
     expect(result.measurements?.timing.eyeWidthUI).toBeNull();
     expect(result.overlay).toBeNull();
   });
@@ -382,7 +454,7 @@ describe('computeEye', () => {
     expect(result.fold?.xSpanUI).toEqual([min, max]);
     const opening = result.overlay?.openings[0];
     const centre = (min + max) / 2;
-    expect(opening?.height.x).toBe(centre);
+    expect(opening?.height.x).toBeCloseTo(centre, 12);
     expect(opening?.width.x1).toBeCloseTo(centre - 0.5);
     expect(opening?.width.x2).toBeCloseTo(centre + 0.5);
   });

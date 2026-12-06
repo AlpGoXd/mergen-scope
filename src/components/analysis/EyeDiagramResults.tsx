@@ -77,7 +77,7 @@ export function EyeDiagramResults({ instance, groups, result, sourcePane, reason
             {group.rows.map(row => {
               const chip = row.tone ? `an-eye-chip an-eye-chip--${row.tone}` : undefined;
               return [
-                <dt key={`${row.label}-label`}>{row.label}</dt>,
+                <dt key={`${row.label}-label`} title={row.title}>{row.label}</dt>,
                 <dd key={`${row.label}-value`}>
                   <span className={row.badge ? undefined : chip}>{row.value}</span>
                   {row.detail && <span className="an-eye-group__detail"> · {row.detail}</span>}

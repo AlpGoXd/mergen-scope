@@ -44,6 +44,7 @@ test('equalizes a lossy PRBS7 capture with 6 dB CTLE peaking and opens the eye o
 
   expect(Number.isFinite(sourceHeightV)).toBe(true);
   expect(Number.isFinite(eqHeightV)).toBe(true);
+  expect(sourceHeightV).toBeGreaterThan(0.15);
   expect(eqHeightV).toBeGreaterThan(sourceHeightV);
 });
 

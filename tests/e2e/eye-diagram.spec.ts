@@ -369,11 +369,15 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await amplitude.click();
   await expect(amplitude).toHaveAttribute('aria-expanded', 'true');
   await expect(card.getByText('Eye height', { exact: true })).toBeVisible();
+  await expect(card.getByText('Eye height (3σ)', { exact: true })).toHaveAttribute(
+    'title', 'Assumes Gaussian noise. Smaller than the opening when ISI dominates.',
+  );
   await amplitude.click();
   await expect(amplitude).toHaveAttribute('aria-expanded', 'false');
   await expect(card.getByText('Eye height', { exact: true })).toHaveCount(0);
   await card.getByRole('button', { name: 'Copy results', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Amplitude\tEye height\t');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Amplitude\tEye height (3σ)\t');
 
   const saved = page.waitForEvent('download');
   await page.getByTitle('Save Workspace JSON', { exact: true }).click();
@@ -620,7 +624,8 @@ test('Eye view keeps the opening centred at 1 and 3 UI', async ({ page }) => {
           dot => (Number(dot.getAttribute('cx')) - x) / width * uiShown),
       };
     }, ui);
-    expect(geometry.centre).toBeCloseTo(ui / 2, 6);
+    // The height bar follows the measured eye centre, which can sit slightly off the view centre.
+    expect(geometry.centre).toBeCloseTo(ui / 2, 2);
     expect(geometry.barsFit).toBe(true);
     if (ui === 3) expect(geometry.crossings).toEqual([expect.closeTo(1, 1), expect.closeTo(2, 1)]);
   }

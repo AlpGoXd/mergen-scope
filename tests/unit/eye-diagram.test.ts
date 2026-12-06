@@ -128,7 +128,8 @@ describe('Eye diagram tool', () => {
     expect(eye?.fold?.phaseUI).toBeInstanceOf(Float64Array);
     expect(eye?.measurements?.amplitude).toMatchObject({
       eyeAmplitudeV: expect.closeTo(0.8, 2),
-      eyeHeightV: expect.closeTo(0.662, 2),
+      eyeHeightV: expect.closeTo(0.663, 2),
+      eyeHeight3SigmaV: expect.closeTo(0.662, 2),
       railNoiseRmsV: [expect.closeTo(0.0233, 3), expect.closeTo(0.0225, 3)],
       qFactor: expect.closeTo(17.4, 0),
     });
@@ -137,7 +138,7 @@ describe('Eye diagram tool', () => {
       jitterRmsS: expect.closeTo(3.15e-12, 12),
     });
     expect(eye?.overlay?.openings[0]).toMatchObject({
-      height: expect.objectContaining({ x: 0.5 }),
+      height: expect.objectContaining({ x: expect.closeTo(0.494, 3) }),
       width: expect.objectContaining({ y: expect.any(Number) }),
       crossings: expect.arrayContaining([expect.objectContaining({ x: expect.any(Number) })]),
     });

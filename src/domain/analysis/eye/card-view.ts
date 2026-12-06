@@ -8,11 +8,13 @@ import type { EyeMessage, EyeResult, EyeTiming } from './types';
 
 const DASH = '—';
 const PS_PER_SECOND = 1e12;
+const HEIGHT_3_SIGMA_NOTE = 'Assumes Gaussian noise. Smaller than the opening when ISI dominates.';
 
 interface EyeCardRow {
   label: string;
   value: string;
   detail?: string;
+  title?: string;
   tone?: 'warning' | 'success' | 'danger';
   badge?: string;
 }
@@ -241,7 +243,11 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
       id: 'amplitude', label: 'Amplitude',
       summary: compact(!multiLevel && height !== DASH && `H ${height}`, !multiLevel && q !== DASH && `Q ${q}`),
       rows: [
-        ...(!multiLevel ? [...opening, { label: 'Eye height', value: height }] : []),
+        ...(!multiLevel ? [
+          ...opening,
+          { label: 'Eye height', value: height },
+          { label: 'Eye height (3σ)', value: scalar(amplitude?.eyeHeight3SigmaV, unit), title: HEIGHT_3_SIGMA_NOTE },
+        ] : []),
         { label: 'Eye amplitude', value: scalar(amplitude?.eyeAmplitudeV, unit) },
         ...(!multiLevel ? [
           { label: 'One / zero levels', value: voltageList([amplitude?.oneLevelV ?? null, amplitude?.zeroLevelV ?? null], unit) },
@@ -296,7 +302,10 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
     const worstText = worst ? `Worst: eye ${worst.index + 1} · ${worst.height === null ? 'closed' : `H ${scalar(worst.height, unit)}`}` : DASH;
     const spacing = measured?.levelSpacing?.toFixed(2) ?? DASH;
     groups.push(
-      { id: 'eyes', label: 'Eyes', summary: worstText, rows: eyes },
+      { id: 'eyes', label: 'Eyes', summary: worstText, rows: eyes.flatMap((eye, index) => [
+        eye,
+        { label: `${eye.label} height (3σ)`, value: scalar(measured?.eyes[index]?.height3SigmaV, unit), title: HEIGHT_3_SIGMA_NOTE },
+      ]) },
       { id: 'pam', label: eyeModulation(count).toUpperCase(), summary: compact(spacing !== DASH && `Spacing ${spacing}`),
         rows: [
           { label: 'Levels', value: voltageList(result?.levels?.voltages ?? [], unit) },
