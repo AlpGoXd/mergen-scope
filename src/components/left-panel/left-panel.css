@@ -158,7 +158,9 @@
 .lp-seg__item[aria-pressed='true'] { position: relative; z-index: 1; background: var(--sel-bg); color: var(--sel-ink); border-color: var(--sel-line); font-weight: var(--fw-semibold); }
 .lp-seg__item:disabled { color: var(--text-muted); cursor: not-allowed; opacity: 0.6; }
 .lp-picks { display: flex; gap: 4px; flex-wrap: wrap; padding-left: 50px; }
-.lp-picks .lp-chip { font-family: var(--font-ui); font-size: var(--font-caption); height: 18px; padding: 0 6px; color: var(--text); }
+.lp-picks .lp-chip { font-family: var(--font-ui); font-size: var(--font-caption); height: 18px; padding: 0 6px; gap: 3px; border-radius: 4px; background: var(--raised); color: var(--text); white-space: nowrap; }
+.lp-picks .lp-chip:hover:not(:disabled) { border-color: var(--border-strong); }
+.lp-picks .lp-chip:disabled { color: var(--text-muted); cursor: not-allowed; opacity: 0.6; }
 .lp-picks .lp-chip--danger { color: var(--danger-ink); border-color: var(--danger-line); }
 .lp-grid { display: grid; gap: 4px 4px; align-items: center; padding-right: 22px; }
 .lp-grid__index { font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); text-align: center; }

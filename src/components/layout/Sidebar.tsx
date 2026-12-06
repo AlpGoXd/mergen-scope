@@ -421,8 +421,27 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                       onView={view => setActiveView(fileId, activeFamily, view === 'Re' ? 'Real' : view === 'Im' ? 'Imag' : view)}
                       onMore={() => {}} onToggleCell={(row, col) => toggleMatrix(row - 1, col - 1, activeView)}
                       moreControl={<MoreViews family={activeFamily} view={activeView} onChange={view => setActiveView(fileId, activeFamily, view)} />}
-                      quickControl={file.touchstoneNetwork.portCount >= 3 && <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                      {(['All Sii', 'All Sij', 'Lower'] as const).map(pick => <button type="button" key={pick} onClick={() => {
+                      quickControl={file.touchstoneNetwork.portCount >= 3 && <div className="lp-picks">
+                      {(['All Sii', 'All Sij', 'Lower'] as const).map(pick => {
+                        const reflectionOnly = matrixView === 'VSWR' || matrixView === 'Return loss';
+                        const label = pick === 'All Sii'
+                          ? `All ${activeFamily}ii`
+                          : pick === 'All Sij'
+                            ? `All ${activeFamily}ij`
+                            : 'Lower \u25e3';
+                        const disabled = !aggregate || ((smithTarget || reflectionOnly) && pick !== 'All Sii');
+                        const title = smithTarget && pick !== 'All Sii'
+                          ? 'Smith shows reflections (S11, S22 …)'
+                          : reflectionOnly && pick !== 'All Sii'
+                            ? 'Reflection parameters only'
+                            : !aggregate
+                              ? 'Batch actions require workspace history'
+                              : pick === 'All Sii'
+                                ? `Add all diagonal (${activeFamily}ii) parameters`
+                                : pick === 'All Sij'
+                                  ? `Add all off-diagonal (${activeFamily}ij) parameters`
+                                  : `Add lower-triangle (${activeFamily}ij, i > j) parameters`;
+                        return <button type="button" key={pick} className="lp-chip" onClick={() => {
                         const n = file.touchstoneNetwork?.portCount ?? 0;
                         if (!aggregate) return;
                         let candidate = aggregate.state;
@@ -505,9 +524,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                           );
                         }
                         if (actions.length) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } });
-                      }} disabled={!aggregate || (smithTarget && pick !== 'All Sii')} title={smithTarget && pick !== 'All Sii'
-                        ? 'Smith shows reflections (S11, S22 …)'
-                        : !aggregate ? 'Batch actions require workspace history' : pick}>{pick === 'Lower' ? 'Lower \u25e3' : pick}</button>)}
+                      }} disabled={disabled} title={title}>{label}</button>;
+                      })}
                     </div>}
                       grid={<div style={{ marginLeft: file.touchstoneNetwork.portCount <= 2 ? 51 : 0, maxWidth: file.touchstoneNetwork.portCount <= 2 ? 168 : undefined }}><TouchstoneMatrixPicker
                       portCount={file.touchstoneNetwork.portCount}
