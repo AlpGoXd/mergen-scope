@@ -64,7 +64,7 @@ export interface AnalysisCardProps {
 }
 
 export type ParamControl =
-  | { type: 'number'; value: string; unit?: string; invalid?: boolean; placeholder?: string; disabled?: boolean; syncValue?: boolean; suffix?: string; onCommit: (text: string) => string | void }
+  | { type: 'number'; value: string; unit?: string; invalid?: boolean; placeholder?: string; disabled?: boolean; readOnly?: boolean; title?: string; syncValue?: boolean; suffix?: string; onCommit?: (text: string) => string | void }
   | { type: 'select'; value: string; title?: string; expanded?: boolean; /** trace pickers: the trace colour */ hue?: number; swatch?: RampSwatchStyle; onOpen: (anchor: HTMLElement) => void }
   | { type: 'segmented'; options: { value: string; label: string; disabledReason?: string }[]; value: string; onChange: (value: string) => void };
 

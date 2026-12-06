@@ -7,6 +7,7 @@ import {
   eyeTimingInput, eyeTimingParams,
 } from '../../domain/analysis/eye/card-view';
 import { eyeShading, eyeShadingOptions } from '../../domain/analysis/eye/colour-maps';
+import { EYE_PLL_PRESETS, pllPeakingDb, resolveEyePll, USB_PLL_SOURCE } from '../../domain/analysis/eye/clock';
 import type { EyeResult } from '../../domain/analysis/eye/types';
 import { parseCustomEyeLevels } from '../../domain/analysis/eye/signal';
 import { parseEngInput } from '../../domain/format';
@@ -33,8 +34,15 @@ const levelOptions: CardOption[] = [
   { value: 'custom', label: 'Custom…', note: 'Set your own voltages for a 2–8 level signal.' },
 ];
 const { params } = eyeDiagramTool;
-type NumericKey = 'offsetPs' | 'bitLengthPs' | 'pllBandwidthMHz' | 'uiShown';
-type ChoiceKey = 'levels' | 'timing' | 'clock' | 'range' | 'shading';
+const pllOptions: CardOption[] = [
+  { value: 'default', label: 'Default (bit rate ÷ 1667)' },
+  { value: 'usb-gen1', label: 'USB 3.2 Gen 1' },
+  { value: 'usb-gen2', label: 'USB 3.2 Gen 2' },
+  { value: 'custom', label: 'Custom' },
+];
+const orderOptions: CardOption[] = [{ value: 'first', label: '1st' }, { value: 'second', label: '2nd' }];
+type NumericKey = 'offsetPs' | 'bitLengthPs' | 'pllBandwidthMHz' | 'pllDamping' | 'uiShown';
+type ChoiceKey = 'levels' | 'timing' | 'clock' | 'pllPreset' | 'pllOrder' | 'range' | 'shading';
 
 interface EyeDiagramSettingsProps {
   instance: AnalysisInstance;
@@ -62,7 +70,15 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
   const foundParams = found ? eyeTimingParams(found) : undefined;
   const offset = auto ? foundParams?.offsetPs : number('offsetPs');
   const period = auto ? foundParams?.bitLengthPs : number('bitLengthPs');
+  const preset = EYE_PLL_PRESETS.find(value => value === choice('pllPreset')) ?? 'default';
+  const customPll = preset === 'custom';
   const bandwidth = number('pllBandwidthMHz');
+  const model = resolveEyePll({
+    pllPreset: preset, pllOrder: choice('pllOrder') === 'first' ? 'first' : 'second',
+    pllDamping: number('pllDamping'), pllBandwidthHz: bandwidth ? bandwidth * 1e6 : undefined,
+  }, result?.timing?.bitRate ?? NaN);
+  const bandwidthValue = eyeTimingInput(customPll ? bandwidth || undefined : model.bandwidthHz / 1e6);
+  const pllSource = preset === 'usb-gen1' || preset === 'usb-gen2' ? USB_PLL_SOURCE : undefined;
   const customLevels = String(instance.params['customLevels'] ?? params.customLevels.defaultValue);
 
   const picker = (key: ChoiceKey, options: CardOption[], note?: string): ParamField => {
@@ -72,6 +88,7 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       control: {
         type: 'select', value: selected?.label ?? params[key].defaultValue, swatch: selected?.swatch,
         onOpen: anchor => openSelect(anchor, params[key].title, options, choice(key), value => {
+          if (key === 'pllPreset') setInvalid(null);
           if (key === 'levels') {
             setCustomError(undefined);
             if (value === 'custom' && !customLevels) {
@@ -87,10 +104,12 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       },
     };
   };
-  const segmented = (key: 'timing' | 'clock', options: CardOption[], onChange = (value: string) => onParams({ [key]: value })): ParamField => ({
+  const segmented = (key: 'timing' | 'clock' | 'pllOrder', options: CardOption[], onChange = (value: string) => onParams({ [key]: value })): ParamField => ({
     id: key, label: params[key].title, control: { type: 'segmented', value: choice(key), options, onChange },
   });
-  const numeric = (key: NumericKey, value: string, options: { unit?: string; disabled?: boolean; placeholder?: string; suffix?: string; note?: string } = {}): ParamField => {
+  const numeric = (key: NumericKey, value: string, options: {
+    unit?: string; disabled?: boolean; readOnly?: boolean; title?: string; placeholder?: string; suffix?: string; note?: string;
+  } = {}): ParamField => {
     const { note, ...control } = options;
     const field = params[key];
     return {
@@ -101,7 +120,7 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
           if (text === value && invalid !== key) return;
           const input = text.trim().replace('−', '-');
           const plain = input ? Number(input) : key === 'pllBandwidthMHz' ? 0 : NaN;
-          const baseUnit = key === 'pllBandwidthMHz' ? 'Hz' : key === 'uiShown' ? undefined : 's';
+          const baseUnit = key === 'pllBandwidthMHz' ? 'Hz' : key === 'offsetPs' || key === 'bitLengthPs' ? 's' : undefined;
           const parsed = !Number.isFinite(plain) && input && baseUnit ? parseEngInput(input, { baseUnit }) : null;
           let next = parsed?.ok ? parsed.value * (baseUnit === 's' ? 1e12 : 1e-6) : plain;
           if (key === 'offsetPs') next = eyeOffsetInTrace(next, start);
@@ -151,10 +170,23 @@ export function EyeDiagramSettings({ instance, result, source, sourcePane, trace
       note: auto && found ? eyeFoundTimingText(found, sourcePane) : undefined,
     }),
     segmented('clock', [{ value: 'constant', label: 'Constant' }, { value: 'pll', label: 'PLL' }]),
-    ...(pll ? [numeric('pllBandwidthMHz', bandwidth ? eyeTimingInput(bandwidth) : '', {
-      unit: bandwidth ? 'MHz' : undefined, placeholder: eyeAutoBandwidthText(result?.timing),
-      note: 'Slow wander is followed, not counted as jitter.',
-    })] : []),
+    ...(pll ? [
+      picker('pllPreset', pllOptions),
+      customPll ? segmented('pllOrder', orderOptions, pllOrder => {
+        setInvalid(null);
+        onParams({ pllOrder });
+      }) : {
+        id: 'pllOrder', label: params.pllOrder.title,
+        control: { type: 'number' as const, value: '2nd', readOnly: true, title: pllSource },
+      },
+      numeric('pllBandwidthMHz', bandwidthValue, {
+        unit: bandwidthValue ? 'MHz' : undefined, placeholder: eyeAutoBandwidthText(result?.timing),
+        readOnly: !customPll, title: pllSource, note: 'Slow wander is followed, not counted as jitter.',
+      }),
+      ...(model.order === 'second' ? [numeric('pllDamping', eyeTimingInput(model.damping), {
+        readOnly: !customPll, title: pllSource, suffix: `Peaking ${pllPeakingDb(model.order, model.damping).toFixed(1)} dB`,
+      })] : []),
+    ] : []),
     numeric('uiShown', String(number('uiShown'))),
     picker('range', [
       { value: 'all', label: 'Whole trace' },

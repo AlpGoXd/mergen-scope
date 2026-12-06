@@ -11,10 +11,14 @@ The empty-pane picker already shows Polar and Spectrogram as greyed tiles ("late
 - [ ] IQ spectrum view
 - [ ] IQ time view (magnitude over time)
 - [ ] IQ constellation view (covers the Constellation pane)
-- [ ] Eye diagram: an Analysis tool that owns its Eye pane, so it never shows in the picker. Designed 24 Nov; the guide is [design/eye-diagram.md](design/eye-diagram.md). Build in three steps:
-  - [ ] First version: card and Eye pane, Levels Auto / NRZ / PAM4, Auto and Manual bit timing with the bit lines in the source pane, Clock, UI shown, Range, Trace hue and Grey shading, Amplitude / Timing / ISI and equalization results, opening and crossing overlays, card messages, v5 workspace migration
-  - [ ] Next: all six shadings, PAM3 and PAM-N, masks (Custom, Import, sourced presets) with hits and margin, created traces (TIE, pulse response, jitter histogram and spectrum, level histogram), "UI" as an X unit, search shortcut
-  - [ ] Later: Statistics (RJ / DJ, TJ and width at BER), bathtub with a Log Y scale, BER contour, then an Equalizer Math card (CTLE / FFE)
+- [x] Eye diagram: an Analysis tool that owns its Eye pane, so it never shows in the picker. Designed 24 Nov; the guide is [design/eye-diagram.md](design/eye-diagram.md). Built in three steps (merged into `dev` 6 Dec 2026):
+  - [x] First version: card and Eye pane, Levels Auto / NRZ / PAM4, Auto and Manual bit timing with the bit lines in the source pane, Clock, UI shown, Range, Trace hue and Grey shading, Amplitude / Timing / ISI and equalization results, opening and crossing overlays, card messages, v5 workspace migration
+  - [x] Next: all six shadings, PAM3 and PAM-N, masks (Custom, Import, sourced presets) with hits and margin, created traces (TIE, pulse response, jitter histogram and spectrum, level histogram), "UI" as an X unit, search shortcut
+  - [x] Later: Statistics (RJ / DJ, TJ and width at BER), bathtub with a Log Y scale, BER contour
+- [ ] Equalizer Math card (future work): turns a raw capture into an equalized trace that gets its own Eye card, so the after-equalizer masks (HDMI 2.0 / 2.1 FRL at TP2_EQ) give a real verdict and CTLE / FFE settings can be tuned live. Design in [design/eye-diagram.md](design/eye-diagram.md) section 9. Build in three steps:
+  - [ ] CTLE (DC gain + peaking frequency, poles/zeros, or a measured response from a Touchstone S21 or CSV trace) and FFE (tap list, de-emphasis shortcut); the card and its output trace. About the size of one Eye stage; low risk
+  - [ ] Auto-optimise: sweep CTLE steps and FFE presets, keep the largest eye height (needs a sample cap or progress feedback on large captures)
+  - [ ] DFE: taps typed or set automatically from the measured pulse response; acts at the bit centres, so it may live as "eye after DFE" in the Eye card rather than as a trace
 
 ## Smith chart
 

@@ -1,4 +1,4 @@
-import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './clock';
+import { findClockEdges, fitClock, hasClockEdges, MAX_PLL_DAMPING, MAX_UI, MIN_PLL_DAMPING, resolveEyePll, trackClock } from './clock';
 import { measureEye } from './measure';
 import { measureEyeMask, resolveEyeMask } from './masks';
 import { jitterHistogramTrace, jitterSpectrumTrace, levelHistogramTrace, pulseResponseTrace, tieTrace } from './outputs';
@@ -77,15 +77,16 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     return unavailable({ code: 'timing-not-found', edgeCount: edges.length });
   }
   const bitRate = 1 / period;
-  const bandwidth = settings.pllBandwidthHz ?? bitRate / 1667;
-  if (usePll && (!(bandwidth > 0) || !Number.isFinite(bandwidth) || bandwidth >= bitRate / 2)) {
+  const { bandwidthHz, order, damping } = resolveEyePll(settings, bitRate);
+  if (usePll && (!(bandwidthHz > 0 && bandwidthHz < bitRate / 2)
+    || (order === 'second' && !(damping >= MIN_PLL_DAMPING && damping <= MAX_PLL_DAMPING)))) {
     return unavailable({ code: 'timing-not-found', edgeCount: edges.length });
   }
   const xSpanUI = eyeFoldWindow(settings.uiShown);
   const uiShown = xSpanUI[1] - xSpanUI[0];
   const offset = found?.offset ?? relativeClockOffset(offsetS, capture.start, period, uiShown);
   const fit = { period, offset };
-  const anchors = usePll ? trackClock(edges, fit, bandwidth) : [];
+  const anchors = usePll ? trackClock(edges, fit, bandwidthHz, order, damping) : [];
   const { fold, centres } = prepareEyeFold(capture, fit, anchors, xSpanUI);
   const uiCount = centres.length;
   const messages: EyeMessage[] = [];

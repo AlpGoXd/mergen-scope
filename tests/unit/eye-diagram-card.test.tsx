@@ -111,7 +111,7 @@ describe('Eye diagram card', () => {
     await user.click(control);
     const menu = screen.getByRole('menu', { name: 'Mask', exact: true });
     expect(Array.from(menu.querySelectorAll('.lp-menu__heading'), heading => heading.textContent))
-      .toEqual(['Telecom (SDH/SONET)', 'Ethernet', 'HDMI', 'PCI Express']);
+      .toEqual(['Telecom (SDH/SONET)', 'Ethernet', 'HDMI', 'PCI Express', 'USB']);
     const search = screen.getByRole('searchbox', { name: 'Search masks' });
     fireEvent.change(search, { target: { value: 'PCIe Gen1' } });
     const pcie = within(menu).getByRole('menuitemcheckbox', { name: /^PCIe 1\.x/ });
@@ -130,6 +130,22 @@ describe('Eye diagram card', () => {
     await user.click(hdmi);
     expect(screen.queryByRole('group', { name: 'Test point' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Mask HDMI 1\.4 TMDS/ })).toBeVisible();
+  });
+
+  it('finds the six USB 2.0 templates and shows the USB 3.2 minimum limits', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(256);
+    await user.click(screen.getByRole('button', { name: 'Mask', exact: true }));
+    const menu = within(screen.getByRole('menu', { name: 'Mask', exact: true }));
+    const search = screen.getByRole('searchbox', { name: 'Search masks' });
+    fireEvent.change(search, { target: { value: 'USB 2' } });
+    expect(menu.getAllByRole('menuitemcheckbox').map(row => row.textContent)).toEqual(
+      [1, 2, 3, 4, 5, 6].map(template => `USB 2.0 HS Template ${template}480 Mb/s`),
+    );
+    fireEvent.change(search, { target: { value: 'USB 3.1' } });
+    await user.click(menu.getByRole('menuitemcheckbox', { name: /^USB 3\.2 Gen 2/ }));
+    expect(screen.getByText('≥ 70 mV, ≥ 0.329 UI')).toBeVisible();
+    expect(screen.getByText(/^Universal Serial Bus 3\.2 Specification Revision 1\.1/)).toBeVisible();
   });
 
   it('lists the TP2_EQ presets in order and updates Mask rows for the found rate', async () => {
@@ -263,9 +279,28 @@ describe('Eye diagram card', () => {
     expect(workspace().state.analysis.analyses[0]?.params['timing']).toBe('auto');
   });
 
-  it('shows an automatic PLL bandwidth and lets a cleared field restore it', () => {
+  it('shows sourced PLL fields and lets a cleared Custom bandwidth restore the automatic value', async () => {
     const { workspace } = mountEyeCard(256);
+    const user = userEvent.setup();
+    const pick = async (name: string) => {
+      const picker = screen.getAllByRole('button', { name: 'PLL', exact: true })
+        .find(button => button.getAttribute('aria-haspopup') === 'menu');
+      if (!picker) throw new Error('Missing PLL preset picker');
+      await user.click(picker);
+      await user.click(screen.getByRole('menuitemcheckbox', { name, exact: true }));
+    };
     const bandwidth = () => screen.getByRole('textbox', { name: 'Loop bandwidth', exact: true });
+    expect(bandwidth()).toHaveAttribute('readonly');
+    expect(Number((bandwidth() as HTMLInputElement).value)).toBeCloseTo(6, 2);
+    await pick('USB 3.2 Gen 2');
+    expect(bandwidth()).toHaveValue('15');
+    expect(bandwidth()).toHaveAttribute('title', expect.stringContaining('Equations 1–3'));
+    expect(screen.getByRole('textbox', { name: 'Order', exact: true })).toHaveValue('2nd');
+    expect(screen.getByRole('textbox', { name: 'Damping ζ', exact: true })).toHaveValue('0.707');
+    expect(screen.getByText('Peaking 2.1 dB')).toBeVisible();
+    await pick('Custom');
+    await user.click(screen.getByRole('button', { name: '1st', exact: true }));
+    expect(screen.queryByRole('textbox', { name: 'Damping ζ', exact: true })).not.toBeInTheDocument();
     expect(bandwidth()).toHaveValue('');
     expect(bandwidth()).toHaveAttribute('placeholder', 'auto · 6.0 MHz');
     fireEvent.change(bandwidth(), { target: { value: '15 MHz' } });

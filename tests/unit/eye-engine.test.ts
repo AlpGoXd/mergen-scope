@@ -3,7 +3,7 @@ import { computeEye } from '../../src/domain/analysis/eye';
 import type { EyeResult } from '../../src/domain/analysis/eye';
 import { describeEyeCard, eyeCardMessage } from '../../src/domain/analysis/eye/card-view';
 import { eyeFoldWindow, foldEye, parseCustomEyeLevels, prepareEyeFold, readCapture } from '../../src/domain/analysis/eye/signal';
-import { findClockEdges, trackClock } from '../../src/domain/analysis/eye/clock';
+import { findClockEdges, pllNaturalFrequency, pllPeakingDb, resolveEyePll, trackClock } from '../../src/domain/analysis/eye/clock';
 import { eyeSignal, gaussianNoise } from './eye-signal';
 
 const cleanSignal = eyeSignal();
@@ -196,6 +196,48 @@ describe('computeEye', () => {
     } else {
       expect(Math.abs(transferDb + 3)).toBeLessThanOrEqual(1);
     }
+  });
+
+  it.each([
+    { order: 'first', damping: 0.707 },
+    { order: 'second', damping: 0.3 },
+    { order: 'second', damping: 0.707 },
+    { order: 'second', damping: 1 },
+    { order: 'second', damping: 2 },
+  ] as const)('measures the recovery corner for $order order at ζ = $damping', ({ order, damping }) => {
+    const fit = { period: 1e-10, offset: 0 };
+    const bandwidthHz = 5e6;
+    const amplitude = 0.1;
+    function response(frequencyRatio: number) {
+      const tonePeriodUI = Math.round(1 / (bandwidthHz * frequencyRatio * fit.period));
+      const settlingUI = 20_000;
+      const edges = Array.from({ length: settlingUI + 8 * tonePeriodUI }, (_, ui) =>
+        (ui + amplitude * Math.sin(2 * Math.PI * ui / tonePeriodUI)) * fit.period,
+      );
+      const anchors = trackClock(edges, fit, bandwidthHz, order, damping);
+      expect(anchors).toHaveLength(edges.length);
+      const recoveredPower = anchors.slice(settlingUI).reduce((power, { time, ui }) =>
+        power + (time / fit.period - ui) ** 2, 0);
+      return 10 * Math.log10(recoveredPower / (8 * tonePeriodUI * amplitude ** 2 / 2));
+    }
+    const halfPowerDb = 10 * Math.log10(0.5);
+    expect(response(0.98)).toBeGreaterThan(halfPowerDb);
+    expect(response(1)).toBeCloseTo(halfPowerDb, 1);
+    expect(response(1.02)).toBeLessThan(halfPowerDb);
+  });
+
+  it('computes near-2 dB peaking for the USB damping and zero peaking for first order', () => {
+    expect(pllPeakingDb('second', 0.707)).toBeCloseTo(2.09, 2);
+    expect(pllPeakingDb('first', 0.707)).toBe(0);
+  });
+
+  it.each([
+    ['usb-gen1', 10e6, 30.530066e6],
+    ['usb-gen2', 15e6, 45.795098e6],
+  ] as const)('resolves %s to the specified natural angular frequency', (pllPreset, bandwidthHz, omegaN) => {
+    const pll = resolveEyePll({ pllPreset, pllBandwidthHz: 1e6, pllOrder: 'first', pllDamping: 2 }, 10e9);
+    expect(pll).toEqual({ bandwidthHz, order: 'second', damping: 0.707 });
+    expect(pllNaturalFrequency(2 * Math.PI * pll.bandwidthHz, pll.damping) / 1e6).toBeCloseTo(omegaN / 1e6, 5);
   });
 
   it('reports short captures and a closed eye without producing opening measurements', () => {

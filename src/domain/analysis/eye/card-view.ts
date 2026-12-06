@@ -1,6 +1,6 @@
 import { formatCount, formatScalarWithUnit } from '../../format';
 import type { EyeResultGroupId } from '../../../types/analysis-instance';
-import { MIN_EDGES } from './clock';
+import { DEFAULT_PLL_DIVISOR, MIN_EDGES } from './clock';
 import { eyeMaskName, eyeMaskReference } from './masks';
 import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
 import { DEFAULT_EYE_BER, eyeBerLabel, TOO_FEW_TAIL_CROSSINGS } from './statistics';
@@ -72,7 +72,7 @@ export function eyeBitRateText(bitLengthPs: number | undefined): string | undefi
 }
 
 export function eyeAutoBandwidthText(timing: EyeTiming | null | undefined): string {
-  return timing ? `auto · ${scalar(timing.bitRate / 1667e6, 'MHz', 1)}` : 'auto';
+  return timing ? `auto · ${scalar(timing.bitRate / DEFAULT_PLL_DIVISOR / 1e6, 'MHz', 1)}` : 'auto';
 }
 
 export function eyeFoundTimingText(timing: EyeTiming, sourcePane?: string): string {

@@ -87,12 +87,14 @@ describe('eye output math', () => {
     expect(firstTransition.map(({ freq }) => freq)).toEqual(firstTransition.map(({ freq }) => freq).sort((a, b) => a - b));
   });
 
-  it('keeps the jitter above the PLL bandwidth and removes it below the bandwidth', () => {
+  it.each(['first', 'second'] as const)('keeps the jitter above the %s-order PLL bandwidth and removes it below the bandwidth', pllOrder => {
     const toneUI = 128;
     const frequency = 1 / (period * toneUI);
     const signal = eyeSignal({ symbols: 4096, wanderUI: 0.06, wanderPeriodUI: toneUI });
     function rmsAtBandwidth(pllBandwidthHz: number) {
-      const eye = computeEye(signal, { ...manual, offsetS: signal.offsetS, clock: 'pll', pllBandwidthHz }, ['tie']);
+      const eye = computeEye(signal, {
+        ...manual, offsetS: signal.offsetS, clock: 'pll', pllPreset: 'custom', pllOrder, pllBandwidthHz,
+      }, ['tie']);
       const samples = eye.traceData?.tie?.data ?? [];
       expect(samples).toHaveLength(eye.timing?.edgeCount ?? 0);
       const settled = samples.slice(256);
@@ -318,7 +320,7 @@ describe('named analysis outputs', () => {
     let engine = create(create(setup(), 'tie'), 'jitter-spectrum');
     const original = engine.present.traces.derivedTraces;
     engine = change(engine, { slice: 'analysis', action: {
-      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { clock: 'pll', pllBandwidthMHz: 600 } },
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { clock: 'pll', pllPreset: 'custom', pllBandwidthMHz: 600 } },
     } });
     const live = engine.present.traces.derivedTraces;
     expect(live.map(trace => trace.id)).toEqual(original.map(trace => trace.id));

@@ -33,11 +33,13 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 | Bit timing | Auto · Manual | Auto | See 3.2. |
 | Offset | number, ps | found | Start of bit 1, measured from the start of the capture. Disabled (45 %) in Auto, showing the found value. |
 | Bit length | number, ps | found | Shown with the bit rate it implies ("= 10.000 Gb/s"). Disabled in Auto. |
-| Clock | Constant · PLL | PLL | PLL shows its loop bandwidth (default bit rate ÷ 1667, e.g. 6.0 MHz at 10 Gb/s). One line explains it: "Slow wander is followed, not counted as jitter." Jitter, eye width and TIE all depend on this, so it is explicit. |
+| Clock | Constant · PLL | PLL | PLL offers Default (bit rate ÷ 1667), USB 3.2 Gen 1, USB 3.2 Gen 2 and Custom. The loop bandwidth in MHz is the −3 dB corner of the clock-recovery response. Custom offers 1st and 2nd order, and 2nd order shows Damping ζ (0.3–2, default 0.707) and calculated peaking. Fixed presets show their settings read-only. The card says "Slow wander is followed, not counted as jitter." Clock recovery affects jitter, eye width and TIE. |
 | UI shown | number field | 2 | 1 – 8. More UI shows pattern effects. |
 | Range | Whole trace · Pane N view | Whole trace | "Pane N view" uses only the samples visible in the source pane. |
 | Mask | searchable menu + TX / RX | None | See 3.3. |
 | Shading | menu with a ramp swatch | Trace hue | The same setting as the Eye pane's Display › Shading (section 5). |
+
+Standard PLL presets require sourced settings. USB 3.2 Gen 1 and Gen 2 both use 2nd order and ζ = 0.707, with a 10 MHz corner for Gen 1 and a 15 MHz corner for Gen 2. The card cites the USB 3.2 Specification Rev. 1.1 (June 2022), §6.5.2, Equations 1–3 and Figures 6-14/6-15. Default retains the existing second-order loop, and older explicit bandwidths open as Custom with their original damping. [USB 3.2 specification](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
 ### 3.2 Bit timing and the bit lines
 
@@ -49,10 +51,12 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 
 ### 3.3 Mask presets
 
-- The searchable menu lists **None** · Telecom (STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48) · Ethernet (10GBASE-SR / LR / ER) · HDMI (HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL after equalizer at TP2_EQ) · PCI Express (PCIe 1.x) · **Custom…** (type polygon corners) · **Import mask…** (CSV of polygons).
+- The searchable menu lists **None** · Telecom (STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48) · Ethernet (10GBASE-SR / LR / ER) · HDMI (HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL after equalizer at TP2_EQ) · PCI Express (PCIe 1.x) · USB (USB 2.0 HS Templates 1–6, USB 3.2 Gen 1 and Gen 2 at TP4 after EQ) · **Custom…** (type polygon corners) · **Import mask…** (CSV of polygons).
 - Each preset shows its rate. The mask follows the eye's bit period, and **TX / RX** selects the test point when both are available.
 - Presets record the source of their limits and any geometry approximations. HDMI 1.4 TMDS uses the source mask in ST AN5121 Rev 3, Figure 4. PCIe 1.x uses Base Specification 1.1 limits reported by Tektronix, NXP/Freescale and Samtec, with the diamond shape based on Samtec's Figure 4.
 - The TP2_EQ presets check traces already equalized after the reference cable, such as simulation results, equalized scope acquisitions, or receiver equalizer output. The Eye card uses the measured bit rate to select the diamond dimensions and reports the limits in the Mask group. An unsupported rate displays the reason and leaves the overlay empty. [ST AN5121 Rev 3, Figures 5–6](https://www.st.com/resource/en/application_note/an5121-hdmi-esd-protection-filtering-and-signal-conditioning-products-stmicroelectronics.pdf#page=5)
+- The USB 2.0 HS templates use differential volts about the eye middle. Templates 1, 2 and 5 use ±525 mV bars for all UIs. The 475 mV limit for UIs that do not follow a transition is not checked. Templates 3, 4 and 6 show the eyes a receiver must accept. [Universal Serial Bus Specification Revision 2.0, §7.1.2.2, Figures 7-13 to 7-18](https://www.usb.org/document-library/usb-20-specification)
+- The USB 3.2 TP4 presets check transmitter traces already equalized by the reference CTLE and, for Gen 2, the 1-tap DFE. The Mask group reports the minimum height and width. Eye width is 1 − TJ (Table 6-20). [Universal Serial Bus 3.2 Specification Revision 1.1 (June 2022), §6.6.1 Figure 6-17 and §6.7.3 Table 6-20](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
 ### 3.4 Results (below the hairline)
 
@@ -212,12 +216,24 @@ Shading was already excluded from the card's compute cache. Shading and density 
 2. **Built in stage 2.** All six shadings, PAM3 and other PAM-N modes with per-eye groups, Custom and CSV mask entry with hits and margin, the UI X unit, Level histogram, Jitter histogram, Pulse response, TIE, Jitter spectrum, and the search shortcut for all six outputs.
 3. **Built in stage 3.** Estimated Statistics (RJ / DJ, TJ and width at BER), Bathtub with a Log Y scale, and the BER contour on the Eye pane.
 
-Sourced masks now include STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48, 10GBASE-SR / LR / ER, HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL at TP2_EQ for already-equalized traces, and PCIe 1.x at TX and RX.
+Sourced masks now include STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48, 10GBASE-SR / LR / ER, HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL at TP2_EQ for already-equalized traces, PCIe 1.x at TX and RX, USB 2.0 HS Templates 1–6, and USB 3.2 Gen 1 and Gen 2 at TP4 after EQ. [USB 2.0 Specification Revision 2.0, §7.1.2.2, Figures 7-13 to 7-18](https://www.usb.org/document-library/usb-20-specification), [USB 3.2 Specification Revision 1.1 (June 2022), §6.6.1 Figure 6-17 and §6.7.3 Table 6-20](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
-The **Equalizer** Math card (CTLE / FFE) remains planned to produce an equalized trace from a raw capture for the Eye card. Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
+### Future work: the Equalizer card
+
+A Math card (like Trace math or FFT) that takes a raw capture and outputs the same signal after a receiver-style equalizer; the output gets its own Eye card, so the eye before and after equalization can be compared side by side, and the TP2_EQ masks give a real verdict on a raw capture. Without it, those masks need a trace that is already equalized (simulation, scope equalizer, or a capture after the receiver).
+
+How the user enters each stage (order CTLE → FFE → DFE, each optional):
+
+- **CTLE:** DC gain and peaking frequency (the standard one-zero, two-pole response, drawn as a frequency plot on the card); or zero and pole frequencies typed directly; or a **measured response** taken from a trace (a Touchstone S21 or a CSV of gain and phase against frequency). Spec reference curves only where a public source gives them (PCIe 3.0+ curves are members-only).
+- **FFE:** pre- and post-cursor tap count and weights (e.g. c−1 = −0.1, c0 = 0.75, c+1 = −0.15), spaced one UI at the Eye card's bit rate; a de-emphasis shortcut (−3.5 dB, −6 dB).
+- **DFE:** tap weights typed, or **Auto** from the measured pulse response (cancels h+1, h+2 …). It works on bit decisions at the bit centres, so it may be an "eye after DFE" option in the Eye card rather than a filtered trace.
+- **Auto-optimise:** try the CTLE steps and FFE presets and keep the setting with the largest eye height, as compliance tools do.
+
+Build order and effort: (1) CTLE + FFE and the card, about one Eye stage, low risk; the care points are the capture's start and end, filter delay, and non-uniform sample spacing; (2) Auto-optimise, medium (many eye computations: cap samples or show progress); (3) DFE, medium and the trickiest.
+
+Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
 
 ## 10. Open questions
 
 - Which mask presets to ship first, and where their geometry is sourced from.
-- PLL model details (order, peaking) and whether to offer a "golden PLL" per standard.
 - Whether markers make sense in an Eye pane (a marker at a time and level reading the density there).

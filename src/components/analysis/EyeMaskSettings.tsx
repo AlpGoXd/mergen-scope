@@ -120,12 +120,16 @@ function MaskMenu({ selection, saved, masks, pick }: {
 }) {
   const [query, setQuery] = useState('');
   const terms = query.trim().toLowerCase().split(/\s+/);
+  const phrase = terms.join(' ');
   const matches = (text: string) => terms.every(term => text.toLowerCase().includes(term));
   const entries: MenuEntry[] = [];
   if (matches('None')) entries.push({ label: 'None', checked: selection === 'none', onSelect: () => pick('none') });
   for (const group of menuGroups) {
-    const presets = EYE_MASK_PRESETS.filter(preset => preset.group === group
-      && matches([preset.name, preset.group, preset.rate, ...preset.aliases ?? []].join(' ')));
+    const candidates = EYE_MASK_PRESETS.filter(preset => preset.group === group);
+    const searchFields = (preset: (typeof EYE_MASK_PRESETS)[number]) =>
+      [preset.name, preset.group, preset.rate, ...preset.aliases ?? []];
+    const phraseMatches = candidates.filter(preset => searchFields(preset).some(field => field.toLowerCase().includes(phrase)));
+    const presets = phraseMatches.length ? phraseMatches : candidates.filter(preset => matches(searchFields(preset).join(' ')));
     if (!presets.length) continue;
     entries.push({ heading: group }, ...presets.map(preset => ({
       label: preset.name, note: preset.menuNote ? `${preset.rate} · ${preset.menuNote}` : preset.rate, noteBelow: true,

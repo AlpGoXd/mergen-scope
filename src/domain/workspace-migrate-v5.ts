@@ -17,6 +17,7 @@ import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance, namedTraceOutputs } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
 import { parseEyeMaskCsv } from './analysis/eye/masks';
+import { DEFAULT_PLL_DAMPING, LEGACY_PLL_DAMPING } from './analysis/eye/clock';
 import { isUserMaskId, readEyeMaskCopy } from './analysis/eye/mask-templates';
 import { DEFAULT_EYE_BER } from './analysis/eye/statistics';
 import { eyeFoldWindow, parseCustomEyeLevels } from './analysis/eye/signal';
@@ -76,11 +77,16 @@ function migrateEyeAnalyses(value: unknown): unknown {
     const params = object(item.params) ? item.params : undefined;
     const custom = typeof params?.customLevels === 'string' && params.customLevels !== ''
       ? parseCustomEyeLevels(params.customLevels).levels : undefined;
+    const customPll = params?.pllPreset === undefined && finite(params?.pllBandwidthMHz) && params.pllBandwidthMHz > 0;
     return {
       ...item,
       ...(Array.isArray(groups) ? { closedEyeGroups: groups.map((group: unknown) => group === 'pam4' ? 'pam' : group) } : {}),
       ...(params ? {
-        params: { mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', userMask: '', targetBer: DEFAULT_EYE_BER, ...params,
+        params: {
+          mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', userMask: '', targetBer: DEFAULT_EYE_BER,
+          pllPreset: customPll ? 'custom' : 'default', pllOrder: 'second',
+          pllDamping: customPll ? LEGACY_PLL_DAMPING : DEFAULT_PLL_DAMPING,
+          ...params,
           ...(custom ? { customLevels: custom.join(', ') } : {}) },
       } : {}),
     };

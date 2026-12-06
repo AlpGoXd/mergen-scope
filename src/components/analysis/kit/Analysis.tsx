@@ -123,15 +123,16 @@ export function Params({ cardId, fields }: { cardId: string; fields: ParamField[
             {c.type === 'number' ? (
               <>
                 <input key={c.syncValue ? c.value : undefined} id={id} className="an-input" defaultValue={c.value} placeholder={c.placeholder}
-                  disabled={c.disabled} aria-invalid={c.invalid && !c.disabled ? true : undefined} aria-describedby={noteId}
+                  disabled={c.disabled} readOnly={c.readOnly} title={c.title}
+                  aria-invalid={c.invalid && !c.disabled && !c.readOnly ? true : undefined} aria-describedby={noteId}
                   onKeyDown={(e) => {
-                    if (e.key !== 'Enter') return;
+                    if (e.key !== 'Enter' || c.readOnly) return;
                     if (c.syncValue) e.currentTarget.blur();
-                    else c.onCommit(e.currentTarget.value);
+                    else c.onCommit?.(e.currentTarget.value);
                   }}
                   onBlur={(e) => {
                     const input = e.currentTarget;
-                    const formatted = c.onCommit(input.value);
+                    const formatted = c.readOnly ? undefined : c.onCommit?.(input.value);
                     if (formatted !== undefined) input.value = formatted;
                   }} />
                 {c.unit ? <span className="an-input__unit">{c.unit}</span> : null}
