@@ -513,6 +513,44 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         next = showEyePane(state, action.payload.id, command.maxGrid ?? 4, action.payload.paneId);
         break;
       }
+      if (action.type === 'EQUALIZER_ADD_EYE' || action.type === 'EQUALIZER_COMPARE_EYES') {
+        const eq = state.analysis.analyses.find(item => item.id === action.payload.id && item.toolId === 'equalizer');
+        if (!eq) break;
+        const maxGrid = command.maxGrid ?? 4;
+        let current = state;
+        if (!eq.outputTraceId) {
+          current = workspaceReducer(current, {
+            slice: 'analysis',
+            action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: eq.id } },
+            maxGrid,
+          });
+        }
+        const updatedEq = current.analysis.analyses.find(item => item.id === eq.id);
+        const outId = updatedEq?.outputTraceId;
+        if (!outId) {
+          next = current;
+          break;
+        }
+        const ensureEyeFor = (ws: WorkspaceState, traceId: string): WorkspaceState => {
+          const existing = ws.analysis.analyses.find(
+            item => item.toolId === 'eye-diagram' && item.source.traceId === traceId,
+          );
+          if (existing) {
+            return existing.ownedPaneId ? ws : showEyePane(ws, existing.id, maxGrid);
+          }
+          return workspaceReducer(ws, {
+            slice: 'analysis',
+            action: { type: 'ADD_ANALYSIS', payload: { toolId: 'eye-diagram', source: { traceId } } },
+            maxGrid,
+          });
+        };
+        if (action.type === 'EQUALIZER_COMPARE_EYES' && eq.source.traceId) {
+          current = ensureEyeFor(current, eq.source.traceId);
+        }
+        current = ensureEyeFor(current, outId);
+        next = current;
+        break;
+      }
       const analysis = analysisReducer(state.analysis, action);
       if (analysis === state.analysis) break;
       next = { ...state, analysis };
