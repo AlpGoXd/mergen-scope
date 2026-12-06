@@ -40,7 +40,7 @@ describe('Eye card results', () => {
 
   it('lists three eyes and replaces NRZ-specific rows for PAM4', () => {
     const groups = describeEyeCard(result, 'V', 'pam4');
-    expect(groups.map(group => group.id)).toEqual(['amplitude', 'timing', 'equalization', 'eyes', 'pam', 'mask']);
+    expect(groups.map(group => group.id)).toEqual(['amplitude', 'timing', 'equalization', 'eyes', 'pam', 'mask', 'statistics']);
     expect(groups[0]?.rows.some(row => row.label === 'Eye height')).toBe(false);
     expect(groups[1]?.rows.some(row => row.label === 'Eye width')).toBe(false);
     expect(groups[3]?.rows.map(row => row.label)).toEqual(['Eye 1', 'Eye 2', 'Eye 3']);

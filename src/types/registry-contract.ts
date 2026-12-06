@@ -135,7 +135,7 @@ export type AnalysisOutput =
   | { readonly type: 'shapes'; readonly shapes: readonly OverlayShape[] }
   | { readonly type: 'trace'; readonly key?: string; readonly trace: Trace };
 
-export type NamedTracePlacement = 'new-pane' | 'matching-units' | 'new-linked-pane';
+export type NamedTracePlacement = 'new-pane' | 'matching-units' | 'matching-log-y' | 'new-linked-pane';
 
 export type AnalysisOutputDeclaration =
   | { readonly type: 'numbers'; readonly units?: Readonly<Record<string, string>> }

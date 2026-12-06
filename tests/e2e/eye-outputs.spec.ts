@@ -16,6 +16,52 @@ async function openEyeCard(page: Page) {
   return card;
 }
 
+test('Bathtub opens in log Y and moves its target reference when BER changes', async ({ page }) => {
+  const card = await openEyeCard(page);
+  await card.getByRole('button', { name: 'Bathtub', exact: true }).click();
+  const pane = page.getByTestId('chart-pane-pane-3');
+  await expect(pane.getByText('Unit interval (UI)', { exact: true })).toBeVisible();
+  await expect(pane.getByText('BER', { exact: true })).toBeVisible();
+  const plot = pane.getByTestId('lines-layer');
+  await expect(plot).toHaveAttribute('data-y-domain', /^1e-18,/);
+  await expect(pane.getByText('1e-18', { exact: true })).toBeVisible();
+  await expect(pane.getByText('1e-1', { exact: true })).toBeVisible();
+  const [, top = NaN, , height = NaN] = (await plot.getAttribute('data-plot') ?? '').split(',').map(Number);
+  const bottom = await pane.locator('path.recharts-line-curve').evaluate(path => {
+    if (!(path instanceof SVGGraphicsElement)) throw new Error('Missing Bathtub curve');
+    const { y, height } = path.getBBox();
+    return y + height;
+  });
+  expect(bottom).toBeCloseTo(top + height, 2);
+  await pane.getByRole('button', { name: 'Pane settings', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Y scale', exact: true }).getByRole('button', { name: 'Log' }))
+    .toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  const reference = pane.getByTestId('bathtub-reference');
+  await expect(reference).toHaveText(/W @ 1e-12 \d+\.\d{2} UI/);
+  await expect(reference.locator('.ln-line')).toHaveCSS('stroke-dasharray', '6px, 4px');
+  await expect(reference.locator('.ln-dot')).toHaveCount(2);
+  await card.getByRole('button', { name: 'Target BER', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: '1e-9', exact: true }).click();
+  await expect(reference).toHaveText(/W @ 1e-9 \d+\.\d{2} UI/);
+  await expect(reference.locator('.ln-dot')).toHaveCount(2);
+});
+
+test('Eye pane settings toggle the BER contour', async ({ page }) => {
+  await openEyeCard(page);
+  const pane = page.getByTestId('chart-pane-pane-2');
+  const contour = pane.getByTestId('eye-ber-contour');
+  await expect(contour).toHaveCount(0);
+  await pane.getByRole('button', { name: 'Pane settings', exact: true }).click();
+  const toggle = page.getByRole('button', { name: 'BER contour', exact: true });
+  await toggle.click();
+  await expect(contour).toHaveText('1e-12');
+  await expect(contour.locator('text')).toBeVisible();
+  await expect(contour.locator('polygon').last()).toHaveCSS('stroke-dasharray', 'none');
+  await toggle.click();
+  await expect(contour).toHaveCount(0);
+});
+
 for (const [key, name, axis] of [
   ['level-histogram', 'Level histogram', 'Voltage (V)'],
   ['jitter-histogram', 'Jitter histogram', 'Time (ps)'],

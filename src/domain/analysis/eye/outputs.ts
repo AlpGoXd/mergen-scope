@@ -5,11 +5,13 @@ import type { ClockAnchor, ClockFit } from './clock';
 import { nearestLevel } from './signal';
 import type { Centre } from './signal';
 import type { EyeFold } from './types';
+import type { BathtubReference } from './statistics';
 
 export interface EyeTraceData {
   readonly data: readonly DataPoint[];
   readonly reason?: string;
   readonly cursors?: readonly { readonly x: number; readonly y: number; readonly label: string }[];
+  readonly bathtub?: BathtubReference;
 }
 
 export const TOO_FEW_TIE_EDGES = `At least ${MIN_EDGES} edges are needed.`;

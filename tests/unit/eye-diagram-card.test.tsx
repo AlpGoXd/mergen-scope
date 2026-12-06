@@ -3,13 +3,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AnalysisInstanceCard } from '../../src/components/analysis/AnalysisInstanceCard';
+import { TraceReferenceLayer } from '../../src/components/chart/LinesLayer';
 import { computeEye } from '../../src/domain/analysis/eye';
 import { AggregateWorkspaceProvider, initialWorkspaceState, useAggregateWorkspace, workspaceReducer } from '../../src/stores/aggregate-workspace-store';
 import { eyeSignal } from './eye-signal';
 import { makeTestTrace } from './helpers';
 
-function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
-  const signal = eyeSignal({ symbols, samplesPerUI: 12, wanderUI, wanderPeriodUI: 1024 });
+function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0, jitterUI = 0) {
+  const signal = eyeSignal({ symbols, samplesPerUI: 12, wanderUI, wanderPeriodUI: 1024, jitterUI });
   const time = signal.time.map(seconds => seconds + 1e-9);
   const trace = makeTestTrace({
     id: 'ch1', name: 'CH1', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' },
@@ -26,7 +27,12 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
   function Card() {
     current = useAggregateWorkspace();
     const instance = current.state.analysis.analyses[0];
-    return instance ? <AnalysisInstanceCard instance={instance} /> : null;
+    return instance ? <>
+      <AnalysisInstanceCard instance={instance} />
+      <svg><TraceReferenceLayer traces={current.state.traces.derivedTraces}
+        resolveColor={() => 'oklch(0.5 0.15 250)'} offset={{ left: 0, top: 0, width: 300, height: 200 }}
+        xAxisMap={{ x: { scale: value => value * 300 } }} yAxisMap={{ y: { scale: value => -8 * Math.log10(value) } }} /></svg>
+    </> : null;
   }
   const workspace = () => {
     if (!current) throw new Error('Missing workspace');
@@ -38,6 +44,35 @@ function mountEyeCard(symbols: number, fullGrid = false, wanderUI = 0) {
 }
 
 describe('Eye diagram card', () => {
+  it('updates the estimated jitter, width and live Bathtub tag when Target BER changes', async () => {
+    const user = userEvent.setup();
+    mountEyeCard(4096, false, 0, 0.03);
+    expect(screen.getByRole('button', { name: /Statistics estimated TJ/ })).toBeVisible();
+    expect(screen.getByText(/Below .* UI these are rough/)).toBeVisible();
+    const value = (label: string) => screen.getByText(label, { exact: true }).nextElementSibling?.textContent;
+    const tj = value('TJ @ 1e-12');
+    const width = value('Eye width @ 1e-12');
+    expect(tj).toMatch(/UI.*ps/);
+    expect(width).toMatch(/UI.*ps/);
+    await user.click(screen.getByRole('button', { name: 'Bathtub', exact: true }));
+    const tag = screen.getByTestId('bathtub-reference');
+    expect(tag).toHaveTextContent(/W @ 1e-12 0\.\d+ UI/);
+    expect(width).toContain(tag.textContent?.match(/(0\.\d+ UI)/)?.[1]);
+    expect(tag.querySelectorAll('.ln-dot')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Target BER', exact: true }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: '1e-9', exact: true }));
+    await waitFor(() => expect(value('TJ @ 1e-9')).not.toEqual(tj));
+    expect(value('Eye width @ 1e-9')).not.toEqual(width);
+    expect(tag).toHaveTextContent(/W @ 1e-9 0\.\d+ UI/);
+    expect(value('Eye width @ 1e-9')).toContain(tag.textContent?.match(/(0\.\d+ UI)/)?.[1]);
+  });
+
+  it('explains missing tail fits in a short capture', () => {
+    mountEyeCard(256);
+    expect(screen.getByText('RJ rms', { exact: true }).nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText(/Too few distinct crossings in the tails/)).toBeVisible();
+  });
+
   it('searches mask aliases, shows measurements, and only applies valid Custom points', async () => {
     const user = userEvent.setup();
     const { workspace } = mountEyeCard(256);

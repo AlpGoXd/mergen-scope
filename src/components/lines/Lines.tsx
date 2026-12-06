@@ -80,18 +80,23 @@ export function ChartLine(p: ChartLineProps): ReactElement {
   const v = p.kind === 'v';
   const x1 = v ? p.at : left, x2 = v ? p.at : left + width;
   const y1 = v ? top : p.at, y2 = v ? top + height : p.at;
+  const fixed = p.valueTag !== undefined;
   // V: label centred on the line, 2 px under the plot top. H: label at the right end, centred on the line.
-  const lx = v ? Math.min(Math.max(p.at - w / 2, left + 1), left + width - w - 1) : left + width - w - 4;
-  const ly = v ? top + 2 : Math.min(Math.max(p.at - LABEL_H / 2, top + 1), top + height - LABEL_H - 1);
+  const centre = p.valueTag?.x ?? p.at;
+  const lx = v || fixed ? Math.max(left + 1, Math.min(centre - w / 2, left + width - w - 1)) : left + width - w - 4;
+  const tagOffset = (LABEL_H + 3) * ((p.valueTag?.row ?? 0) + 1);
+  const ly = v ? top + 2 : fixed ? (p.at - tagOffset >= top ? p.at - tagOffset : p.at + tagOffset - LABEL_H)
+    : Math.min(Math.max(p.at - LABEL_H / 2, top + 1), top + height - LABEL_H - 1);
   const cls = ['ln-g', v ? 'ln-g--v' : 'ln-g--h', p.lit ? 'is-lit' : '', p.selected ? 'is-selected' : ''].filter(Boolean).join(' ');
   return (
     <g className={cls} role="img" aria-label={`${text} line`}
       onMouseEnter={() => p.onHover?.(true)} onMouseLeave={() => p.onHover?.(false)}
       onPointerDown={p.onPointerDown} onContextMenu={p.onContextMenu}>
       <line className="ln-line" x1={x1} y1={y1} x2={x2} y2={y2} />
-      <line className="ln-hit" x1={x1} y1={y1} x2={x2} y2={y2} />
-      <g className="ln-label" onClick={p.onLabelClick}>
-        <rect className="ln-label__box" x={lx} y={ly} width={w} height={LABEL_H} rx={3} />
+      {!fixed && <line className="ln-hit" x1={x1} y1={y1} x2={x2} y2={y2} />}
+      <g className={fixed ? undefined : 'ln-label'} onClick={p.onLabelClick}>
+        <rect className="ln-label__box" style={fixed ? { strokeDasharray: 'none' } : undefined}
+          x={lx} y={ly} width={w} height={LABEL_H} rx={3} />
         <text className="ln-label__text" x={lx + w / 2} y={ly + LABEL_H / 2}>{text}</text>
       </g>
     </g>

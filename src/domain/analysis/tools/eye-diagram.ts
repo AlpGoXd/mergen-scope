@@ -8,6 +8,7 @@ import { eyeCardMessage } from '../eye/card-view';
 import { EYE_SHADINGS } from '../eye/colour-maps';
 import { EYE_MASK_PRESETS } from '../eye/masks';
 import { TOO_FEW_TIE_EDGES } from '../eye/outputs';
+import { DEFAULT_EYE_BER, EYE_BER_OPTIONS } from '../eye/statistics';
 import { EYE_LEVEL_MODES, MAX_EYE_SAMPLES } from '../eye/signal';
 import { denied, derived, sourceVisibleRange, timeTraceOnly } from './shared';
 
@@ -53,6 +54,7 @@ const params = {
   uiShown: { kind: 'number', title: 'UI shown', defaultValue: 2, min: 1, max: 8, integer: true },
   range: { kind: 'choice', title: 'Range', defaultValue: 'all', options: ['all', 'visible'] },
   riseFall: { kind: 'choice', title: 'Rise and fall', defaultValue: '20-80', options: ['20-80', '10-90'] },
+  targetBer: { kind: 'choice', title: 'Target BER', defaultValue: DEFAULT_EYE_BER, options: EYE_BER_OPTIONS },
   mask: { kind: 'choice', title: 'Mask', defaultValue: 'none', options: ['none', ...EYE_MASK_PRESETS.map(preset => preset.id), 'custom', 'imported'] },
   maskTestPoint: { kind: 'choice', title: 'Test point', defaultValue: 'tx', options: ['tx', 'rx'] },
   customMask: { kind: 'text', title: 'Custom mask points', defaultValue: '' },
@@ -61,6 +63,7 @@ const params = {
 } as const;
 
 const traceOutputs = [
+  { type: 'trace', key: 'bathtub', title: 'Bathtub', placement: 'matching-log-y' },
   { type: 'trace', key: 'level-histogram', title: 'Level histogram', placement: 'new-pane' },
   { type: 'trace', key: 'jitter-histogram', title: 'Jitter histogram', placement: 'new-pane' },
   { type: 'trace', key: 'pulse-response', title: 'Pulse response', placement: 'matching-units' },
@@ -94,7 +97,7 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
     const result = samples ? computeEye(samples, {
       levels: p.levels, customLevels: p.customLevels, timing: p.timing, offsetS: p.offsetPs * 1e-12, bitLengthS: p.bitLengthPs * 1e-12,
       clock: p.clock, pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
-      uiShown: p.uiShown, riseFall: p.riseFall,
+      uiShown: p.uiShown, riseFall: p.riseFall, targetBer: p.targetBer,
       mask: p.mask === 'none' ? undefined : {
         id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask,
         voltsToTrace: yUnit?.base === 'V' ? 1 / yUnit.factor : null,
@@ -122,18 +125,20 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
             : result.messages.flatMap(message => eyeCardMessage(message)?.text ?? [])[0] ?? 'Bit timing is unavailable.'
           : undefined);
         const isPulse = key === 'pulse-response';
+        const isBathtub = key === 'bathtub';
         const isTime = key === 'jitter-histogram' || isTie;
         const units = {
-          x: isTime ? 's' : isSpectrum ? 'Hz' : isPulse ? 'UI' : trace.units.y ?? 'Unitless',
-          y: isTie || isSpectrum ? 's' : isPulse ? trace.units.y : 'count',
+          x: isTime ? 's' : isSpectrum ? 'Hz' : isPulse || isBathtub ? 'UI' : trace.units.y ?? 'Unitless',
+          y: isTie || isSpectrum ? 's' : isPulse ? trace.units.y : isBathtub ? 'BER' : 'count',
         };
         const output = derived(trace, computed?.data ?? [], 'derived', {
           transform: key,
           ...(reason ? { outputReason: reason } : {}),
           ...(isPulse && timing ? { bitLengthS: timing.bitLengthS } : {}),
           ...(computed?.cursors ? { pulseCursors: computed.cursors } : {}),
+          ...(computed?.bathtub ? { bathtub: computed.bathtub } : {}),
         });
-        return { type: 'trace' as const, key, trace: { ...output, domain: isTime ? 'time' as const : 'frequency' as const, isUniform: !isTie, units } };
+        return { type: 'trace' as const, key, trace: { ...output, domain: isTime ? 'time' as const : 'frequency' as const, isUniform: !isTie && !isBathtub, units } };
       }),
     ];
   },

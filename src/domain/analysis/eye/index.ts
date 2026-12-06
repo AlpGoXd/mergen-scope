@@ -2,6 +2,7 @@ import { findClockEdges, fitClock, hasClockEdges, MAX_UI, trackClock } from './c
 import { measureEye } from './measure';
 import { measureEyeMask, resolveEyeMask } from './masks';
 import { jitterHistogramTrace, jitterSpectrumTrace, levelHistogramTrace, pulseResponseTrace, tieTrace } from './outputs';
+import { bathtubTrace, DEFAULT_EYE_BER, eyeBerContour, fitDualDirac, jitterAtBer } from './statistics';
 import { chooseLevels, eyeFoldWindow, eyeModulation, levelHistogram, MAX_EYE_SAMPLES, parseCustomEyeLevels, prepareEyeFold, readCapture } from './signal';
 import type { EyeMessage, EyeResult, EyeSamples, EyeSettings } from './types';
 
@@ -78,8 +79,19 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   const estimates = uiCount > 0 && mode !== 'custom'
     ? chooseLevels(levelHistogram(centres.map((centre) => centre.value), ...captureRangeV), mode, initialLevels)
     : initialLevels;
-  const errorsS: number[] | undefined = traceOutputKeys.includes('jitter-histogram') ? [] : undefined;
-  const { measurements, levels, openings, crossingUI } = measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges, errorsS);
+  const { measurements, levels, openings, crossingUI, crossingErrorsS, primaryIndex } =
+    measureEye(capture, centres, estimates, fit, anchors, xSpanUI, settings.riseFall ?? '20-80', enoughEdges);
+  const ber = Number(settings.targetBer ?? DEFAULT_EYE_BER);
+  const models = crossingErrorsS.map(fitDualDirac);
+  const statistics = {
+    ber,
+    eyes: models.map(model => model ? jitterAtBer(model, period, ber) : null),
+    contours: models.map((model, index) => {
+      const noise = measurements.amplitude.railNoiseRmsV;
+      return model ? eyeBerContour(model, period, ber, levels[index] ?? NaN, levels[index + 1] ?? NaN,
+        noise[index] ?? NaN, noise[index + 1] ?? NaN) : null;
+    }),
+  };
   const mask = settings.mask && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv);
   const maskResult = mask && measureEyeMask(fold, mask, crossingUI, levels[0] ?? NaN, levels.at(-1) ?? NaN, settings.mask?.voltsToTrace);
   const count = estimates.length;
@@ -94,12 +106,14 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     captureRangeV,
     fold,
     measurements,
+    statistics,
     overlay: closedEyeCount === count - 1 ? null : { openings },
     ...(maskResult ? { mask: maskResult } : {}),
     messages,
     ...(traceOutputKeys.length ? { traceData: {
       ...(traceOutputKeys.includes('level-histogram') ? { 'level-histogram': levelHistogramTrace(centres) } : {}),
-      ...(errorsS ? { 'jitter-histogram': jitterHistogramTrace(errorsS) } : {}),
+      ...(traceOutputKeys.includes('jitter-histogram') ? { 'jitter-histogram': jitterHistogramTrace(crossingErrorsS[primaryIndex] ?? []) } : {}),
+      ...(traceOutputKeys.includes('bathtub') ? { bathtub: bathtubTrace(models, period, ber) } : {}),
       ...(traceOutputKeys.includes('pulse-response') ? { 'pulse-response': pulseResponseTrace(fold, centres, estimates) } : {}),
       ...(tie && wantsTie ? { tie } : {}),
       ...(tie && wantsSpectrum ? { 'jitter-spectrum': jitterSpectrumTrace(tie, period) } : {}),

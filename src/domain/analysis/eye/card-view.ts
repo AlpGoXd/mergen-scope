@@ -3,6 +3,7 @@ import type { EyeResultGroupId } from '../../../types/analysis-instance';
 import { MIN_EDGES } from './clock';
 import { eyeMaskName, eyeMaskReference } from './masks';
 import { eyeModulation, fixedEyeLevelCount, MAX_EYE_SAMPLES, parseCustomEyeLevels } from './signal';
+import { DEFAULT_EYE_BER, eyeBerLabel, TOO_FEW_TAIL_CROSSINGS } from './statistics';
 import type { EyeMessage, EyeResult, EyeTiming } from './types';
 
 const DASH = '—';
@@ -21,6 +22,8 @@ export interface EyeCardGroup {
   label: string;
   summary: string;
   rows: EyeCardRow[];
+  badge?: string;
+  note?: string;
 }
 
 function scalar(value: number | null | undefined, unit = '', digits = 2): string {
@@ -215,6 +218,25 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
         ...(mask ? { tone: mask.passes ? 'success' : 'danger' } : {}) },
       ...(reference ? [{ label: 'Reference', value: reference }] : []),
     ] : [],
+  });
+  const ber = eyeBerLabel(result?.statistics?.ber ?? Number(DEFAULT_EYE_BER));
+  const estimates = result?.statistics?.eyes ?? [];
+  const worstTj = Math.max(...estimates.flatMap(eye => eye ? [eye.tjS] : []));
+  const missing = estimates.filter(Boolean).length < count - 1;
+  groups.push({
+    id: 'statistics', label: 'Statistics', badge: 'estimated',
+    summary: Number.isFinite(worstTj) ? `TJ ${scalar(worstTj * PS_PER_SECOND, 'ps')}` : DASH,
+    rows: Array.from({ length: count - 1 }, (_, index) => {
+      const eye = estimates[index];
+      const prefix = multiLevel ? `Eye ${index + 1} · ` : '';
+      return [
+        timeRow(`${prefix}RJ rms`, eye?.rjS, period),
+        timeRow(`${prefix}DJ δδ`, eye?.djS, period),
+        timeRow(`${prefix}TJ @ ${ber}`, eye?.tjS, period),
+        timeRow(`${prefix}Eye width @ ${ber}`, eye?.widthS, period, eye?.widthUI),
+      ];
+    }).flat(),
+    ...(missing ? { note: result?.timing ? TOO_FEW_TAIL_CROSSINGS : 'Bit timing is unavailable.' } : {}),
   });
   return groups;
 }

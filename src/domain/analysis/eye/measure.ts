@@ -175,8 +175,7 @@ function equalizationMeans(transition: readonly Moments[], run: readonly Moments
 }
 
 export function measureEye(capture: Capture, centres: readonly Centre[], estimates: readonly number[], fit: ClockFit,
-  anchors: readonly ClockAnchor[], [foldMin, foldMax]: readonly [number, number], riseFall: '20-80' | '10-90', measureEdges: boolean,
-  errorsS?: number[]) {
+  anchors: readonly ClockAnchor[], [foldMin, foldMax]: readonly [number, number], riseFall: '20-80' | '10-90', measureEdges: boolean) {
   const rails = estimates.map(moments);
   const labels = centres.map((centre) => {
     const label = nearestLevel(centre.value, estimates);
@@ -258,9 +257,12 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   }
 
   const primaryIndex = Math.floor(rails.length / 2) - 1;
+  const crossingErrorsS: number[][] = [];
   const summaries = crossings.map((edges, index) => {
     const fraction = crossingFraction(edges);
-    return { fraction, ...summarizeCrossings(edges, fraction, fit.period, index === primaryIndex ? errorsS : undefined) };
+    const errors: number[] = [];
+    crossingErrorsS[index] = errors;
+    return { fraction, ...summarizeCrossings(edges, fraction, fit.period, errors) };
   });
   const openings: EyeOverlay['openings'][number][] = [];
   const eyes: EyeOpening[] = [];
@@ -350,5 +352,5 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     },
     eyes, levelSpacing, eyeSkewS,
   };
-  return { measurements, levels, openings, crossingUI: primary?.all.count ? primary.all.mean : 0 };
+  return { measurements, levels, openings, crossingUI: primary?.all.count ? primary.all.mean : 0, crossingErrorsS, primaryIndex };
 }

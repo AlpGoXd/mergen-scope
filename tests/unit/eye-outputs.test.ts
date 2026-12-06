@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
 import { jitterSpectrumTrace } from '../../src/domain/analysis/eye/outputs';
+import { bathtubReference } from '../../src/domain/analysis/eye/statistics';
 import { canPlaceMembership } from '../../src/domain/pane-placement';
 import { paneName } from '../../src/domain/line-view';
 import { formatAdaptiveXAxisTickLabels, formatAdaptiveXAxisValue, makeYAxisTickFormatter, traceXAxisFormat, uiPicosecondFactor } from '../../src/domain/format';
@@ -18,6 +19,7 @@ import { eyeSignal } from './eye-signal';
 import { makeTestTrace } from './helpers';
 
 const keys = ['level-histogram', 'jitter-histogram', 'pulse-response'] as const;
+const noisyFixture = 'eye-prbs7-nrz-noisy.csv';
 const period = 1e-10;
 const manual = { timing: 'manual', clock: 'constant', bitLengthS: period, levels: 'nrz' } as const;
 const total = (data: readonly DataPoint[]) => data.reduce((sum, bin) => sum + bin.amp, 0);
@@ -81,7 +83,7 @@ describe('eye output math', () => {
   });
 
   it('uses the actual eye-centre samples and the measured crossing errors of the noisy PRBS7 fixture', () => {
-    const name = 'eye-prbs7-nrz-noisy.csv';
+    const name = noisyFixture;
     const trace = parseMeasurementFile(readFileSync(`tests/fixtures/${name}`, 'utf8'), name).traces[0];
     if (!trace) throw new Error('Missing fixture trace');
     const eye = computeEye({ time: trace.data.map(p => p.freq), value: trace.data.map(p => p.amp) }, {}, keys);
@@ -168,11 +170,42 @@ function setup() {
   } } });
 }
 
-function create(engine: WorkspaceEngine, key: typeof keys[number] | 'tie' | 'jitter-spectrum') {
+function create(engine: WorkspaceEngine, key: typeof keys[number] | 'tie' | 'jitter-spectrum' | 'bathtub') {
   return change(engine, { slice: 'analysis', action: { type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key } } });
 }
 
 describe('named analysis outputs', () => {
+  it('uses a log BER pane, reuses it across cards and freezes the reference on removal', () => {
+    const trace = parseMeasurementFile(readFileSync(`tests/fixtures/${noisyFixture}`, 'utf8'), noisyFixture).traces[0];
+    if (!trace) throw new Error('Missing noisy capture');
+    const eye = computeEye({ time: trace.data.map(p => p.freq), value: trace.data.map(p => p.amp) });
+    expect(eye.statistics?.contours[0]?.points.length).toBeGreaterThan(0);
+    let engine = change(initialWorkspaceEngine(), { slice: 'files', action: { type: 'ADD_PARSED_FILE', payload: {
+      id: 'noisy', fileName: noisyFixture, text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] },
+    } } });
+    const add = () => change(engine, { slice: 'analysis', action: { type: 'ADD_ANALYSIS', payload: {
+      toolId: 'eye-diagram', source: { traceId: trace.id }, outputKey: 'bathtub',
+    } } });
+    engine = add();
+    const first = engine.present.traces.derivedTraces[0];
+    if (!first) throw new Error('Missing Bathtub');
+    const paneId = engine.present.panes.tracePaneMap[first.name]?.[0];
+    expect(paneId).toBe('pane-3');
+    expect(engine.present.panes.panes.find(pane => pane.id === paneId)?.settings.axes?.y).toBe('log');
+    expect(bathtubReference(first)).toMatchObject({ ber: 1e-12, opening: expect.any(Array) });
+    engine = create(engine, 'bathtub');
+    expect(engine.present.traces.derivedTraces).toHaveLength(1);
+    engine = add();
+    const other = engine.present.traces.derivedTraces[1];
+    if (!other) throw new Error('Missing second Bathtub');
+    expect(engine.present.panes.tracePaneMap[other.name]).toEqual([paneId]);
+    engine = change(engine, { slice: 'analysis', action: { type: 'REMOVE_ANALYSIS', payload: { id: 'analysis-1' } } });
+    const frozen = engine.present.traces.derivedTraces[0];
+    expect(frozen?.parameters?.['analysisFrozen']).toBe(true);
+    expect(frozen && bathtubReference(frozen)).toEqual(bathtubReference(first));
+    expect(frozen?.data).toEqual(first.data);
+  });
+
   it('creates a new time pane for TIE, extends the source group, and reuses a matching Hz pane', () => {
     let engine = setup();
     engine = change(engine, { slice: 'panes', action: {

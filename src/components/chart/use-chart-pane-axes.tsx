@@ -10,7 +10,7 @@ import type { ExportView } from './export/export-context';
 import type { PlotView } from './LinesLayer';
 import type { AxisScale } from '../../types/pane';
 import { logTickLabel, logTicks } from '../../domain/chart/axis-scale';
-import { isDecibelGain, isLinearGain, isUnitlessAxisUnit, xAxisLabelForUnit } from '../../domain/units';
+import { isDecibelGain, isLinearGain, isUnitlessAxisUnit, normalizeUnitName, xAxisLabelForUnit } from '../../domain/units';
 
 function niceYTicks({ min, max }: { min: number; max: number }, factor = 1) {
   const ticks = makeNiceTicks({ min: min / factor, max: max / factor }, NICE_TICK_COUNT);
@@ -29,6 +29,7 @@ interface ChartPaneAxesOptions {
   labelRoom: number;
   yAxisWidth: number;
   formatYTick: (value: number) => string;
+  logYTicks: number[] | undefined;
   hideXTicks: boolean;
   exportView: ExportView | undefined;
   xScale: AxisScale;
@@ -39,7 +40,7 @@ interface ChartPaneAxesOptions {
 // Recharts reads direct XAxis and YAxis children before rendering them.
 export function useChartPaneAxes({
   paneId, paneTraces, activePaneTrace, axisInfo, xDomain, yDomain, visibleXSpan, plotView,
-  labelRoom, yAxisWidth, formatYTick, hideXTicks, exportView, xScale, yScale, xFormat,
+  labelRoom, yAxisWidth, formatYTick, logYTicks, hideXTicks, exportView, xScale, yScale, xFormat,
 }: ChartPaneAxesOptions) {
   const isExport = exportView !== undefined;
   const appearance = exportView?.appearance;
@@ -55,6 +56,7 @@ export function useChartPaneAxes({
     if (jitterQuantity) return `${jitterQuantity} (ps)`;
     const yUnit = activePaneTrace.units.y ? String(activePaneTrace.units.y) : '';
     if (yUnit === 'count') return 'Count';
+    if (yUnit === 'BER') return 'BER';
     if (isDecibelGain(activePaneTrace.units.x, yUnit)) return `Gain (${yUnit})`;
     if (isLinearGain(activePaneTrace.units.x, yUnit)) return 'Gain (ratio)';
     const source = activePaneTrace.kind === 'raw' ? activePaneTrace.networkSource : undefined;
@@ -81,13 +83,13 @@ export function useChartPaneAxes({
     ? logTicks(xDomain).filter(tick => tick.label).map(tick => tick.value) : makeNiceTicks(xDomain, NICE_TICK_COUNT), [xDomain, xScale]);
   const yPicosecondFactor = jitterYAxisQuantity(activePaneTrace) ? 1e-12 : undefined;
   const yTickValues = useMemo(() => {
+    if (logYTicks) return logYTicks;
     if (Array.isArray(yDomain) && yDomain[0] !== 'auto') {
       const domain = { min: yDomain[0], max: Number(yDomain[1]) };
-      if (yScale === 'log') return logTicks(domain).filter(tick => tick.label).map(tick => tick.value);
       return niceYTicks(domain, yPicosecondFactor);
     }
     return undefined;
-  }, [yDomain, yScale, yPicosecondFactor]);
+  }, [yDomain, logYTicks, yPicosecondFactor]);
   const xTickLabelMap = useMemo(() => {
     const ticks = xTickValues ?? [];
     const labels = formatAdaptiveXAxisTickLabels(ticks, visibleXSpan, xFormat);
@@ -135,12 +137,14 @@ export function useChartPaneAxes({
       domain={yDomain}
       allowDataOverflow={Array.isArray(yDomain) && yDomain[0] !== 'auto'}
       ticks={appearance ? exportYTicks ?? yTickValues : yTickValues}
+      // Keep the floor labeled when Recharts skips decades on a short BER pane.
+      interval={yScale === 'log' && normalizeUnitName(activePaneTrace?.units.y) === 'ber' ? 'preserveStartEnd' : undefined}
       stroke="var(--muted)"
       tickSize={exportView?.tikzStyle ? -4 : undefined}
       tickMargin={exportView?.tikzStyle ? 12 : undefined}
       fontSize={'var(--font-label)'}
       width={yAxisWidth}
-      tickFormatter={value => yScale === 'log' ? logTickLabel(Number(value)) : appearance && axes ? exportTick(axes.y, Number(value)) : formatYTick(value)}
+      tickFormatter={value => yScale !== 'log' && appearance && axes ? exportTick(axes.y, Number(value)) : formatYTick(Number(value))}
 
       label={appearance && !exportYTitle ? undefined : { value: appearance ? fitAxisTitle(exportYTitle, labelRoom, (exportView?.labelPx ?? 12) * (exportView?.paper ? 0.5 : 0.58)) : fittedYLabel, angle: -90, position: 'insideLeft', offset: 10, style: { fontSize: 'var(--font-label)', fill: 'var(--muted)', textAnchor: 'middle' } }}
     />

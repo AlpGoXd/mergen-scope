@@ -68,6 +68,8 @@ export function eyeOpeningTagPositions(
   openings: readonly EyeOpeningPixels[],
   sizes: readonly { readonly height: EyeTagSize; readonly width: EyeTagSize }[],
   plot: EyePlotBox,
+  contours: readonly (EyePlotBox & { readonly tag?: EyeTagSize })[] = [],
+  crossings: readonly { readonly x: number; readonly y: number }[] = [],
 ) {
   // The clearance covers both the 2.25 px bar stroke radius and the 1.5 px text halo.
   const gap = 4;
@@ -91,7 +93,7 @@ export function eyeOpeningTagPositions(
     return { x: left, y: top };
   }
 
-  return openings.map(({ height, width }, index) => {
+  const openingTags = openings.map(({ height, width }, index) => {
     const size = sizes[index];
     if (!size) return { height: null, width: null };
     const heightTag = height.bottom - height.top >= size.height.height + gap
@@ -103,6 +105,23 @@ export function eyeOpeningTagPositions(
     const widthTag = leftTag ?? (right + size.width.width <= width.right ? place(right, top, size.width) : null);
     return { height: heightTag, width: widthTag };
   });
+  const radius = EYE_CROSSING_RADIUS + EYE_OVERLAY_HALO_WIDTH / 2;
+  for (const { x, y } of crossings) {
+    occupied.push({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius });
+  }
+  const contourTags = contours.map(({ left, top, right, bottom, tag }) => {
+    if (!tag) return null;
+    const inset = 6;
+    const start = Math.max(left, plot.left) + inset;
+    const end = Math.min(right, plot.right) - inset - tag.width;
+    const upper = Math.max(top, plot.top) + inset;
+    const lower = Math.min(bottom, plot.bottom) - inset - tag.height;
+    if (start > end || upper > lower) return null;
+    const middle = (start + end) / 2;
+    return place(start, upper, tag) ?? place(end, upper, tag) ?? place(middle, upper, tag)
+      ?? place(start, lower, tag) ?? place(end, lower, tag) ?? place(middle, lower, tag);
+  });
+  return { openingTags, contourTags };
 }
 
 export function validEyeRange(range: AxisRange): boolean {

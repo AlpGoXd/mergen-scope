@@ -26,7 +26,7 @@ import type { AxisInfo } from '../../types/units';
 import { ExportFrame } from './export/ExportFrame';
 import type { ExportView } from './export/export-context';
 import { GhostCrosshair } from './GhostCrosshair';
-import { CrossingsLayer, LinesLayer, LogGrid } from './LinesLayer';
+import { CrossingsLayer, LinesLayer, LogGrid, TraceReferenceLayer } from './LinesLayer';
 import type { LinesLayerProps, PlotView } from './LinesLayer';
 import { PaneOverlaysLayer } from './PaneOverlaysLayer';
 import { EYE_BIT_TAG_ROW_HEIGHT, EyeBitLinesLayer } from './EyeBitLinesLayer';
@@ -270,6 +270,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
         );
       })}
       <Customized component={<LinesLayer {...linesLayer} />} />
+      {settings.showReferenceLines && logY && <Customized component={<TraceReferenceLayer traces={paneTraces} resolveColor={resolveTraceColor} />} />}
       <Customized component={<PaneOverlaysLayer paneId={paneId} />} />
       <Customized component={<SymbolsLayer traces={displayTraces} showDots={settings.showSampleDots} symbolSetting={isExport ? 'always' : undefined} markScale={exportView?.markScale} colorTheme={exportView?.colorTheme} paperTone={exportView?.paperTone} resolveColorOverride={resolveTraceColorForTrace} traceSymbolOverride={traceSymbol} huePaletteOverride={huePalette} />} />
       {/* ΔX between V-line delta pairs */}

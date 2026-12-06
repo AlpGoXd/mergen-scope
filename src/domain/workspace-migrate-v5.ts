@@ -17,6 +17,7 @@ import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
 import { createInstance, namedTraceOutputs } from './analysis/instances';
 import { validateParameters } from './analysis/tool-contract';
 import { parseEyeMaskCsv } from './analysis/eye/masks';
+import { DEFAULT_EYE_BER } from './analysis/eye/statistics';
 import { eyeFoldWindow, parseCustomEyeLevels } from './analysis/eye/signal';
 import { panXDomain } from './chart/plot-coords';
 import { SOURCE_HUES, CREATED_HUES } from './trace-palette';
@@ -78,7 +79,7 @@ function migrateEyeAnalyses(value: unknown): unknown {
       ...item,
       ...(Array.isArray(groups) ? { closedEyeGroups: groups.map((group: unknown) => group === 'pam4' ? 'pam' : group) } : {}),
       ...(params ? {
-        params: { mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', ...params,
+        params: { mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', targetBer: DEFAULT_EYE_BER, ...params,
           ...(custom ? { customLevels: custom.join(', ') } : {}) },
       } : {}),
     };
@@ -190,13 +191,15 @@ function validEye(value: unknown): value is EyePaneSettings {
     || (value.xAxis !== 'ui' && value.xAxis !== 'time')) return false;
   const { overlays, yRange } = value;
   return object(overlays) && typeof overlays.opening === 'boolean' && typeof overlays.crossings === 'boolean'
-    && typeof overlays.mask === 'boolean' && typeof overlays.legend === 'boolean' && (yRange === null
+    && typeof overlays.mask === 'boolean' && typeof overlays.legend === 'boolean'
+    && typeof overlays.berContour === 'boolean' && (yRange === null
       || (object(yRange) && finite(yRange.min) && finite(yRange.max) && yRange.min < yRange.max));
 }
 
 function migrateEyeSettings(value: unknown): unknown {
-  if (!object(value) || !object(value.overlays) || value.overlays.mask !== undefined) return value;
-  return { ...value, overlays: { ...value.overlays, mask: DEFAULT_EYE_SETTINGS.overlays.mask } };
+  if (!object(value) || !object(value.overlays)) return value;
+  const { mask, berContour } = DEFAULT_EYE_SETTINGS.overlays;
+  return { ...value, overlays: { mask, berContour, ...value.overlays } };
 }
 
 function legacyAnalyses(snapshot: WorkspaceSnapshotV5): { analyses: AnalysisInstance[]; droppedViews: number } {

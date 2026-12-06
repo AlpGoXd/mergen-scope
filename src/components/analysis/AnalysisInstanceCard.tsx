@@ -182,6 +182,8 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const setSource = (patch: Partial<AnalysisInstance['source']>) => analysisDispatch({ type: 'SET_ANALYSIS_SOURCE', payload: { id: instance.id, source: { ...instance.source, ...patch } } });
   const setParams = (patch: AnalysisInstance['params']) => analysisDispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id: instance.id, params: patch } });
   const setParam = (key: string, value: ParameterValue) => setParams({ [key]: value });
+  const berField = eyeDiagramTool.params.targetBer;
+  const targetBer = String(instance.params['targetBer'] ?? berField.defaultValue);
   const setClosedEyeGroups = (groups: readonly EyeResultGroupId[]) => analysisDispatch({ type: 'SET_CLOSED_EYE_GROUPS', payload: { id: instance.id, groups } });
   const renameEye = (name: string) => analysisDispatch({ type: 'SET_EYE_CARD_NAME', payload: { id: instance.id, name } });
 
@@ -511,7 +513,12 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         <Results>
         {isEye && <>
           <EyeDiagramResults instance={instance} groups={eyeGroups} result={eyeResult} sourcePane={eyeSourcePane}
-            reason={result.reason} onGroups={setClosedEyeGroups} />
+            reason={result.reason} onGroups={setClosedEyeGroups}
+            targetBer={{ id: 'targetBer', label: berField.title, control: {
+              type: 'select', value: targetBer,
+              onOpen: anchor => openSelect(anchor, berField.title, berField.options.map(value => ({ label: value, value })),
+                targetBer, value => setParam('targetBer', value)),
+            } }} />
           {newEyePlan && !newEyePlan.ok && source && <div data-message-code={newEyePlan.code}>
             <CardMsg tone="info" text="No pane is free.">
               <div className="an-eye-placement">

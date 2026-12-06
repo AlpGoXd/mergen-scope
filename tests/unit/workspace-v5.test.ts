@@ -219,11 +219,12 @@ describe('Eye workspace ownership', () => {
       } : pane),
     });
     expect(old?.panes[1]?.settings.eye).toMatchObject({
-      density: 'linear', xAxis: 'time', overlays: { opening: false, crossings: true, mask: true, legend: false },
+      density: 'linear', xAxis: 'time', overlays: { opening: false, crossings: true, mask: true, legend: false, berContour: false },
     });
     const restored = old && workspaceFromSnapshot(initialWorkspaceState(), old);
     if (!restored) throw new Error('Missing restored workspace');
     expect(restored.analysis.analyses[0]?.params['mask']).toBe('none');
+    expect(restored.analysis.analyses[0]?.params['targetBer']).toBe('1e-12');
     const customMask = '# amplitude: normalized\npolygon,time_ui,amplitude\n1,0.4,0.2\n1,0.6,0.2\n1,0.5,0.8';
     const importedMask = customMask.replace('normalized', 'volts');
     const edited = workspaceReducer(restored, { slice: 'analysis', action: {
@@ -241,6 +242,31 @@ describe('Eye workspace ownership', () => {
       ...card, params: { ...card.params, importedMask: 'untrusted broken CSV' },
     })) })).toBeNull();
   });
+});
+
+it('round trips the target BER, contour setting and live Bathtub', () => {
+  const signal = eyeSignal({ symbols: 2300, samplesPerUI: 12, jitterUI: 0.025 });
+  const snapshot = savedEyeWorkspace('grey', Array.from(signal.time, (freq, i) => ({ freq, amp: signal.value[i] ?? NaN })));
+  const restored = workspaceFromSnapshot(initialWorkspaceState(), snapshot);
+  const eye = restored?.panes.panes[1]?.settings.eye;
+  if (!restored || !eye) throw new Error('Missing restored Eye workspace');
+  let state = workspaceReducer(restored, { slice: 'panes', action: {
+    type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { eye: { ...eye, overlays: { ...eye.overlays, berContour: true } } } },
+  } });
+  state = workspaceReducer(state, { slice: 'analysis', action: {
+    type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { targetBer: '1e-9' } },
+  } });
+  state = workspaceReducer(state, { slice: 'analysis', action: {
+    type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1', key: 'bathtub' },
+  } });
+  const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(state))));
+  const reopened = saved && workspaceFromSnapshot(initialWorkspaceState(), saved);
+  expect(reopened?.analysis.analyses[0]?.params['targetBer']).toBe('1e-9');
+  expect(reopened?.panes.panes[1]?.settings.eye?.overlays.berContour).toBe(true);
+  expect(reopened?.panes.panes[2]?.settings.axes?.y).toBe('log');
+  const output = reopened?.traces.derivedTraces[0];
+  expect(output).toMatchObject({ units: { x: 'UI', y: 'BER' }, parameters: { bathtub: { ber: 1e-9, opening: expect.any(Array) } } });
+  expect(reopened?.analysis.analyses[0]?.outputTraceIds?.['bathtub']).toBe(output?.id);
 });
 
 it('accepts optional trace math alignment choices and rejects unknown choices', () => {

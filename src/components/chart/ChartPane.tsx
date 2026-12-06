@@ -26,7 +26,7 @@ import {
   withinXAxisTolerance,
 } from '../../domain/chart/marker-placement';
 import { centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, wheelAxisDomain } from '../../domain/chart/plot-coords';
-import { chartAxisData, isPhase, logXReason, logYReason, positiveDomain, suggestLog } from '../../domain/chart/axis-scale';
+import { chartAxisData, isPhase, logTickLabel, logTicks, logXReason, logYReason, positiveDomain, suggestLog } from '../../domain/chart/axis-scale';
 import { chartGainView } from '../../domain/chart/gain-view';
 import { ampRangeInX, mergePaneData, paneExtent, plotBuckets } from '../../domain/pane-data';
 import { useTheme } from '../../hooks/use-theme';
@@ -754,18 +754,21 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }, [extent, yDomain]);
 
   const formatYTick = useMemo(
-    () => makeYAxisTickFormatter(yValueRange, activePaneTrace?.units.y, yPicosecondFactor),
-    [activePaneTrace?.units.y, yValueRange, yPicosecondFactor],
+    () => yScale === 'log' ? (value: number) => logTickLabel(value, activePaneTrace?.units.y)
+      : makeYAxisTickFormatter(yValueRange, activePaneTrace?.units.y, yPicosecondFactor),
+    [activePaneTrace?.units.y, yScale, yValueRange, yPicosecondFactor],
   );
+  const logYTicks = useMemo(() => yScale === 'log' && yValueRange
+    ? logTicks(yValueRange).filter(tick => tick.label).map(tick => tick.value) : undefined, [yScale, yValueRange]);
 
   const yAxisWidthRef = useRef<{ key: string; width: number } | null>(null);
   // A grow-only width stops the plot from shifting during pan/zoom.
   // Y axis width follows the longest tick label so ticks never run into the rotated axis title.
   // The pointer math below must use the same width, or clicks/zoom/markers land off by the difference.
   const yAxisWidth = useMemo(() => {
-    const niceTicks = makeNiceTicks(yValueRange, NICE_TICK_COUNT) ?? [];
+    const niceTicks = logYTicks ?? makeNiceTicks(yValueRange, NICE_TICK_COUNT) ?? [];
     const autoDomainTicks: number[] = [];
-    if (niceTicks.length >= 2) {
+    if (!logYTicks && niceTicks.length >= 2) {
       const first = niceTicks[0];
       const second = niceTicks[1];
       const last = niceTicks[niceTicks.length - 1];
@@ -778,14 +781,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     // Raw range edges are not drawn as labels.
     const ticks = niceTicks.length > 0 ? [...niceTicks, ...autoDomainTicks] : yValueRange ? [yValueRange.min, yValueRange.max] : [];
     const maxChars = Math.max(0, ...ticks.map((tick) => formatYTick(tick).length));
-    // shortcut: ~7px per character at --font-label; measure text with a canvas if the font becomes user-scalable
-    const measuredWidth = Math.min(110, Math.max(56, 26 + maxChars * 7));
+    // Allow for the wider digits in scientific notation at the largest label size.
+    const charWidth = logYTicks ? 9 : 7;
+    const measuredWidth = Math.min(110, Math.max(56, 26 + maxChars * charWidth));
     const key = `${traceNamesInPane.join('|')}|${activePaneTrace?.units.y ?? ''}`;
     const previous = yAxisWidthRef.current;
     const width = previous?.key === key ? Math.max(previous.width, measuredWidth) : measuredWidth;
     yAxisWidthRef.current = { key, width };
     return width;
-  }, [activePaneTrace?.units.y, formatYTick, traceNamesInPane, yValueRange]);
+  }, [activePaneTrace?.units.y, formatYTick, logYTicks, traceNamesInPane, yValueRange]);
   // The pane's real plot rectangle in client pixels (reported by the lines layer), so the cursor maps to axis values exactly.
   const plotGeometry = (): { svgLeft: number; svgTop: number; plot: PlotView['plot'] } | null => {
     const svg = chartAreaRef.current?.querySelector('svg.recharts-surface');
@@ -1247,7 +1251,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const labelRoom = exportView ? Math.max(0, exportView.height - CHART_MARGIN_TOP - xAxisHeight - 10) : plotHeight;
   const { xAxis, yAxis } = useChartPaneAxes({
     paneId, paneTraces, activePaneTrace, axisInfo, xDomain, yDomain, visibleXSpan, plotView,
-    labelRoom, yAxisWidth, formatYTick, hideXTicks, exportView, xScale, yScale, xFormat,
+    labelRoom, yAxisWidth, formatYTick, logYTicks, hideXTicks, exportView, xScale, yScale, xFormat,
   });
 
   // Close pane (Pane settings and the empty-pane header): traces and lines move by the closing-pane rule.

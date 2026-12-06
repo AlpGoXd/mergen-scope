@@ -61,7 +61,7 @@ Results are grouped. Each group header is a 26 px button (▾ open, › closed) 
 - **Timing** ("W 0.79 UI")
 - **ISI and equalization** ("Under · −0.9 dB")
 - **Mask** ("PCIe 3 · 0 hits · 22 %", or "no mask")
-- **Statistics**, tagged *estimated* ("TJ 51 ps")
+- **Statistics**, tagged *estimated* ("TJ 51 ps"), with a Target BER menu (1e-9 · 1e-12 · 1e-15)
 - **Eyes** and **PAM4** (or PAM-N) groups replace parts of Amplitude and Timing when Levels is not NRZ: one row per eye (height, width, Q) plus level spacing.
 
 Below the results: the **Create trace** section (section 7) and the output row "→ Shown in [P2] Eye pane · 2 UI" with **Copy results**.
@@ -80,15 +80,16 @@ Neutral, thin status border, coloured icon (SC-3). Results never guess: when a v
 - **Header** (the normal pane header): `Pane 2` · locked type button `Eye · CH1` · "1 284 UI folded" · density legend · Opening and Crossings toggles · (spacer) · scale "X 0.25 UI/div · Y 200 mV/div" · settings (sliders). As the header narrows, the type button shortens to `Eye` and keeps the source name in its tooltip and accessible name. The legend goes next, then the toggles, which remain available in pane settings. The header then drops the scale and UI count as needed, and the type button becomes icon-only. Settings stays visible.
 - **Plot:** the X axis shows UI with 0 at a crossing, ticks every 0.5 UI at fit and the unit at the end of the axis. The Time option shows ps. The Y axis uses the trace's unit above the ticks. The grid uses a "3 3" dash. The fitted window is `UI shown` wide and centred at `floor((UI shown − 1) / 2) + 0.5` UI. It starts at 0 UI for odd widths and −0.5 UI for even widths.
 - **Shading:** a 2-D histogram of how often the signal passed through each point, drawn with the chosen colour map (section 5). Density scale **Log** by default (pane setting: Log · Linear). The header legend reads "rare [ramp] often" with a 40 × 8 px ramp.
-- **Overlays** (pane setting Overlay › Show: Opening · Crossings · Mask · Legend, all on):
+- **Overlays** (pane setting Overlay › Show: Opening · Crossings · Mask · Legend default on, BER contour default off):
   - **Opening:** one set of bars on the centre eye of the fitted window, with a vertical bar between the inner rail edges (eye height) and a horizontal bar at the crossing level between the crossings (eye width). The solid 1.5 px bars use the trace colour with a 1.5 px halo in the plot background. They have end ticks and tags such as `H 0.64 V` and `W 0.79 UI`. A diamond represents a mask.
   - **Crossings:** one hollow dot in the trace colour at each crossing where the entire dot and halo fit inside the visible plot, including after zoom or pan.
   - **Mask:** regions dashed "6 4" like reference lines, Danger ink stroke, faint Danger tint fill, with a tag "PCIe 3 · 0 hits". Hits are hollow Danger dots.
+  - **BER contour:** one solid 1.5 px line per open eye in the plot text colour with a plot-background halo and a target BER tag. The contour sums the estimated timing error and the equally weighted Gaussian rail error.
   - On a dark plot (section 5) the trace colour uses its light tone.
 - **Cursor:** crosshair, the X value as a tag on the X axis ("1.22 UI · 122 ps"), and the cursor card: swatch, value with unit, short trace name, and "214 passes here". The card flips left near the right edge (K-B2).
 - **Zoom and pan:** scroll scales Y, Ctrl+scroll zooms UI around the cursor, Ctrl+drag or middle-drag pans, and double-click or Space fits the centred window. Older saved zooms are clamped to that window. Footer hints in an Eye pane say "Scroll Y scale · Ctrl+scroll UI zoom · Ctrl+drag pan · Double-click fit".
 - **Markers and lines:** not in the first version (the eye is a density, not a trace). The cursor card is the readout.
-- **Pane settings (sliders):** title "Pane 2 · Eye". Display: Shading (same as the card, with the note "Same as the Eye diagram card"), Density (Log · Linear), X axis (UI · Time). Overlay: the four chips above. Range: Y from / to with Fit. Actions: Copy image · Download image · **Close eye** (Danger ink). Display only; what is measured lives in the card.
+- **Pane settings (sliders):** title "Pane 2 · Eye". Display: Shading (same as the card, with the note "Same as the Eye diagram card"), Density (Log · Linear), X axis (UI · Time). Overlay: the chips above. Range: Y from / to with Fit. Actions: Copy image · Download image · **Close eye** (Danger ink). Display only; what is measured lives in the card.
 - **Export:** Copy image, Download image and the Export dialog render the shading again at the target size. When included, the density legend sits inside the bottom-right corner of the exported plot.
 
 ## 5. Shading
@@ -140,7 +141,8 @@ All of these work from one capture, in the browser. Time values are shown in UI 
 
 **Statistics (estimated)**
 - Random jitter (RJ, rms) and deterministic jitter (DJ, peak-to-peak) from a dual-Dirac fit of the crossing histogram tails.
-- TJ at a target BER (default 1e‑12) = DJ + 2 · Q(BER) · RJ, and eye width at that BER.
+- Each eye uses a shared Gaussian slope fitted to the outer 1e-2 through 1e-5 of its crossings on a Q scale, limited by the capture size. The fit skips the most extreme sample in each tail and needs at least eight usable samples per tail.
+- Eye width at the target BER (default 1e‑12) is the distance between the two crossings of the fitted Bathtub model. TJ is 1 UI minus that width. The model includes transition density, so TJ for an open eye is slightly smaller than the textbook DJ + 2 · Q(BER) · RJ.
 - Always tagged *estimated*; a capture needs at least 100 UI for an eye and is called rough below 10 000 UI.
 
 **PAM-N**
@@ -172,6 +174,7 @@ The outputs are **buttons inside the card**, in a "Create trace" section: **Bath
 Placement order: a pane with the same X and Y unit → a new pane → "Not in a pane" with the reason when the pane limit is reached.
 
 - **Bathtub:** BER against the sampling position across one UI. Near the crossings almost every bit would be read wrong (the walls); in the middle almost none (the floor). The floor's width at 1e‑12 is the eye width you can count on. The chart shows a dashed reference line at 1e‑12, hollow dots where the curve crosses it and a tag "W @ 1e‑12 0.49 UI". Random jitter makes the walls slope; pattern jitter pushes them inward.
+- The Bathtub uses the fitted Gaussian mixture across the whole UI, with transition density 0.5 per wall and a plot floor of 1e-18. Its width uses the same model crossings as the card. For PAM-N the card reports each eye's width separately and the Bathtub plots the highest estimated timing BER across the eyes at each common sampling position. The plotted width is the opening shared by all eyes.
 - **Level histogram:** 200 equal-width bins over the span of the samples at the eye centre. Each sample contributes one count.
 - **Jitter histogram:** 200 equal-width bins from minus to plus the largest observed crossing error. Use the same crossing errors as the eye width and jitter results. If all errors are zero, show one bin at zero.
 - **Pulse response:** the averaged response to a lone 1 (0 1 0). Resample complete windows from −2 to +5 UI at 16 points per UI, with the high bit's centre at 0 UI. Show the cursors h−1, h0, h+1, h+2 as hollow dots and label the side cursors as a percentage of h0.

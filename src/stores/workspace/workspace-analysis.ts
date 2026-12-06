@@ -9,6 +9,7 @@ import { paneRangesOf } from '../../domain/analysis/instances';
 import { sourceVisiblePaneId } from '../../domain/analysis/tools/shared';
 import { paneXUnits } from '../../domain/x-link';
 import type { NamedTracePlacement } from '../../types/registry-contract';
+import { DEFAULT_CHART_AXES } from '../../types/pane';
 import type { Trace } from '../../types/trace';
 import type { WorkspaceState, WorkspaceAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
@@ -73,8 +74,10 @@ export function placeOnOwnAxis(
     ? sourceVisiblePaneId({ traces: view.allKnownTraces, ...analysisView(state) }, source) : undefined;
   const sourcePaneId = visibleSource && units[visibleSource] === group
     ? visibleSource : sourcePanes.find(id => units[id] === group);
-  const matching = placement === 'matching-units' ? panes.find(pane => {
+  const needsLogY = placement === 'matching-log-y';
+  const matching = placement === 'matching-units' || needsLogY ? panes.find(pane => {
     if (pane.renderMode !== 'cartesian') return false;
+    if (needsLogY && (pane.settings.axes?.y !== 'log' || pane.settings.axes.x === 'log')) return false;
     const existing = members(pane.id);
     return existing.length > 0 && existing.every(item => traceXGroup(item.trace) === group
       && normalizeUnitName(item.trace.units.y) === normalizeUnitName(trace.units.y));
@@ -129,11 +132,15 @@ export function placeOnOwnAxis(
         payload: { paneIds: [sourcePaneId, created.id], units, group: sourceGroup ?? undefined },
       } });
     }
+    if (created && needsLogY) placed = workspaceReducer(placed, { slice: 'panes', action: {
+      type: 'SET_PANE_SETTINGS',
+      payload: { paneId: created.id, patch: { axes: { ...DEFAULT_CHART_AXES, y: 'log' } } },
+    } });
   }
   if ((placed.panes.tracePaneMap[trace.name] ?? []).length) return placed;
   const message = needsLink && canAppend && !sourcePaneId
     ? 'TIE needs a source pane with a time axis.'
-    : `${trace.dn || trace.name} needs a ${group === 'Hz' ? 'frequency' : needsLink ? 'time' : group ?? 'separate'} pane. ${canAppend ? '' : gridLimitMessage(maxGrid) + '. '}Drag it from the trace list into a pane.`;
+    : `${trace.dn || trace.name} needs a ${group === 'Hz' ? 'frequency' : needsLink ? 'time' : group ?? 'separate'} pane${needsLogY ? ' with log Y' : ''}. ${canAppend ? '' : gridLimitMessage(maxGrid) + '. '}Drag it from the trace list into a pane.`;
   return {
     ...state,
     ui: uiReducer(state.ui, {

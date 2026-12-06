@@ -8,6 +8,8 @@ import { ChartLine, CrossingDot } from '../lines/Lines';
 import { oklchHue } from '../../domain/color-hue';
 import type { RefLine } from '../../types/ref-line';
 import { logTicks } from '../../domain/chart/axis-scale';
+import { bathtubReference, eyeBerLabel } from '../../domain/analysis/eye/statistics';
+import type { Trace } from '../../types/trace';
 
 type AxisScale = ((value: number) => number) & { domain?: () => unknown[]; invert?: (pixel: number) => number };
 interface AxisEntry { scale?: AxisScale }
@@ -118,4 +120,31 @@ export function CrossingsLayer(p: ChartScaleProps & { points: readonly CrossingP
       })}
     </g>
   );
+}
+
+export function TraceReferenceLayer({ traces, resolveColor, ...scales }: ChartScaleProps & {
+  traces: readonly Trace[];
+  resolveColor: (name: string) => string;
+}): ReactElement | null {
+  const xScale = firstScale(scales.xAxisMap), yScale = firstScale(scales.yAxisMap);
+  const plot = scales.offset;
+  if (!plot || !xScale || !yScale) return null;
+  const rows = new Map<number, number>();
+  return <g pointerEvents="none">
+    {traces.flatMap(trace => {
+      const reference = bathtubReference(trace);
+      if (!reference) return [];
+      const { ber, opening } = reference;
+      const at = yScale(ber);
+      if (!Number.isFinite(at) || at < plot.top - 0.5 || at > plot.top + plot.height + 0.5) return [];
+      const width = opening ? opening[1] - opening[0] : 0;
+      const row = rows.get(ber) ?? 0;
+      rows.set(ber, row + 1);
+      return <g key={trace.id} data-testid="bathtub-reference">
+        <ChartLine at={at} kind="h" plot={plot} paneCount={1} valueTag={{ x: plot.left + plot.width / 2, row }}
+          label={`W @ ${eyeBerLabel(ber)} ${width.toFixed(2)} UI`} />
+        <CrossingsLayer {...scales} points={(opening ?? []).map(x => ({ key: String(x), x, y: ber, color: resolveColor(trace.name) }))} />
+      </g>;
+    })}
+  </g>;
 }
