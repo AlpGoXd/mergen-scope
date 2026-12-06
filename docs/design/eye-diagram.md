@@ -49,9 +49,10 @@ A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Anal
 
 ### 3.3 Mask presets
 
-- A searchable menu grouped by standard: **None** · USB (2.0 High-speed, 3.2 Gen 1, 3.2 Gen 2) · PCI Express (1.x, 2.0, 3.0, 4.0) · Display (HDMI 1.4 TMDS, DisplayPort HBR2 / HBR3) · Storage, Ethernet, telecom (SATA 3, 10GBASE‑SR optical, STM‑16 / OC‑48) · **Custom…** (draw or type corners) · **Import mask…** (CSV of polygons).
-- Each preset shows its rate. A mask scales to the bit rate; **TX / RX** picks the test point where the standard defines both.
-- **Mask geometry must come from each standard's specification.** Some are paywalled; a preset is added only when its values are sourced and recorded with a reference. Until then the menu shows only sourced presets plus Custom and Import.
+- The searchable menu lists **None** · Telecom (STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48) · Ethernet (10GBASE-SR / LR / ER) · HDMI (HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL after equalizer at TP2_EQ) · PCI Express (PCIe 1.x) · **Custom…** (type polygon corners) · **Import mask…** (CSV of polygons).
+- Each preset shows its rate. The mask follows the eye's bit period, and **TX / RX** selects the test point when both are available.
+- Presets record the source of their limits and any geometry approximations. HDMI 1.4 TMDS uses the source mask in ST AN5121 Rev 3, Figure 4. PCIe 1.x uses Base Specification 1.1 limits reported by Tektronix, NXP/Freescale and Samtec, with the diamond shape based on Samtec's Figure 4.
+- The TP2_EQ presets check traces already equalized after the reference cable, such as simulation results, equalized scope acquisitions, or receiver equalizer output. The Eye card uses the measured bit rate to select the diamond dimensions and reports the limits in the Mask group. An unsupported rate displays the reason and leaves the overlay empty. [ST AN5121 Rev 3, Figures 5–6](https://www.st.com/resource/en/application_note/an5121-hdmi-esd-protection-filtering-and-signal-conditioning-products-stmicroelectronics.pdf#page=5)
 
 ### 3.4 Results (below the hairline)
 
@@ -60,7 +61,7 @@ Results are grouped. Each group header is a 26 px button (▾ open, › closed) 
 - **Amplitude** (summary "H 0.64 V · Q 16.4")
 - **Timing** ("W 0.79 UI")
 - **ISI and equalization** ("Under · −0.9 dB")
-- **Mask** ("PCIe 3 · 0 hits · 22 %", or "no mask")
+- **Mask** ("PCIe 1.x · 0 hits · 22 %", or "no mask")
 - **Statistics**, tagged *estimated* ("TJ 51 ps"), with a Target BER menu (1e-9 · 1e-12 · 1e-15)
 - **Eyes** and **PAM4** (or PAM-N) groups replace parts of Amplitude and Timing when Levels is not NRZ: one row per eye (height, width, Q) plus level spacing.
 
@@ -138,6 +139,7 @@ All of these work from one capture, in the browser. Time values are shown in UI 
 
 **Mask**
 - Mask hits (count) and mask margin (how far the mask can grow, in %, before the first hit).
+- The telecom and Ethernet optical presets normalize amplitude to the eye's rail span. HDMI and PCIe 1.x presets use absolute differential voltages relative to the measured mid level and require zero hits.
 
 **Statistics (estimated)**
 - Random jitter (RJ, rms) and deterministic jitter (DJ, peak-to-peak) from a dual-Dirac fit of the crossing histogram tails.
@@ -192,10 +194,12 @@ Placement order: a pane with the same X and Y unit → a new pane → "Not in a 
 ## 9. Build order
 
 1. **Stage 1 built.** The card and Eye pane, Auto / NRZ / PAM4 levels, Auto and Manual bit timing with bit lines, Clock, UI shown, Range, Trace hue and Grey shading, Amplitude, Timing and ISI/equalization results, opening and crossing overlays, and workspace migration.
-2. **Built in stage 2.** All six shadings, PAM3 and other PAM-N modes with per-eye groups, Custom and CSV mask entry with hits and margin, sourced STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48 and 10GBASE-SR / LR / ER masks, the UI X unit, Level histogram, Jitter histogram, Pulse response, TIE, Jitter spectrum, and the search shortcut for all six outputs.
+2. **Built in stage 2.** All six shadings, PAM3 and other PAM-N modes with per-eye groups, Custom and CSV mask entry with hits and margin, the UI X unit, Level histogram, Jitter histogram, Pulse response, TIE, Jitter spectrum, and the search shortcut for all six outputs.
 3. **Built in stage 3.** Estimated Statistics (RJ / DJ, TJ and width at BER), Bathtub with a Log Y scale, and the BER contour on the Eye pane.
 
-Remaining work includes the USB, PCI Express, HDMI, DisplayPort and SATA mask presets once their geometry is sourced, and the **Equalizer** Math card (CTLE / FFE) whose output trace gets its own Eye card. The sourcing, PLL, marker and performance questions are listed in section 10.
+Sourced masks now include STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48, 10GBASE-SR / LR / ER, HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL at TP2_EQ for already-equalized traces, and PCIe 1.x at TX and RX.
+
+The **Equalizer** Math card (CTLE / FFE) remains planned to produce an equalized trace from a raw capture for the Eye card. Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
 
 ## 10. Open questions
 

@@ -42,6 +42,67 @@ test('searches for STM-16 and hides its overlay independently of the results', a
   await expect(eye.getByTestId('eye-mask')).toBeVisible();
 });
 
+test('redraws the PCIe 1.x mask when switching from TX to RX', async ({ page }) => {
+  test.setTimeout(19_000);
+  const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search masks' }).fill('PCI Express 1.1');
+  await page.getByRole('menuitemcheckbox', { name: /^PCIe 1\.x/ }).click();
+  const point = card.getByRole('group', { name: 'Test point' });
+  await expect(point.getByRole('button', { name: 'TX', pressed: true })).toBeVisible();
+  const polygon = eye.getByTestId('eye-mask').locator('polygon').first();
+  await expect(polygon).toBeVisible();
+  const tx = await polygon.getAttribute('points');
+  if (!tx) throw new Error('Missing PCIe TX mask points');
+  await point.getByRole('button', { name: 'RX' }).click();
+  await expect(point.getByRole('button', { name: 'RX', pressed: true })).toBeVisible();
+  await expect(polygon).toBeVisible();
+  await expect(polygon).not.toHaveAttribute('points', tx);
+  await expect(card.getByText(/^PCI Express Base Specification 1\.1 values/)).toBeVisible();
+});
+
+test('applies the HDMI 1.4 TMDS transmitter mask', async ({ page }) => {
+  test.setTimeout(19_000);
+  const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  const preset = page.getByRole('menuitemcheckbox', { name: /^HDMI 1\.4 TMDS \(TP1\)/ });
+  await expect(preset).toHaveAttribute('title', /ST AN5121 Rev 3, Figure 4/);
+  await preset.click();
+  await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
+  await expect(card.getByText(/^ST AN5121 Rev 3, Figure 4/)).toBeVisible();
+  await expect(card.getByRole('group', { name: 'Test point' })).toHaveCount(0);
+});
+
+test('applies the HDMI 2.1 FRL limits to a 10 Gb/s eye', async ({ page }) => {
+  test.setTimeout(19_000);
+  const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  const preset = page.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL .*after equalizer/ });
+  await expect(preset).toHaveAttribute('title', /ST AN5121 Rev 3, Figure 6.*Checks an already-equalized signal/);
+  await preset.click();
+  const diamond = eye.getByTestId('eye-mask').locator('polygon').first();
+  await expect(diamond).toBeVisible();
+  await expect(diamond).toHaveAttribute('points', /^\S+( \S+){3}$/);
+  await expect(card.getByText('At 10.00 Gb/s: ≥ 120 mV, ≥ 0.37 UI', { exact: true })).toBeVisible();
+  await expect(card.getByText(/^ST AN5121 Rev 3, Figure 6/)).toBeVisible();
+});
+
+test('shows why HDMI 2.0 TP2_EQ cannot be applied to a 10 Gb/s eye', async ({ page }) => {
+  test.setTimeout(19_000);
+  const { card, eye } = await openNoisyEye(page);
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL/ }).click();
+  await expect(eye.getByTestId('eye-mask')).toBeVisible();
+  await card.getByRole('button', { name: 'Mask', exact: true }).click();
+  const preset = page.getByRole('menuitemcheckbox', { name: /^HDMI 2\.0 TMDS .*after equalizer/ });
+  await expect(preset).toHaveAttribute('title', /ST AN5121 Rev 3, Figure 5.*Checks an already-equalized signal/);
+  await preset.click();
+  await expect(card.getByText('HDMI 2.0 TP2_EQ applies to 3.4–6.0 Gb/s; this eye is 10.0 Gb/s.')).toBeVisible();
+  await expect(eye.getByTestId('eye-mask')).toHaveCount(0);
+  await expect(card.locator('dt').filter({ hasText: /^Hits$/ }).locator('+ dd')).toHaveText('—');
+  await expect(card.locator('dt').filter({ hasText: /^Margin$/ }).locator('+ dd')).toHaveText('—');
+});
+
 test('applies typed Custom mask points', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye } = await openNoisyEye(page);

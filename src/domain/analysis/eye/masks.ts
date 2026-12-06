@@ -7,12 +7,14 @@ export type MaskTestPoint = 'tx' | 'rx';
 type MaskRule = { type: 'zero-hits' } | { type: 'hit-ratio'; maxRatio: number };
 type MaskRegion = { kind: 'polygon'; points: MaskPolygon }
   | { kind: 'upper' | 'lower'; limit: number; rail: number };
-type MaskTest = { regions: readonly MaskRegion[]; rule: MaskRule };
+type MaskTest = { regions: readonly MaskRegion[]; rule: MaskRule; allowPolygonBoundary?: boolean };
+type RateMaskTest = { test: MaskTest; limits: string } | { reason: string };
 interface EyeMask {
   name: string;
   amplitude: MaskAmplitude;
   reference: string;
   test: MaskTest;
+  limits?: string;
 }
 interface MaskPreset {
   id: string;
@@ -23,11 +25,59 @@ interface MaskPreset {
   reference: string;
   aliases?: readonly string[];
   hint?: string;
+  menuNote?: string;
   testPoints: Readonly<Partial<Record<MaskTestPoint, MaskTest>>>;
+  testAt?: (bitRate: number) => RateMaskTest;
 }
 
 const g957 = 'ITU-T G.957 (03/2006), Figure 2/G.957, transmitter at point S.';
 const zeroHits: MaskRule = { type: 'zero-hits' };
+const equalizedHint = 'Checks an already-equalized signal (TP2_EQ). Mergen Scope does not apply the reference equalizer.';
+const heightFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const widthFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const frlLimits = [
+  [3, 150, 0.5], [6, 150, 0.4], [8, 135, 0.385], [10, 120, 0.37], [12, 100, 0.35],
+] as const;
+
+function equalizedTest(rate: number, heightMv: number, widthUI: number): RateMaskTest {
+  const halfHeight = heightMv / 2000;
+  const halfWidth = widthUI / 2;
+  const heightText = Number.isInteger(heightMv) ? String(heightMv) : heightFormat.format(heightMv);
+  return {
+    test: {
+      rule: zeroHits,
+      allowPolygonBoundary: true,
+      regions: [{ kind: 'polygon', points: [
+        [0.5 - halfWidth, 0], [0.5, -halfHeight], [0.5 + halfWidth, 0], [0.5, halfHeight],
+      ] }],
+    },
+    limits: `At ${rate.toFixed(2)} Gb/s: ≥ ${heightText} mV, ≥ ${widthFormat.format(widthUI)} UI`,
+  };
+}
+
+function tmdsTestAt(bitRate: number): RateMaskTest {
+  const rate = bitRate / 1e9;
+  if (!(rate > 3.4 && rate <= 6)) {
+    return { reason: `HDMI 2.0 TP2_EQ applies to 3.4–6.0 Gb/s; this eye is ${rate.toFixed(1)} Gb/s.` };
+  }
+  // Figure 5 uses strict table bounds. Use the higher-rate band at 3.712 and
+  // 5.94 Gb/s, include 6.0, and leave 3.4 Gb/s to the TP1 preset.
+  if (rate < 3.712) return equalizedTest(rate, 335, 0.6);
+  if (rate >= 5.94) return equalizedTest(rate, 150, 0.4);
+  const heightMv = ((-1966 * rate + 10674) * rate + 20958) / 100;
+  const widthUI = (-0.0332 * rate + 0.2312) * rate + 0.1998;
+  return equalizedTest(rate, heightMv, widthUI);
+}
+
+function frlTestAt(bitRate: number): RateMaskTest {
+  const match = frlLimits.find(([rate]) => Math.abs(bitRate - rate * 1e9) <= rate * 1e7);
+  if (!match) {
+    return { reason: `FRL rates are 3, 6, 8, 10 and 12 Gb/s; this eye is ${(bitRate / 1e9).toFixed(1)} Gb/s.` };
+  }
+  const [rate, heightMv, widthUI] = match;
+  return equalizedTest(rate, heightMv, widthUI);
+}
+
 function opticalTest(points: MaskPolygon, bar: number): MaskTest {
   return {
     rule: zeroHits,
@@ -65,6 +115,59 @@ export const EYE_MASK_PRESETS: readonly MaskPreset[] = [
       [0.25, 0.5], [0.4, 0.28], [0.45, 0.25], [0.55, 0.25], [0.6, 0.28],
       [0.75, 0.5], [0.6, 0.72], [0.55, 0.75], [0.45, 0.75], [0.4, 0.72],
     ], 0.4) },
+  },
+  {
+    id: 'hdmi-tmds-tp1', name: 'HDMI 1.4 TMDS (TP1)', group: 'HDMI', rate: '≤ 3.4 Gb/s',
+    aliases: ['HDMI 1.4', 'TMDS'],
+    amplitude: 'volts',
+    reference: 'ST AN5121 Rev 3, Figure 4 and its table (HDMI source eye mask at TP1, Rbit ≤ 3.4 Gb/s: eye height ≥ 400 mV, eye width ≥ 0.700 UI, maximum 1560 mV), which reproduces the HDMI specification.',
+    hint: "Corners at 0.25 / 0.75 UI are read from the note's figure; height, width and maximum swing are its stated values.",
+    testPoints: {
+      tx: {
+        rule: zeroHits,
+        allowPolygonBoundary: true,
+        regions: [
+          { kind: 'polygon', points: [[0.15, 0], [0.25, -0.200], [0.75, -0.200], [0.85, 0], [0.75, 0.200], [0.25, 0.200]] },
+          { kind: 'upper', limit: 0.780, rail: 0 },
+          { kind: 'lower', limit: -0.780, rail: 0 },
+        ],
+      },
+    },
+  },
+  {
+    id: 'hdmi-tmds-tp2eq', name: 'HDMI 2.0 TMDS (TP2_EQ)', group: 'HDMI', rate: '3.4–6.0 Gb/s',
+    aliases: ['HDMI 2.0', 'TMDS'],
+    amplitude: 'volts',
+    reference: 'ST AN5121 Rev 3, Figure 5 and its table (TMDS at TP2_EQ, 3.4 < Rbit ≤ 6.0 Gb/s).',
+    hint: equalizedHint, menuNote: 'after equalizer',
+    testPoints: {}, testAt: tmdsTestAt,
+  },
+  {
+    id: 'hdmi-frl-tp2eq', name: 'HDMI 2.1 FRL (TP2_EQ)', group: 'HDMI', rate: '3–12 Gb/s per lane',
+    aliases: ['HDMI 2.1', 'FRL'],
+    amplitude: 'volts',
+    reference: 'ST AN5121 Rev 3, Figure 6 and its table (FRL at TP2_EQ).',
+    hint: equalizedHint, menuNote: 'after equalizer',
+    testPoints: {}, testAt: frlTestAt,
+  },
+  {
+    id: 'pcie-1', name: 'PCIe 1.x', group: 'PCI Express', rate: '2.5 GT/s',
+    aliases: ['PCIe Gen1', 'PCI Express 1.1'],
+    amplitude: 'volts',
+    reference: "PCI Express Base Specification 1.1 values (TX eye ≥ 0.75 UI and ≥ 800 mV p-p; RX eye ≥ 0.4 UI and ≥ 175 mV p-p) as given in the Tektronix DPOJET PCI Express MOI, NXP/Freescale AN307 and Samtec PCIE Gen1 application note; template shape after Samtec's Figure 4.",
+    hint: "Diamond between the minimum width and height: the spec's flat-top width and limit bars are not in public sources. TX checks the transition-bit eye; the de-emphasized non-transition eye (≥ 505 mV) is not separated yet.",
+    testPoints: {
+      tx: {
+        rule: zeroHits,
+        allowPolygonBoundary: true,
+        regions: [{ kind: 'polygon', points: [[0.125, 0], [0.5, -0.400], [0.875, 0], [0.5, 0.400]] }],
+      },
+      rx: {
+        rule: zeroHits,
+        allowPolygonBoundary: true,
+        regions: [{ kind: 'polygon', points: [[0.30, 0], [0.5, -0.0875], [0.70, 0], [0.5, 0.0875]] }],
+      },
+    },
   },
 ];
 
@@ -158,9 +261,13 @@ export function eyeMaskReference(id: unknown): string | undefined {
   return EYE_MASK_PRESETS.find(preset => preset.id === id)?.reference;
 }
 
-export function resolveEyeMask(id: string, point: MaskTestPoint, csv: string): EyeMask | undefined {
+export function resolveEyeMask(id: string, point: MaskTestPoint, csv: string, bitRate?: number): EyeMask | { reason: string } | undefined {
   const preset = EYE_MASK_PRESETS.find(preset => preset.id === id);
   if (preset) {
+    if (preset.testAt && bitRate !== undefined) {
+      const resolved = preset.testAt(bitRate);
+      return 'reason' in resolved ? resolved : { ...preset, ...resolved };
+    }
     const test = preset.testPoints[point] ?? preset.testPoints.tx ?? preset.testPoints.rx;
     if (test) return { ...preset, test };
   }
@@ -301,6 +408,7 @@ export function measureEyeMask(fold: EyeFold, mask: EyeMask, crossingUI: number,
   const counts = new Uint32Array(GROWTH_BINS + 1);
   const minima = new Float64Array(counts.length).fill(Infinity);
   const ratio = mask.test.rule.type === 'zero-hits' ? 0 : mask.test.rule.maxRatio;
+  const allowPolygonBoundary = mask.test.allowPolygonBoundary;
   const size = Math.min(fold.phaseUI.length, fold.value.length);
   const scales = ratio > 0 ? new Float64Array(size) : undefined;
   let hits = 0;
@@ -317,7 +425,8 @@ export function measureEyeMask(fold: EyeFold, mask: EyeMask, crossingUI: number,
     if (Number.isFinite(y)) {
       for (const gauge of gauges) scale = Math.min(scale, gauge(x, y, scale));
     }
-    let hit = scale <= 1;
+    // Presets with inclusive minimum openings allow contact within rounding error.
+    let hit = allowPolygonBoundary ? scale < 1 - 8 * Number.EPSILON : scale <= 1;
     for (const bar of bars) {
       const distance = bar.kind === 'upper' ? y - bar.rail : bar.rail - y;
       if (distance > 0) {

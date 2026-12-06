@@ -108,7 +108,10 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
         noise[index] ?? NaN, noise[index + 1] ?? NaN) : null;
     }),
   };
-  const mask = settings.mask && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv);
+  const resolvedMask = settings.mask && resolveEyeMask(settings.mask.id, settings.mask.point, settings.mask.csv, bitRate);
+  const mask = resolvedMask && 'test' in resolvedMask ? resolvedMask : undefined;
+  const maskInfo = resolvedMask && 'reason' in resolvedMask
+    ? resolvedMask : mask?.limits ? { limits: mask.limits } : undefined;
   const maskResult = mask && measureEyeMask(fold, mask, crossingUI, levels[0] ?? NaN, levels.at(-1) ?? NaN, settings.mask?.voltsToTrace);
   const count = estimates.length;
   const closedEyeCount = openings.filter((opening) => opening === null).length;
@@ -127,6 +130,7 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
     statistics,
     overlay: closedEyeCount === count - 1 ? null : { openings },
     ...(maskResult ? { mask: maskResult } : {}),
+    ...(settings.mask && maskInfo ? { maskInfo: { id: settings.mask.id, ...maskInfo } } : {}),
     messages,
     ...(traceOutputKeys.length ? { traceData: {
       ...(traceOutputKeys.includes('level-histogram') ? { 'level-histogram': levelHistogramTrace(centres) } : {}),

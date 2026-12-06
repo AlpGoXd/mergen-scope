@@ -14,9 +14,22 @@ function fold(points: readonly MaskPoint[]): EyeFold {
     xSpanUI: [-0.5, 1.5], ySpanV: [-4, 10] };
 }
 
-function maskFor(id = 'stm-16', csv = '') {
-  const mask = resolveEyeMask(id, 'tx', csv);
-  if (!mask) throw new Error('Missing mask');
+function maskFor(id = 'stm-16', csv = '', bitRate?: number) {
+  const mask = resolveEyeMask(id, 'tx', csv, bitRate);
+  if (!mask || 'reason' in mask) throw new Error('Missing mask');
+  return mask;
+}
+
+function expectDiamond(id: string, rate: number, heightMv: number, widthUI: number) {
+  const mask = maskFor(id, '', rate * 1e9);
+  expect(mask.amplitude).toBe('volts');
+  expect(mask.test.rule).toEqual({ type: 'zero-hits' });
+  expect(mask.test.regions).toEqual([{ kind: 'polygon', points: [
+    [expect.closeTo(0.5 - widthUI / 2, 12), 0],
+    [0.5, expect.closeTo(-heightMv / 2000, 12)],
+    [expect.closeTo(0.5 + widthUI / 2, 12), 0],
+    [0.5, expect.closeTo(heightMv / 2000, 12)],
+  ] }]);
   return mask;
 }
 
@@ -36,15 +49,119 @@ describe('Eye mask presets', () => {
       { kind: 'polygon', points }, { kind: 'upper', rail: 1, limit: 1 + bar }, { kind: 'lower', rail: 0, limit: -bar },
     ] });
   });
+
+  it('uses the HDMI TP1 hexagon and swing limits for the transmitter', () => {
+    const preset = EYE_MASK_PRESETS.find(item => item.id === 'hdmi-tmds-tp1');
+    expect(preset?.testPoints.rx).toBeUndefined();
+    expect(preset?.amplitude).toBe('volts');
+    expect(preset?.testPoints.tx).toMatchObject({ rule: { type: 'zero-hits' } });
+    expect(preset?.testPoints.tx?.regions).toEqual([
+      { kind: 'polygon', points: [[0.15, 0], [0.25, -0.2], [0.75, -0.2], [0.85, 0], [0.75, 0.2], [0.25, 0.2]] },
+      { kind: 'upper', limit: 0.78, rail: 0 },
+      { kind: 'lower', limit: -0.78, rail: 0 },
+    ]);
+    const samples = fold([[0, 0.78], [0.25, 0.781], [0.75, -0.781], [0.99, -0.78]]);
+    expect(measureEyeMask(samples, maskFor('hdmi-tmds-tp1'), 0, -0.4, 0.4))
+      .toMatchObject({ hits: 2, passes: false, marks: [[0.25, 0.781], [0.75, -0.781]] });
+  });
+
+  it.each([
+    ['tx', [[0.125, 0], [0.5, -0.4], [0.875, 0], [0.5, 0.4]]],
+    ['rx', [[0.3, 0], [0.5, -0.0875], [0.7, 0], [0.5, 0.0875]]],
+  ] as const)('selects the PCIe 1.x %s diamond without swing limits', (point, points) => {
+    const mask = resolveEyeMask('pcie-1', point, '');
+    if (!mask || 'reason' in mask) throw new Error('Missing PCIe mask');
+    expect(mask?.amplitude).toBe('volts');
+    expect(mask?.test.rule).toEqual({ type: 'zero-hits' });
+    expect(mask?.test.regions).toEqual([{ kind: 'polygon', points }]);
+  });
+
+  it.each([
+    [3.400001, 335, 0.6], [3.5, 335, 0.6], [3.711999, 335, 0.6],
+    [3.712, 334.90484096, 0.6005534592], [4.5, 291.795, 0.5679], [5, 251.78, 0.5258],
+    [5.94, 150, 0.4], [6, 150, 0.4],
+  ])('uses the TMDS TP2_EQ diamond at %s Gb/s', (rate, heightMv, widthUI) => {
+    const mask = expectDiamond('hdmi-tmds-tp2eq', rate, heightMv, widthUI);
+    if (rate === 4.5) expect(mask.limits).toBe('At 4.50 Gb/s: ≥ 291.80 mV, ≥ 0.5679 UI');
+  });
+
+  it.each([3.3, 3.4, 6.000001, 10])('rejects %s Gb/s for HDMI 2.0 TP2_EQ', rate => {
+    expect(resolveEyeMask('hdmi-tmds-tp2eq', 'tx', '', rate * 1e9)).toEqual({
+      reason: `HDMI 2.0 TP2_EQ applies to 3.4–6.0 Gb/s; this eye is ${rate.toFixed(1)} Gb/s.`,
+    });
+  });
+
+  it.each([
+    [3, 150, 0.5], [6, 150, 0.4], [8, 135, 0.385], [10, 120, 0.37], [12, 100, 0.35],
+  ])('uses the FRL %s Gb/s diamond including the ±1%% endpoints', (rate, heightMv, widthUI) => {
+    const nominal = expectDiamond('hdmi-frl-tp2eq', rate, heightMv, widthUI);
+    const tolerance = rate * 1e7;
+    for (const offset of [-tolerance, tolerance]) {
+      expect(resolveEyeMask('hdmi-frl-tp2eq', 'tx', '', rate * 1e9 + offset)).toEqual(nominal);
+    }
+    for (const offset of [-tolerance - 1, tolerance + 1]) {
+      expect(resolveEyeMask('hdmi-frl-tp2eq', 'tx', '', rate * 1e9 + offset)).toHaveProperty('reason');
+    }
+  });
+
+  it('explains why a non-FRL rate is rejected', () => {
+    expect(resolveEyeMask('hdmi-frl-tp2eq', 'tx', '', 5e9)).toEqual({
+      reason: 'FRL rates are 3, 6, 8, 10 and 12 Gb/s; this eye is 5.0 Gb/s.',
+    });
+  });
 });
 
 describe('Counting hits and measuring margin', () => {
+  it.each([[0.2, true], [0.04, false]])('evaluates a ±%s V eye against the 6 Gb/s FRL mask', (rail, passes) => {
+    const { time, value } = eyeSignal({ symbols: 512, samplesPerUI: 16 });
+    const result = computeEye({ time: time.map(t => t * (10 / 6)), value: value.map(sample => sample * 2 * rail) }, {
+      mask: { id: 'hdmi-frl-tp2eq', point: 'tx', csv: '' },
+    });
+    expect(result.timing?.bitRate).toBeCloseTo(6e9, -7);
+    expect(result.maskInfo).toEqual({ id: 'hdmi-frl-tp2eq', limits: 'At 6.00 Gb/s: ≥ 150 mV, ≥ 0.40 UI' });
+    expect(result.mask?.passes).toBe(passes);
+    if (passes) expect(result.mask?.hits).toBe(0);
+    else expect(result.mask?.hits).toBeGreaterThan(0);
+  });
+
   it('measures a clean synthetic NRZ capture end to end', () => {
     const result = computeEye(eyeSignal({ symbols: 512, samplesPerUI: 16 }), {
       mask: { id: 'stm-16', point: 'tx', csv: '' },
     });
     expect(result.mask).toMatchObject({ hits: 0, hitRatio: 0, passes: true });
     expect(result.mask?.marginPercent).toBeGreaterThan(0);
+  });
+
+  it.each(['hdmi-tmds-tp1', 'pcie-1'])('passes %s TX with a clean ±0.4 V NRZ eye', id => {
+    const { time, value } = eyeSignal({ symbols: 512, samplesPerUI: 16 });
+    const result = computeEye({ time, value: value.map(sample => sample * 0.8) }, { mask: { id, point: 'tx', csv: '' } });
+    expect(result.mask).toMatchObject({ hits: 0, hitRatio: 0, passes: true });
+  });
+
+  it('fails PCIe 1.x RX with a clean ±0.06 V NRZ eye', () => {
+    const { time, value } = eyeSignal({ symbols: 512, samplesPerUI: 16 });
+    const result = computeEye({ time, value: value.map(sample => sample * 0.12) }, { mask: { id: 'pcie-1', point: 'rx', csv: '' } });
+    expect(result.mask?.passes).toBe(false);
+    expect(result.mask?.hits).toBeGreaterThan(0);
+  });
+
+  it('accepts the exact PCIe TX minimum and counts samples inside it', () => {
+    const mask = maskFor('pcie-1');
+    const samples = fold([[0.5, -0.4], [0.5, 0.4], [0.125, 0], [0.875, 0]]);
+    expect(measureEyeMask(samples, mask, 0, -0.4, 0.4)).toMatchObject({ hits: 0, passes: true, marginPercent: 0 });
+    expect(measureEyeMask(fold([[0.5, 0.399]]), mask, 0, -0.4, 0.4)).toMatchObject({ hits: 1, passes: false });
+  });
+
+  it('centres absolute preset coordinates at the mid level and preserves their voltages as swing changes', () => {
+    const mask = maskFor('hdmi-tmds-tp1');
+    const expected = [
+      { kind: 'polygon', points: [[0.15, 2], [0.25, 1.8], [0.75, 1.8], [0.85, 2], [0.75, 2.2], [0.25, 2.2]] },
+      { kind: 'upper', limit: expect.closeTo(2.78, 12) },
+      { kind: 'lower', limit: expect.closeTo(1.22, 12) },
+    ];
+    const samples = fold([[0.5, 2.3]]);
+    expect(measureEyeMask(samples, mask, 0, 1.5, 2.5)).toMatchObject({ hits: 0, regions: expected });
+    expect(measureEyeMask(samples, mask, 0, 1, 3)).toMatchObject({ hits: 0, regions: expected });
   });
 
   it('counts actual samples once across UIs, even when the opening is closed', () => {
