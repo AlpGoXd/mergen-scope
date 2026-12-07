@@ -92,26 +92,14 @@
       if (iframe) { removeFrame(); insertFrame(); }
     });
 
-    // Copy as LaTeX output of the demo's first pane, shortened cleanly with valid syntax:
-    // preamble + axis options through `]`, then first plot + one coordinate row + `};`, legend, markers and closing.
+    // Load the full Copy as LaTeX output into the scrollable code box.
+    // On file:// or without JS, the inline fallback inside <pre class="tex"> stays visible.
     const tex = document.querySelector("[data-tex]");
     if (tex) {
-      fetch(tex.dataset.tex).then((response) => response.ok ? response.text() : Promise.reject(new Error(String(response.status)))).then((text) => {
-        const lines = text.replace(/\s+$/, "").split("\n");
-        const clip = (line) => line.length > 78 ? `${line.slice(0, 76)} …` : line;
-        const axisClose = lines.findIndex((line) => line.trim() === "]");
-        const plotStart = lines.findIndex((line, i) => i > axisClose && line.trim().startsWith("\\addplot"));
-        const plotEnd = lines.findIndex((line, i) => i > plotStart && line.trim() === "};");
-        if (axisClose >= 0 && plotStart > axisClose && plotEnd > plotStart + 2) {
-          const head = lines.slice(0, Math.min(axisClose, 12));
-          const axisTail = axisClose > 12 ? ["      …", lines[axisClose]] : [lines[axisClose]];
-          const plotSample = [lines[plotStart], lines[plotStart + 1], "        …", lines[plotEnd]];
-          const tail = lines.slice(plotEnd + 1);
-          tex.textContent = [...head, ...axisTail, ...plotSample, ...tail].map(clip).join("\n");
-        } else {
-          tex.textContent = lines.map(clip).join("\n");
-        }
-      }).catch(() => { /* keep the link to the file */ });
+      fetch(tex.dataset.tex)
+        .then((response) => response.ok ? response.text() : Promise.reject(new Error(String(response.status))))
+        .then((text) => { tex.textContent = text.replace(/\s+$/, ""); })
+        .catch(() => { /* keep the inline LaTeX fallback */ });
     }
   }
 
