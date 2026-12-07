@@ -71,7 +71,7 @@ interface ChartPanePlotProps {
   traceSymbol: ReturnType<typeof useTraceSymbols>;
   huePalette?: HuePalette;
   colorAssignments: ReadonlyMap<string, TraceColorAssignment>;
-  crosshairX: number | null;
+  hasCrosshair: boolean;
   paneXUnit: string | null;
   paneMarkers: readonly { marker: Marker; index: number }[];
   selectedMkrIdx: number;
@@ -101,7 +101,7 @@ function markerGlyphPolygonPoints(type: 'normal' | 'delta' | 'peak', cx: number,
 export const ChartPanePlot = React.memo(function ChartPanePlot({
   paneId, plotData, plotBox, sampleDotTraces, lineChartRef, mouseEvents, settings, exportView, axisInfo, xAxis, yAxis,
   paneTraces, xFormat, visibleXSpan, resolveTraceColor, traceSymbol, huePalette, colorAssignments,
-  crosshairX, paneXUnit, paneMarkers, selectedMkrIdx, linesLayer, paneRefLines,
+  hasCrosshair, paneXUnit, paneMarkers, selectedMkrIdx, linesLayer, paneRefLines,
   eyeCards, eyeBitTraces, hideXTicks, onEyeBitGripDown,
   vDeltaPairs, hDeltaPairs, colors, axisSettings, displayTraces, logRows,
 }: ChartPanePlotProps) {
@@ -143,8 +143,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
           data={logRows.get(trace.name)}
           dot={sampleDotTraces.has(trace.id) ? <MeasuredSampleDot data={trace.data} /> : false} activeDot={false} isAnimationActive={false} connectNulls={!logRows.has(trace.name)} strokeWidth={exportView?.paper ? ptToCssPx(appearance?.paperLine ?? PAPER_LINE_PT) : colorAssignments.get(trace.id) ? traceWidth(colorAssignments.get(trace.id) as NonNullable<ReturnType<typeof colorAssignments.get>>) : 1.5} />
       ))}
-      {crosshairX != null && <ReferenceLine x={crosshairX} stroke="color-mix(in oklch, var(--accent) 60%, var(--plot))" strokeDasharray="4 4" strokeWidth={1} />}
-      {!isExport && <Customized component={<GhostCrosshair paneId={paneId} xUnit={paneXUnit} active={crosshairX !== null} />} />}
+      {!isExport && <Customized component={<GhostCrosshair paneId={paneId} xUnit={paneXUnit} active={hasCrosshair} />} />}
       {paneTraces.flatMap(trace => pulseCursors(trace).map(({ x, y, label }) => (
         <ReferenceDot key={`${trace.id}-pulse-${x}`} x={x} y={y} r={4} isFront
           shape={({ cx, cy }: { readonly cx?: number; readonly cy?: number }) => {
