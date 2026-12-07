@@ -19,10 +19,10 @@ export type { AppPreferences } from './app-preferences';
 
 const palettes = [
   { id: 'standard', name: 'Standard', caption: 'The 8-colour wheel.' },
-  { id: 'colour-blind', name: 'Colour-blind safe', caption: 'For every type of colour blindness. Eight distinct colours with matching tones and hollow symbols for created traces.' },
-  { id: 'cb-protan', name: 'Protan (red-weak)', caption: 'Tuned for protanopia and protanomaly. Hollow symbols for created traces.' },
-  { id: 'cb-deutan', name: 'Deutan (green-weak)', caption: 'Tuned for deuteranopia and deuteranomaly, the most common type. Hollow symbols for created traces.' },
-  { id: 'cb-tritan', name: 'Tritan (blue-weak)', caption: 'Tuned for tritanopia and tritanomaly. Hollow symbols for created traces.' },
+  { id: 'colour-blind', name: 'Universal', caption: 'For every type of colour blindness. Eight distinct colours with matching tones and hollow symbols for created traces.' },
+  { id: 'cb-protan', name: 'Protan', caption: 'Tuned for protanopia and protanomaly. Hollow symbols for created traces.' },
+  { id: 'cb-deutan', name: 'Deutan', caption: 'Tuned for deuteranopia and deuteranomaly, the most common type. Hollow symbols for created traces.' },
+  { id: 'cb-tritan', name: 'Tritan', caption: 'Tuned for tritanopia and tritanomaly. Hollow symbols for created traces.' },
 ] as const;
 
 function SettingsRow({ label, children }: { label: string; children: ReactNode }) {
