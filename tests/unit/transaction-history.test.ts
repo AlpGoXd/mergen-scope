@@ -207,4 +207,24 @@ describe('bounded transaction history', () => {
     expect(committed.outcome).toBe('recorded');
     expect(committed.history.future).toHaveLength(0);
   });
+
+  it('reuses cached byte counts across repeated large replaced DataPoint arrays without drifting from exact accounting', () => {
+    let history = createTransactionHistory<{ readonly step: number; readonly data: readonly { readonly freq: number; readonly amp: number }[] }>({
+      maxEntries: 50,
+      maxBytes: 128 * 1024 * 1024,
+    });
+    const makePoints = (step: number) => Array.from({ length: 2_000 }, (_, i) => ({ freq: i * 1e-12, amp: step + i * 1e-3 }));
+    let current = { step: 0, data: makePoints(0) };
+    let lastBytes = 0;
+    for (let step = 1; step <= 12; step++) {
+      const next = { step, data: makePoints(step) };
+      const res = recordTransaction(history, current, next, strictEqual);
+      expect(res.outcome).toBe('recorded');
+      history = res.history;
+      current = next;
+      lastBytes = res.retainedBytes;
+    }
+    const freshExact = estimateRetainedHistoryBytes(history.past, history.future, current);
+    expect(lastBytes).toBe(freshExact);
+  });
 });

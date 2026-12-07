@@ -13,6 +13,7 @@ import {
   evalFfeMagnitude,
   ffeShortcutWeights,
   getCtlePreset,
+  optimizeEqualizer,
   parseRootList,
   pzListToTransferFunction,
   serializeFfeWeights,
@@ -21,6 +22,7 @@ import {
 } from '../../src/domain/analysis/equalizer';
 import type { EqualizerParams } from '../../src/domain/analysis/equalizer';
 import type { DataPoint } from '../../src/types/trace';
+import { makeTestTrace } from './helpers';
 
 function baseParams(overrides: Partial<EqualizerParams> = {}): EqualizerParams {
   return {
@@ -314,5 +316,95 @@ describe('Equalizer domain math', () => {
 
     expect(rawHeight).toBeGreaterThan(0.15);
     expect(eqHeight).toBeGreaterThan(rawHeight);
+  });
+
+  it('applies CTLE from a measured frequency-response trace (E2), DFE (E3), and Auto-optimise (E4) on the lossy fixture', () => {
+    const csv = readFileSync(resolve('tests/fixtures/eye-prbs7-lossy.csv'), 'utf8');
+    const lines = csv.trim().split('\n').slice(1);
+    const data: DataPoint[] = [];
+    const rawTime = new Float64Array(lines.length);
+    const rawVal = new Float64Array(lines.length);
+    for (let i = 0; i < lines.length; i++) {
+      const [tStr, vStr] = (lines[i] ?? '').split(',');
+      const t = Number(tStr);
+      const v = Number(vStr);
+      rawTime[i] = t;
+      rawVal[i] = v;
+      data.push({ freq: t, amp: v });
+    }
+    const rawHeight = computeEye({ time: rawTime, value: rawVal }).measurements?.amplitude.eyeHeightV ?? 0;
+
+    // E2: Sample a 6 dB peaking CTLE into a CSV dB frequency-response trace and apply via from-trace.
+    const spec = solvePeakingToZeroPoles(6, 5e9, 10e9);
+    const tf = zeroPolesToTransferFunction(spec, 5e9);
+    const freqPoints: DataPoint[] = [];
+    for (let i = 0; i <= 100; i++) {
+      const f = i * 250e6; // 0 .. 25 GHz
+      const mag = evalCtleMagnitude(tf, f);
+      freqPoints.push({ freq: f, amp: 20 * Math.log10(Math.max(mag, 1e-12)) });
+    }
+    const respTrace = makeTestTrace({
+      id: 'ctle-csv',
+      name: 'CTLE_6dB',
+      dn: 'CTLE 6 dB CSV',
+      domain: 'frequency',
+      family: 'spectrum',
+      units: { x: 'Hz', y: 'dB' },
+      data: freqPoints,
+    });
+
+    const fromTraceOut = computeEqualizer(
+      data,
+      baseParams({
+        bitRateMode: 'auto',
+        ctleEnabled: true,
+        ctleForm: 'from-trace',
+        ctleTrace: respTrace,
+        ctleTraceScale: 'db',
+        ctleTracePhaseMode: 'minimum-phase',
+      }),
+    );
+    expect(fromTraceOut.ok).toBe(true);
+    if (!fromTraceOut.ok) return;
+    expect(fromTraceOut.ctleSummary).toBe('Trace · CTLE 6 dB CSV');
+    expect(fromTraceOut.ctleTracePhaseUsed).toBe('minimum-phase');
+    const e2Eye = computeEye({
+      time: Float64Array.from(fromTraceOut.data, p => p.freq),
+      value: Float64Array.from(fromTraceOut.data, p => p.amp),
+    });
+    expect(e2Eye.measurements?.amplitude.eyeHeightV ?? 0).toBeGreaterThan(rawHeight);
+
+    // E3: Auto DFE on the lossy fixture opens the eye and reports applied taps.
+    const dfeOut = computeEqualizer(
+      data,
+      baseParams({
+        bitRateMode: 'auto',
+        ctleEnabled: false,
+        ffeEnabled: false,
+        dfeEnabled: true,
+        dfeMode: 'auto',
+        dfeTapCount: 2,
+      }),
+    );
+    expect(dfeOut.ok).toBe(true);
+    if (!dfeOut.ok) return;
+    expect(dfeOut.dfeSummary).toMatch(/^Auto 2 taps/);
+    expect(dfeOut.dfeAppliedTapsVolts).toHaveLength(2);
+    const e3Eye = computeEye({
+      time: Float64Array.from(dfeOut.data, p => p.freq),
+      value: Float64Array.from(dfeOut.data, p => p.amp),
+    });
+    expect(e3Eye.measurements?.amplitude.eyeHeightV ?? 0).toBeGreaterThan(rawHeight);
+
+    // E4: Auto-optimise improves eye height over baseline.
+    const opt = optimizeEqualizer(
+      data,
+      baseParams({ bitRateMode: 'auto' }),
+      { scope: 'ctle-peaking' },
+    );
+    expect(opt.ok).toBe(true);
+    if (!opt.ok) return;
+    expect(opt.improved).toBe(true);
+    expect(opt.best.eyeHeightV).toBeGreaterThan(opt.baselineEyeHeightV);
   });
 });

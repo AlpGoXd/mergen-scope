@@ -24,6 +24,40 @@ export interface TransactionHistoryEntry<T> {
 interface LiveGraphSummary {
   readonly objects: ReadonlySet<object>;
   readonly strings: ReadonlySet<string>;
+  readonly bytes: number;
+  sharedWithAnotherBucket: boolean;
+}
+
+const bucketOwnersByCache = new WeakMap<WeakMap<object, LiveGraphSummary>, WeakMap<object, LiveGraphSummary>>();
+
+function getElementOwnerMap(cache: WeakMap<object, LiveGraphSummary>): WeakMap<object, LiveGraphSummary> {
+  let map = bucketOwnersByCache.get(cache);
+  if (!map) {
+    map = new WeakMap();
+    bucketOwnersByCache.set(cache, map);
+  }
+  return map;
+}
+
+function getOrSummarize(
+  value: object,
+  cache: WeakMap<object, LiveGraphSummary>,
+): LiveGraphSummary {
+  let summary = cache.get(value);
+  if (!summary) {
+    summary = summarizeGraph(value, getElementOwnerMap(cache));
+    cache.set(value, summary);
+  }
+  return summary;
+}
+
+function hasAnyOverlap(small: ReadonlySet<object>, large: ReadonlySet<object>): boolean {
+  if (small.size === 0 || large.size === 0) return false;
+  const [iter, lookup] = small.size <= large.size ? [small, large] : [large, small];
+  for (const obj of iter) {
+    if (lookup.has(obj)) return true;
+  }
+  return false;
 }
 
 export interface TransactionHistory<T> {
@@ -101,18 +135,24 @@ export function estimateRetainedHistoryBytes<T>(
   future: readonly TransactionHistoryEntry<T>[] = [],
   liveState?: unknown,
 ): number {
-  return estimateWithExcluded(past, future, collectLiveGraph(liveState, new WeakMap()));
+  const cache = new WeakMap<object, LiveGraphSummary>();
+  return estimateWithExcluded(past, future, collectLiveGraph(liveState, cache), cache);
 }
 
 function estimateWithExcluded<T>(
   past: readonly TransactionHistoryEntry<T>[],
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
+  cache: WeakMap<object, LiveGraphSummary>,
 ): number {
   const seen = new Set<object>();
+  const countedBuckets: LiveGraphSummary[] = [];
   const seenEntries = new Set<TransactionHistoryEntry<T>>();
   const stack: WorkItem[] = [];
   let bytes = 0;
+
+  const alreadySeen = (obj: object): boolean =>
+    seen.has(obj) || countedBuckets.some(bucket => bucket.objects.has(obj));
 
   // Entry objects are internal retained records and are counted explicitly.
   for (const entry of [...past, ...future]) {
@@ -135,7 +175,22 @@ function estimateWithExcluded<T>(
       bytes += value.toString().length * STRING_CODE_UNIT_BYTES;
     } else if (value !== null && typeof value === 'object') {
       if (containsObject(excluded, value)) continue;
-      if (seen.has(value)) continue;
+      if (alreadySeen(value)) continue;
+
+      if (Array.isArray(value) && value.length >= CACHED_ARRAY_MIN_LENGTH) {
+        const summary = getOrSummarize(value, cache);
+        if (
+          !summary.sharedWithAnotherBucket
+          && summary.strings.size === 0
+          && !hasAnyOverlap(excluded.objects, summary.objects)
+          && !hasAnyOverlap(seen, summary.objects)
+        ) {
+          bytes += summary.bytes;
+          countedBuckets.push(summary);
+          continue;
+        }
+      }
+
       seen.add(value);
       bytes += ENTRY_OVERHEAD_BYTES;
 
@@ -180,12 +235,7 @@ function collectLiveGraph(root: unknown, cache: WeakMap<object, LiveGraphSummary
     }
     if (value === null || typeof value !== 'object' || containsObject({ objects: reachable, strings, buckets }, value)) continue;
     if (Array.isArray(value) && value.length >= CACHED_ARRAY_MIN_LENGTH) {
-      let summary = cache.get(value);
-      if (!summary) {
-        summary = summarizeGraph(value);
-        cache.set(value, summary);
-      }
-      buckets.push(summary);
+      buckets.push(getOrSummarize(value, cache));
       continue;
     }
     reachable.add(value);
@@ -211,33 +261,81 @@ function collectLiveGraph(root: unknown, cache: WeakMap<object, LiveGraphSummary
  * descendants); WeakMap ephemeron semantics still allow the entire graph to
  * be collected once no other reachable root holds the array.
  */
-function summarizeGraph(root: object): LiveGraphSummary {
+function summarizeGraph(
+  root: object,
+  elementOwner: WeakMap<object, LiveGraphSummary>,
+): LiveGraphSummary {
   const objects = new Set<object>();
   const strings = new Set<string>();
+  const summary: {
+    readonly objects: Set<object>;
+    readonly strings: Set<string>;
+    bytes: number;
+    sharedWithAnotherBucket: boolean;
+  } = { objects, strings, bytes: 0, sharedWithAnotherBucket: false };
+
+  const trackOwner = (obj: object) => {
+    const existing = elementOwner.get(obj);
+    if (existing && existing !== summary) {
+      existing.sharedWithAnotherBucket = true;
+      summary.sharedWithAnotherBucket = true;
+    } else {
+      elementOwner.set(obj, summary);
+    }
+  };
+
+  let bytes = 0;
   const stack: unknown[] = [root];
   while (stack.length) {
     const value = stack.pop();
     if (typeof value === 'string') {
       strings.add(value);
+      bytes += value.length * STRING_CODE_UNIT_BYTES;
+      continue;
+    }
+    if (typeof value === 'number') {
+      bytes += NUMBER_BYTES;
+      continue;
+    }
+    if (typeof value === 'bigint') {
+      bytes += value.toString().length * STRING_CODE_UNIT_BYTES;
       continue;
     }
     if (value === null || typeof value !== 'object' || objects.has(value)) continue;
     objects.add(value);
+    if (value !== root) trackOwner(value);
+    bytes += ENTRY_OVERHEAD_BYTES;
     if (Array.isArray(value)) {
+      bytes += value.length * PROPERTY_OR_SLOT_BYTES;
       for (let i = 0; i < value.length; i++) {
         const child = value[i];
-        if (typeof child === 'string') {
+        if (typeof child === 'number') {
+          bytes += NUMBER_BYTES;
+        } else if (typeof child === 'string') {
           strings.add(child);
+          bytes += child.length * STRING_CODE_UNIT_BYTES;
+        } else if (typeof child === 'bigint') {
+          bytes += child.toString().length * STRING_CODE_UNIT_BYTES;
         } else if (child !== null && typeof child === 'object') {
           if (!Array.isArray(child)
             && Object.getPrototypeOf(child) === Object.prototype
             && Object.getOwnPropertySymbols(child).length === 0) {
             if (!objects.has(child)) {
               objects.add(child);
+              trackOwner(child);
+              bytes += ENTRY_OVERHEAD_BYTES;
               for (const key in child) {
+                bytes += PROPERTY_OR_SLOT_BYTES;
                 const nested = (child as Record<string, unknown>)[key];
-                if (typeof nested === 'string') strings.add(nested);
-                else if (nested !== null && typeof nested === 'object') stack.push(nested);
+                if (typeof nested === 'number') bytes += NUMBER_BYTES;
+                else if (typeof nested === 'string') {
+                  strings.add(nested);
+                  bytes += nested.length * STRING_CODE_UNIT_BYTES;
+                } else if (typeof nested === 'bigint') {
+                  bytes += nested.toString().length * STRING_CODE_UNIT_BYTES;
+                } else if (nested !== null && typeof nested === 'object') {
+                  stack.push(nested);
+                }
               }
             }
           } else {
@@ -248,14 +346,24 @@ function summarizeGraph(root: object): LiveGraphSummary {
     } else {
       for (const key of Reflect.ownKeys(value)) {
         const descriptor = Object.getOwnPropertyDescriptor(value, key);
-        if (!descriptor || !('value' in descriptor)) continue;
+        if (!descriptor) continue;
+        bytes += PROPERTY_OR_SLOT_BYTES;
+        if (!('value' in descriptor)) continue;
         const child = descriptor.value;
-        if (typeof child === 'string') strings.add(child);
-        else if (child !== null && typeof child === 'object') stack.push(child);
+        if (typeof child === 'number') bytes += NUMBER_BYTES;
+        else if (typeof child === 'string') {
+          strings.add(child);
+          bytes += child.length * STRING_CODE_UNIT_BYTES;
+        } else if (typeof child === 'bigint') {
+          bytes += child.toString().length * STRING_CODE_UNIT_BYTES;
+        } else if (child !== null && typeof child === 'object') {
+          stack.push(child);
+        }
       }
     }
   }
-  return { objects, strings };
+  summary.bytes = bytes;
+  return summary;
 }
 
 function withinLimits<T>(
@@ -263,8 +371,9 @@ function withinLimits<T>(
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
+  cache: WeakMap<object, LiveGraphSummary>,
 ): { readonly ok: boolean; readonly bytes: number } {
-  const bytes = estimateWithExcluded(past, future, excluded);
+  const bytes = estimateWithExcluded(past, future, excluded, cache);
   return { ok: past.length + future.length <= limits.maxEntries && bytes <= limits.maxBytes, bytes };
 }
 
@@ -274,16 +383,27 @@ function fewestPastDrops<T>(
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
-): number | null {
-  let low = 0;
+  cache: WeakMap<object, LiveGraphSummary>,
+): { readonly drops: number; readonly bytes: number } | null {
+  const minCountDrop = Math.max(0, past.length + future.length - limits.maxEntries);
+  const firstCheck = withinLimits(minCountDrop > 0 ? past.slice(minCountDrop) : past, future, excluded, limits, cache);
+  if (firstCheck.ok) return { drops: minCountDrop, bytes: firstCheck.bytes };
+  let low = minCountDrop + 1;
   let high = past.length;
-  if (!withinLimits(past.slice(high), future, excluded, limits).ok) return null;
+  const fullDrop = withinLimits(past.slice(high), future, excluded, limits, cache);
+  if (!fullDrop.ok) return null;
+  let bestBytes = fullDrop.bytes;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (withinLimits(past.slice(middle), future, excluded, limits).ok) high = middle;
-    else low = middle + 1;
+    const check = withinLimits(past.slice(middle), future, excluded, limits, cache);
+    if (check.ok) {
+      high = middle;
+      bestBytes = check.bytes;
+    } else {
+      low = middle + 1;
+    }
   }
-  return low;
+  return { drops: low, bytes: bestBytes };
 }
 
 /** Remove the farthest redo entries (the tail) while preserving nearest redo. */
@@ -292,16 +412,33 @@ function fewestFutureTailDrops<T>(
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
-): number | null {
-  let low = 0;
+  cache: WeakMap<object, LiveGraphSummary>,
+): { readonly drops: number; readonly bytes: number } | null {
+  const minCountDrop = Math.max(0, past.length + future.length - limits.maxEntries);
+  const firstCheck = withinLimits(
+    past,
+    minCountDrop > 0 ? future.slice(0, future.length - minCountDrop) : future,
+    excluded,
+    limits,
+    cache,
+  );
+  if (firstCheck.ok) return { drops: minCountDrop, bytes: firstCheck.bytes };
+  let low = minCountDrop + 1;
   let high = future.length;
-  if (!withinLimits(past, future.slice(0, 0), excluded, limits).ok) return null;
+  const fullDrop = withinLimits(past, future.slice(0, 0), excluded, limits, cache);
+  if (!fullDrop.ok) return null;
+  let bestBytes = fullDrop.bytes;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (withinLimits(past, future.slice(0, future.length - middle), excluded, limits).ok) high = middle;
-    else low = middle + 1;
+    const check = withinLimits(past, future.slice(0, future.length - middle), excluded, limits, cache);
+    if (check.ok) {
+      high = middle;
+      bestBytes = check.bytes;
+    } else {
+      low = middle + 1;
+    }
   }
-  return low;
+  return { drops: low, bytes: bestBytes };
 }
 
 export function recordTransaction<T>(
@@ -310,19 +447,20 @@ export function recordTransaction<T>(
   after: T,
   semanticallyEqual: (before: T, after: T) => boolean,
 ): RecordTransactionResult<T> {
+  const cache = history.liveGraphCache;
   if (semanticallyEqual(before, after)) {
     return {
       history,
       outcome: 'noop',
       prunedPast: 0,
       prunedFuture: 0,
-      retainedBytes: estimateWithExcluded(history.past, history.future, collectLiveGraph(after, history.liveGraphCache)),
+      retainedBytes: estimateWithExcluded(history.past, history.future, collectLiveGraph(after, cache), cache),
     };
   }
 
   const newEntry: TransactionHistoryEntry<T> = { before, after };
-  const excluded = collectLiveGraph(after, history.liveGraphCache);
-  const entryBytes = estimateWithExcluded([newEntry], [], excluded);
+  const excluded = collectLiveGraph(after, cache);
+  const entryBytes = estimateWithExcluded([newEntry], [], excluded, cache);
   if (entryBytes > history.limits.maxBytes) {
     const cleared = { ...history, past: [], future: [] };
     return { history: cleared, outcome: 'oversized', prunedPast: history.past.length, prunedFuture: history.future.length, retainedBytes: 0 };
@@ -332,17 +470,18 @@ export function recordTransaction<T>(
   const future: TransactionHistoryEntry<T>[] = [];
   let prunedPast = 0;
   const prunedFuture = history.future.length;
-  let drops = fewestPastDrops(past, future, excluded, history.limits);
-  if (drops === null) {
+  let bytes: number;
+  const fit = fewestPastDrops(past, future, excluded, history.limits, cache);
+  if (fit === null) {
     // The single new entry fit above, so clearing expired history leaves a
     // usable undo entry and guarantees the bound.
     past = [newEntry];
-    drops = 0;
+    bytes = entryBytes;
   } else {
-    prunedPast = drops;
-    past = past.slice(drops);
+    prunedPast = fit.drops;
+    past = fit.drops > 0 ? past.slice(fit.drops) : past;
+    bytes = fit.bytes;
   }
-  const bytes = estimateWithExcluded(past, future, excluded);
 
   return {
     history: { ...history, past, future },
@@ -354,33 +493,37 @@ export function recordTransaction<T>(
 }
 
 export function undoTransaction<T>(history: TransactionHistory<T>, currentState: T): HistoryMoveResult<T> {
+  const cache = history.liveGraphCache;
   const entry = history.past[history.past.length - 1];
-  if (!entry) return { history, state: undefined, changed: false, prunedPast: 0, prunedFuture: 0, retainedBytes: estimateWithExcluded(history.past, history.future, collectLiveGraph(currentState, history.liveGraphCache)), outcome: 'unchanged' };
+  if (!entry) return { history, state: undefined, changed: false, prunedPast: 0, prunedFuture: 0, retainedBytes: estimateWithExcluded(history.past, history.future, collectLiveGraph(currentState, cache), cache), outcome: 'unchanged' };
   const state = entry.before;
-  const excluded = collectLiveGraph(state, history.liveGraphCache);
+  const excluded = collectLiveGraph(state, cache);
   let past = history.past.slice(0, -1);
   let future = [entry, ...history.future];
   let prunedPast = 0;
   let prunedFuture = 0;
-  let drops = fewestPastDrops(past, future, excluded, history.limits);
-  if (drops !== null) {
-    prunedPast = drops;
-    past = past.slice(drops);
+  let retainedBytes: number;
+  const fit = fewestPastDrops(past, future, excluded, history.limits, cache);
+  if (fit !== null) {
+    prunedPast = fit.drops;
+    past = fit.drops > 0 ? past.slice(fit.drops) : past;
+    retainedBytes = fit.bytes;
   } else {
     past = [];
-    drops = fewestFutureTailDrops(past, future, excluded, history.limits);
-    if (drops !== null) {
+    const futureFit = fewestFutureTailDrops(past, future, excluded, history.limits, cache);
+    if (futureFit !== null) {
       prunedPast = history.past.length - 1;
-      prunedFuture = drops;
-      future = future.slice(0, future.length - drops);
+      prunedFuture = futureFit.drops;
+      future = futureFit.drops > 0 ? future.slice(0, future.length - futureFit.drops) : future;
+      retainedBytes = futureFit.bytes;
     } else {
       prunedPast = history.past.length - 1;
       prunedFuture = future.length;
       past = [];
       future = [];
+      retainedBytes = 0;
     }
   }
-  const retainedBytes = estimateWithExcluded(past, future, excluded);
   return {
     history: { ...history, past, future },
     state,
@@ -393,33 +536,37 @@ export function undoTransaction<T>(history: TransactionHistory<T>, currentState:
 }
 
 export function redoTransaction<T>(history: TransactionHistory<T>, currentState: T): HistoryMoveResult<T> {
+  const cache = history.liveGraphCache;
   const entry = history.future[0];
-  if (!entry) return { history, state: undefined, changed: false, prunedPast: 0, prunedFuture: 0, retainedBytes: estimateWithExcluded(history.past, history.future, collectLiveGraph(currentState, history.liveGraphCache)), outcome: 'unchanged' };
+  if (!entry) return { history, state: undefined, changed: false, prunedPast: 0, prunedFuture: 0, retainedBytes: estimateWithExcluded(history.past, history.future, collectLiveGraph(currentState, cache), cache), outcome: 'unchanged' };
   const state = entry.after;
-  const excluded = collectLiveGraph(state, history.liveGraphCache);
+  const excluded = collectLiveGraph(state, cache);
   let past = [...history.past, entry];
   let future = history.future.slice(1);
   let prunedPast = 0;
   let prunedFuture = 0;
-  let drops = fewestPastDrops(past, future, excluded, history.limits);
-  if (drops !== null) {
-    prunedPast = drops;
-    past = past.slice(drops);
+  let retainedBytes: number;
+  const fit = fewestPastDrops(past, future, excluded, history.limits, cache);
+  if (fit !== null) {
+    prunedPast = fit.drops;
+    past = fit.drops > 0 ? past.slice(fit.drops) : past;
+    retainedBytes = fit.bytes;
   } else {
     past = [];
-    drops = fewestFutureTailDrops(past, future, excluded, history.limits);
-    if (drops !== null) {
+    const futureFit = fewestFutureTailDrops(past, future, excluded, history.limits, cache);
+    if (futureFit !== null) {
       prunedPast = history.past.length + 1;
-      prunedFuture = drops;
-      future = future.slice(0, future.length - drops);
+      prunedFuture = futureFit.drops;
+      future = futureFit.drops > 0 ? future.slice(0, future.length - futureFit.drops) : future;
+      retainedBytes = futureFit.bytes;
     } else {
       prunedPast = history.past.length + 1;
       prunedFuture = future.length;
       past = [];
       future = [];
+      retainedBytes = 0;
     }
   }
-  const retainedBytes = estimateWithExcluded(past, future, excluded);
   return {
     history: { ...history, past, future },
     state,

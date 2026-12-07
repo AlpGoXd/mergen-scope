@@ -34,6 +34,8 @@ export type MenuEntry = MenuItem | MenuHeading | 'separator';
 
 export interface MenuProps {
   title?: string;
+  /** Optional pinned top control (e.g. a search box) inside the menu surface. */
+  header?: ReactNode;
   entries: MenuEntry[];
   /** Shows the checkmark column (checklists such as "Show in"). */
   checklist?: boolean;
@@ -42,11 +44,12 @@ export interface MenuProps {
   label: string;
 }
 
-export function Menu({ title, entries, checklist, footer, style, label }: MenuProps): ReactElement {
+export function Menu({ title, header, entries, checklist, footer, style, label }: MenuProps): ReactElement {
   const id = useId();
   return (
     <div className="lp-menu" role="menu" aria-label={label} style={style}>
       {title ? <div className="lp-menu__title">{title}</div> : null}
+      {header ? <div className="lp-menu__header">{header}</div> : null}
       {entries.map((e, i) =>
         e === 'separator' ? (
           <div key={`sep-${i}`} className="lp-menu__sep" role="separator" />

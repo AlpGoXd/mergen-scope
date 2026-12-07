@@ -316,8 +316,8 @@ describe('Eye diagram card', () => {
     const hdmi = screen.getAllByRole('menuitemcheckbox', { name: /^HDMI/ });
     expect(hdmi.map(row => row.textContent)).toEqual([
       'HDMI 1.4 TMDS (TP1)≤ 3.4 Gb/s',
-      'HDMI 2.0 TMDS (TP2_EQ)3.4–6.0 Gb/s · after equalizer',
-      'HDMI 2.1 FRL (TP2_EQ)3–12 Gb/s per lane · after equalizer',
+      'HDMI 2.0 TMDS (TP2_EQ)after equalizer3.4–6.0 Gb/s',
+      'HDMI 2.1 FRL (TP2_EQ)after equalizer3–12 Gb/s per lane',
     ]);
     await user.click(screen.getByRole('menuitemcheckbox', { name: /^HDMI 2\.1 FRL/ }));
     expect(screen.getByText('At 10.00 Gb/s: ≥ 120 mV, ≥ 0.37 UI')).toBeVisible();

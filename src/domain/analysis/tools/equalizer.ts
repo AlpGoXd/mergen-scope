@@ -5,16 +5,23 @@ import {
   CTLE_FORMS,
   CTLE_GAIN_REF_MODES,
   CTLE_PRESET_IDS,
+  DFE_MODES,
   FFE_SHORTCUT_IDS,
   FFE_SPACINGS,
+  MAX_DFE_TAPS,
+  TRACE_PHASE_MODES,
+  TRACE_RESPONSE_SCALES,
   computeEqualizer,
+  defaultDfeTapsMv,
   defaultFfeWeights,
+  serializeDfeTapsMv,
   serializeFfeWeights,
 } from '../equalizer';
 import type { EqualizerOutcome, EqualizerParams } from '../equalizer';
 import { allowed, denied, derived, timeTraceOnly } from './shared';
 
 const DEFAULT_FFE_WEIGHTS_TEXT = serializeFfeWeights(defaultFfeWeights());
+const DEFAULT_DFE_TAPS_TEXT = serializeDfeTapsMv(defaultDfeTapsMv(1));
 
 const params = {
   bitRateMode: { kind: 'choice', title: 'Bit rate mode', defaultValue: 'auto', options: BIT_RATE_MODES },
@@ -34,6 +41,9 @@ const params = {
   ctleGainDb: { kind: 'number', title: 'Gain', defaultValue: -3.5, min: -60, max: 40 },
   ctleGainRefMode: { kind: 'choice', title: 'Gain at', defaultValue: 'dc', options: CTLE_GAIN_REF_MODES },
   ctleGainRefFreqHz: { kind: 'number', title: 'Reference frequency', defaultValue: 2.5e9, min: 1 },
+  ctleTraceId: { kind: 'text', title: 'CTLE trace', defaultValue: '' },
+  ctleTraceScale: { kind: 'choice', title: 'Trace scale', defaultValue: 'auto', options: TRACE_RESPONSE_SCALES },
+  ctleTracePhaseMode: { kind: 'choice', title: 'Phase mode', defaultValue: 'auto', options: TRACE_PHASE_MODES },
   ffeEnabled: { kind: 'boolean', title: 'FFE', defaultValue: false },
   ffeShortcut: { kind: 'choice', title: 'Shortcut', defaultValue: 'deemph-3.5', options: FFE_SHORTCUT_IDS },
   ffePreTaps: { kind: 'number', title: 'Pre-cursor taps', defaultValue: 1, min: 0, max: 4, integer: true },
@@ -41,28 +51,39 @@ const params = {
   ffeWeightsText: { kind: 'text', title: 'Tap weights', defaultValue: DEFAULT_FFE_WEIGHTS_TEXT },
   ffeSpacing: { kind: 'choice', title: 'Tap spacing', defaultValue: '1ui', options: FFE_SPACINGS },
   ffeNormalize: { kind: 'boolean', title: 'Normalize', defaultValue: true },
+  dfeEnabled: { kind: 'boolean', title: 'DFE', defaultValue: false },
+  dfeMode: { kind: 'choice', title: 'DFE mode', defaultValue: 'manual', options: DFE_MODES },
+  dfeTapCount: { kind: 'number', title: 'DFE taps', defaultValue: 1, min: 1, max: MAX_DFE_TAPS, integer: true },
+  dfeTapsText: { kind: 'text', title: 'DFE tap weights (mV)', defaultValue: DEFAULT_DFE_TAPS_TEXT },
+  dfeUsbAutoD1: { kind: 'boolean', title: 'Auto d1', defaultValue: false },
 } as const;
 
 export type EqualizerToolParams = ParameterValues<typeof params>;
 
 interface CachedEntry {
   readonly key: string;
+  readonly ctleTraceData: readonly DataPoint[] | null;
   readonly outcome: EqualizerOutcome;
 }
 
 const outcomeCache = new WeakMap<readonly DataPoint[], CachedEntry>();
 
-function cacheKey(p: EqualizerToolParams): string {
+function cacheKey(p: EqualizerToolParams, ctleTrace?: Trace | null): string {
   return [
     p.bitRateMode, p.bitRateGbps,
     p.ctleEnabled, p.ctleForm, p.ctlePeakingDb, p.ctlePeakFreqHz, p.ctleSecondPoleHz,
     p.ctleDcGainDb, p.ctleZeroHz, p.ctlePole1Hz, p.ctlePole2Hz,
     p.ctleZerosText, p.ctlePolesText, p.ctleGainDb, p.ctleGainRefMode, p.ctleGainRefFreqHz,
+    p.ctleTraceId, p.ctleTraceScale, p.ctleTracePhaseMode, ctleTrace?.id ?? '',
     p.ffeEnabled, p.ffePreTaps, p.ffePostTaps, p.ffeWeightsText, p.ffeSpacing, p.ffeNormalize,
+    p.dfeEnabled, p.dfeMode, p.dfeTapCount, p.dfeTapsText, p.dfeUsbAutoD1,
   ].join('|');
 }
 
-export function equalizerParamsFromTool(p: EqualizerToolParams): EqualizerParams {
+export function equalizerParamsFromTool(
+  p: EqualizerToolParams,
+  ctleTrace?: Trace | null,
+): EqualizerParams {
   return {
     bitRateMode: p.bitRateMode,
     bitRateGbps: p.bitRateGbps,
@@ -80,22 +101,40 @@ export function equalizerParamsFromTool(p: EqualizerToolParams): EqualizerParams
     ctleGainDb: p.ctleGainDb,
     ctleGainRefMode: p.ctleGainRefMode,
     ctleGainRefFreqHz: p.ctleGainRefFreqHz,
+    ctleTrace: ctleTrace ?? null,
+    ctleTraceScale: p.ctleTraceScale,
+    ctleTracePhaseMode: p.ctleTracePhaseMode,
     ffeEnabled: p.ffeEnabled,
     ffePreTaps: p.ffePreTaps,
     ffePostTaps: p.ffePostTaps,
     ffeWeightsText: p.ffeWeightsText,
     ffeSpacing: p.ffeSpacing,
     ffeNormalize: p.ffeNormalize,
+    dfeEnabled: p.dfeEnabled,
+    dfeMode: p.dfeMode,
+    dfeTapCount: p.dfeTapCount,
+    dfeTapsText: p.dfeTapsText,
+    dfeUsbAutoD1: p.dfeUsbAutoD1,
   };
 }
 
-export function cachedEqualizerOutcome(trace: Trace, p: EqualizerToolParams): EqualizerOutcome {
-  const key = cacheKey(p);
+export function cachedEqualizerOutcome(
+  trace: Trace,
+  p: EqualizerToolParams,
+  ctleTrace?: Trace | null,
+): EqualizerOutcome {
+  const key = cacheKey(p, ctleTrace);
+  const ctleTraceData = ctleTrace?.data ?? null;
   const cached = outcomeCache.get(trace.data);
-  if (cached && cached.key === key) return cached.outcome;
-  const outcome = computeEqualizer(trace.data, equalizerParamsFromTool(p));
-  outcomeCache.set(trace.data, { key, outcome });
+  if (cached && cached.key === key && cached.ctleTraceData === ctleTraceData) return cached.outcome;
+  const outcome = computeEqualizer(trace.data, equalizerParamsFromTool(p, ctleTrace));
+  outcomeCache.set(trace.data, { key, ctleTraceData, outcome });
   return outcome;
+}
+
+function resolveCtleTraceInput(traces: readonly Trace[], p: EqualizerToolParams): Trace | undefined {
+  if (!p.ctleTraceId) return undefined;
+  return traces.find(t => t.id === p.ctleTraceId);
 }
 
 export const equalizerTool: AnalysisTool<typeof params> = {
@@ -103,8 +142,8 @@ export const equalizerTool: AnalysisTool<typeof params> = {
   meta: {
     id: 'equalizer',
     title: 'Equalizer',
-    description: 'Apply CTLE and FFE equalization to a time trace.',
-    aliases: ['eq', 'ctle', 'ffe', 'de-emphasis', 'peaking'],
+    description: 'Apply CTLE, FFE, and DFE equalization to a time trace.',
+    aliases: ['eq', 'ctle', 'ffe', 'dfe', 'de-emphasis', 'peaking'],
   },
   params,
   outputs: [{ type: 'numbers' }, { type: 'trace' }],
@@ -112,15 +151,18 @@ export const equalizerTool: AnalysisTool<typeof params> = {
   appliesToInputs: (inputs, p) => {
     const trace = inputs.traces[0];
     if (!trace || !p) return allowed;
-    const outcome = cachedEqualizerOutcome(trace, p);
+    const ctleTrace = resolveCtleTraceInput(inputs.traces, p);
+    const outcome = cachedEqualizerOutcome(trace, p, ctleTrace);
     return outcome.ok ? allowed : denied(outcome.reason);
   },
   compute: (inputs, p) => {
     const trace = inputs.traces[0];
     if (!trace) return [];
-    const outcome = cachedEqualizerOutcome(trace, p);
+    const ctleTrace = resolveCtleTraceInput(inputs.traces, p);
+    const outcome = cachedEqualizerOutcome(trace, p, ctleTrace);
     if (!outcome.ok) return [];
-    const outTrace = derived(trace, outcome.data, 'derived', { ...p, transform: 'equalizer' });
+    const sourceIds = ctleTrace ? [trace.id, ctleTrace.id] : [trace.id];
+    const outTrace = derived(trace, outcome.data, 'derived', { ...p, transform: 'equalizer' }, sourceIds);
     const outputs: readonly AnalysisOutput[] = [
       {
         type: 'numbers',
