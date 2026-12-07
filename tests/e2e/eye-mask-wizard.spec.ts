@@ -21,8 +21,8 @@ test('creates, renames, deletes and restores a mask while its Eye card keeps mea
   const menu = page.getByRole('menu', { name: 'Mask', exact: true });
   await expect(menu.locator('[role^="menuitem"]').nth(0)).toHaveText('New mask…');
   await expect(menu.locator('[role^="menuitem"]').nth(1)).toHaveText('Import mask…');
-  await expect(menu.locator('[role^="menuitem"]').nth(2)).toHaveText('Custom points…');
-  await expect(menu.locator('[role^="menuitem"]').nth(3)).toHaveText('None');
+  await expect(menu.locator('[role^="menuitem"], .lp-menu__heading').nth(2)).toHaveText('None');
+  await expect(menu.locator('[role^="menuitem"], .lp-menu__heading').nth(3)).toHaveText('Telecom (SDH/SONET)');
   await menu.getByRole('menuitem', { name: 'New mask…' }).click();
   const wizard = page.getByRole('dialog', { name: 'New mask' });
   await expect(wizard.getByRole('radio', { name: 'Hexagon', exact: true })).toBeChecked();

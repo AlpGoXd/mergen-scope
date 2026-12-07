@@ -227,9 +227,9 @@ describe('Eye diagram card', () => {
     expect(screen.getByText(/Too few distinct crossings in the tails/)).toBeVisible();
   });
 
-  it('searches mask aliases, shows measurements, and only applies valid Custom points', async () => {
+  it('searches mask aliases and shows measurements for the selected preset', async () => {
     const user = userEvent.setup();
-    const { workspace } = mountEyeCard(256);
+    mountEyeCard(256);
     await user.click(screen.getByRole('button', { name: 'Mask no mask' }));
     const control = screen.getByRole('button', { name: 'Mask', exact: true });
     await user.click(control);
@@ -243,20 +243,6 @@ describe('Eye diagram card', () => {
     expect(screen.getByRole('button', { name: /^Mask STM-16/ })).toBeVisible();
     expect(screen.getByText('Margin', { exact: true })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'RX' })).toBeNull();
-    await user.click(control);
-    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Custom points…' }));
-    const points = screen.getByRole('textbox', { name: 'Polygon 1' });
-    fireEvent.change(points, { target: { value: '0.4,0.25\n0.6,0.25' } });
-    await user.click(screen.getByRole('button', { name: 'Apply mask' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('at least 3');
-    expect(workspace().state.analysis.analyses[0]?.params['customMask']).toBe('');
-    await user.click(screen.getByRole('button', { name: 'Volts', exact: true }));
-    await user.click(screen.getByRole('button', { name: 'Add polygon' }));
-    await user.click(screen.getByRole('button', { name: 'Remove polygon 2' }));
-    fireEvent.change(points, { target: { value: '0.4,-0.25\n0.6,-0.25\n0.5,0.25' } });
-    await user.click(screen.getByRole('button', { name: 'Apply mask' }));
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(workspace().state.analysis.analyses[0]?.params['customMask']).toContain('# amplitude: volts');
   });
 
   it('lists the electrical masks in order and shows TX / RX only for PCIe 1.x', async () => {
@@ -266,8 +252,8 @@ describe('Eye diagram card', () => {
     const control = screen.getByRole('button', { name: 'Mask', exact: true });
     await user.click(control);
     const menu = screen.getByRole('menu', { name: 'Mask', exact: true });
-    expect(Array.from(menu.querySelectorAll('[role^="menuitem"]'), row => row.textContent).slice(0, 4))
-      .toEqual(['New mask…', 'Import mask…', 'Custom points…', 'None']);
+    expect(Array.from(menu.querySelectorAll('[role^="menuitem"], .lp-menu__heading'), row => row.textContent).slice(0, 4))
+      .toEqual(['New mask…', 'Import mask…', 'None', 'Telecom (SDH/SONET)']);
     expect(Array.from(menu.querySelectorAll('.lp-menu__heading'), heading => heading.textContent))
       .toEqual(['Telecom (SDH/SONET)', 'Ethernet', 'HDMI', 'PCI Express', 'USB']);
     const search = screen.getByRole('searchbox', { name: 'Search masks' });
@@ -348,6 +334,12 @@ describe('Eye diagram card', () => {
     importFile('polygon,time_ui,amplitude\nLab,0.5,NaN');
     expect(await screen.findByRole('alert')).toHaveTextContent('Mask CSV row 2');
     expect(workspace().state.analysis.analyses[0]?.params).toMatchObject({ mask: 'imported', importedMask: saved });
+    expect(screen.getByText('Imported CSV', { exact: true })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Mask', exact: true }));
+    const menu = screen.getByRole('menu', { name: 'Mask', exact: true });
+    expect(Array.from(menu.querySelectorAll('[role^="menuitem"], .lp-menu__heading'), row => row.textContent).slice(0, 5))
+      .toEqual(['New mask…', 'Import mask…', 'None', 'Imported mask', 'Telecom (SDH/SONET)']);
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Imported mask', checked: true })).toBeVisible();
   });
 
   it('toggles a select at its control, switches selects and dismisses on Escape or outside press', async () => {

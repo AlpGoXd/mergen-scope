@@ -76,19 +76,23 @@ function migrateEyeAnalyses(value: unknown): unknown {
   return value.map((item: unknown) => {
     if (!object(item) || item.toolId !== 'eye-diagram') return item;
     const groups = item.closedEyeGroups;
-    const params = object(item.params) ? item.params : undefined;
-    const custom = typeof params?.customLevels === 'string' && params.customLevels !== ''
+    const rawParams = object(item.params) ? item.params : undefined;
+    const { customMask, ...params } = rawParams ?? {};
+    const custom = typeof params.customLevels === 'string' && params.customLevels !== ''
       ? parseCustomEyeLevels(params.customLevels).levels : undefined;
-    const customPll = params?.pllPreset === undefined && finite(params?.pllBandwidthMHz) && params.pllBandwidthMHz > 0;
+    const customPll = params.pllPreset === undefined && finite(params.pllBandwidthMHz) && params.pllBandwidthMHz > 0;
+    const legacyMaskCsv = params.mask === 'custom' && typeof customMask === 'string'
+      && customMask !== '' && parseEyeMaskCsv(customMask).mask ? customMask : '';
     return {
       ...item,
       ...(Array.isArray(groups) ? { closedEyeGroups: groups.map((group: unknown) => group === 'pam4' ? 'pam' : group) } : {}),
-      ...(params ? {
+      ...(rawParams ? {
         params: {
-          mask: 'none', maskTestPoint: 'tx', customMask: '', importedMask: '', userMask: '', targetBer: DEFAULT_EYE_BER,
+          mask: 'none', maskTestPoint: 'tx', importedMask: '', userMask: '', targetBer: DEFAULT_EYE_BER,
           pllPreset: customPll ? 'custom' : 'default', pllOrder: 'second',
           pllDamping: customPll ? LEGACY_PLL_DAMPING : DEFAULT_PLL_DAMPING,
           ...params,
+          ...(params.mask === 'custom' ? { mask: legacyMaskCsv ? 'imported' : 'none', importedMask: legacyMaskCsv } : {}),
           ...(custom ? { customLevels: custom.join(', ') } : {}) },
       } : {}),
     };
@@ -134,8 +138,8 @@ function validAnalyses(value: unknown, derived: readonly unknown[]): value is An
     if (!tool || !validateParameters(tool.params as ParameterSchema, item.params).valid) return false;
     if (item.toolId === 'eye-diagram' && typeof item.params.customLevels === 'string'
       && item.params.customLevels !== '' && !parseCustomEyeLevels(item.params.customLevels).levels) return false;
-    if (item.toolId === 'eye-diagram' && [item.params.customMask, item.params.importedMask].some(csv =>
-      typeof csv === 'string' && csv !== '' && !parseEyeMaskCsv(csv).mask)) return false;
+    if (item.toolId === 'eye-diagram' && typeof item.params.importedMask === 'string'
+      && item.params.importedMask !== '' && !parseEyeMaskCsv(item.params.importedMask).mask) return false;
     if (item.toolId === 'eye-diagram' && typeof item.params.mask === 'string' && isUserMaskId(item.params.mask)
       && !readEyeMaskCopy(item.params.mask, item.params.userMask)) return false;
     if (tool.kind === 'math') {

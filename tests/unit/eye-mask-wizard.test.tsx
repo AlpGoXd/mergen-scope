@@ -165,8 +165,8 @@ describe('My masks', () => {
     const second = within(screen.getByRole('region', { name: 'second' })).getByRole('button', { name: 'Mask', exact: true });
     await user.click(second);
     const menu = screen.getByRole('menu', { name: 'Mask' });
-    expect(Array.from(menu.querySelectorAll('[role^="menuitem"], .lp-menu__heading'), item => item.textContent).slice(0, 9))
-      .toEqual(['New mask…', 'Import mask…', 'Custom points…', 'None', 'My masks', 'My hexHexagon',
+    expect(Array.from(menu.querySelectorAll('[role^="menuitem"], .lp-menu__heading'), item => item.textContent).slice(0, 8))
+      .toEqual(['New mask…', 'Import mask…', 'None', 'My masks', 'My hexHexagon',
         'My rectangleRectangle', 'Manage my masks…', 'Telecom (SDH/SONET)']);
     await user.click(screen.getByRole('menuitem', { name: 'Manage my masks…' }));
     const dialog = screen.getByRole('dialog', { name: 'Manage my masks' });
