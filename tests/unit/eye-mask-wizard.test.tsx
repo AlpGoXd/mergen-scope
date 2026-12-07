@@ -71,7 +71,7 @@ describe('New mask wizard', () => {
     const original = points();
     const x1 = screen.getByRole('spinbutton', { name: 'X1 (UI)' });
     await user.click(x1);
-    expect(preview().querySelector('[data-dimension="x1"]')).not.toBeNull();
+    expect(preview().querySelector('[data-dimension="x1"]')).toHaveAttribute('stroke', 'var(--text)');
     const name = screen.getByRole('textbox', { name: 'Name' });
     fireEvent.change(name, { target: { value: '  New hex  ' } });
     expect(saveButton).toBeEnabled();

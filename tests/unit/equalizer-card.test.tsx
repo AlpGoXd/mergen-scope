@@ -65,6 +65,8 @@ describe('Equalizer card', () => {
     const respToggle = within(respSection).getByRole('button', { name: /Response/i });
     expect(respToggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('equalizer-nyquist-readout')).toHaveTextContent(/Nyquist 5 GHz:/);
+    expect(screen.getByTestId('equalizer-nyquist-line')).toHaveAttribute('stroke', 'var(--text-muted)');
+    expect(screen.getByTestId('equalizer-response-plot').querySelector('svg > path')).toHaveAttribute('stroke', 'var(--text)');
   });
 
   it('fills Zero and poles form when selecting a USB 3.2 preset and resets preset on edit', async () => {

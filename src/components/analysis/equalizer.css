@@ -87,9 +87,9 @@
 }
 
 .an-eq-toggle[aria-pressed='true'] {
-  background: var(--analysis-fill);
-  border-color: var(--analysis-line);
-  color: var(--analysis-ink);
+  background: var(--on-fill);
+  border-color: var(--on-line);
+  color: var(--on-ink);
   font-weight: var(--fw-semibold);
 }
 
@@ -156,7 +156,7 @@
 }
 
 .an-eq-tap--main .an-eq-tap__label {
-  color: var(--analysis-ink);
+  color: var(--text);
   font-weight: var(--fw-semibold);
 }
 
@@ -238,10 +238,10 @@
   flex: none;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--analysis-line);
+  border: 1px solid var(--on-line);
   border-radius: var(--radius-badge);
-  background: var(--analysis-fill);
-  color: var(--analysis-ink);
+  background: var(--on-fill);
+  color: var(--on-ink);
   font: inherit;
   font-size: var(--font-caption);
   font-weight: var(--fw-semibold);
