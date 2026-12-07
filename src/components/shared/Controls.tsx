@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Btn } from './Btn';
-import type { GroupTone } from './Btn';
 
 export function Icon({ name, label }: { name: 'close' | 'check' | 'info' | 'warning' | 'error' | 'chevron' | 'more'; label?: string }) {
   const paths: Record<typeof name, React.ReactNode> = {
@@ -452,4 +451,3 @@ export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose
     </div>
   </div>;
 }
-export type { GroupTone };

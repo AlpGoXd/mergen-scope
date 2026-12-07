@@ -8,7 +8,6 @@ import { xLinkGroupColours } from '../../src/domain/x-link-colours';
 
 // Normalize line endings: a Windows checkout (core.autocrlf) has CRLF, and the parsing below splits on '\n'.
 const css = readFileSync(new URL('../../src/appearance-colours.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const baseCss = readFileSync(new URL('../../src/index.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const spec = readFileSync(new URL('../../docs/design/colour-values.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 function tokens(rule: string, stylesheet = css): Record<string, string> {
   const bodies = Array.from(stylesheet.matchAll(/^([^\n]+) \{([^}]+)\}/gm))
@@ -108,15 +107,12 @@ it.each(['normal', 'high'] as const)('matches the dark theme for every light-the
 
 describe.each(['light', 'dark'] as const)('%s Edit layout pane headers', theme => {
   it.each(['normal', 'high'] as const)('keep at least 4.5:1 contrast in %s contrast', contrast => {
-    const themeClass = theme === 'dark' ? '.theme-dark' : '';
-    const palette = {
-      ...tokens(':root, .export-tokens', baseCss),
-      ...(themeClass ? tokens(themeClass, baseCss) : {}),
-      ...(contrast === 'high' ? tokens(`:root${themeClass}[data-contrast="high"] .app-root`) : {}),
-    };
-    const ink = luminance(tuple(computedToken('--pane-ink', palette)));
-    const fill = luminance(tuple(computedToken('--pane-fill', palette)));
-    expect(contrastRatio(ink, fill)).toBeGreaterThanOrEqual(4.5);
+    for (const tint of appNeutrals) {
+      const palette = appPalette(theme, tint, contrast);
+      const luminanceOf = (token: string) => luminance(tuple(computedToken(`--${token}`, palette)));
+      expect(contrastRatio(luminanceOf('text'), luminanceOf('panel')), `${tint} unselected`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(luminanceOf('on-ink'), luminanceOf('on-fill')), `${tint} selected`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 

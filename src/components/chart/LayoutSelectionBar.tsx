@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { MaxGrid } from '../../domain/pane-grid';
 import { placeSelectionBar } from '../../domain/pane-layout';
@@ -101,24 +101,43 @@ export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, jo
   const deleteColumnReason = c0 === 0 && c1 === grid.cols - 1 ? 'Keep at least one column' : undefined;
   const deleteRowReason = r0 === 0 && r1 === grid.rows - 1 ? 'Keep at least one row' : undefined;
   const edit = (action: LayoutAction) => { setMenu(null); onEdit(action); };
-  const entries = [
-    { id: 'insert-column-left', text: 'Insert column left', reason: growColumnReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'column', after: c0 - 1, maxGrid }) },
-    { id: 'insert-column-right', text: 'Insert column right', reason: growColumnReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'column', after: c1, maxGrid }) },
-    { id: 'insert-row-above', text: 'Insert row above', reason: growRowReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'row', after: r0 - 1, maxGrid }) },
-    { id: 'insert-row-below', text: 'Insert row below', reason: growRowReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'row', after: r1, maxGrid }) },
-    { id: 'delete-columns', text: `Delete ${c0 === c1 ? 'column' : 'columns'} ${band(c0, c1)}`, reason: deleteColumnReason,
-      run: () => edit({ type: 'DELETE_TRACKS', axis: 'column', first: c0, last: c1 }) },
-    { id: 'delete-rows', text: `Delete ${r0 === r1 ? 'row' : 'rows'} ${band(r0, r1)}`, reason: deleteRowReason,
-      run: () => edit({ type: 'DELETE_TRACKS', axis: 'row', first: r0, last: r1 }) },
-    { id: 'clear-selection', text: 'Clear selection', reason: undefined, run: onClear },
+  const colTitle = `${c0 === c1 ? 'Column' : 'Columns'} ${band(c0, c1)}`;
+  const rowTitle = `${r0 === r1 ? 'Row' : 'Rows'} ${band(r0, r1)}`;
+  const columns = [
+    {
+      title: colTitle,
+      items: [
+        { id: 'insert-column-left', text: '+ Left', label: 'Insert column left', danger: false, reason: growColumnReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'column', after: c0 - 1, maxGrid }) },
+        { id: 'insert-column-right', text: '+ Right', label: 'Insert column right', danger: false, reason: growColumnReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'column', after: c1, maxGrid }) },
+        { id: 'delete-columns', text: 'Delete', label: `Delete ${colTitle.toLowerCase()}`, danger: true, reason: deleteColumnReason,
+          run: () => edit({ type: 'DELETE_TRACKS', axis: 'column', first: c0, last: c1 }) },
+      ],
+    },
+    {
+      title: rowTitle,
+      items: [
+        { id: 'insert-row-above', text: '+ Above', label: 'Insert row above', danger: false, reason: growRowReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'row', after: r0 - 1, maxGrid }) },
+        { id: 'insert-row-below', text: '+ Below', label: 'Insert row below', danger: false, reason: growRowReason, run: () => edit({ type: 'INSERT_TRACK', axis: 'row', after: r1, maxGrid }) },
+        { id: 'delete-rows', text: 'Delete', label: `Delete ${rowTitle.toLowerCase()}`, danger: true, reason: deleteRowReason,
+          run: () => edit({ type: 'DELETE_TRACKS', axis: 'row', first: r0, last: r1 }) },
+      ],
+    },
   ];
   const [sourcePaneId, targetPaneId] = ids;
   return <PaneSelectionBar scroll={scroll} style={style} label="Pane selection" testId="layout-selection-bar"
     popover={menu ? opensUp => <PopoverAt label="Rows and columns" at={menu} preferAbove={opensUp} onClose={() => setMenu(null)}
       onEscape={() => { setMenu(null); menu.focus({ preventScroll: true }); }}>
-      <div role="menu" aria-label="Rows and columns" data-testid="layout-rows-columns-menu">
-        {entries.map(({ id, text, reason, run }) => <button key={id} type="button" role="menuitem" data-testid={`layout-${id}`}
-          title={reason} aria-disabled={!!reason} onClick={reason ? undefined : run}>{text}</button>)}
+      <div role="menu" aria-label="Rows and columns" className="layout-tracks-menu" data-testid="layout-rows-columns-menu">
+        {columns.map(group => <div key={group.title} className="layout-tracks-menu__col">
+          <div className="layout-tracks-menu__head t-caption">{group.title}</div>
+          {group.items.map(({ id, text, label, danger, reason, run }) => <Fragment key={id}>
+            {danger && <div className="layout-tracks-menu__sep" role="separator" />}
+            <button type="button" role="menuitem"
+              className={danger ? 'layout-tracks-menu__danger' : undefined}
+              aria-label={label} data-testid={`layout-${id}`}
+              title={reason} aria-disabled={!!reason} onClick={reason ? undefined : run}>{text}</button>
+          </Fragment>)}
+        </div>)}
       </div>
     </PopoverAt> : undefined}>
       <span className="t-label">{canPreview ? `${ids.length} selected · ${joining} more join` : `${ids.length} selected`}</span>
@@ -134,7 +153,8 @@ export function LayoutSelectionBar({ scroll, style, grid, rect, ids, indices, jo
       {ids.length === 2 && sourcePaneId && targetPaneId && <Btn small data-testid="layout-swap"
         onClick={() => edit({ type: 'SWAP_PANES', sourcePaneId, targetPaneId })}>Swap</Btn>}
       <Btn small data-testid="layout-rows-columns" aria-haspopup="menu" aria-expanded={!!menu}
-        onClick={event => setMenu(menu ? null : event.currentTarget)}>Rows and columns <CaretDownIcon /></Btn>
+        onClick={event => setMenu(menu ? null : event.currentTarget)}>Rows &amp; cols <CaretDownIcon /></Btn>
+      <Btn small data-testid="layout-clear-selection" onClick={onClear}>Clear</Btn>
       {ids.length === 1 && !hasMerge && <span className="t-caption">Tap more panes to merge or swap</span>}
   </PaneSelectionBar>;
 }

@@ -94,7 +94,7 @@ test('neutral colour and palette persist, and Reset restores all defaults', asyn
   const root = page.locator('html');
   const tokens = () => root.evaluate(el => {
     const css = getComputedStyle(el);
-    return ['--neutral-h', '--neutral-chroma-scale', '--bg', '--tr0', '--marker-fill'].map(token => css.getPropertyValue(token).trim());
+    return ['--neutral-h', '--neutral-chroma-scale', '--bg', '--tr0', '--danger-fill'].map(token => css.getPropertyValue(token).trim());
   });
 
   await settings.click();

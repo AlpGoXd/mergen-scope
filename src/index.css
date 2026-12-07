@@ -19,40 +19,18 @@
   --top-row-height: 36px; --tool-row-height: 36px; --pane-header-height: 30px; --footer-height: 26px; --left-panel-width: 280px; --right-panel-width: 320px; --pane-min-height: 160px;
   --control-height: 28px; --control-sm-height: 22px; --row-height: 30px; --gap: 6px; --panel-padding: 12px; --input-height: 24px; --z-popover: 140;
   --radius-control: 6px; --radius-card: 8px; --radius-input: 5px; --radius-badge: 4px;
-  --marker-hue: 20; --marker-color: oklch(0.50 0.0799 20);
-  --lines-hue: 80; --lines-color: oklch(0.50 0.0799 80);
-  --search-hue: 140; --search-color: oklch(0.50 0.0799 140);
-  --export-hue: 160; --export-color: oklch(0.50 0.0799 160);
-  --pane-hue: 200; --pane-color: oklch(0.50 0.0799 200);
-  --left-hue: 230; --left-color: oklch(0.50 0.0799 230);
-  --analysis-hue: 310; --analysis-color: oklch(0.50 0.0799 310);
-  --data-hue: 350; --data-color: oklch(0.50 0.0799 350);
   --danger-hue: 25; --danger-color: oklch(0.50 0.0799 25);
   --warning-hue: 85; --warning-color: oklch(0.50 0.0799 85);
   --success-hue: 150; --success-color: oklch(0.50 0.0799 150);
   --info-hue: 245; --info-color: oklch(0.50 0.0799 245);
-  /* Compatibility aliases for legacy controls, retired in the redesign. */
-  --view-hue: 260; --view-color: oklch(0.50 0.0799 260);
-  --dots-hue: 320; --dots-color: oklch(0.50 0.0799 320);
 
   --solid: var(--accent); --solid-ink: var(--bg); --solid-hover: color-mix(in oklch, var(--solid) 92%, var(--text)); --solid-danger: oklch(0.52 0.1699 25);
   --secondary-fill: var(--raised); --secondary-line: var(--border-strong); --secondary-ink: var(--text);
-  /* UI tone scale ("C1 crisper", app-wide since 7 Dec 2026; rules page H1 of the design review): one tinted-chip scale
-     per hue for every chip, zone and tag. Chroma is clamped per hue to what sRGB can show. */
-  --marker-fill: oklch(0.905 0.0491 20); --marker-line: oklch(0.72 0.11 20); --marker-ink: oklch(0.42 0.15 20); --marker-tint: oklch(0.968 0.0156 20); --marker-zone: oklch(0.935 0.0327 20);
-  --lines-fill: oklch(0.905 0.07 80); --lines-line: oklch(0.72 0.11 80); --lines-ink: oklch(0.42 0.0869 80); --lines-tint: oklch(0.968 0.018 80); --lines-zone: oklch(0.935 0.045 80);
-  --search-fill: oklch(0.905 0.07 140); --search-line: oklch(0.72 0.11 140); --search-ink: oklch(0.42 0.1352 140); --search-tint: oklch(0.968 0.018 140); --search-zone: oklch(0.935 0.045 140);
-  --export-fill: oklch(0.905 0.07 160); --export-line: oklch(0.72 0.11 160); --export-ink: oklch(0.42 0.0950 160); --export-tint: oklch(0.968 0.018 160);
-  --pane-fill: oklch(0.905 0.07 200); --pane-line: oklch(0.72 0.11 200); --pane-ink: oklch(0.42 0.0714 200); --pane-tint: oklch(0.968 0.018 200); --pane-zone: oklch(0.935 0.045 200);
-  --left-fill: oklch(0.905 0.0576 230); --left-line: oklch(0.72 0.11 230); --left-ink: oklch(0.42 0.0836 230); --left-tint: oklch(0.968 0.018 230);
-  --analysis-fill: oklch(0.905 0.0616 310); --analysis-line: oklch(0.72 0.11 310); --analysis-ink: oklch(0.42 0.15 310); --analysis-tint: oklch(0.968 0.018 310);
-  --data-fill: oklch(0.905 0.0582 350); --data-line: oklch(0.72 0.11 350); --data-ink: oklch(0.42 0.15 350); --data-tint: oklch(0.968 0.018 350);
+  /* Status tones (messages and warnings only). Chroma is clamped per hue to what sRGB can show. */
   --danger-fill: oklch(0.95 0.0248 25); --danger-line: oklch(0.86 0.0499 25); --danger-ink: oklch(0.45 0.1199 25); --danger-tint: oklch(0.975 0.0099 25);
   --warning-fill: oklch(0.95 0.0299 85); --warning-line: oklch(0.86 0.0499 85); --warning-ink: oklch(0.45 0.0922 85); --warning-tint: oklch(0.975 0.0099 85);
   --success-fill: oklch(0.95 0.0299 150); --success-line: oklch(0.86 0.0499 150); --success-ink: oklch(0.45 0.1199 150); --success-tint: oklch(0.975 0.0099 150);
   --info-fill: oklch(0.95 0.0255 245); --info-line: oklch(0.86 0.0499 245); --info-ink: oklch(0.45 0.1132 245); --info-tint: oklch(0.975 0.0099 245);
-  --view-fill: oklch(0.95 0.0237 260); --view-line: oklch(0.86 0.0499 260); --view-ink: oklch(0.45 0.1199 260); --view-tint: oklch(0.975 0.0099 260);
-  --dots-fill: oklch(0.95 0.0299 320); --dots-line: oklch(0.86 0.0499 320); --dots-ink: oklch(0.45 0.1199 320); --dots-tint: oklch(0.975 0.0099 320);
   --tr0: oklch(0.58 0.1599 270); --dr0: oklch(0.36 0.0999 270);
   --tr1: oklch(0.58 0.1599 0); --dr1: oklch(0.36 0.0999 0);
   --tr2: oklch(0.58 0.1185 90); --dr2: oklch(0.36 0.0735 90);
@@ -63,27 +41,17 @@
   --tr7: oklch(0.58 0.1098 225); --dr7: oklch(0.36 0.0682 225);
   --da: var(--text-muted); --bg-soft: var(--panel); --input-bg: var(--raised); --danger: var(--danger-ink);
   --card: var(--panel); --muted: var(--text-muted); --dim: var(--text-muted);
-  --mn: var(--marker-color); --md: var(--analysis-color); --mp: var(--marker-color); --tipBg: var(--raised); --tipBd: var(--border-strong);
-  --dAlt: var(--panel); --dAmp: var(--lines-color); --noiseTr: var(--analysis-color); --ip3C: var(--marker-color); --refV: var(--text-muted); --refH: var(--text-muted); --cross: color-mix(in oklch, var(--accent) 60%, transparent);
+  --mn: var(--accent); --md: var(--accent); --mp: var(--accent); --tipBg: var(--raised); --tipBd: var(--border-strong);
+  --dAlt: var(--panel); --dAmp: var(--accent); --noiseTr: var(--accent); --ip3C: var(--accent); --refV: var(--text-muted); --refH: var(--text-muted); --cross: color-mix(in oklch, var(--accent) 60%, transparent);
 }
 
 .theme-dark { color-scheme: dark;
   --menu-shadow: 0 8px 24px oklch(0 0 0 / 0.45);
   --solid-danger: oklch(0.72 0.1499 25);
-  --marker-color: oklch(0.75 0.0799 20); --marker-fill: oklch(0.33 0.09 20); --marker-line: oklch(0.55 0.12 20); --marker-ink: oklch(0.88 0.0635 20); --marker-tint: oklch(0.235 0.028 20); --marker-zone: oklch(0.25 0.055 20);
-  --lines-color: oklch(0.75 0.0799 80); --lines-fill: oklch(0.33 0.0683 80); --lines-line: oklch(0.55 0.1139 80); --lines-ink: oklch(0.88 0.1138 80); --lines-tint: oklch(0.235 0.028 80); --lines-zone: oklch(0.25 0.0517 80);
-  --search-color: oklch(0.75 0.0799 140); --search-fill: oklch(0.33 0.09 140); --search-line: oklch(0.55 0.12 140); --search-ink: oklch(0.88 0.12 140); --search-tint: oklch(0.235 0.028 140); --search-zone: oklch(0.25 0.055 140);
-  --export-color: oklch(0.75 0.0799 160); --export-fill: oklch(0.33 0.0746 160); --export-line: oklch(0.55 0.12 160); --export-ink: oklch(0.88 0.12 160); --export-tint: oklch(0.235 0.028 160);
-  --pane-color: oklch(0.75 0.0799 200); --pane-fill: oklch(0.33 0.0561 200); --pane-line: oklch(0.55 0.0935 200); --pane-ink: oklch(0.88 0.12 200); --pane-tint: oklch(0.235 0.028 200); --pane-zone: oklch(0.25 0.0425 200);
-  --left-color: oklch(0.75 0.0799 230); --left-fill: oklch(0.33 0.0657 230); --left-line: oklch(0.55 0.1096 230); --left-ink: oklch(0.88 0.0734 230); --left-tint: oklch(0.235 0.028 230);
-  --analysis-color: oklch(0.75 0.0799 310); --analysis-fill: oklch(0.33 0.09 310); --analysis-line: oklch(0.55 0.12 310); --analysis-ink: oklch(0.88 0.0787 310); --analysis-tint: oklch(0.235 0.028 310);
-  --data-color: oklch(0.75 0.0799 350); --data-fill: oklch(0.33 0.09 350); --data-line: oklch(0.55 0.12 350); --data-ink: oklch(0.88 0.0753 350); --data-tint: oklch(0.235 0.028 350);
   --danger-color: oklch(0.75 0.0799 25); --danger-fill: oklch(0.33 0.0699 25); --danger-line: oklch(0.50 0.0999 25); --danger-ink: oklch(0.90 0.0519 25); --danger-tint: oklch(0.24 0.0199 25);
   --warning-color: oklch(0.75 0.0799 85); --warning-fill: oklch(0.33 0.0676 85); --warning-line: oklch(0.50 0.0999 85); --warning-ink: oklch(0.90 0.0899 85); --warning-tint: oklch(0.24 0.0199 85);
   --success-color: oklch(0.75 0.0799 150); --success-fill: oklch(0.33 0.0699 150); --success-line: oklch(0.50 0.0999 150); --success-ink: oklch(0.90 0.0899 150); --success-tint: oklch(0.24 0.0199 150);
   --info-color: oklch(0.75 0.0799 245); --info-fill: oklch(0.33 0.0699 245); --info-line: oklch(0.50 0.0999 245); --info-ink: oklch(0.90 0.0521 245); --info-tint: oklch(0.24 0.0199 245);
-  --view-color: oklch(0.75 0.0799 260); --view-fill: oklch(0.33 0.0699 260); --view-line: oklch(0.50 0.0999 260); --view-ink: oklch(0.90 0.0485 260); --view-tint: oklch(0.24 0.0199 260);
-  --dots-color: oklch(0.75 0.0799 320); --dots-fill: oklch(0.33 0.0699 320); --dots-line: oklch(0.50 0.0999 320); --dots-ink: oklch(0.90 0.0787 320); --dots-tint: oklch(0.24 0.0199 320);
   --tr0: oklch(0.75 0.1277 270); --dr0: oklch(0.88 0.0449 270);
   --tr1: oklch(0.75 0.13 0); --dr1: oklch(0.88 0.0449 0);
   --tr2: oklch(0.75 0.13 90); --dr2: oklch(0.88 0.0449 90);
@@ -163,7 +131,7 @@ textarea {
 }
 
 .btn-active:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--group-color, var(--accent)) 22%, var(--panel));
+  background: color-mix(in oklch, var(--accent) 22%, var(--panel));
 }
 
 .btn-active:active:not(:disabled) {
@@ -234,10 +202,9 @@ table {
 .ui-btn { min-height: var(--control-height); padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--raised); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; transition: background 120ms, border-color 120ms, color 120ms; }
 .ui-btn:hover:not(:disabled) { background: var(--raised); border-color: var(--border-strong); }
 .ui-btn.is-small { min-height: var(--control-sm-height); }
-.ui-btn--chip.is-active { background: var(--chip-fill, var(--on-fill)); border-color: var(--chip-line, var(--on-line)); color: var(--chip-ink, var(--on-ink)); }
+.ui-btn--chip.is-active { background: var(--on-fill); border-color: var(--on-line); color: var(--on-ink); }
 .ui-btn--slate.is-active { background: var(--on-fill); border-color: var(--on-line); color: var(--on-ink); }
-.ui-btn--armed.is-active, .ui-btn--armed.is-active:hover:not(:disabled) { background: oklch(0.50 0.14 var(--armed-hue)); border-color: oklch(0.50 0.14 var(--armed-hue)); color: oklch(1 0 0); }
-.theme-dark .ui-btn--armed.is-active, .theme-dark .ui-btn--armed.is-active:hover:not(:disabled) { background: oklch(0.78 0.12 var(--armed-hue)); border-color: oklch(0.78 0.12 var(--armed-hue)); color: oklch(0.15 0 0); }
+.ui-btn--armed.is-active, .ui-btn--armed.is-active:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .ui-btn--solid { background: var(--solid); border-color: var(--solid); color: var(--solid-ink); font-weight: var(--fw-semibold); }
 .ui-btn--solid:hover:not(:disabled) { background: var(--solid-hover); border-color: var(--solid-hover); }
 .ui-btn--solid.is-danger { background: var(--solid-danger); border-color: var(--solid-danger); color: var(--solid-ink); }
@@ -272,7 +239,7 @@ dialog.ui-dialog::backdrop { background: var(--dialog-scrim); }
 @keyframes ui-pop { from { opacity: 0; } to { opacity: 1; } } @keyframes ui-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .ui-popover, .ui-toast { animation: none; } }
 
-.ui-btn--chip.is-active:hover:not(:disabled) { background: var(--chip-fill, var(--on-fill)); border-color: var(--chip-line, var(--on-line)); color: var(--chip-ink, var(--on-ink)); }
+.ui-btn--chip.is-active:hover:not(:disabled) { background: var(--on-fill); border-color: var(--on-line); color: var(--on-ink); }
 .ui-btn--slate.is-active:hover:not(:disabled) { background: var(--on-fill); border-color: var(--on-line); color: var(--on-ink); }
 .ui-btn--solid.is-danger:hover:not(:disabled) { background: var(--solid-danger); border-color: var(--solid-danger); color: var(--solid-ink); }
 .ui-toast .ui-btn:hover:not(:disabled) { background: var(--panel); color: var(--text); border-color: var(--border-strong); }

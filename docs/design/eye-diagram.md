@@ -17,12 +17,12 @@ An eye diagram cuts a time-domain capture into pieces one bit (one **unit interv
 - **Locked type.** The pane header's type button reads `Eye · CH1` with a small lock. Clicking it opens a popover instead of the type tiles: "Pane 2 is an Eye pane. It shows the eye from Eye diagram on CH1, so it can't become another type. Traces can't be dropped on it." with **Go to the card** and **Close eye**.
 - **Pane limit.** Eye panes count toward `MAX_PANES` (4, or 8 with the experimental setting). When all panes are in use, the card says so (info message) and offers "Show in [Pane N · Chart · 1 trace → P3 ▾] [Show eye]": the chosen pane's traces move to the nearest compatible pane, as one Undo step.
 - **Closing the Eye pane** keeps the card and its results; its output row reads "→ Not shown · [Show in a pane ▾]". **× on the card** removes the card and its pane together, with Undo.
-- **The source trace's row** in the Traces list shows the Eye pane as a tinted, non-removable badge (eye glyph + `P2`, Analysis tint). Tooltip: "Pane 2 is the Eye pane of the Eye diagram card on CH1. Close it from the card."
+- **The source trace's row** in the Traces list shows the Eye pane as a neutral, non-removable badge (eye glyph + `P2`). Tooltip: "Pane 2 is the Eye pane of the Eye diagram card on CH1. Close it from the card."
 - **Name.** The tool stays "Eye diagram" in "+ Add analysis" (the term people search for). Its search also matches "eye analysis", "jitter", "mask", "bathtub" and the names of its created traces (section 7).
 
 ## 3. The card
 
-A normal Analysis card (AC-3): neutral, 26–30 px header band in the faint Analysis tint, kind icon (Measure), title "Eye diagram", the source trace's swatch and short name, ⋯ and ×. **No show/hide eye button**: the pane is the picture; Close eye is in ⋯ and in pane settings.
+A normal Analysis card (AC-3): neutral, header band (`--panel`), kind icon (Measure), title "Eye diagram", the source trace's swatch and short name, ⋯ and ×. **No show/hide eye button**: the pane is the picture; Close eye is in ⋯ and in pane settings.
 
 ### 3.1 Settings (above the hairline)
 
@@ -44,8 +44,8 @@ PLL presets based on a specification require sourced settings. USB 3.2 Gen 1 and
 ### 3.2 Bit timing and the bit lines
 
 - In **Manual**, the user types Offset and Bit length, or drags two vertical lines in the **source pane**: the left line is the start of bit 1 (offset), the right line is its end (offset + bit length). Every later bit repeats it.
-- The lines are solid, 1.5 px, in the **Analysis ink** (not the trace colour, not dashed: dashes mean reference lines), with a light Analysis-tint band between them, an 8 × 14 px grip at the top of each line (`ew-resize` cursor), a tag above the band ("Bit 1 · 100 ps") and each line's time as a tag on the X axis ("70 ps", "170 ps").
-- Later bit boundaries show as faint ticks (Analysis ink, 50 %) along the top and bottom edges of the plot, so the user can check the timing still lines up far into the capture.
+- The lines are solid, 1.5 px, in the neutral text/border tokens (not the trace colour, not dashed: dashes mean reference lines), with a light neutral band between them, an 8 × 14 px grip at the top of each line (`ew-resize` cursor), a tag above the band ("Bit 1 · 100 ps") and each line's time as a tag on the X axis ("70 ps", "170 ps").
+- Later bit boundaries show as faint ticks (neutral text colour, 50 %) along the top and bottom edges of the plot, so the user can check the timing still lines up far into the capture.
 - In **Auto**, the same lines show the found timing, thinner (1 px, 70 %). Dragging one switches the card to Manual. The note under the fields says "Found from 642 edges. Drag a line in Pane 1 to switch to Manual."
 - The lines are drawn only while the card exists and only in panes that show the source trace. They are outlines of the tool, never markers (Measure rule).
 
