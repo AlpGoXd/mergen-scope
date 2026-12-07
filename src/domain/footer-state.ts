@@ -13,7 +13,7 @@ export const IDLE_SENTENCE = 'Click: select · drag: move';
 export type ArmedTone = 'marker' | 'lines' | 'pane';
 export interface FooterSentence {
   readonly text: string;
-  /** The armed tool's colour group (its button's hue); null when nothing is armed. */
+  /** The armed tool's group, or null when nothing is armed. */
   readonly tone: ArmedTone | null;
 }
 

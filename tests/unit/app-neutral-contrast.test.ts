@@ -81,6 +81,7 @@ describe.each(['light', 'dark'] as const)('%s appearance', theme => {
       }
       const luminanceOf = (token: string) => luminance(tuple(computedToken(`--${token}`, palette)));
       expect(contrastRatio(luminanceOf('text'), luminanceOf('bg'))).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(luminanceOf('text'), luminanceOf('panel')), 'footer sentence').toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(luminanceOf('text-muted'), luminanceOf('panel'))).toBeGreaterThanOrEqual(4.5);
       if (contrast === 'high') {
         expect(contrastRatio(luminanceOf('border'), luminanceOf('bg'))).toBeGreaterThanOrEqual(3);
@@ -105,8 +106,8 @@ it.each(['normal', 'high'] as const)('matches the dark theme for every light-the
   }
 });
 
-describe.each(['light', 'dark'] as const)('%s Edit layout hints', theme => {
-  it.each(['normal', 'high'] as const)('keep at least 4.5:1 contrast on the pane strip in %s contrast', contrast => {
+describe.each(['light', 'dark'] as const)('%s Edit layout pane headers', theme => {
+  it.each(['normal', 'high'] as const)('keep at least 4.5:1 contrast in %s contrast', contrast => {
     const themeClass = theme === 'dark' ? '.theme-dark' : '';
     const palette = {
       ...tokens(':root, .export-tokens', baseCss),

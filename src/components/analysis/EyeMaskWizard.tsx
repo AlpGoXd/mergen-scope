@@ -219,7 +219,7 @@ function EyeMaskPreview({ template, focused }: { template: MaskTemplate; focused
         </g>;
       })}
     </g>
-    {dimension && <g stroke="var(--analysis-ink)" strokeWidth={2} data-dimension={focused}>
+    {dimension && <g stroke="var(--text)" strokeWidth={2} data-dimension={focused}>
       <line x1={x(dimension[0])} x2={x(dimension[2])} y1={y(dimension[1])} y2={y(dimension[3])} />
       <circle cx={x(dimension[0])} cy={y(dimension[1])} r={2} fill="var(--plot)" />
       <circle cx={x(dimension[2])} cy={y(dimension[3])} r={2} fill="var(--plot)" />

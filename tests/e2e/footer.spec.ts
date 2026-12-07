@@ -141,7 +141,7 @@ test('the mouse hints follow the pane type and the armed tool, and come from the
   await expect(mouse).not.toContainText('Middle-click');
 });
 
-test('the state sentence names the armed tool in its group colour', async ({ page }) => {
+test('the state sentence names the armed tool in the normal footer text colour', async ({ page }) => {
   await openChart(page);
   await toolGroups(page);
   const sentence = page.getByTestId('footer-sentence');
@@ -152,11 +152,11 @@ test('the state sentence names the armed tool in its group colour', async ({ pag
 
   await page.getByRole('button', { name: 'New Marker', exact: true }).click();
   await expect(sentence).toHaveText('Placing M1 · click a trace · Esc cancels');
-  expect(await colourOf(sentence)).toBe(await probe('--marker-ink'));
+  expect(await colourOf(sentence)).toBe(idle);
 
   await page.getByRole('button', { name: 'V-Line', exact: true }).click();
   await expect(sentence).toHaveText('Placing V1 · click the plot · Esc cancels');
-  expect(await colourOf(sentence)).toBe(await probe('--lines-ink'));
+  expect(await colourOf(sentence)).toBe(idle);
   await page.keyboard.press('Escape');
 });
 
