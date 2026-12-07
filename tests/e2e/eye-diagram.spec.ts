@@ -545,7 +545,7 @@ test('Eye pane paints density and shares one shading change with the card', asyn
   await expect(scope.getByText('Scope', { exact: true })).toBeVisible();
   await expect(scope.locator('.lp-menu__note')).toHaveText('Classic rainbow. Not colour-blind safe.');
   await expect(scope.locator('.ramp-swatch')).toHaveClass(/eye-dark-plot/);
-  await expect(shadingMenu).toHaveCSS('width', '220px');
+  await expect(shadingMenu).toHaveCSS('width', '260px');
   await shadingMenu.getByRole('menuitemcheckbox', { name: 'Grey', exact: true }).click();
   await settingsButton.click();
   await paneShading.click();
