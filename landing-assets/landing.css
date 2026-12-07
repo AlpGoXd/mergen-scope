@@ -111,6 +111,13 @@ h3 { font-size: 17px; line-height: 1.35; font-weight: 600; }
 
 /* live frame: the real app in an iframe (wide screens), a poster under it, the poster alone below 1024 px */
 .live { display: flex; flex-direction: column; gap: 12px; }
+.live-bar { display: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.no-js .live-bar { display: none !important; }
+.live-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-tab { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+.live-tab:hover { border-color: var(--line2); color: var(--text); }
+.live-tab[aria-selected="true"] { background: var(--sec-fill); border-color: var(--sec-line); color: var(--sec-ink); font-weight: 600; }
+.live-open { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .live-frame { position: relative; overflow: hidden; border: 1px solid var(--line2); border-radius: 10px; background: var(--line); aspect-ratio: 16 / 10; }
 .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; transition: opacity 0.4s ease; }
 .poster-dark { display: none; }
@@ -126,6 +133,7 @@ h3 { font-size: 17px; line-height: 1.35; font-weight: 600; }
 .live-caption { font-size: 14px; color: var(--muted); }
 .live-wide { display: none; }
 @media (min-width: 1024px) {
+  .live-bar { display: flex; }
   .live-frame { aspect-ratio: auto; height: clamp(640px, 50vw, 720px); }
   .live-wide { display: block; }
   .live-narrow { display: none; }
@@ -169,7 +177,7 @@ h3 { font-size: 17px; line-height: 1.35; font-weight: 600; }
 .after span { color: var(--text2); }
 
 /* analysis */
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
 .card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
 .card-k { font-size: 13px; font-weight: 600; color: var(--muted); }
 .card-v { font-size: 40px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -187,7 +195,7 @@ h3 { font-size: 17px; line-height: 1.35; font-weight: 600; }
 .exports figure { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ex-svg { flex: 1 1 480px; }
 .ex-tex { flex: 1 1 420px; }
-.paper { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: #ffffff; }
+.paper { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: #ffffff; }
 .paper img { width: 100%; height: auto; }
 .tex { flex: 1 1 auto; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--text2); overflow-x: auto; white-space: pre; }
 figcaption { font-size: 14px; color: var(--muted); }

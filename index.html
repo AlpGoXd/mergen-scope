@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mergen Scope – Free Spectrum, Scope &amp; Touchstone Viewer</title>
-<meta name="description" content="Free browser viewer for spectrum analyzer, oscilloscope and VNA Touchstone (.sNp) files, with Smith chart and RF analysis. Open source, nothing uploaded.">
+<title>Mergen Scope – Free Spectrum, Scope, Touchstone &amp; Eye Diagram Viewer</title>
+<meta name="description" content="Free browser viewer for spectrum analyzer, oscilloscope, VNA Touchstone (.sNp) and serial-link eye diagram files, with Smith chart, equalizer and RF analysis. Open source, nothing uploaded.">
 <meta name="author" content="Alp Gokalp">
 <meta name="robots" content="index, follow">
 <meta name="color-scheme" content="light dark">
@@ -14,15 +14,15 @@
 <link rel="alternate" type="text/plain" href="https://mergenscope.com/llms-full.txt" title="Full LLM Reference">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://mergenscope.com/">
-<meta property="og:title" content="Mergen Scope – Free Spectrum, Scope &amp; Touchstone Viewer">
-<meta property="og:description" content="Open spectrum analyzer, VNA Touchstone (any .sNp) and oscilloscope captures, CSV or binary (.bin), in your browser. Free, open source, nothing uploaded.">
+<meta property="og:title" content="Mergen Scope – Free Spectrum, Scope, Touchstone &amp; Eye Diagram Viewer">
+<meta property="og:description" content="Open spectrum analyzer, VNA Touchstone (any .sNp, single-ended or mixed-mode), eye diagram and oscilloscope captures (CSV or binary) in your browser. Free, open source, nothing uploaded.">
 <meta property="og:image" content="https://mergenscope.com/mergen-scope-preview.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Mergen Scope workspace showing RF and waveform plots">
+<meta property="og:image:alt" content="Mergen Scope workspace showing RF, Smith chart, eye diagram and waveform plots">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Mergen Scope – Free Spectrum, Scope &amp; Touchstone Viewer">
-<meta name="twitter:description" content="Open spectrum analyzer, VNA Touchstone (any .sNp) and oscilloscope captures, CSV or binary (.bin), in your browser. Free, open source, nothing uploaded.">
+<meta name="twitter:title" content="Mergen Scope – Free Spectrum, Scope, Touchstone &amp; Eye Diagram Viewer">
+<meta name="twitter:description" content="Open spectrum analyzer, VNA Touchstone (any .sNp, single-ended or mixed-mode), eye diagram and oscilloscope captures (CSV or binary) in your browser. Free, open source, nothing uploaded.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,37 +40,24 @@
   },
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
   "codeRepository": "https://github.com/AlpGoXd/mergen-scope",
-  "description": "Free, open-source, zero-upload browser workspace for spectrum analyzer files (including Rohde & Schwarz .dat and CSV sweeps), VNA Touchstone S-parameter files (any .sNp), and oscilloscope captures in CSV or binary form (Keysight, Rigol, LeCroy, Tektronix, OWON, WAV, NumPy and SDR IQ).",
+  "description": "Free, open-source, zero-upload browser workspace for spectrum analyzer files (including Rohde & Schwarz .dat and CSV sweeps), VNA Touchstone S-parameter files (any .sNp, single-ended and mixed-mode), serial-link eye diagrams with CTLE/FFE/DFE equalization, and oscilloscope captures in CSV or binary form (Keysight, Rigol, LeCroy, Tektronix .isf/.wfm, Siglent SDS, OWON, WAV, NumPy and SDR IQ).",
   "featureList": [
-    "Spectrum analyzer trace files including Rohde & Schwarz (R&S) .dat and CSV/TSV/TXT sweeps",
-    "VNA Touchstone S-parameter .sNp files (.s1p, .s2p and up; Touchstone 1.x, 2.0 and 2.1, including Y, Z, H and G parameter files) with S, Y, Z and two-port ABCD views and Z/Y Smith chart",
+    "Spectrum analyzer trace files including Rohde & Schwarz (R&S) .dat, tinySA and CSV/TSV/TXT sweeps",
+    "VNA Touchstone S-parameter .sNp files (.s1p, .s2p and up; Touchstone 1.x, 2.0 and 2.1, including [Mixed-Mode Order] and Y, Z, H and G files) with single-ended and mixed-mode (Sdd, Sdc, Scd, Scc) conversion, S-matrix picker, S/Y/Z/ABCD views and Z/Y Smith chart",
     "Oscilloscope CSV, TSV and TXT waveform and column data with live import wizard, including S-parameters mapped from CSV columns",
-    "Binary oscilloscope and SDR files: Keysight and Rigol .bin, LeCroy .trc, Tektronix .isf, OWON .bin, WAV, NumPy .npy and raw IQ (.cf32, .sc16, .cu8), with a Binary Import Wizard, detection confidence score, SDR presets and hex inspector",
+    "Binary oscilloscope and SDR files: Keysight and Rigol .bin, LeCroy .trc, Tektronix .isf and .wfm, Siglent SDS .bin (V4.0), OWON .bin, WAV, NumPy .npy and raw IQ (.cf32, .sc16, .cu8), with a Binary Import Wizard, detection confidence score, SDR presets and hex inspector",
+    "Eye diagram analysis: NRZ, PAM3, PAM4 and PAM-N, steady and receiver PLL/CDR timing, PCIe/USB/HDMI and imported masks with hits and margin, RJ/DJ jitter, bathtub curve, BER contour, created jitter/level/pulse traces and six density shadings",
+    "Equalizer math card: CTLE (analytical peaking/poles-zeros, USB presets, or measured Touchstone S21/CSV response), FFE, DFE and Auto-optimise with live eye comparison",
+    "Custom multi-pane grids with cell merges, layout editor, Focus mode, grouped Linked X axes, and live Results panes",
     "Antenna far-field polar plots (beamwidth, peak bearing, front-to-back ratio, sidelobes)",
-    "Linked X axes across multi-pane layouts",
-    "Noise PSD",
-    "IP3 / TOI",
-    "Peak Table",
-    "Range Statistics",
-    "Bandwidth",
-    "Threshold crossings",
-    "Line crossings",
-    "Ripple",
-    "Occupied bandwidth",
-    "Channel power",
-    "Reciprocity / Isolation",
-    "Stability (Rollett K and mu)",
-    "Offset / Scale",
-    "Smooth (moving average, median, Savitzky-Golay)",
-    "Unit-aware trace math",
-    "Waveform measurements",
-    "FFT with 14 window functions and averaging",
-    "Harmonics (THD, SFDR, SNR, SINAD, ENOB)",
-    "Resample",
+    "RF and spectrum analysis: IP3 / TOI, Bandwidth, Ripple, Peak Table, Range Statistics, Noise PSD, Channel power, Occupied bandwidth, Threshold and Line crossings",
+    "Two-port network analysis: VSWR, Return loss, Group delay, Stability (Rollett K and mu), Reciprocity / Isolation",
+    "Time-domain and trace math: Waveform measurements, 14-window FFT with averaging, Harmonics (THD, SFDR, SNR, SINAD, ENOB), Resample, Smooth, Offset / Scale and unit-aware trace math",
+    "Accessibility and themes: Light and dark modes, 8 neutral tints, High Contrast, and Universal, Protan, Deutan and Tritan colour-blind trace palettes",
     "Export PNG, SVG, PDF, IEEE-ready LaTeX (pgfplots/TikZ), and CSV",
     "Single-file offline HTML workspace for air-gapped labs"
   ],
-  "softwareVersion": "0.5.1",
+  "softwareVersion": "0.6.0",
   "author": {
     "@type": "Person",
     "name": "Alp Gokalp"
@@ -80,7 +67,7 @@
   ],
   "screenshot": "https://mergenscope.com/mergen-scope-preview.png",
   "isAccessibleForFree": true,
-  "keywords": "Touchstone viewer, s2p viewer, s1p viewer, VNA viewer, Smith chart online, spectrum analyzer viewer, Rohde & Schwarz dat viewer, R&S FSV dat viewer, oscilloscope CSV viewer, oscilloscope binary file viewer, .bin viewer, Keysight bin viewer, Rigol bin viewer, LeCroy trc viewer, Tektronix isf viewer, SDR IQ file viewer, snp viewer, S-parameters, RF analysis, antenna polar plot, pgfplots TikZ LaTeX export"
+  "keywords": "Touchstone viewer, s2p viewer, s4p viewer, mixed-mode S-parameters, VNA viewer, Smith chart online, eye diagram viewer, CTLE FFE DFE equalizer, spectrum analyzer viewer, Rohde & Schwarz dat viewer, oscilloscope CSV viewer, oscilloscope binary file viewer, Tektronix wfm viewer, Siglent bin viewer, Keysight bin viewer, Rigol bin viewer, LeCroy trc viewer, SDR IQ file viewer, RF analysis, antenna polar plot, pgfplots TikZ LaTeX export"
 }
 </script>
 <script type="application/ld+json">
@@ -100,98 +87,66 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "How do I open an oscilloscope CSV file in my browser?",
+      "name": "Do my files get uploaded anywhere?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Open the app and drop the CSV file into the workspace. The import wizard lets you map columns and units if needed."
+        "text": "No. Everything runs in your browser, so nothing leaves your machine. Open the Network tab while dropping a file in and you will see zero requests."
       }
     },
     {
       "@type": "Question",
-      "name": "Can I view a Touchstone .s2p file and its Smith chart online?",
+      "name": "Can I use it offline in an air-gapped lab?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Open the app and drop in the .s2p file (or any other .sNp file, from .s1p up) to view its S-parameters and Smith chart."
+        "text": "Yes. Grab app.html from the GitHub releases page, copy it to the lab machine and open it straight from disk. No server, no CDN, no install. Only PDF export needs a local web server."
       }
     },
     {
       "@type": "Question",
-      "name": "Can I open spectrum analyzer and handheld VNA files, like tinySA or NanoVNA?",
+      "name": "Which file formats open directly?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Mergen Scope reads what is inside the file, not the brand: Rohde & Schwarz .dat, tinySA sweeps (including packed multi-band traces), CSV or TXT sweeps from other analyzers, and Touchstone files from benchtop and handheld VNAs such as the NanoVNA. Drop the file in; if one does not open, send a sample."
+        "text": "Touchstone .sNp (1.x, 2.0 and 2.1, single-ended and mixed-mode), Rohde & Schwarz .dat, tinySA sweeps, CSV/TSV/TXT tables, Keysight and Rigol .bin, LeCroy .trc, Tektronix .isf and .wfm, Siglent SDS .bin (V4.0), OWON .bin, WAV and NumPy .npy. Raw IQ (.cf32, .sc16, .cu8) and unknown binary files open in the Binary Import Wizard."
       }
     },
     {
       "@type": "Question",
-      "name": "Is Mergen Scope tied to one instrument brand?",
+      "name": "Is it tied to one instrument brand?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. Any VNA that exports Touchstone (.sNp) files, and any spectrum analyzer or oscilloscope that exports CSV, TSV, TXT, ASCII .dat tables or binary captures, can be opened, with the import wizards handling delimiters, columns, units and binary layouts."
+        "text": "No. It looks at what is inside the file rather than the logo on the box. Any VNA that exports Touchstone, or any scope or analyzer that exports CSV, text or a supported binary format, works — including NanoVNA and tinySA. If a real file fails to open, send a sample."
       }
     },
     {
       "@type": "Question",
-      "name": "Are my files uploaded anywhere?",
+      "name": "What can I do with multi-port Touchstone files?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Files are read and processed in your browser and are not uploaded. Settings such as the theme stay in your browser."
+        "text": "Open any .s1p up to .s16p, switch between S, Y, Z, two-port ABCD and mixed-mode (Sdd, Sdc, Scd, Scc, including Touchstone 2.x [Mixed-Mode Order]), pick entries from the S-matrix UI, and inspect reflections on a Z/Y Smith chart with VSWR, return loss, group delay, stability K/mu and reciprocity."
       }
     },
     {
       "@type": "Question",
-      "name": "Which instruments and file formats work?",
+      "name": "How do eye diagrams and equalization work?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Mergen Scope accepts spectrum analyzer files (including Rohde & Schwarz .dat and tabular CSV/TXT sweeps), VNA Touchstone .sNp files of any port count, oscilloscope CSV, TSV and TXT column data, and binary captures (Keysight, Rigol, LeCroy, Tektronix and OWON scope files, WAV, NumPy .npy and raw SDR IQ). R&S .dat has been tested with FSVA3044 exports; generic tables and unknown binary files may need column, unit or layout mapping."
+        "text": "Add an Eye diagram card to a time-domain capture for NRZ, PAM3, PAM4 or PAM-N folding, steady or PLL clock recovery, PCIe/USB/HDMI or imported masks, RJ/DJ jitter, bathtub and BER contour. Add an Equalizer card to tune CTLE (analytical or from a measured S21/CSV trace), FFE, DFE or Auto-optimise and compare the eyes side by side."
       }
     },
     {
       "@type": "Question",
-      "name": "Can I open binary .bin oscilloscope files and SDR recordings?",
+      "name": "Can I export figures for a paper or LaTeX?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Keysight, Rigol, LeCroy (.trc), Tektronix (.isf) and OWON scope files, WAV and NumPy .npy files open directly. Any other binary file, such as a headerless .bin or .dat or an SDR IQ recording (.cf32, .sc16, .cu8), opens in the Binary Import Wizard, where you set the data type, byte order and channel layout while watching a live preview. Files are read in your browser and are never uploaded."
+        "text": "Yes. Export any pane as PNG, SVG, PDF or standalone pgfplots/TikZ code with your data embedded, sized to IEEE column widths with print-friendly symbols and legends. CSV data export is included too."
       }
     },
     {
       "@type": "Question",
-      "name": "Does Mergen Scope require installation or an account?",
+      "name": "Is it free, and do I need an account?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No installation or account is required. Open the app in your browser to use it."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Can I use Mergen Scope offline in an air-gapped lab?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes. Download the latest app.html from the GitHub releases page (github.com/AlpGoXd/mergen-scope/releases/latest), copy it into the lab and open it from disk. It is a single self-contained file with no CDN requests or server backend, so it works completely offline; only PDF export needs a local web server."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Is Mergen Scope free?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes. Mergen Scope is free and open source under the Apache-2.0 license."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Can I export plots for a paper or LaTeX?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Plots can be exported as PNG, SVG, PDF or LaTeX (TikZ); CSV data export is also available."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Can I compare traces or do trace math?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes. You can compare traces and use trace math to add, subtract, multiply or divide two traces."
+        "text": "Free and open source under Apache-2.0, no account, no cookies, no trackers. Only your appearance settings stay in browser storage."
       }
     }
   ]
@@ -219,6 +174,7 @@
 <nav aria-label="Site" class="nav">
 <a href="#files">Files</a>
 <a href="#analysis">Analysis</a>
+<a href="#workspace">Workspace</a>
 <a href="#private">Privacy</a>
 <a href="https://github.com/AlpGoXd/mergen-scope">GitHub</a>
 <a href="https://github.com/AlpGoXd/mergen-scope/issues/new/choose">Feedback</a>
@@ -232,40 +188,51 @@
 <section id="top" class="hero wrap">
 <div class="hero-top">
 <div class="intro">
-<span class="kicker mono">.dat · .s1p … .sNp · scope .csv · .bin · any columns</span>
+<span class="kicker mono">.dat · .s1p … .sNp · scope .csv · .bin · .wfm · .trc · .isf · eye &amp; EQ</span>
 <h1>Open spectrum analyzer, oscilloscope and S-parameter files in your browser.</h1>
-<p class="lead">Compare traces, drop markers and run measurements (IP3, channel power, occupied bandwidth, VSWR) in one workspace. Free, open source, and your files never leave your computer.</p>
-<p class="audience">For RF and measurement engineers, students and radio amateurs.</p>
+<p class="lead">Compare traces, drop markers, fold eye diagrams, tune CTLE/FFE/DFE equalizers and run RF measurements (IP3, bandwidth, VSWR, mixed-mode S-parameters) in one workspace. Free, open source, and your files never leave your computer.</p>
+<p class="audience">For RF, signal-integrity and measurement engineers, students and radio amateurs.</p>
 <div class="actions">
 <div class="buttons">
-<a class="btn" href="app.html?demo=1">Try the demo</a>
+<a class="btn" href="app.html?demo=1">Try the demos</a>
 <a class="btn btn-2" href="app.html">Open the app</a>
 </div>
 <span class="fine">For laptop and desktop screens, 1024 px and wider.</span>
 </div>
-<p class="fine byline"><a href="https://github.com/AlpGoXd/mergen-scope/releases">Beta</a> · <span data-version>v0.5.1</span> · Made by <a href="https://github.com/AlpGoXd">Alp Gökalp</a></p>
+<p class="fine byline"><a href="https://github.com/AlpGoXd/mergen-scope/releases">Beta</a> · <span data-version>v0.6.0</span> · Made by <a href="https://github.com/AlpGoXd">Alp Gökalp</a></p>
 </div>
 <section class="demo-card" aria-labelledby="demo-card-title">
-<h2 id="demo-card-title">In the demo</h2>
+<h2 id="demo-card-title">Six interactive demos</h2>
 <ul class="demo-files">
-<li><span class="demo-ext mono">.s2p</span><a class="demo-name" href="app.html?demo=vna">Filter or amplifier</a><span class="demo-desc">band-pass filter: insertion loss, 3 dB bandwidth, S11 match</span></li>
-<li><span class="demo-ext mono">.s4p</span><a class="demo-name" href="app.html?demo=s-matrix">4-port S-matrix</a><span class="demo-desc">hybrid coupler in a 4 × 4 linked grid</span></li>
-<li><span class="demo-ext mono">.dat</span><a class="demo-name" href="app.html?demo=spectrum">Spectrum analyzer</a><span class="demo-desc">two-tone IP3, peaks and Results panes</span></li>
+<li><span class="demo-ext mono">.s2p</span><a class="demo-name" href="app.html?demo=vna">VNA</a><span class="demo-desc">band-pass filter: S21, 3 dB bandwidth, Smith chart and S11</span></li>
+<li><span class="demo-ext mono">.csv</span><a class="demo-name" href="app.html?demo=eye">Eye diagram</a><span class="demo-desc">PCIe 1.x eye at 2.5 GT/s, mask, jitter and level histogram</span></li>
+<li><span class="demo-ext mono">.s4p</span><a class="demo-name" href="app.html?demo=s-matrix">S-matrix</a><span class="demo-desc">4-port hybrid coupler in a 4 × 4 linked grid, single-ended &amp; mixed-mode</span></li>
+<li><span class="demo-ext mono">.dat</span><a class="demo-name" href="app.html?demo=spectrum">Spectrum</a><span class="demo-desc">two-tone IP3, peak table and live Results panes</span></li>
 <li><span class="demo-ext mono">.csv</span><a class="demo-name" href="app.html?demo=scope">Oscilloscope</a><span class="demo-desc">1 kHz capture, FFT and THD / SNR / ENOB</span></li>
-<li><span class="demo-ext mono">.s1p</span><a class="demo-name" href="app.html?demo=antenna">Antenna</a><span class="demo-desc">polar radiation pattern, far field and Smith</span></li>
-<li><span class="demo-ext mono">.csv</span><a class="demo-name" href="app.html?demo=eye">Serial link (eye diagram)</a><span class="demo-desc">PCIe 1.x eye at 2.5 GT/s, jitter and level histogram</span></li>
+<li><span class="demo-ext mono">.s1p</span><a class="demo-name" href="app.html?demo=antenna">Antenna</a><span class="demo-desc">polar radiation pattern, far field and Smith chart</span></li>
 </ul>
 <p class="demo-counts">6 focused workspaces · sample data included</p>
-<a class="demo-try" href="app.html?demo=1">Try the demo →</a>
+<a class="demo-try" href="app.html?demo=1">Browse all demos →</a>
 </section>
 </div>
 
 <div class="live" data-live>
-<div class="live-frame" data-live-frame>
-<img class="poster poster-light" src="landing-assets/img/app-embed-light.webp" width="2880" height="1800" decoding="async" alt="A Mergen Scope workspace: S11 and S21 of a three-stage RF chain with a 3 dB band, markers M1 and DM2 and line H1; S11 of a horn antenna on a Smith chart; a two-channel scope capture; and a two-tone IP3 spectrum with four markers">
-<img class="poster poster-dark" src="landing-assets/img/app-embed-dark.webp" width="2880" height="1800" decoding="async" loading="lazy" alt="A Mergen Scope workspace: S11 and S21 of a three-stage RF chain with a 3 dB band, markers M1 and DM2 and line H1; S11 of a horn antenna on a Smith chart; a two-channel scope capture; and a two-tone IP3 spectrum with four markers">
+<div class="live-bar">
+<div class="live-tabs" role="tablist" aria-label="Switch live demo workspace">
+<button type="button" class="live-tab" role="tab" aria-selected="true" tabindex="0" data-demo-tab="vna" data-demo-hint="Live demo: 1450 MHz band-pass filter (.s2p) with 3 dB bandwidth, Smith chart and linked X axes. Move your pointer over a pane.">VNA</button>
+<button type="button" class="live-tab" role="tab" aria-selected="false" tabindex="-1" data-demo-tab="eye" data-demo-hint="Live demo: 2.5 GT/s PRBS7 serial link folded into an Inferno eye diagram with PCIe 1.x mask and level histogram.">Eye diagram</button>
+<button type="button" class="live-tab" role="tab" aria-selected="false" tabindex="-1" data-demo-tab="s-matrix" data-demo-hint="Live demo: 4-port hybrid coupler (.s4p) in a 4 × 4 grid with row-linked X axes.">S-matrix</button>
+<button type="button" class="live-tab" role="tab" aria-selected="false" tabindex="-1" data-demo-tab="spectrum" data-demo-hint="Live demo: two-tone IP3 spectrum (.dat) with Peak table and IP3 pinned in live Results panes.">Spectrum</button>
+<button type="button" class="live-tab" role="tab" aria-selected="false" tabindex="-1" data-demo-tab="scope" data-demo-hint="Live demo: 1 kHz oscilloscope capture (.csv) with Blackman-Harris FFT and THD / SNR / ENOB Results pane.">Oscilloscope</button>
+<button type="button" class="live-tab" role="tab" aria-selected="false" tabindex="-1" data-demo-tab="antenna" data-demo-hint="Live demo: antenna far-field polar radiation pattern next to S11 match and Smith chart.">Antenna</button>
 </div>
-<p class="live-caption live-wide">Move your pointer over a pane.</p>
+<a class="live-open" data-live-open href="app.html?demo=vna">Open this demo full screen →</a>
+</div>
+<div class="live-frame" data-live-frame>
+<img class="poster poster-light" src="landing-assets/img/app-embed-light.webp" width="2880" height="1800" decoding="async" alt="A Mergen Scope workspace showing a 1450 MHz band-pass filter (.s2p) in a merged 3-pane linked grid: S21 magnitude with 3 dB bandwidth band and marker M1 on top, S11 on a Smith chart bottom-left, and S11 return loss with marker M2 bottom-right">
+<img class="poster poster-dark" src="landing-assets/img/app-embed-dark.webp" width="2880" height="1800" decoding="async" loading="lazy" alt="A Mergen Scope workspace in dark theme showing a 1450 MHz band-pass filter (.s2p) in a merged 3-pane linked grid: S21 magnitude with 3 dB bandwidth band and marker M1 on top, S11 on a Smith chart bottom-left, and S11 return loss with marker M2 bottom-right">
+</div>
+<p class="live-caption live-wide" data-live-caption>Live demo: 1450 MHz band-pass filter (.s2p) with 3 dB bandwidth, Smith chart and linked X axes. Move your pointer over a pane.</p>
 <p class="live-caption live-narrow">Open it on a laptop or desktop to try it</p>
 </div>
 </section>
@@ -292,15 +259,15 @@ Detector;AUTOPEAK;</pre>
 <ul class="chips" aria-label="What the app reads"><li>Spectrum</li><li>centre 1.420405 GHz</li><li>span 1 MHz</li><li>RBW 3 kHz</li><li>AUTOPEAK</li><li>dBm</li></ul>
 </div>
 <div class="row">
-<div class="row-head"><span class="ext mono">.s1p … .sNp</span><h3>S-parameters from any VNA</h3><p>Touchstone files of any port count, from .s1p and .s2p up (versions 1.x, 2.0 and 2.1; Y, Z, H and G files convert to S). S, Y, Z, ABCD; dB, magnitude, phase; Z/Y Smith chart.</p></div>
+<div class="row-head"><span class="ext mono">.s1p … .sNp</span><h3>S-parameters from any VNA</h3><p>Touchstone files of any port count, from .s1p and .s2p up (versions 1.x, 2.0 and 2.1, including [Mixed-Mode Order]; Y, Z, H and G files convert to S). Single-ended and mixed-mode (Sdd, Sdc, Scd, Scc), S-matrix picker, S/Y/Z/ABCD and Z/Y Smith chart.</p></div>
 <pre class="raw"># MHz S dB R 50
 ! Freq(MHz)  S11 dB  S11 deg  S21 dB  S21 deg …
     .3000   -2.633631E-003 -5.027599E-002 …</pre>
 <svg class="arrow" width="28" height="16" viewBox="0 0 28 16" aria-hidden="true"><path d="M2 8h22M18 3l6 5-6 5"/></svg>
-<ul class="chips" aria-label="What the app reads"><li>2 ports</li><li>393 points</li><li>300 kHz – 3 GHz</li><li>50 Ω</li><li>S11 S21 S12 S22</li></ul>
+<ul class="chips" aria-label="What the app reads"><li>2 ports</li><li>393 points</li><li>300 kHz – 3 GHz</li><li>50 Ω</li><li>S &amp; mixed-mode</li></ul>
 </div>
 <div class="row">
-<div class="row-head"><span class="ext mono">.csv · .txt · .tsv</span><h3>Oscilloscope captures and columns</h3><p>Waveform and sweep exports in CSV, TXT or TSV: each channel against time or frequency, with real units. Any other columns too.</p></div>
+<div class="row-head"><span class="ext mono">.csv · .txt · .tsv</span><h3>Oscilloscope, serial-link &amp; column data</h3><p>Waveform, serial-link and sweep exports in CSV, TXT or TSV: each channel against time or frequency, with real units. Any other columns too.</p></div>
 <pre class="raw">time,signal_1kHz,signal_5kHz
 0.000000,0.000000,0.000000
 0.000100,0.628319,0.951057
@@ -309,12 +276,12 @@ Detector;AUTOPEAK;</pre>
 <ul class="chips" aria-label="What the app reads"><li>Time domain</li><li>2 channels</li><li>100 samples</li><li>0 – 9.9 ms</li></ul>
 </div>
 <div class="row">
-<div class="row-head"><span class="ext mono">.bin · .trc · .isf · .wav · .npy</span><h3>Binary scope and SDR captures</h3><p>Keysight, Rigol, LeCroy, Tektronix and OWON waveforms open directly, as do WAV and NumPy files. Raw IQ (.cf32, .sc16, .cu8) and any unknown binary file open in the Binary Import Wizard, with a confidence score, one-click SDR presets and a hex inspector.</p></div>
+<div class="row-head"><span class="ext mono">.bin · .wfm · .trc · .isf · .wav · .npy</span><h3>Binary scope and SDR captures</h3><p>Keysight, Rigol, LeCroy (.trc), Tektronix (.isf and .wfm), Siglent SDS (.bin V4.0) and OWON waveforms open directly, as do WAV and NumPy files. Raw IQ (.cf32, .sc16, .cu8) and any unknown binary file open in the Binary Import Wizard, with a confidence score, one-click SDR presets and a hex inspector.</p></div>
 <pre class="raw">00000000: 4147 3130 3c41 0000  AG10&lt;A..
 00000008: 0200 0000 8c00 0000  ........
 00000010: 0100 0000 0100 0000  ........</pre>
 <svg class="arrow" width="28" height="16" viewBox="0 0 28 16" aria-hidden="true"><path d="M2 8h22M18 3l6 5-6 5"/></svg>
-<ul class="chips" aria-label="What the app reads"><li>Header recognised</li><li>Keysight / Rigol .bin</li><li>Scope metadata</li><li>Live preview</li></ul>
+<ul class="chips" aria-label="What the app reads"><li>Header recognised</li><li>Keysight / Rigol / Tek / Siglent</li><li>Scope metadata</li><li>Live preview</li></ul>
 </div>
 </div>
 <div class="after">
@@ -328,19 +295,34 @@ Detector;AUTOPEAK;</pre>
 <div class="section wrap">
 <div class="sub">
 <h2 id="an-title">Numbers, not just curves.</h2>
-<p class="body">Each analysis is a card on the trace you pick. It updates as you zoom, and a maths result becomes a trace of its own. These come from the demos.</p>
+<p class="body">Each analysis is a card on the trace you pick. Pin Measure cards into live Results panes, fold captures into an Eye pane, or turn Equalizer and FFT outputs into traces of their own.</p>
 </div>
 <div class="cards">
 <div class="card"><span class="card-k">Bandwidth · 3 dB · S21</span><span class="card-v">414.2 <small>MHz</small></span><span class="card-d mono">1.231 → 1.645 GHz · centre 1.438 GHz</span></div>
 <div class="card"><span class="card-k">IP3 · two-tone .dat</span><span class="card-v">30.37 <small>dBm OIP3</small></span><span class="card-d mono">lower 30.11 · upper 30.64 dBm</span></div>
-<div class="card"><span class="card-k">FFT · Blackman-Harris · scope .csv</span><span class="card-v">→ <span class="card-trace mono">ƒ spectrum of the 1 kHz capture</span></span><span class="card-d mono">a new trace in pane 2, follows its input</span></div>
+<div class="card"><span class="card-k">Eye diagram · 2.5 GT/s PRBS7</span><span class="card-v">PCIe <small>1.x</small></span><span class="card-d mono">NRZ / PAM3 / PAM4 / PAM-N · masks, RJ/DJ &amp; BER</span></div>
+<div class="card"><span class="card-k">Equalizer &amp; FFT · derived traces</span><span class="card-v">→ <span class="card-trace mono">EQ · CTLE / FFE / DFE</span></span><span class="card-d mono">analytical or measured S21 · Auto-optimise · 14-window FFT</span></div>
 </div>
 <div class="groups">
-<div><h3>Measure</h3><p>Bandwidth · Ripple and flatness · IP3 / TOI · Channel power · Occupied bandwidth · Noise density · Peak table · Threshold crossings</p></div>
-<div><h3>Transform and maths</h3><p>FFT · A ± B, A × B, A ÷ B · Smooth · Offset and scale</p></div>
-<div><h3>Network</h3><p>VSWR · Return loss · Group delay · Stability K and μ · Reciprocity and isolation</p></div>
+<div><h3>Spectrum &amp; RF</h3><p>Bandwidth · Ripple and flatness · IP3 / TOI · Channel power · Occupied bandwidth · Noise PSD · Peak table · Range statistics · Threshold &amp; line crossings · Harmonics (THD, SFDR, SNR, SINAD, ENOB)</p></div>
+<div><h3>Serial links (Eye &amp; EQ)</h3><p>Eye diagram (NRZ, PAM3, PAM4, PAM-N) · Steady &amp; PLL clock recovery · PCIe, USB, HDMI &amp; imported masks · RJ/DJ jitter, bathtub &amp; BER contour · CTLE (analytical or S21/CSV) · FFE · DFE · Auto-optimise</p></div>
+<div><h3>Transform &amp; time domain</h3><p>Waveform measurements · Resample · 14-window FFT with averaging · Unit-aware trace math (A ± B, A × B, A ÷ B) · Smooth · Offset and scale</p></div>
+<div><h3>Networks &amp; antennas</h3><p>Single-ended &amp; mixed-mode S-parameters (Sdd, Sdc, Scd, Scc) · S, Y, Z, ABCD · VSWR · Return loss · Group delay · Stability K and μ · Reciprocity &amp; isolation · Polar far-field (HPBW, front-to-back, sidelobes)</p></div>
 </div>
 <a class="more" href="https://github.com/AlpGoXd/mergen-scope/issues/new?template=03-analysis-request.yml">Missing one? Ask for an analysis</a>
+</div>
+</section>
+
+<section id="workspace" class="section wrap" aria-labelledby="ws-title">
+<div class="sub">
+<h2 id="ws-title">Arrange the workspace around the measurement.</h2>
+<p class="body">Shape the pane grid to fit your signals, pin live readouts beside curves, and pick colours that stay legible in any light.</p>
+</div>
+<div class="pfacts">
+<div><h3>Custom pane grids &amp; Link X</h3><p>Build grids up to 4 × 4, merge cells in Edit layout, Focus any pane, and group panes with Link X so zooming one moves its group.</p></div>
+<div><h3>Six pane types</h3><p>Chart, Smith chart, Polar, Eye diagram, Table, and live Results panes that pin Measure cards alongside your plots.</p></div>
+<div><h3>Themes &amp; colour-blind palettes</h3><p>Light and dark modes, 8 neutral tints, High Contrast, and four colour-blind trace palettes: Universal, Protan, Deutan and Tritan, paired with distinct symbols.</p></div>
+<div><h3>Full undo &amp; portable sessions</h3><p>Every change undoes and redoes in one transaction history. Save a full workspace to JSON and reload it later or share it with a teammate.</p></div>
 </div>
 </section>
 
@@ -356,7 +338,7 @@ Detector;AUTOPEAK;</pre>
 </div>
 <div class="exports">
 <figure class="ex-svg">
-<div class="paper"><img src="landing-assets/img/export-pane1.svg" width="336" height="262" loading="lazy" decoding="async" alt="Exported SVG of S21 Gain | 3 dB BW: S11, S21 and smoothed S21 with circle and square symbols, markers M1 and DM2, line H1 and the legend below"></div>
+<div class="paper"><img src="landing-assets/img/export-pane1.svg" width="336" height="237" loading="lazy" decoding="async" alt="Exported SVG of ZX75BP-1450.s2p S21 in dB with marker M1, 3 dB bandwidth shading and the legend below"></div>
 <figcaption><b>Download SVG</b> or PNG · Copy image <span class="mono">Ctrl+Shift+C</span> · Download image <span class="mono">Ctrl+Shift+S</span></figcaption>
 </figure>
 <figure class="ex-tex">
@@ -393,30 +375,26 @@ Detector;AUTOPEAK;</pre>
 <section id="faq" class="section wrap" aria-labelledby="faq-title">
 <div class="sub"><h2 id="faq-title">Frequently asked questions</h2></div>
 <div class="pfacts">
-<div><h3>How do I open an oscilloscope CSV file in my browser?</h3><p>Open the app and drop the CSV file into the workspace. The import wizard lets you map columns and units if needed.</p></div>
-<div><h3>Can I view a Touchstone .s2p file and its Smith chart online?</h3><p>Yes. Open the app and drop in the .s2p file (or any other .sNp file, from .s1p up) to view its S-parameters and Smith chart.</p></div>
-<div><h3>Can I open spectrum analyzer and handheld VNA files, like tinySA or NanoVNA?</h3><p>Yes. Mergen Scope reads what is inside the file, not the brand: Rohde &amp; Schwarz .dat, tinySA sweeps (including packed multi-band traces), CSV or TXT sweeps from other analyzers, and Touchstone files from benchtop and handheld VNAs such as the NanoVNA. Drop the file in; if one does not open, send a sample.</p></div>
-<div><h3>Is Mergen Scope tied to one instrument brand?</h3><p>No. Any VNA that exports Touchstone (.sNp) files, and any spectrum analyzer or oscilloscope that exports CSV, TSV, TXT, ASCII .dat tables or binary captures, can be opened, with the import wizards handling delimiters, columns, units and binary layouts.</p></div>
-<div><h3>Are my files uploaded anywhere?</h3><p>Files are read and processed in your browser and are not uploaded. Settings such as the theme stay in your browser.</p></div>
-<div><h3>Which instruments and file formats work?</h3><p>Mergen Scope accepts spectrum analyzer files (including Rohde &amp; Schwarz .dat and tabular CSV/TXT sweeps), VNA Touchstone .sNp files of any port count, oscilloscope CSV, TSV and TXT column data, and binary captures (Keysight, Rigol, LeCroy, Tektronix and OWON scope files, WAV, NumPy .npy and raw SDR IQ). R&amp;S .dat has been tested with FSVA3044 exports; generic tables and unknown binary files may need column, unit or layout mapping.</p></div>
-<div><h3>Can I open binary .bin oscilloscope files and SDR recordings?</h3><p>Yes. Keysight, Rigol, LeCroy (.trc), Tektronix (.isf) and OWON scope files, WAV and NumPy .npy files open directly. Any other binary file, such as a headerless .bin or .dat or an SDR IQ recording (.cf32, .sc16, .cu8), opens in the Binary Import Wizard, where you set the data type, byte order and channel layout while watching a live preview. Files are read in your browser and are never uploaded.</p></div>
-<div><h3>Does Mergen Scope require installation or an account?</h3><p>No installation or account is required. Open the app in your browser to use it.</p></div>
-<div><h3>Can I use Mergen Scope offline in an air-gapped lab?</h3><p>Yes. Download the latest app.html from the GitHub releases page (github.com/AlpGoXd/mergen-scope/releases/latest), copy it into the lab and open it from disk. It is a single self-contained file with no CDN requests or server backend, so it works completely offline; only PDF export needs a local web server.</p></div>
-<div><h3>Is Mergen Scope free?</h3><p>Yes. Mergen Scope is free and open source under the Apache-2.0 license.</p></div>
-<div><h3>Can I export plots for a paper or LaTeX?</h3><p>Plots can be exported as PNG, SVG, PDF or LaTeX (TikZ); CSV data export is also available.</p></div>
-<div><h3>Can I compare traces or do trace math?</h3><p>Yes. You can compare traces and use trace math to add, subtract, multiply or divide two traces.</p></div>
+<div><h3>Do my files get uploaded anywhere?</h3><p>No. Everything runs in your browser, so nothing leaves your machine. Open the Network tab while dropping a file in and you will see zero requests.</p></div>
+<div><h3>Can I use it offline in an air-gapped lab?</h3><p>Yes. Grab app.html from the GitHub releases page, copy it to the lab machine and open it straight from disk. No server, no CDN, no install. Only PDF export needs a local web server.</p></div>
+<div><h3>Which file formats open directly?</h3><p>Touchstone .sNp (1.x, 2.0 and 2.1, single-ended and mixed-mode), Rohde &amp; Schwarz .dat, tinySA sweeps, CSV/TSV/TXT tables, Keysight and Rigol .bin, LeCroy .trc, Tektronix .isf and .wfm, Siglent SDS .bin (V4.0), OWON .bin, WAV and NumPy .npy. Raw IQ (.cf32, .sc16, .cu8) and unknown binary files open in the Binary Import Wizard.</p></div>
+<div><h3>Is it tied to one instrument brand?</h3><p>No. It looks at what is inside the file rather than the logo on the box. Any VNA that exports Touchstone, or any scope or analyzer that exports CSV, text or a supported binary format, works — including NanoVNA and tinySA. If a real file fails to open, send a sample.</p></div>
+<div><h3>What can I do with multi-port Touchstone files?</h3><p>Open any .s1p up to .s16p, switch between S, Y, Z, two-port ABCD and mixed-mode (Sdd, Sdc, Scd, Scc, including Touchstone 2.x [Mixed-Mode Order]), pick entries from the S-matrix UI, and inspect reflections on a Z/Y Smith chart with VSWR, return loss, group delay, stability K/mu and reciprocity.</p></div>
+<div><h3>How do eye diagrams and equalization work?</h3><p>Add an Eye diagram card to a time-domain capture for NRZ, PAM3, PAM4 or PAM-N folding, steady or PLL clock recovery, PCIe/USB/HDMI or imported masks, RJ/DJ jitter, bathtub and BER contour. Add an Equalizer card to tune CTLE (analytical or from a measured S21/CSV trace), FFE, DFE or Auto-optimise and compare the eyes side by side.</p></div>
+<div><h3>Can I export figures for a paper or LaTeX?</h3><p>Yes. Export any pane as PNG, SVG, PDF or standalone pgfplots/TikZ code with your data embedded, sized to IEEE column widths with print-friendly symbols and legends. CSV data export is included too.</p></div>
+<div><h3>Is it free, and do I need an account?</h3><p>Free and open source under Apache-2.0, no account, no cookies, no trackers. Only your appearance settings stay in browser storage.</p></div>
 </div>
 </section>
 
 <section class="closing wrap" aria-labelledby="closing-title">
 <div class="closing-text">
-<h2 id="closing-title">It is a beta. Tell me what breaks.</h2>
-<p class="body">A file that does not open, a measurement you miss, a number that looks wrong: all of it helps.</p>
+<h2 id="closing-title">It’s currently in beta. Tell me where it breaks.</h2>
+<p class="body">A file that won’t open, a measurement you miss, a number that looks off — all of it helps.</p>
 </div>
 <div class="closing-side">
 <div class="buttons">
 <a class="btn btn-2" href="https://github.com/AlpGoXd/mergen-scope/issues/new/choose">Give feedback</a>
-<a class="btn" href="app.html?demo=1">Try the demo</a>
+<a class="btn" href="app.html?demo=1">Try the demos</a>
 </div>
 <p class="fine">No GitHub account? <a href="https://tally.so/r/jeoN9x" target="_blank" rel="noopener">Use the feedback form.</a></p>
 </div>
@@ -425,7 +403,7 @@ Detector;AUTOPEAK;</pre>
 
 <footer class="foot">
 <div class="wrap foot-row">
-<span>Mergen Scope <span id="version" data-version>v0.5.1</span> · open source, Apache-2.0</span>
+<span>Mergen Scope <span id="version" data-version>v0.6.0</span> · open source, Apache-2.0</span>
 <span class="grow"></span>
 <nav aria-label="Footer" class="foot-nav">
 <a href="https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/README.md">Guide</a>

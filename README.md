@@ -10,7 +10,7 @@
 
 [**Try the demo**](https://mergenscope.com/app.html?demo=1) · [**Open the app**](https://mergenscope.com/app.html) · [User guide](docs/guide/README.md) · [Design docs](docs/design/README.md) · [Sample files](test%20files/) · [Feedback](https://github.com/AlpGoXd/mergen-scope/discussions)
 
-![Mergen Scope workspace with a four-pane layout showing gain, Smith chart, waveforms, and two-tone IP3 analysis](docs/images/mergen-scope-workspace.png)
+![Mergen Scope workspace showing a merged three-pane layout with S21 gain and 3 dB bandwidth, Smith chart, and S11 return loss](docs/images/mergen-scope-workspace.png)
 
 ## Try it in 30 seconds
 
@@ -25,7 +25,7 @@ No file at hand? [Try a demo workspace](https://mergenscope.com/app.html?demo=1)
 | Format | What you get | Tested with |
 | --- | --- | --- |
 | Rohde &amp; Schwarz (R&amp;S) `.dat` | Spectrum traces with span, RBW and detector metadata. Amplitude-only exports rebuild the X axis from Start/Stop. | R&amp;S FSVA3044 exports (`cascade_ip3_*.DAT`) |
-| Touchstone `.s1p` to `.s16p` (1.x and 2.0) | S-parameter networks from any VNA in RI, MA or dB/angle form, with S, Y, Z and (two-port) ABCD views, VSWR, return loss, group delay and a Z/Y Smith chart. | `cascaded chain.s2p` |
+| Touchstone `.s1p` to `.s16p` (1.x, 2.0 and 2.1) | S-parameter networks from any VNA in RI, MA or dB/angle form, including single-ended and mixed-mode (`Sdd`, `Sdc`, `Scd`, `Scc`, Touchstone 2.x `[Mixed-Mode Order]`), an S-matrix picker, S, Y, Z and (two-port) ABCD views, VSWR, return loss, group delay and a Z/Y Smith chart. | `cascaded chain.s2p`, `hybrid_coupler.s4p` |
 | `.csv`, `.tsv`, `.txt`, tabular `.dat` | Time or frequency traces from oscilloscopes, spectrum analyzers or scripts. An import wizard maps delimiter (including mixed separators), header rows, X/Y columns, multipliers and units, and preserves sweep gaps. | Oscilloscope CSVs (`scope_1khz_sine_100ksps.csv`) |
 | Oscilloscope binary: Keysight/Agilent `AG` `.bin`, Rigol `RG` `.bin`, LeCroy `.trc`, Tektronix `.isf` and `.wfm` (`WFM#001`–`003`), Siglent SDS `.bin` (Binary Format V4.0: SDS800X HD, SDS1000X HD, SDS2000X HD and other current models), OWON `.bin` | Calibrated voltage-against-time traces from the file header, opened directly. Captures above the point budget open in the binary wizard to pick a sample range or reduction. Tektronix FastFrame files open frame 1. Digital, I/Q and min/max `.wfm` waveforms are refused with the reason. | Tektronix MSO64 and 5 Series captures from Tektronix's `tm_data_types` (`tests/fixtures/tek-wfm/`); Siglent SDS814X HD captures from RigolWFM (`tests/fixtures/siglent-sds/`); generated samples for the other formats (`keysight_dsox_sample.bin`, `rigol_dho804_sample.bin`, `lecroy_sample.trc`, `tektronix_sample.isf`, `owon_sample.bin`) |
 | WAV `.wav`, NumPy `.npy` | Audio, DAQ and array channels as traces. | Unit and browser tests |
@@ -38,16 +38,18 @@ Rohde &amp; Schwarz `.dat` is the primary tested spectrum instrument path. Gener
 
 One rule runs through the app: when something can't be done, it says why, instead of failing silently or producing a wrong number.
 
-### Four pane types
+### Six pane types and custom grids
 
 - **Chart:** traces against frequency or time on linear or logarithmic axes. Right-drag to zoom, Ctrl+drag to pan, scroll to zoom the Y axis, double-click to fit. The measured sample dots appear once you zoom in far enough to tell them apart.
 - **Smith chart:** reflections (S11, S22, ...) as impedance or admittance, with a frequency range bar and Z, Γ and VSWR readouts under the pointer.
 - **Polar:** magnitude against angle, for example an antenna gain cut.
+- **Eye diagram:** density-shaded serial-link eye panes owned by an Eye diagram card, with mask regions, opening/crossing overlays and six colour shadings.
+- **Results pane:** pins a live Measure analysis card (such as Peak table, IP3 or Harmonics) right inside the pane grid beside your plots.
 - **Table:** every sample of a pane's traces as rows.
 
-Up to four panes (an experimental eight-pane layout too). Drag traces onto panes, and reorder traces and analysis cards by dragging.
+Build custom grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, and drag traces or Eye/Measure cards onto panes.
 
-**Linked X axes:** link panes from the link chip in a pane's header. Zooming one moves every linked pane, fitting shows the X range of the whole group, and a pane with an incompatible unit (time against frequency) is greyed out with the reason.
+**Linked X axes:** link panes into groups from the Link X tool or a pane's header chip. Zooming one moves every pane in its group, fitting shows the X range of the group, and a pane with an incompatible unit (time against frequency) is greyed out with the reason.
 
 ### Unit-aware trace math
 
@@ -72,8 +74,9 @@ Up to four panes (an experimental eight-pane layout too). Drag traces onto panes
 ### Analysis
 
 - **Spectrum and RF:** harmonics (THD, SFDR), IP3, noise PSD, occupied bandwidth and channel power.
+- **Serial links (Eye & Equalizer):** Eye diagram (NRZ, PAM3, PAM4, PAM-N, steady and PLL clock recovery, PCIe/USB/HDMI and imported masks with hits and margin, RJ/DJ jitter, bathtub curve, BER contour, TIE/pulse/histogram outputs); Equalizer math card with CTLE (analytical peaking/poles-zeros, USB presets, or measured Touchstone S21/CSV response), FFE, DFE and Auto-optimise.
 - **Time domain:** frequency, period, levels, RMS, rise/fall time, overshoot and duty cycle; resample; FFT with windows, averaging and max hold.
-- **Networks:** VSWR, return loss and group delay views; two-port stability (K and μ) and reciprocity/isolation.
+- **Networks:** single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), VSWR, return loss and group delay views; two-port stability (K and μ) and reciprocity/isolation.
 - **Antennas:** an antenna far-field card for beamwidth, peak bearing, front-to-back ratio and secondary lobes on a gain cut.
 - **Trace tools:** offset/scale, smoothing (moving average, median, Savitzky-Golay), peak table, range statistics, bandwidth, ripple and threshold or line crossings.
 
@@ -94,7 +97,7 @@ The build is a single self-contained `app.html` plus static files: no server, no
 
 ### Look and workspace
 
-- Light and dark themes, eight neutral tints, a high-contrast mode and a colour-blind trace palette, with trace symbols to tell traces apart without colour.
+- Light and dark themes, eight neutral tints, a high-contrast mode and four colour-blind trace palettes (**Universal, Protan, Deutan, Tritan**), paired with distinct trace symbols to tell traces apart without colour.
 - Undo and redo for every change, workspaces saved and restored as JSON (older formats are migrated), six focused demo workspaces and a keyboard shortcut reference.
 
 ## Design
@@ -197,7 +200,7 @@ The aggregate workspace provider coordinates changes across files, traces, panes
 
 ### Current scope
 
-- Chart, Table, Smith and Polar panes exist. Constellation and spectrogram panes and the eye diagram are planned; see [docs/plan.md](docs/plan.md).
+- Chart, Smith, Polar, Eye, Results and Table panes exist. Constellation and spectrogram panes are planned; see [docs/plan.md](docs/plan.md).
 - Network input is S-parameter Touchstone data. Stability and reciprocity/isolation are two-port only.
 - Raw I/Q files open as separate I and Q traces. A complex I/Q data type, and with it the constellation and I/Q spectrum views, is planned.
 - FFT, Waveform and Harmonics run on the main thread, so very large captures can be slow. Files over 50 MB ask before

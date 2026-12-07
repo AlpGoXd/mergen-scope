@@ -80,6 +80,7 @@ export function App() {
         if (recipe?.openAnalysisPanel !== false) {
           uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
         }
+        uiDispatch({ type: 'SET', payload: { key: 'showLineTools', value: false } });
       }
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

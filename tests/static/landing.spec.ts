@@ -59,6 +59,20 @@ test('the theme switch reloads the frame in the new theme', async ({ page }) => 
   await expect(page.frameLocator('[data-live-frame] iframe').getByTestId('app-root')).toHaveClass(/theme-dark/);
 });
 
+test('the demo switcher swaps the live frame and full-screen link', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
+  const eyeTab = page.locator('[data-demo-tab="eye"]');
+  await eyeTab.click();
+  await expect(eyeTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-demo-tab="vna"]')).toHaveAttribute('aria-selected', 'false');
+  await expect(page.locator('[data-live-open]')).toHaveAttribute('href', 'app.html?demo=eye');
+  const frame = page.locator('[data-live-frame] iframe');
+  await expect(frame).toHaveAttribute('src', 'app.html?demo=eye&embed=1');
+  await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
+});
+
 test('the landing uses content-versioned URLs for its cacheable assets', async ({ page }) => {
   await page.goto('/');
   const assets = await page.locator(

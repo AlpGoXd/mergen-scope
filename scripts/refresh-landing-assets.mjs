@@ -1,7 +1,8 @@
 // Captures the landing page images from the real app, so they cannot go stale:
-//   landing-assets/img/app-embed-light.webp, app-embed-dark.webp  (app.html?demo=1&embed=1, 1440×900 @2x)
+//   landing-assets/img/app-embed-light.webp, app-embed-dark.webp  (app.html?demo=vna&embed=1, 1440×900 @2x)
 //   landing-assets/img/export-pane1.svg                            (Pane 1 settings › Download SVG)
 //   landing-assets/img/export-pane1.tex                            (Pane 1 settings › Copy as LaTeX)
+//   docs/images/mergen-scope-workspace.png                         (app.html?demo=vna, 1440×900)
 // Run with `npm run capture:landing`. It starts its own dev server unless CAPTURE_BASE points at one.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { chromium } from 'playwright';
 
 const root = resolve(import.meta.dirname, '..');
 const outDir = resolve(root, 'landing-assets/img');
+const readmeImg = resolve(root, 'docs/images/mergen-scope-workspace.png');
 const port = Number(process.env.CAPTURE_PORT ?? 5199);
 const base = process.env.CAPTURE_BASE ?? `http://127.0.0.1:${port}`;
 
@@ -31,11 +33,13 @@ if (!process.env.CAPTURE_BASE) {
   server = spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: root, stdio: 'ignore' });
 }
 
-/** Open the demo and wait until every pane has drawn and the fonts are in. */
+/** Open the VNA demo and wait until every pane has drawn and the fonts are in. */
 async function openDemo(page, query) {
   await page.goto(`${base}/app.html?${query}`);
-  for (const n of [1, 3, 4]) await page.getByTestId(`chart-pane-pane-${n}`).locator('.recharts-line').first().waitFor();
-  await page.getByTestId('chart-pane-pane-2').getByTestId('smith-pane').waitFor();
+  const panes = page.locator('[data-testid^="chart-pane-pane-"]');
+  await panes.nth(0).locator('.recharts-line').first().waitFor();
+  await panes.nth(1).getByTestId('smith-pane').waitFor();
+  await panes.nth(2).locator('.recharts-line').first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(0, 0);
   await page.waitForTimeout(800);
@@ -71,7 +75,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: theme });
     await context.addInitScript(value => { try { localStorage.setItem('mergen-theme-preference', value); } catch { /* ignore */ } }, theme);
     const page = await context.newPage();
-    await openDemo(page, 'demo=1&embed=1');
+    await openDemo(page, 'demo=vna&embed=1');
     // Embed mode hides toasts already; this makes sure none is caught mid-fade.
     await page.addStyleTag({ content: '.ui-toast-host { display: none !important; }' });
     const png = await page.screenshot({ type: 'png' });
@@ -91,7 +95,24 @@ try {
     localStorage.setItem('mergen-export-image-options', JSON.stringify({ size: 'ieee-1', dpi: 600, theme: 'print' }));
   });
   const page = await context.newPage();
-  await openDemo(page, 'demo=1');
+  await openDemo(page, 'demo=vna');
+
+  // Capture fresh workspace screenshot for README.md with the Analysis panel closed and no toasts.
+  const analysisBtn = page.getByRole('button', { name: 'Analysis', exact: true });
+  if (await analysisBtn.getAttribute('aria-pressed') === 'true' || (await page.locator('.right-panel, aside.analysis-panel').count()) > 0) {
+    await analysisBtn.click();
+    await page.waitForTimeout(350);
+  }
+  const toastHide = await page.addStyleTag({ content: '.ui-toast-host { display: none !important; }' });
+  const workspacePng = await page.screenshot({ type: 'png' });
+  await toastHide.evaluate(el => el.remove());
+  mkdirSync(resolve(root, 'docs/images'), { recursive: true });
+  writeFileSync(readmeImg, workspacePng);
+  console.log(`wrote ${readmeImg}`);
+
+  // Focus Pane 1 so the exported IEEE-column SVG has a clean publication aspect ratio instead of a 2x1 banner strip.
+  await page.getByRole('button', { name: 'Focus', exact: true }).click();
+  await page.waitForTimeout(300);
 
   const settings = await openPaneSettings(page);
   const [download] = await Promise.all([

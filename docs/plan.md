@@ -4,9 +4,9 @@ What is planned for Mergen Scope. Done work is not listed here; see the release 
 
 ## Views and pane types
 
-The empty-pane picker already shows Polar and Spectrogram as greyed tiles ("later" or "needs data").
+The empty-pane picker already shows Spectrogram as a greyed tile ("later" or "needs data").
 
-- [ ] Polar pane (parked on purpose; registry entry exists, renderer not built)
+- [x] Polar pane (radiation pattern / angle plots with antenna far-field analysis)
 - [ ] Spectrogram / waterfall pane, with its "spectrum series" data kind (parked on purpose)
 - [ ] IQ spectrum view
 - [ ] IQ time view (magnitude over time)
@@ -51,7 +51,7 @@ The empty-pane picker already shows Polar and Spectrogram as greyed tiles ("late
 - [ ] Tektronix `.wfm`: other FastFrame frames than frame 1, digital and I/Q waveforms
 - [ ] MP3 import
 - [ ] Audio metrics
-- [ ] Mixed-mode S-parameters
+- [x] Mixed-mode S-parameters (differential/common conversion, Touchstone 2.x `[Mixed-Mode Order]`, and S-matrix UI)
 - [ ] Saved import-wizard layouts ("format profiles"; design first)
 - [ ] More instrument file formats, as people send samples
 - [ ] Vector PDF export in the app's own fonts (parked on purpose)
@@ -71,10 +71,10 @@ The empty-pane picker already shows Polar and Spectrogram as greyed tiles ("late
 
 ## Design and accessibility (design first, then port)
 
-- [ ] Neutral tints (Slate, Stone, Zinc) as theme choices
-- [ ] High-contrast theme
-- [ ] Colour-blind safe palette for the tool-group chips, not just the traces. Decided direction (Okabe–Ito style): Markers vermillion/orange, Search blue, Lines yellow, Pane sky blue, Analysis reddish purple, Export bluish green. Danger stays red and always appears with its icon and text. Markers and Search then differ in both hue and lightness.
-- [ ] Icon pass: replace the × ▾ ‹ › ✓ text characters with drawn icons
+- [x] Neutral tints (Slate, Stone, Zinc, plus 5 more tints) as theme choices
+- [x] High-contrast theme
+- [x] Bench-keys neutral toolbar (retired per-group hues app-wide) and per-type colour-blind trace palettes (Universal, Protan, Deutan, Tritan) with forced hollow symbols for created traces
+- [x] Icon pass: replace the × ▾ ‹ › ✓ text characters with drawn icons
 
 ## Known limits that may become work
 

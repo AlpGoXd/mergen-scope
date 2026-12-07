@@ -526,7 +526,7 @@ export function buildDemoSnapshot(
     });
   }
 
-  // 10. Set active pane and open Analysis panel.
+  // 10. Set active pane, open Analysis panel, and keep Lines toolbar closed by default on demos.
   const activePane = state.panes.panes[recipe.activePaneIndex ?? 0];
   if (activePane) {
     state = workspaceReducer(state, {
@@ -537,6 +537,10 @@ export function buildDemoSnapshot(
   state = workspaceReducer(state, {
     slice: 'ui',
     action: { type: 'SET', payload: { key: 'showRightPanel', value: recipe.openAnalysisPanel ?? true } },
+  });
+  state = workspaceReducer(state, {
+    slice: 'ui',
+    action: { type: 'SET', payload: { key: 'showLineTools', value: false } },
   });
 
   const snapshot = snapshotFromWorkspace(state);
