@@ -6,129 +6,139 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**A browser workspace for spectrum analyzer, scope and S-parameter files. Your files stay in your browser.**
+**A browser workspace for spectrum analyzer, oscilloscope, VNA Touchstone and serial-link eye diagram files. Nothing is uploaded.**
 
-[**Try the demo**](https://mergenscope.com/app.html?demo=1) · [**Open the app**](https://mergenscope.com/app.html) · [User guide](docs/guide/README.md) · [Design docs](docs/design/README.md) · [Sample files](test%20files/) · [Feedback](https://github.com/AlpGoXd/mergen-scope/discussions)
+[**Open the app**](https://mergenscope.com/app.html) · [**Try the demos**](https://mergenscope.com/app.html?demo=1) · [User guide](docs/guide/README.md) · [Design docs](docs/design/README.md) · [Sample files](test%20files/) · [Feedback](https://github.com/AlpGoXd/mergen-scope/discussions)
 
-![Mergen Scope workspace showing a merged three-pane layout with S21 gain and 3 dB bandwidth, Smith chart, and S11 return loss](docs/images/mergen-scope-workspace.png)
+![Mergen Scope VNA workspace showing a 1450 MHz band-pass filter with S21 3 dB bandwidth, Smith chart and S11 return loss](docs/images/mergen-scope-workspace.png)
 
 ## Try it in 30 seconds
 
-1. Download a file from [`test files/`](test%20files/), for example `cascaded chain.s2p` or `scope_1khz_sine_100ksps.csv`.
-2. [Open the app](https://mergenscope.com/app.html).
-3. Drop the file into the workspace and place a marker on the trace.
+1. [Open the app](https://mergenscope.com/app.html) and drop any measurement file from [`test files/`](test%20files/) into the window, or pick one of the six built-in demos below.
+2. Place markers, link pane axes, open an analysis card, or export straight to SVG, PNG, PDF or LaTeX (`pgfplots`/TikZ).
 
-No file at hand? [Try a demo workspace](https://mergenscope.com/app.html?demo=1).
+## Interactive demos
+
+Every demo runs in the browser with real sample files bundled in. Click any title to open that workspace directly.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://mergenscope.com/app.html?demo=vna"><strong>VNA</strong></a> (<code>.s2p</code>)<br>
+      1450 MHz band-pass filter: S21 with 3 dB bandwidth, Smith chart and S11 return loss in a merged linked grid.<br><br>
+      <a href="https://mergenscope.com/app.html?demo=vna"><img src="docs/images/mergen-scope-workspace.png" alt="VNA demo: S21 bandpass filter with 3 dB bandwidth, Smith chart and S11"></a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://mergenscope.com/app.html?demo=eye"><strong>Eye diagram</strong></a> (<code>.csv</code>)<br>
+      2.5 GT/s PRBS7 serial link folded into an Inferno eye with PCIe 1.x mask, opening/crossing overlays and level histogram.<br><br>
+      <a href="https://mergenscope.com/app.html?demo=eye"><img src="docs/images/demo-eye.png" alt="Eye diagram demo: 2.5 GT/s PRBS7 Inferno eye with PCIe 1.x mask and level histogram"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://mergenscope.com/app.html?demo=s-matrix"><strong>S-matrix</strong></a> (<code>.s4p</code>)<br>
+      4-port hybrid coupler across a 4 × 4 grid with row-linked X axes and the S-matrix quick-picker.<br><br>
+      <a href="https://mergenscope.com/app.html?demo=s-matrix"><img src="docs/images/demo-s-matrix.png" alt="S-matrix demo: 4-port hybrid coupler in a 4x4 row-linked grid"></a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://mergenscope.com/app.html?demo=spectrum"><strong>Spectrum</strong></a> (<code>.dat</code>)<br>
+      Two-tone IP3 sweep with F1/F2/IM3 role markers, Peak table and OIP3/IIP3 pinned in live Results panes.<br><br>
+      <a href="https://mergenscope.com/app.html?demo=spectrum"><img src="docs/images/demo-spectrum.png" alt="Spectrum demo: two-tone IP3 spectrum with Peak table and IP3 Results panes"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://mergenscope.com/app.html?demo=scope"><strong>Oscilloscope</strong></a> (<code>.csv</code>)<br>
+      1 kHz time capture, 7-term Blackman-Harris FFT and live Harmonics Results pane (THD, SNR, SINAD, ENOB).<br><br>
+      <a href="https://mergenscope.com/app.html?demo=scope"><img src="docs/images/demo-scope.png" alt="Oscilloscope demo: 1 kHz sine capture, FFT and Harmonics Results pane"></a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://mergenscope.com/app.html?demo=antenna"><strong>Antenna</strong></a> (<code>.s1p</code> + <code>.csv</code>)<br>
+      Far-field radiation pattern on a polar plot beside S11 return loss and Smith chart.<br><br>
+      <a href="https://mergenscope.com/app.html?demo=antenna"><img src="docs/images/demo-antenna.png" alt="Antenna demo: polar radiation pattern beside S11 return loss and Smith chart"></a>
+    </td>
+  </tr>
+</table>
 
 ## Supported files
 
 | Format | What you get | Tested with |
 | --- | --- | --- |
-| Rohde &amp; Schwarz (R&amp;S) `.dat` | Spectrum traces with span, RBW and detector metadata. Amplitude-only exports rebuild the X axis from Start/Stop. | R&amp;S FSVA3044 exports (`cascade_ip3_*.DAT`) |
-| Touchstone `.s1p` to `.s16p` (1.x, 2.0 and 2.1) | S-parameter networks from any VNA in RI, MA or dB/angle form, including single-ended and mixed-mode (`Sdd`, `Sdc`, `Scd`, `Scc`, Touchstone 2.x `[Mixed-Mode Order]`), an S-matrix picker, S, Y, Z and (two-port) ABCD views, VSWR, return loss, group delay and a Z/Y Smith chart. | `cascaded chain.s2p`, `hybrid_coupler.s4p` |
-| `.csv`, `.tsv`, `.txt`, tabular `.dat` | Time or frequency traces from oscilloscopes, spectrum analyzers or scripts. An import wizard maps delimiter (including mixed separators), header rows, X/Y columns, multipliers and units, and preserves sweep gaps. | Oscilloscope CSVs (`scope_1khz_sine_100ksps.csv`) |
-| Oscilloscope binary: Keysight/Agilent `AG` `.bin`, Rigol `RG` `.bin`, LeCroy `.trc`, Tektronix `.isf` and `.wfm` (`WFM#001`–`003`), Siglent SDS `.bin` (Binary Format V4.0: SDS800X HD, SDS1000X HD, SDS2000X HD and other current models), OWON `.bin` | Calibrated voltage-against-time traces from the file header, opened directly. Captures above the point budget open in the binary wizard to pick a sample range or reduction. Tektronix FastFrame files open frame 1. Digital, I/Q and min/max `.wfm` waveforms are refused with the reason. | Tektronix MSO64 and 5 Series captures from Tektronix's `tm_data_types` (`tests/fixtures/tek-wfm/`); Siglent SDS814X HD captures from RigolWFM (`tests/fixtures/siglent-sds/`); generated samples for the other formats (`keysight_dsox_sample.bin`, `rigol_dho804_sample.bin`, `lecroy_sample.trc`, `tektronix_sample.isf`, `owon_sample.bin`) |
-| WAV `.wav`, NumPy `.npy` | Audio, DAQ and array channels as traces. | Unit and browser tests |
-| Headerless binary and raw I/Q (`.bin`, `.raw`, `.cf32`, `.cs16`/`.sc16`, `.cs8`, `.cu8`, …) | A binary wizard sets sample type, byte order, channel layout, header skip, sample rate and calibration, with presets for GNU Radio, USRP/BladeRF, HackRF and RTL-SDR. I/Q files open as two separate traces, I and Q: there is no complex I/Q data type yet, so constellation and I/Q spectrum views are not available. | Unit and browser tests |
-| Workspace `.json` | A saved session: data, panes, markers, lines and analyses. | Round trip in the unit tests |
+| Rohde &amp; Schwarz `.dat` | Spectrum traces with span, RBW and detector metadata. Amplitude-only exports rebuild the X axis from Start/Stop. | R&amp;S FSVA3044 (`cascade_ip3_*.DAT`) |
+| Touchstone `.s1p` to `.s16p` (1.x, 2.0 and 2.1) | Single-ended and mixed-mode (`Sdd`, `Sdc`, `Scd`, `Scc`, including Touchstone 2.x `[Mixed-Mode Order]`), Y/Z/H/G conversion to S, S-matrix quick-picker, S/Y/Z and two-port ABCD views, VSWR, return loss, group delay and Z/Y Smith chart. | `cascaded chain.s2p`, `ZX75BP-1450.s2p`, `hybrid_coupler.s4p` |
+| `.csv`, `.tsv`, `.txt`, tabular `.dat` | Time or frequency traces from oscilloscopes, spectrum analyzers (including packed tinySA sweeps) or scripts. An import wizard maps delimiters, header rows, X/Y columns, units, multipliers and S-parameter columns. | Oscilloscope &amp; serial-link CSVs (`scope_1khz_sine_100ksps.csv`, `prbs7_pcie_2g5.csv`) |
+| Single-file oscilloscope binaries: Keysight `AG` `.bin`, Rigol `RG` `.bin`, LeCroy `.trc`, Tektronix `.isf` &amp; `.wfm` (`WFM#001`–`003`), Siglent SDS V4.0 `.bin`, OWON `.bin` | Calibrated voltage-vs-time traces straight from the file header. Captures over the point budget let you pick a range or reduction. Tektronix FastFrame opens frame 1; digital, I/Q and min/max `.wfm` are refused with the reason. | Tektronix MSO64 / 5 Series (`tests/fixtures/tek-wfm/`), Siglent SDS814X HD (`tests/fixtures/siglent-sds/`), generated fixtures for the rest |
+| WAV `.wav`, NumPy `.npy` | Audio, DAQ and array channels opened directly as traces. | Unit and browser tests |
+| Headerless binary &amp; raw I/Q (`.bin`, `.raw`, `.cf32`, `.cs16`/`.sc16`, `.cs8`, `.cu8`) | Binary Import Wizard with confidence score, hex inspector, presets (GNU Radio, USRP/BladeRF, HackRF, RTL-SDR), 11 sample types, endianness and live preview. Raw I/Q opens as two separate traces (I and Q) for now. | Unit and browser tests |
+| Workspace `.json` | Full saved session: files, panes, grid layout, markers, lines and analyses (schema v5; auto-migrates v1–v4). | Round-trip unit tests |
 
-Rohde &amp; Schwarz `.dat` is the primary tested spectrum instrument path. Generic tables may need manual column and unit mapping.
+**Not supported yet:** binary formats that split waveform data and header metadata into two separate files (such as R&amp;S `.bin` + `.Wfm.bin` or SigMF `.sigmf-meta` + `.sigmf-data`), since there is no paired-file import yet. Files over 50 MB ask before opening; files over 500 MB are refused.
 
 ## Features
 
-One rule runs through the app: when something can't be done, it says why, instead of failing silently or producing a wrong number.
+One rule runs through the app: when a measurement does not apply to the selected trace, it explains why instead of failing silently or showing a wrong number.
 
 ### Six pane types and custom grids
 
-- **Chart:** traces against frequency or time on linear or logarithmic axes. Right-drag to zoom, Ctrl+drag to pan, scroll to zoom the Y axis, double-click to fit. The measured sample dots appear once you zoom in far enough to tell them apart.
-- **Smith chart:** reflections (S11, S22, ...) as impedance or admittance, with a frequency range bar and Z, Γ and VSWR readouts under the pointer.
-- **Polar:** magnitude against angle, for example an antenna gain cut.
-- **Eye diagram:** density-shaded serial-link eye panes owned by an Eye diagram card, with mask regions, opening/crossing overlays and six colour shadings.
-- **Results pane:** pins a live Measure analysis card (such as Peak table, IP3 or Harmonics) right inside the pane grid beside your plots.
-- **Table:** every sample of a pane's traces as rows.
+- **Chart:** Cartesian linear/log axes, right-drag box zoom, Ctrl+drag pan, scroll Y zoom, double-click fit, and measured sample dots when zoomed in.
+- **Smith chart:** Z, Y and Z+Y grids, frequency range bar, and live Z, Y, Γ and VSWR readouts.
+- **Polar:** Magnitude against angle for antenna radiation pattern cuts.
+- **Eye diagram:** Density-shaded eye panes (6 colour maps including Inferno and Grey), mask regions, opening/crossing overlays and BER contours.
+- **Results pane:** Pin any live Measure card (Peak table, IP3, Harmonics, Bandwidth, etc.) right inside the grid beside your plots.
+- **Table:** Inspect and copy every sample row of a pane's traces.
 
-Build custom grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, and drag traces or Eye/Measure cards onto panes.
+Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, and group compatible panes with **Link X** so zooming or fitting one moves its group.
 
-**Linked X axes:** link panes into groups from the Link X tool or a pane's header chip. Zooming one moves every pane in its group, fitting shows the X range of the group, and a pane with an incompatible unit (time against frequency) is greyed out with the reason.
+### Serial links: Eye diagram and Equalizer
 
-### Unit-aware trace math
+- **Eye diagram:** Folds time-domain captures for NRZ, PAM3, PAM4 and PAM-N with Auto or Manual bit timing and steady or receiver PLL clock recovery. Includes sourced PCIe, USB and HDMI masks plus imported masks (with hits and margin), inner eye height &amp; width, SNR, Q-factor, RJ/DJ jitter, TJ/width at target BER, bathtub curve, BER contour, and derived traces (TIE, pulse response, jitter histogram/spectrum, level histogram).
+- **Equalizer:** If an eye looks closed and you want to check whether the link itself is bad or channel loss is just closing it, add an Equalizer card to create a live equalized trace (`EQ · <source>`) and compare the raw and equalized eyes side by side. Supports CTLE (analytical peaking, zero/poles, poles-and-zeros list, USB 3.2 Gen 1/2 presets, or a measured Touchstone S21 / CSV response), FFE, DFE (manual taps or Auto from the measured pulse response, including USB 3.2 Gen 2 one-tap reference DFE), and Auto-optimise.
 
-- **A + B, A − B, A × B, A ÷ B**, with the result unit worked out from the inputs: dBm + dB gives dBm, dBm − dBm gives dB, V × V gives V².
-- It **warns, never blocks**, on mistakes such as adding two dBm levels (convert to watts first to add powers).
-- Traces on different X points: you choose whose points to use (A's, B's or both) and how to fill the gaps (linear, cubic, nearest, previous, next or sinc). Nothing is extrapolated, and a time trace is never combined with a frequency trace.
-- Touchstone traces are interpolated on their complex values before converting to dB or phase.
-- A math trace follows its inputs; freeze a copy to keep it fixed. More in the [trace math guide](docs/guide/trace-math.md).
+### RF, spectrum, time-domain, network and antenna analysis
 
-### Import wizard
+- **Spectrum &amp; RF:** IP3 / TOI (with one-click role markers), Peak table, Bandwidth (N dB), Ripple, Range statistics, Noise PSD, Occupied bandwidth, Channel power, Threshold and Line crossings, Harmonics (THD, SFDR; plus THD+N, SNR, SINAD and ENOB on FFT traces created by the app).
+- **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
+- **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
+- **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
-- Detects the delimiter (comma, semicolon or tab) and the header rows, with a live table and plot preview.
-- Pick the X column and one or more Y columns, set units and multipliers, and choose the time or frequency domain.
-- Blank or non-numeric cells are skipped instead of becoming zeros. Binary files open directly when the format is recognised, and in the binary wizard otherwise. Files over 50 MB ask first and files over 500 MB are refused. More in the [CSV guide](docs/guide/oscilloscope-csv.md).
+Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).
 
-### Markers and lines
+### Unit-aware trace math, markers and lines
 
-- Normal and delta markers, peak and minimum search, next peak in either direction, and tone roles for IP3. Markers interpolate between samples and snap to sparse ones.
-- Vertical and horizontal reference lines that list their intersections with traces. Dragging a marker or a line is one undo step.
-- **Interpolation per trace:** choose Snap to samples, Linear, Cubic spline, Sinc (where the sampling allows it), Nearest, Previous, or Next from the trace row. Markers and the pointer readouts use it, and **Apply to all traces from this file** sets a whole file in one undo step.
-
-### Analysis
-
-- **Spectrum and RF:** harmonics (THD, SFDR), IP3, noise PSD, occupied bandwidth and channel power.
-- **Serial links (Eye & Equalizer):** Eye diagram (NRZ, PAM3, PAM4, PAM-N, steady and PLL clock recovery, PCIe/USB/HDMI and imported masks with hits and margin, RJ/DJ jitter, bathtub curve, BER contour, TIE/pulse/histogram outputs); Equalizer math card with CTLE (analytical peaking/poles-zeros, USB presets, or measured Touchstone S21/CSV response), FFE, DFE and Auto-optimise.
-- **Time domain:** frequency, period, levels, RMS, rise/fall time, overshoot and duty cycle; resample; FFT with windows, averaging and max hold.
-- **Networks:** single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), VSWR, return loss and group delay views; two-port stability (K and μ) and reciprocity/isolation.
-- **Antennas:** an antenna far-field card for beamwidth, peak bearing, front-to-back ratio and secondary lobes on a gain cut.
-- **Trace tools:** offset/scale, smoothing (moving average, median, Savitzky-Golay), peak table, range statistics, bandwidth, ripple and threshold or line crossings.
-
-Measure cards draw their result on the chart while they are open, for example the bandwidth band, and the card's eye button shows or hides it. They never place markers on their own.
-
-A typical chain: `Time capture -> Resample if needed -> FFT -> Harmonics / Peak Table / Channel power`.
-
-Each tool states when it cannot use the selected data. FFT needs evenly spaced time samples, Channel power needs density units such as `dBm/Hz`, and the network cards need a two-port. SNR, SINAD, ENOB and THD+N need the window and noise-bandwidth information that only the app's own FFT spectra carry, so they are not reported for ordinary analyzer traces. Every tool is described in [Analysis tools](docs/guide/analysis-tools.md).
+- **Trace math (`A + B`, `A − B`, `A × B`, `A ÷ B`):** Tracks physical units (`dBm + dB = dBm`, `dBm − dBm = dB`, `V × V = V²`), warns instead of blocking on mistakes like `dBm + dBm`, aligns mismatched X grids without extrapolation, and interpolates Touchstone traces in the complex domain before converting to dB or phase. More in [Trace math](docs/guide/trace-math.md).
+- **Markers &amp; reference lines:** Normal and delta markers, peak/min/next-peak search, IP3 tone roles, per-trace interpolation (Snap to samples, Linear, Cubic spline, Sinc, Nearest, Previous, Next), and vertical/horizontal reference lines with automatic trace crossings.
 
 ### Export
 
-- PNG, SVG, PDF and LaTeX (pgfplots/TikZ) figures, plus CSV data. Paper sizes match the text size of a paper, for example one IEEE column at 300 dpi.
-- Copy an image or the LaTeX code straight to the clipboard.
+- **PNG, SVG, PDF and LaTeX (`pgfplots`/TikZ):** Redrawn cleanly for print with legend below and distinct trace symbols, sized for paper widths (for example IEEE single-column at 300/600 dpi), plus CSV data export and direct clipboard copy (`Ctrl+Shift+C`).
 
-### Runs anywhere
+### Offline, privacy and accessibility
 
-The build is a single self-contained `app.html` plus static files: no server, no CDN, nothing to install. A copy opened straight from disk works offline, demo included; only PDF export needs a web server.
-
-### Look and workspace
-
-- Light and dark themes, eight neutral tints, a high-contrast mode and four colour-blind trace palettes (**Universal, Protan, Deutan, Tritan**), paired with distinct trace symbols to tell traces apart without colour.
-- Undo and redo for every change, workspaces saved and restored as JSON (older formats are migrated), six focused demo workspaces and a keyboard shortcut reference.
+- **Zero uploads, works air-gapped:** Everything runs locally in your browser. Download `app.html` from [GitHub Releases](https://github.com/AlpGoXd/mergen-scope/releases/latest) and open it straight from disk with no server or CDN (only PDF export needs a local web server).
+- **Local browser storage only:** No cookies, trackers or accounts. Your preferences and saved presets (theme, palettes, export options, custom eye masks) stay in browser storage.
+- **Themes &amp; colour-blind palettes:** Light and dark themes, 8 neutral tints, High Contrast mode, and four colour-blind trace palettes (**Universal, Protan, Deutan, Tritan**) paired with distinct trace symbols. Full undo/redo history across the whole workspace.
 
 ## Design
 
-The whole design is specified in one detailed page: the rules every screen follows, colours and themes, every panel and pane type, the toolbar, the import flows and the landing page.
-
-- **[Design review](docs/design/design-review.html)**: download it (Raw → save) and open it in any browser. It is not hosted on the site.
-- Notes in [`docs/design/README.md`](docs/design/README.md) and exact colour values in [`docs/design/colour-values.md`](docs/design/colour-values.md).
-
-## Privacy
-
-Files are read and processed in your browser. Nothing is uploaded, and there is no account.
-Appearance preferences stay in the browser; a workspace is only saved when you download it.
-Anything you attach to a GitHub issue is public, so share only data you are allowed to share.
+The full UI specification lives in [docs/design/design-review.html](docs/design/design-review.html) (download Raw and open locally in any browser), with notes in [docs/design/README.md](docs/design/README.md) and exact OKLCH colour values in [docs/design/colour-values.md](docs/design/colour-values.md).
 
 ## Feedback
 
-- **Bug, file that will not open, missing measurement, or feature request:** [open an issue](https://github.com/AlpGoXd/mergen-scope/issues/new/choose) and pick the matching form. An example file or reproduction steps help most.
-- **Questions and general feedback:** [Discussions](https://github.com/AlpGoXd/mergen-scope/discussions).
+- **Bugs, files that will not open, or missing measurements:** [open an issue](https://github.com/AlpGoXd/mergen-scope/issues/new/choose) and attach a sample file or steps to reproduce (note that GitHub attachments are public).
+- **Questions and ideas:** [GitHub Discussions](https://github.com/AlpGoXd/mergen-scope/discussions).
 - **No GitHub account?** [Use the feedback form](https://tally.so/r/jeoN9x?src=readme).
-- Attachments on GitHub issues are public.
 
 ## Why I built this
+
 Mergen Scope grew out of a practical problem I encountered while building a radio telescope for my graduation project. While working on [Mergen-21](https://github.com/AlpGoXd/mergen-21), a low-cost 21 cm hydrogen-line radio telescope that made its first on-sky H I detection in April 2026, I wanted a single place to open, visualize, and analyze spectrum analyzer sweeps, oscilloscope captures, and VNA measurements without installing additional software or sending data off my machine.
 
-The name comes from [Mergen](https://en.wikipedia.org/wiki/Mergen), a figure in Turkic mythology associated with wisdom, precision, and skilled marksmanship. Thought like a fitting name for a telescope. What began as a data viewer for my own experiments gradually evolved into a general-purpose RF measurement and analysis workspace.
+The name comes from [Mergen](https://en.wikipedia.org/wiki/Mergen), a figure in Turkic mythology associated with wisdom, precision, and skilled marksmanship. What began as a data viewer for my own experiments gradually evolved into a general-purpose RF and signal-integrity workspace.
 
+## Development
 
 ### Setup
 
-Use Node.js 22.13+ on the 22.x line, or Node.js 24+, with npm. In a fresh clone:
+Requires Node.js 22.13+ (22.x line) or Node.js 24+ with npm. In a fresh clone:
 
 ```bash
 git clone https://github.com/AlpGoXd/mergen-scope.git
@@ -137,22 +147,24 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173/app.html** for the app. The root URL serves the landing page; `app.html?demo=1` opens the demo chooser (`app.html?demo=<id>` opens a demo directly). Run `npm ci` only in a fresh checkout without `node_modules`. Install the Playwright browser once with `npx playwright install chromium`.
+Open `http://localhost:5173/app.html` for the app, or `http://localhost:5173/` for the landing page (`app.html?demo=1` opens the demo chooser; `app.html?demo=<id>` opens a demo directly). Install Playwright's browser once with `npx playwright install chromium`.
 
 ### Scripts
 
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the Vite development server |
-| `npm run typecheck` | Check the strict TypeScript source |
+| `npm run typecheck` | Run strict TypeScript checking (`tsc --noEmit`) |
 | `npm run test:unit` | Run Vitest unit and component tests |
 | `npm run test:watch` | Run Vitest in watch mode |
-| `npm run test:e2e` | Run Playwright tests against the development app |
+| `npm run test:e2e` | Run Playwright browser tests against the dev server |
+| `npm run test:e2e:fast` | Run Playwright browser tests excluding `@slow` |
 | `npm run build` | Typecheck and build the production site into `dist/` |
-| `npm run test:static` | Test the built site using Vite preview; run after building |
+| `npm run test:static` | Verify the built `dist/` site with Playwright |
+| `npm run capture:landing` | Regenerate landing posters, export samples and README demo screenshots |
 | `npm run preview` | Serve the production build locally |
 
-The production build bundles scripts and styles into `dist/app.html`, next to the static landing page, fonts, demo data and images. Nothing is loaded from a CDN.
+The production build inlines scripts and styles into `dist/app.html`, alongside the static landing page, fonts, demo files and lazy PDF chunks. Nothing is loaded from a CDN.
 
 ### Codebase
 
@@ -161,57 +173,57 @@ React 19, TypeScript 6 (strict), Vite 7 and Recharts 2. Tests use Vitest, Testin
 ```text
 index.html                  Static landing page
 app.html                    Application entry page
-docs/guide/                 User guide (Markdown, read it on GitHub)
-llms.txt                    Plain-text summary for AI crawlers
+docs/guide/                 User guide (Markdown)
+llms.txt / llms-full.txt    Plain-text summaries for AI crawlers
 src/
-  App.tsx                   Application shell and panel wiring
+  App.tsx                   Application shell, demo loader and panel wiring
   components/
-    layout/                 Top bar, tool groups, side panels, and footer
-    chart/                  Cartesian plots, pane layouts, and settings
-    smith/                  Smith pane and frequency-range controls
-    sidebar/                Trace, marker, line, and network controls
-    analysis/               Analysis cards and shared panel UI
-    wizard/                 Tabular import configuration and preview
-    settings/               Browser-local appearance preferences
-    help/                   Help and shortcut reference
+    analysis/               Analysis cards, Eye diagram & Equalizer UI, mask wizard
+    chart/                  Cartesian plots, pane grid & layout editor, Link X, exports
+    demo/                   Demo chooser modal
+    help/                   Help sheet and keyboard shortcut reference
+    layout/                 Top bar, Bench-keys tool groups, side panels and footer
+    left-panel/             Left sidebar primitives
+    lines/                  Reference-line controls and crossing UI
+    panes/                  Eye pane, Polar pane, Results pane, Table pane and picker
+    settings/               Browser-local appearance and colour-blind palette settings
+    shared/                 Shared controls and popovers
+    sidebar/                File cards, S-matrix / mixed-mode picker, trace & marker rows
+    smith/                  Smith chart pane and frequency-range controls
+    wizard/                 Tabular and binary import wizards
+  demo/                     Demo recipes, workspace builder and asset loader
   domain/
-    parsers/                Format detection; R&S, tabular, Touchstone, oscilloscope binary and raw binary/I/Q parsing
-    analysis/               Measurement functions and analysis tool registry
-    chart/                  Pixel/axis mapping, zoom and pan, marker hit testing, drag state machine
-    smith/                  Smith geometry, hit testing, and readouts
-    touchstone/             Network selections and ABCD conversion
+    analysis/               Measurement engine, Eye engine, Equalizer (CTLE/FFE/DFE), registry
+    chart/                  Pixel/axis mapping, zoom/pan, marker hit testing, drag state
+    parsers/                R&S .dat, Touchstone 1.x/2.x, tabular, scope binaries and raw I/Q
+    smith/                  Smith geometry, hit testing and readouts
+    touchstone/             Network selections, mixed-mode conversion and ABCD
     workspace/              React-free workspace helpers (trace view, pane-removal plans)
+    pane-grid*.ts           Grid layout model, merges and legacy preset conversion
     workspace-migrate-*     Workspace migrations (v1-v4 -> v5)
-    open-file-read.ts       Classifying opened files (data, workspace, invalid, binary)
-    file-size-policy.ts     Large-file warn and refuse limits
-    transaction-history.ts  Undo/redo history
-  hooks/                    UI and domain integration
-  stores/                   React store adapters; aggregate-workspace-store.tsx is the provider
+    transaction-history.ts  Undo/redo transaction history
+  hooks/                    UI and domain integration hooks
+  stores/                   React context + reducer stores, analysis cache, Eye worker
     workspace/              Aggregate workspace reducer, undo engine, snapshots, open-data
-  types/                    Shared TypeScript data contracts
-  demo/                     Demo recipes, workspace builder, and loader
+  types/                    Shared React-free TypeScript contracts
 tests/
-  unit/                     Domain, state, and component tests
+  unit/                     Domain, state and component tests
   e2e/                      Browser interaction and workflow tests
-  static/                   Built-site checks
+  static/                   Built-bundle, CSP, landing and offline file:// checks
 ```
-
-The aggregate workspace provider coordinates changes across files, traces, panes, markers, lines and analyses so related edits undo together. Domain functions handle parsing, calculations, trace alignment and workspace migration separately from the UI. Saved workspaces are version 5; older formats are migrated on load.
 
 ### Current scope
 
 - Chart, Smith, Polar, Eye, Results and Table panes exist. Constellation and spectrogram panes are planned; see [docs/plan.md](docs/plan.md).
-- Network input is S-parameter Touchstone data. Stability and reciprocity/isolation are two-port only.
-- Raw I/Q files open as separate I and Q traces. A complex I/Q data type, and with it the constellation and I/Q spectrum views, is planned.
-- FFT, Waveform and Harmonics run on the main thread, so very large captures can be slow. Files over 50 MB ask before
-  opening, and files over 500 MB are refused.
+- Network analysis uses Touchstone S-parameter data; stability and reciprocity/isolation are two-port only.
+- Raw I/Q files open as separate I and Q traces; a native complex I/Q data type (for constellation and I/Q spectrum views) is planned.
+- Binary files with separate header files (two-file import) are not supported yet.
+- FFT, Waveform and Harmonics run on the main thread, so very large captures can be slow.
 - Live instrument connections and PWA installation are not implemented.
 
 ### Contributing
 
-Issues and pull requests are welcome. Before opening a PR, run typecheck, unit tests, browser tests, build and static tests in that order, and add focused coverage when changing parsers, calculations, workspace persistence or history. Follow [AGENTS.md](AGENTS.md); the design requirements are in [design decisions](docs/design/design-decisions-2026-11-10.md) and the remaining work is in [the plan](docs/plan.md).
-
-</details>
+Issues and pull requests are welcome. Follow [AGENTS.md](AGENTS.md); design guidelines are in [design decisions](docs/design/design-decisions-2026-11-10.md) and planned work is in [docs/plan.md](docs/plan.md).
 
 ## License and contact
 

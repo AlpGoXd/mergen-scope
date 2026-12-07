@@ -1,8 +1,9 @@
-// Captures the landing page images from the real app, so they cannot go stale:
+// Captures the landing page and README images from the real app, so they cannot go stale:
 //   landing-assets/img/app-embed-light.webp, app-embed-dark.webp  (app.html?demo=vna&embed=1, 1440×900 @2x)
 //   landing-assets/img/export-pane1.svg                            (Pane 1 settings › Download SVG)
 //   landing-assets/img/export-pane1.tex                            (Pane 1 settings › Copy as LaTeX)
 //   docs/images/mergen-scope-workspace.png                         (app.html?demo=vna, 1440×900)
+//   docs/images/demo-{eye,s-matrix,spectrum,scope,antenna}.png     (all other demos, 1440×900)
 // Run with `npm run capture:landing`. It starts its own dev server unless CAPTURE_BASE points at one.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -13,7 +14,8 @@ import { chromium } from 'playwright';
 
 const root = resolve(import.meta.dirname, '..');
 const outDir = resolve(root, 'landing-assets/img');
-const readmeImg = resolve(root, 'docs/images/mergen-scope-workspace.png');
+const docsImgDir = resolve(root, 'docs/images');
+const readmeImg = resolve(docsImgDir, 'mergen-scope-workspace.png');
 const port = Number(process.env.CAPTURE_PORT ?? 5199);
 const base = process.env.CAPTURE_BASE ?? `http://127.0.0.1:${port}`;
 
@@ -98,15 +100,18 @@ try {
   await openDemo(page, 'demo=vna');
 
   // Capture fresh workspace screenshot for README.md with the Analysis panel closed and no toasts.
-  const analysisBtn = page.getByRole('button', { name: 'Analysis', exact: true });
-  if (await analysisBtn.getAttribute('aria-pressed') === 'true' || (await page.locator('.right-panel, aside.analysis-panel').count()) > 0) {
-    await analysisBtn.click();
-    await page.waitForTimeout(350);
-  }
+  const closeAnalysisPanel = async (p) => {
+    const btn = p.getByRole('button', { name: 'Analysis', exact: true });
+    if (await btn.getAttribute('aria-pressed') === 'true' || (await p.locator('.right-panel, aside.analysis-panel').count()) > 0) {
+      await btn.click();
+      await p.waitForTimeout(350);
+    }
+  };
+  await closeAnalysisPanel(page);
   const toastHide = await page.addStyleTag({ content: '.ui-toast-host { display: none !important; }' });
   const workspacePng = await page.screenshot({ type: 'png' });
   await toastHide.evaluate(el => el.remove());
-  mkdirSync(resolve(root, 'docs/images'), { recursive: true });
+  mkdirSync(docsImgDir, { recursive: true });
   writeFileSync(readmeImg, workspacePng);
   console.log(`wrote ${readmeImg}`);
 
@@ -131,6 +136,64 @@ try {
   if (!tex.includes('\\begin{tikzpicture}')) throw new Error('Copy as LaTeX did not produce a TikZ figure');
   writeFileSync(resolve(outDir, 'export-pane1.tex'), tex.replace(/\r\n/g, '\n'), 'utf8');
   console.log('wrote export-pane1.tex');
+
+  // Capture screenshots of the remaining 5 demos for README.md (same 1440×900 light theme, Analysis panel closed).
+  const extraDemos = [
+    {
+      id: 'eye',
+      wait: async (p) => {
+        const panes = p.locator('[data-testid^="chart-pane-pane-"]');
+        await panes.nth(0).locator('.recharts-line').first().waitFor();
+        await panes.nth(1).locator('.recharts-line').first().waitFor();
+        await p.locator('[data-testid="eye-pane"][data-eye-ready="true"]').waitFor({ timeout: 30_000 });
+      },
+    },
+    {
+      id: 's-matrix',
+      wait: async (p) => {
+        await p.locator('[data-testid^="chart-pane-pane-"]').nth(15).locator('.recharts-line').first().waitFor();
+      },
+    },
+    {
+      id: 'spectrum',
+      wait: async (p) => {
+        await p.locator('[data-testid^="chart-pane-pane-"]').nth(0).locator('.recharts-line').first().waitFor();
+        await p.locator('[data-testid^="results-pane-"]').nth(1).waitFor();
+      },
+    },
+    {
+      id: 'scope',
+      wait: async (p) => {
+        const panes = p.locator('[data-testid^="chart-pane-pane-"]');
+        await panes.nth(0).locator('.recharts-line').first().waitFor();
+        await panes.nth(1).locator('.recharts-line').first().waitFor();
+        await p.locator('[data-testid^="results-pane-"]').first().waitFor();
+      },
+    },
+    {
+      id: 'antenna',
+      wait: async (p) => {
+        await p.locator('.polar-pane svg').first().waitFor();
+        await p.locator('[data-testid^="chart-pane-pane-"]').nth(1).locator('.recharts-line').first().waitFor();
+        await p.getByTestId('smith-pane').waitFor();
+      },
+    },
+  ];
+
+  for (const demo of extraDemos) {
+    const demoPage = await context.newPage();
+    await demoPage.goto(`${base}/app.html?demo=${demo.id}`);
+    await demo.wait(demoPage);
+    await demoPage.evaluate(() => document.fonts.ready);
+    await closeAnalysisPanel(demoPage);
+    await demoPage.addStyleTag({ content: '.ui-toast-host { display: none !important; }' });
+    await demoPage.mouse.move(0, 0);
+    await demoPage.waitForTimeout(700);
+    const outFile = resolve(docsImgDir, `demo-${demo.id}.png`);
+    writeFileSync(outFile, await demoPage.screenshot({ type: 'png' }));
+    console.log(`wrote ${outFile}`);
+    await demoPage.close();
+  }
 
 } finally {
   server?.kill();
