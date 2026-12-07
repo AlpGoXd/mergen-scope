@@ -69,6 +69,8 @@
 }
 .ph .ph-settings, .ph .ph-samples.is-icon { width: var(--control-sm-height); padding: 0; justify-content: center; }
 .ph .ph-link { gap: 2px; padding: 0 var(--space-1); }
+.ph[data-level="5"] > :is(.ph-link, .ph-source-chip) { flex: 0 1 auto; min-width: 0; }
+.ph[data-level="5"] > .ph-link span { overflow: hidden; text-overflow: ellipsis; }
 .ph-link svg, .layout-pane-link svg { flex: none; }
 .x-link-tinted:is(.ui-btn, .layout-pane-link), .ui-btn.x-link-tinted:hover:not(:disabled) {
   background: color-mix(in oklch, var(--x-link-colour) 16%, var(--raised));

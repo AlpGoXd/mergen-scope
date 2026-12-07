@@ -412,7 +412,7 @@ export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose
       document.removeEventListener('focusin', guardFocus, true);
       document.removeEventListener('pointerdown', guardPointer, true);
       document.removeEventListener('click', guardPointer, true);
-      previous?.focus();
+      previous?.focus({ preventScroll: true });
     };
   }, [open]);
   if (!open) return null;

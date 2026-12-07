@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
   gapSegments, gridGrowthBlocked, gridLimitMessage, MAX_GRID_TRACKS,
@@ -10,6 +10,7 @@ import {
 } from '../../domain/pane-grid-size';
 import type { GridRect, PaneGrid } from '../../types/pane-grid';
 import { paneName } from '../../domain/line-view';
+import { paneCloseFocusTarget } from '../../domain/pane-close-focus';
 import { useGridEdit } from '../../hooks/use-grid-edit';
 import { usePaneFlip } from '../../hooks/use-pane-flip';
 import { VisibleRefLinesProvider } from '../../stores/ref-line-store';
@@ -18,6 +19,7 @@ import { useLayoutModeView } from '../../stores/layout-mode-store';
 import { usePaneLimit } from '../../stores/pane-store';
 import { MessageBar } from '../shared/Controls';
 import { ChartPane } from './ChartPane';
+import type { ChartPaneProps } from './ChartPane';
 import { LayoutDivider } from './LayoutDivider';
 import { FOCUSED_PANE_RECT, LayoutFocusHandler, resolveFocusedPaneId } from './LayoutFocusHandler';
 import { LayoutModeOverlay, LayoutPaneOverlay } from './LayoutModeOverlay';
@@ -38,9 +40,11 @@ const tracks = (weights: readonly number[], minima: readonly number[]) => Array.
 const paneSpan = (start: number, end: number) => `${2 * start + 1} / ${2 * end + 2}`;
 const paneStyle = (rect: GridRect): CSSProperties => ({ gridColumn: paneSpan(rect.c0, rect.c1), gridRow: paneSpan(rect.r0, rect.r1) });
 
-const PaneContent = memo(function PaneContent({ id, hideXTicks, editing }: { id: string; hideXTicks: boolean; editing: boolean }) {
+const PaneContent = memo(function PaneContent({ id, hideXTicks, editing, onHeaderClose }: {
+  id: string; hideXTicks: boolean; editing: boolean; onHeaderClose: NonNullable<ChartPaneProps['onHeaderClose']>;
+}) {
   return <div className="pane-layout-content" inert={editing}>
-    <VisibleRefLinesProvider><ChartPane paneId={id} hideXTicks={hideXTicks} /></VisibleRefLinesProvider>
+    <VisibleRefLinesProvider><ChartPane paneId={id} hideXTicks={hideXTicks} onHeaderClose={onHeaderClose} /></VisibleRefLinesProvider>
   </div>;
 });
 
@@ -80,6 +84,24 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const regionRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const [closeFocus, setCloseFocus] = useState<{ paneId: string; revision: number } | null>(null);
+  const onHeaderClose = useCallback((paneId: string, revision: number) => setCloseFocus({ paneId, revision }), []);
+  const { activePaneId } = state.panes;
+  useEffect(() => {
+    if (!closeFocus) return;
+    setCloseFocus(null);
+    if (state.revision === closeFocus.revision) return;
+    const targetId = paneCloseFocusTarget(paneIds, activePaneId, closeFocus.paneId);
+    if (!targetId) return;
+    const cell = gridRef.current?.querySelector(`.pane-layout-cell[data-pane-id="${CSS.escape(targetId)}"]`);
+    const header = cell?.querySelector('.ph');
+    const preferred = targetId === closeFocus.paneId ? '.ph-close' : '.ph-settings';
+    const control = header?.querySelector<HTMLButtonElement>(preferred)
+      ?? header?.querySelector<HTMLButtonElement>('.ph-close')
+      ?? header?.querySelector<HTMLButtonElement>('button:enabled')
+      ?? cell?.querySelector<HTMLButtonElement>('.pane-layout-content button:enabled');
+    control?.focus({ preventScroll: true });
+  }, [activePaneId, closeFocus, paneIds, state.revision]);
   const gridKey = useMemo(() => JSON.stringify(saved), [saved]);
   const refreshFlip = usePaneFlip(gridRef, `${gridKey}|${paneIds.join(',')}`, `${focusId ?? ''}|${live ? 'live' : ''}`);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -142,7 +164,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
       return <div key={id} hidden={!!focusId && focusId !== id} data-pane-id={id}
         className={`pane-layout-cell${dragged && !touches ? ' is-dimmed' : ''}${mismatch ? ' is-link-mismatch' : ''}${state.ui.paneHighlight?.paneId === id ? ' is-pane-highlighted' : ''}`}
         style={paneStyle(focusId === id ? FOCUSED_PANE_RECT : rect)}>
-        <PaneContent id={id} hideXTicks={focusId !== id && hidden[index] === true} editing={layoutArmed || linkArmed} />
+        <PaneContent id={id} hideXTicks={focusId !== id && hidden[index] === true} editing={layoutArmed || linkArmed} onHeaderClose={onHeaderClose} />
         {layoutArmed && <LayoutPaneOverlay id={id} panes={panes}
           cols={rect.c1 - rect.c0 + 1} rows={rect.r1 - rect.r0 + 1}
           picked={selected.includes(id)} joins={bounds?.joining.includes(index) ?? false}

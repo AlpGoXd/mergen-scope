@@ -111,6 +111,7 @@ import { eyeDropReason } from '../../domain/pane-placement';
 export interface ChartPaneProps {
   paneId: string;
   hideXTicks?: boolean;
+  onHeaderClose?: (paneId: string, revision: number) => void;
   /** Image export: render only the plot at a fixed size, with no chrome, interaction or shared side effects. */
   exportView?: ExportView;
 }
@@ -322,6 +323,7 @@ interface ChartPaneInnerProps {
   hideXTicksProp: boolean;
   exportView: ExportView | undefined;
   paneDisplayTitle: string;
+  onHeaderClose: ChartPaneProps['onHeaderClose'];
   canClose: boolean;
   compactEmpty: boolean;
   isActive: boolean;
@@ -368,7 +370,7 @@ interface ChartPaneInnerProps {
 }
 
 const ChartPaneInner = React.memo(function ChartPaneInner({
-  paneId, pane, hideXTicksProp, exportView, paneDisplayTitle, canClose, compactEmpty, isActive,
+  paneId, pane, hideXTicksProp, exportView, paneDisplayTitle, onHeaderClose, canClose, compactEmpty, isActive,
   hasAggregate, hasImageExport, currentXZoom, currentYZoom, activeTraceName,
   traceNamesInPane, sourceTraces, eyeCards, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
@@ -1256,13 +1258,14 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     labelRoom, yAxisWidth, formatYTick, logYTicks, hideXTicks, exportView, xScale, yScale, xFormat,
   });
 
-  // Close pane (Pane settings and the empty-pane header): traces and lines move by the closing-pane rule.
-  const closePane = async () => {
+  // Pane settings and the header share the same removal, including confirmation and trace/line moves.
+  const closePane = async (fromHeader = false) => {
     const aggregate = latestRef.current.aggregate;
     if (!aggregate) return;
     const state = aggregate.state;
     if (isEye) {
       aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: state.revision, confirmed: true } });
+      if (fromHeader) onHeaderClose?.(paneId, state.revision);
       return;
     }
     const { panes, allKnownTraces, toastShow } = latestRef.current;
@@ -1279,6 +1282,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     const latest = aggregate.state;
     const destinations = [...new Set(moved.map(move => paneName(latest.panes.panes, move.to)))];
     aggregate.historyDispatch({ type: 'change', command: { slice: 'remove-pane', targetPaneId: paneId, expectedRevision: latest.revision, confirmed: unplaced.length > 0 || lines.length > 0 }, ...(moved.length ? { toastMessage: `${moved.length} trace${moved.length === 1 ? '' : 's'} moved to ${destinations.join(', ')}`, toastKind: 'moved' as const } : {}) });
+    if (fromHeader) onHeaderClose?.(paneId, latest.revision);
   };
 
   const handlePaneDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -1714,12 +1718,29 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     );
   }
 
+  const closeLabel = `Close ${paneDisplayTitle}`;
+  const closeButton = (canClose || isEye) && (
+    <button type="button" className="lp-icon-btn ph-close" aria-label={closeLabel} title={closeLabel}
+      onClick={event => {
+        event.stopPropagation();
+        // The confirmation dialog restores the element that had focus when it opened.
+        event.currentTarget.focus({ preventScroll: true });
+        void closePane(true);
+      }}>
+      <CloseIcon />
+    </button>
+  );
+
   return (
     <div
       ref={paneRootRef}
       data-testid={`chart-pane-${paneId}`}
       data-pane-target={isActive ? '' : undefined}
-      onMouseDownCapture={() => { if (!isActive) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); }}
+      onMouseDownCapture={event => {
+        // Activating the pane before closing it would add a separate undo entry.
+        if (isActive || (event.target instanceof Element && event.target.closest('.ph-close'))) return;
+        paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
+      }}
       onContextMenu={handlePaneContextMenu}
       style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', minHeight: '120px', background: 'var(--plot)', userSelect: 'none', outline: paneDragOver ? '2px solid var(--accent)' : undefined, outlineOffset: '-2px' }}
       onDragEnter={handlePaneDragOver}
@@ -1733,11 +1754,11 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
           <span className="ph-title t-card-title" title={paneDisplayTitle}>{paneDisplayTitle}</span>
           <span className="t-caption">Empty</span>
           <span className="ph-spacer" />
-          {canClose && <button type="button" className="lp-icon-btn ph-close" aria-label={`Close ${paneDisplayTitle}`} onClick={event => { event.stopPropagation(); closePane(); }}><CloseIcon /></button>}
+          {closeButton}
         </div>
       ) : (
         <PaneHeader data-testid={`chart-pane-header-${paneId}`} title="Drag to swap with another pane" draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={drag.dragging ? 'pane-header-dragging' : ''}
-          name={paneDisplayTitle} target={isActive}
+          name={paneDisplayTitle} target={isActive} closeButton={closeButton}
           afterChip={ResultsRenderer ? <ResultsSourceChip paneId={paneId} sourceId={pane.resultsSource ?? null} /> : null}
           eyeSourceName={isEye ? eyeSourceName : undefined}
           count={isEye ? eyeChrome?.count : !ResultsRenderer && shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
@@ -1940,7 +1961,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   );
 });
 
-export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportView }: ChartPaneProps) {
+export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hideXTicksProp = false, exportView, onHeaderClose }: ChartPaneProps) {
   const isExport = exportView !== undefined;
   const imageExport = usePaneImageExport();
   const aggregate = useOptionalAggregateWorkspace();
@@ -2170,6 +2191,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       hideXTicksProp={hideXTicksProp}
       exportView={exportView}
       paneDisplayTitle={paneDisplayTitle}
+      onHeaderClose={onHeaderClose}
       canClose={canClose}
       compactEmpty={compactEmpty}
       isActive={isActive}

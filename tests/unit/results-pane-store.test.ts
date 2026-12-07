@@ -36,6 +36,28 @@ function seedWithAnalyses() {
 }
 
 describe('Results pane store actions', () => {
+  it('closes a Results pane in one step, keeps its Measure card and restores its source on undo', () => {
+    const seeded = seedWithAnalyses();
+    const peak = seeded.present.analysis.analyses[0];
+    if (!peak) throw new Error('missing peak analysis');
+    const shown = workspaceEngineReducer(seeded, {
+      type: 'change',
+      command: { slice: 'panes', action: { type: 'SHOW_RESULTS_IN_PANE', payload: { paneId: 'pane-2', instanceId: peak.id } } },
+    });
+    const closed = workspaceEngineReducer(shown, {
+      type: 'change',
+      command: { slice: 'remove-pane', targetPaneId: 'pane-2', expectedRevision: shown.present.revision, confirmed: false },
+    });
+    expect(closed.history.past).toHaveLength(shown.history.past.length + 1);
+    expect(closed.present.panes.panes).toHaveLength(1);
+    expect(closed.present.analysis.analyses).toContainEqual(peak);
+
+    const restored = workspaceEngineReducer(closed, { type: 'undo' }).present;
+    expect(restored.layout).toEqual(shown.present.layout);
+    expect(restored.panes).toEqual(shown.present.panes);
+    expect(restored.panes.panes[1]?.resultsSource).toBe(peak.id);
+  });
+
   it('SHOW_RESULTS_IN_PANE works on empty and Results panes, is a no-op on Chart or Math cards, and supports undo/redo', () => {
     let engine = seedWithAnalyses();
     const [peak, bw, fft] = engine.present.analysis.analyses;

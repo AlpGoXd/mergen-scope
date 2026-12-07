@@ -20,14 +20,14 @@ async function chartAndSmith(page: Page) {
 test.describe('pane chrome layout checks', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
-test('the header reads Pane N, chart type, trace count, scale, X link, Samples, settings and has no Move Here, Set Target, Fit or ⋯', async ({ page }) => {
+test('the header reads Pane N, chart type, trace count, scale, X link, Samples, settings and Close', async ({ page }) => {
   await chartAndSmith(page);
   const first = header(page, 1);
-  expect(await first.evaluate(el => [...el.children].map(child => child.className.toString().split(' ').find(name => /^(ph-|ptc$|ui-btn$)/.test(name)) ?? child.tagName))).toEqual(['ph-title', 'ptc', 'ph-count', 'ph-spacer', 'ph-scale', 'ui-btn', 'ui-btn', 'ui-btn']);
+  expect(await first.evaluate(el => [...el.children].map(child => child.className.toString().split(' ').find(name => /^(ph-|ptc$|ui-btn$)/.test(name)) ?? child.tagName))).toEqual(['ph-title', 'ptc', 'ph-count', 'ph-spacer', 'ph-scale', 'ui-btn', 'ui-btn', 'ui-btn', 'ph-close']);
   await expect(first.getByTestId('x-link-chip-pane-1')).toHaveText('Hz');
   await expect(first.locator('.ph-count')).toHaveText('2 traces');
   await expect(first.locator('.ph-scale')).toHaveText(/^X .+\/div · Y .+\/div$/);
-  await expect(first.getByRole('button')).toHaveCount(5);
+  await expect(first.getByRole('button')).toHaveCount(6);
   for (const name of ['Move Here', 'Set Target', 'Fit', 'Pane actions']) await expect(first.getByRole('button', { name, exact: true })).toHaveCount(0);
   // Smith has Samples too, and no X/Y scale text.
   await expect(header(page, 2).getByTestId('samples-toggle')).toBeVisible();
@@ -233,7 +233,7 @@ test('Close pane in Pane settings closes any pane and moves its traces', async (
   await expect(pane(page, 3)).toBeVisible();
   // Pane 1 holds two traces and is neither empty nor last.
   await header(page, 1).getByTitle('Pane settings').click();
-  await page.locator('.ui-popover[aria-label="Pane 1 settings"]').getByRole('button', { name: 'Close pane' }).click();
+  await page.locator('.ui-popover[aria-label="Pane 1 settings"]').getByRole('button', { name: 'Close pane', exact: true }).click();
   await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(2);
   await page.keyboard.press('Control+z');
   await expect(page.locator('[data-testid^="chart-pane-pane-"]')).toHaveCount(3);
