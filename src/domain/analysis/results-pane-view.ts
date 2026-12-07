@@ -16,6 +16,7 @@ export function canShowInResultsPane(toolId: AnalysisInstance['toolId']): boolea
 export interface ResultsPaneRow {
   readonly label: string;
   readonly value: string;
+  readonly note?: string;
   readonly title?: string;
   readonly placeholder?: boolean;
 }
@@ -74,6 +75,7 @@ const FIXED_PLACEHOLDER_LABELS: Readonly<Record<string, readonly string[]>> = {
     'Opposite-direction gain',
     'Highest secondary lobe',
   ],
+  harmonics: ['THD', 'Fundamental', 'THD+N', 'SNR', 'SINAD', 'ENOB', 'SFDR', 'Noise floor'],
 };
 
 const X_DIGITS = 6;
@@ -197,7 +199,7 @@ export function buildResultsPaneView(
       rows.push({
         label: HEADLINE_LABEL[instance.toolId] ?? 'Result',
         value,
-        ...(headline.note ? { title: headline.note } : {}),
+        ...(headline.note ? { note: headline.note, title: headline.note } : {}),
       });
     }
     for (const row of described.numbers.rows) {

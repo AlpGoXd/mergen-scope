@@ -4,6 +4,7 @@ import { useCachedAnalysisResult } from '../../../hooks/use-analysis-cache';
 import { useAnalysisState } from '../../../stores/analysis-store';
 import { usePaneState } from '../../../stores/pane-store';
 import { analysisCardTitle, buildResultsPaneView } from '../../../domain/analysis/results-pane-view';
+import type { ResultsPaneTableColumn } from '../../../domain/analysis/results-pane-view';
 import type { CardUnits } from '../../../domain/analysis/card-view';
 import { paneName } from '../../../domain/line-view';
 import type { AnalysisInstance } from '../../../types/analysis-instance';
@@ -56,29 +57,47 @@ export function ExportResultsSvg({ paneId, view, fontPx }: { paneId: string; vie
   }, [instance, result, units.x, units.y, paneOrder, sourceTrace, ctx.tracePaneMap, line?.type, ctx.panes]);
 
   const rowHeight = Math.ceil(fontPx * 1.7);
-  const rows: { left: string; right: string; header?: boolean }[] = [
-    { left: title, right: '', header: true },
-  ];
+  type ExportRow =
+    | { kind: 'banner'; text: string }
+    | { kind: 'kv'; left: string; right: string }
+    | { kind: 'note'; text: string }
+    | { kind: 'table-header'; columns: readonly ResultsPaneTableColumn[] }
+    | { kind: 'table-row'; columns: readonly ResultsPaneTableColumn[]; cells: readonly string[] };
+
+  const rows: ExportRow[] = [{ kind: 'banner', text: title }];
   if (resultsView) {
     for (const row of resultsView.rows) {
-      rows.push({ left: row.label, right: row.value });
+      rows.push({ kind: 'kv', left: row.label, right: row.value });
+      if (row.note) rows.push({ kind: 'note', text: row.note });
     }
     if (resultsView.table) {
-      rows.push({
-        left: resultsView.table.columns[0]?.title ?? '',
-        right: resultsView.table.columns.slice(1).map(c => c.title).join('   '),
-        header: true,
-      });
+      rows.push({ kind: 'table-header', columns: resultsView.table.columns });
       for (const cells of resultsView.table.rows) {
-        rows.push({ left: cells[0] ?? '', right: cells.slice(1).join('   ') });
+        rows.push({ kind: 'table-row', columns: resultsView.table.columns, cells });
       }
     }
     if (resultsView.message) {
-      rows.push({ left: resultsView.message, right: '' });
+      rows.push({ kind: 'note', text: resultsView.message });
     }
   } else {
-    rows.push({ left: `${title} was removed`, right: '' });
+    rows.push({ kind: 'note', text: `${title} was removed` });
   }
+
+  const columnBounds = (columns: readonly ResultsPaneTableColumn[]): { x0: number; x1: number }[] => {
+    const pad = 8;
+    const inner = Math.max(1, width - pad * 2);
+    if (columns.length === 0) return [];
+    const hasNarrowFirst = columns.length > 1 && columns[0]?.id === 'rank';
+    const firstW = hasNarrowFirst ? Math.min(36, inner * 0.14) : inner / columns.length;
+    const restW = hasNarrowFirst ? (inner - firstW) / (columns.length - 1) : inner / columns.length;
+    let cursor = pad;
+    return columns.map((_, idx) => {
+      const w = idx === 0 ? firstW : restW;
+      const bounds = { x0: cursor, x1: cursor + w };
+      cursor += w;
+      return bounds;
+    });
+  };
 
   const maxRows = Math.max(1, Math.floor(height / rowHeight));
   const shown = rows.slice(0, maxRows);
@@ -88,32 +107,58 @@ export function ExportResultsSvg({ paneId, view, fontPx }: { paneId: string; vie
       <rect width={width} height={height} fill="var(--bg)" />
       {shown.map((row, index) => {
         const y = index * rowHeight;
+        const baseline = y + rowHeight * 0.7;
+        const isHeader = row.kind === 'banner' || row.kind === 'table-header';
         return (
           <g key={index}>
-            {row.header && <rect x={0} y={y} width={width} height={rowHeight} fill="var(--raised)" />}
-            {index > 0 && <line x1={0} x2={width} y1={y} y2={y} stroke="var(--border)" />}
-            <text
-              x={8}
-              y={y + rowHeight * 0.7}
-              fill={row.header ? 'var(--text)' : 'var(--text-muted)'}
-              fontSize={fontPx}
-              fontFamily="var(--font-sans)"
-              fontWeight={row.header ? 600 : 400}
-            >
-              {row.left}
-            </text>
-            {row.right && (
-              <text
-                x={width - 8}
-                y={y + rowHeight * 0.7}
-                fill="var(--text)"
-                fontSize={fontPx}
-                fontFamily="var(--font-mono)"
-                textAnchor="end"
-              >
-                {row.right}
+            {isHeader && <rect x={0} y={y} width={width} height={rowHeight} fill="var(--raised)" />}
+            {index > 0 && row.kind !== 'note' && <line x1={0} x2={width} y1={y} y2={y} stroke="var(--border)" />}
+            {row.kind === 'banner' && (
+              <text x={8} y={baseline} fill="var(--text)" fontSize={fontPx} fontFamily="var(--font-sans)" fontWeight={600}>
+                {row.text}
               </text>
             )}
+            {row.kind === 'kv' && (
+              <>
+                <text x={8} y={baseline} fill="var(--text-muted)" fontSize={fontPx} fontFamily="var(--font-sans)">
+                  {row.left}
+                </text>
+                {row.right && (
+                  <text x={width - 8} y={baseline} fill="var(--text)" fontSize={fontPx} fontFamily="var(--font-mono)" textAnchor="end">
+                    {row.right}
+                  </text>
+                )}
+              </>
+            )}
+            {row.kind === 'note' && (
+              <text x={8} y={baseline} fill="var(--text-muted)" fontSize={Math.max(9, fontPx - 1)} fontFamily="var(--font-sans)">
+                {row.text}
+              </text>
+            )}
+            {(row.kind === 'table-header' || row.kind === 'table-row') && (() => {
+              const bounds = columnBounds(row.columns);
+              return row.columns.map((col, colIndex) => {
+                const cellBounds = bounds[colIndex];
+                if (!cellBounds) return null;
+                const text = row.kind === 'table-header' ? col.title : (row.cells[colIndex] ?? '');
+                const right = col.align === 'right';
+                const x = right ? cellBounds.x1 - 4 : cellBounds.x0 + (colIndex === 0 ? 0 : 4);
+                return (
+                  <text
+                    key={col.id}
+                    x={x}
+                    y={baseline}
+                    fill="var(--text)"
+                    fontSize={fontPx}
+                    fontFamily={row.kind === 'table-header' ? 'var(--font-sans)' : 'var(--font-mono)'}
+                    fontWeight={row.kind === 'table-header' ? 600 : 400}
+                    textAnchor={right ? 'end' : 'start'}
+                  >
+                    {text}
+                  </text>
+                );
+              });
+            })()}
           </g>
         );
       })}

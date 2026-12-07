@@ -213,14 +213,17 @@ export function ResultsPane({
             {view.rows.map((row, index) => (
               <div
                 key={`${row.label}-${index}`}
-                className="rp-row"
+                className={`rp-row${row.note ? ' rp-row--has-note' : ''}`}
                 data-testid={`results-row-${paneId}-${index}`}
                 title={row.title}
               >
-                <dt className="rp-row__label">{row.label}</dt>
-                <dd className={`rp-row__value${row.placeholder ? ' is-placeholder' : ''}`} style={{ margin: 0 }}>
-                  {row.value}
-                </dd>
+                <div className="rp-row__main">
+                  <dt className="rp-row__label">{row.label}</dt>
+                  <dd className={`rp-row__value${row.placeholder ? ' is-placeholder' : ''}`} style={{ margin: 0 }}>
+                    {row.value}
+                  </dd>
+                </div>
+                {row.note && <div className="rp-row__note">{row.note}</div>}
               </div>
             ))}
           </dl>

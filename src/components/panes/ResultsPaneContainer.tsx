@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
@@ -7,6 +7,7 @@ import { useUiDispatch } from '../../stores/ui-store';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useToast } from '../../stores/toast-store';
 import { IconRuler } from '../analysis/kit/icons';
+import { PopoverAt } from '../shared/Controls';
 import {
   analysisCardSourceText,
   analysisCardTitle,
@@ -18,7 +19,7 @@ import type { CardUnits } from '../../domain/analysis/card-view';
 import { paneName } from '../../domain/line-view';
 import { removalUndoSteps } from '../../domain/results-pane-undo';
 import type { AnalysisInstance } from '../../types/analysis-instance';
-import { ResultsPane } from './ResultsPane';
+import { ResultsCardListbox, ResultsPane } from './ResultsPane';
 import type { MeasureCardChoice } from './ResultsPane';
 
 // Remembers the last seen title of each analysis card in the current session so a removed card
@@ -40,18 +41,51 @@ function flashElement(el: HTMLElement): void {
   window.setTimeout(() => el.classList.remove('is-results-flash'), 650);
 }
 
-/** Header source chip for a Results pane (SPEC 5): icon + card title, jumps to card in Analysis panel. */
+function buildMeasureCardChoices(
+  analyses: readonly AnalysisInstance[],
+  ctx: ReturnType<typeof useAnalysisContext>,
+  excludeId?: string | null,
+): MeasureCardChoice[] {
+  return analyses
+    .filter(item => canShowInResultsPane(item.toolId) && item.id !== excludeId)
+    .map(item => {
+      const itemLine = item.source.lineId != null
+        ? ctx.refLines.find(ref => ref.id === item.source.lineId)
+        : undefined;
+      const itemTrace = item.source.traceId ? ctx.traceById.get(item.source.traceId) : undefined;
+      const firstPaneId = itemTrace ? ctx.tracePaneMap[itemTrace.name]?.[0] : undefined;
+      const firstPaneName = firstPaneId ? paneName(ctx.panes, firstPaneId) : undefined;
+      const itemUnits: CardUnits = {
+        x: itemTrace?.units.x ?? ctx.targetTrace?.units.x ?? 'Hz',
+        y: itemTrace?.units.y ?? ctx.targetTrace?.units.y,
+      };
+      return {
+        id: item.id,
+        title: analysisCardTitle(item, itemLine),
+        source: analysisCardSourceText(item, itemTrace, firstPaneName, ctx.target.trace ?? undefined, itemLine, itemUnits),
+      };
+    });
+}
+
+/** Header source chip for a Results pane (SPEC 5): icon + card title, jumps to card in Analysis panel, with optional card switcher. */
 export function ResultsSourceChip({ paneId, sourceId }: { paneId: string; sourceId: string | null }) {
   const { analyses } = useAnalysisState();
   const analysisDispatch = useAnalysisDispatch();
+  const paneDispatch = usePaneDispatch();
   const uiDispatch = useUiDispatch();
   const ctx = useAnalysisContext();
+  const [switchAnchor, setSwitchAnchor] = useState<HTMLElement | null>(null);
 
   const instance = sourceId ? analyses.find(item => item.id === sourceId) : undefined;
   const line = instance?.source.lineId != null
     ? ctx.refLines.find(item => item.id === instance.source.lineId)
     : undefined;
   const title = instance ? analysisCardTitle(instance, line) : (getLastKnownAnalysisCardTitle(sourceId) ?? 'Removed card');
+
+  const switchableCards = useMemo(
+    () => buildMeasureCardChoices(analyses, ctx, sourceId),
+    [analyses, ctx, sourceId],
+  );
 
   useEffect(() => {
     if (instance) rememberAnalysisCardTitle(instance.id, title);
@@ -73,21 +107,55 @@ export function ResultsSourceChip({ paneId, sourceId }: { paneId: string; source
     });
   };
 
+  const showSwitch = switchableCards.length > 0;
+
   return (
-    <button
-      type="button"
-      className={`ph-source-chip${instance ? '' : ' is-removed'}`}
-      data-testid={`results-source-chip-${paneId}`}
-      title={instance ? 'Shows this analysis card. Click to find it in the Analysis panel.' : 'This analysis card was removed.'}
-      disabled={!instance}
-      onClick={event => {
-        event.stopPropagation();
-        handleClick();
-      }}
-    >
-      <IconRuler size={12} />
-      <span className="ph-source-chip__label">{title}</span>
-    </button>
+    <span className={`ph-source-group${showSwitch ? ' has-switch' : ''}`}>
+      <button
+        type="button"
+        className={`ph-source-chip${instance ? '' : ' is-removed'}`}
+        data-testid={`results-source-chip-${paneId}`}
+        title={instance ? 'Shows this analysis card. Click to find it in the Analysis panel.' : 'This analysis card was removed.'}
+        disabled={!instance}
+        onClick={event => {
+          event.stopPropagation();
+          handleClick();
+        }}
+      >
+        <IconRuler size={12} />
+        <span className="ph-source-chip__label">{title}</span>
+      </button>
+      {showSwitch && (
+        <button
+          type="button"
+          className="ph-source-switch"
+          data-testid={`results-source-switch-${paneId}`}
+          aria-label="Switch analysis card"
+          aria-haspopup="listbox"
+          aria-expanded={switchAnchor !== null}
+          title="Switch analysis card"
+          onClick={event => {
+            event.stopPropagation();
+            setSwitchAnchor(prev => (prev ? null : event.currentTarget));
+          }}
+        >
+          ▾
+        </button>
+      )}
+      {switchAnchor && (
+        <PopoverAt label="Switch analysis card" at={switchAnchor} onClose={() => setSwitchAnchor(null)}>
+          <ResultsCardListbox
+            label="Measure analysis cards"
+            cards={switchableCards}
+            onPick={instanceId => {
+              paneDispatch({ type: 'SHOW_RESULTS_IN_PANE', payload: { paneId, instanceId } });
+              setSwitchAnchor(null);
+            }}
+            onCancel={() => setSwitchAnchor(null)}
+          />
+        </PopoverAt>
+      )}
+    </span>
   );
 }
 
@@ -155,27 +223,10 @@ export function ResultsPaneContainer({ paneId }: { paneId: string; fitRequest?: 
     return analysisCardSourceText(instance, sourceTrace, firstPaneName, ctx.target.trace ?? undefined, line, units);
   }, [instance, sourceTrace, ctx.tracePaneMap, ctx.panes, ctx.target.trace, line, units.x, units.y]);
 
-  const otherCards = useMemo<MeasureCardChoice[]>(() => {
-    return analyses
-      .filter(item => canShowInResultsPane(item.toolId))
-      .map(item => {
-        const itemLine = item.source.lineId != null
-          ? ctx.refLines.find(ref => ref.id === item.source.lineId)
-          : undefined;
-        const itemTrace = item.source.traceId ? ctx.traceById.get(item.source.traceId) : undefined;
-        const firstPaneId = itemTrace ? ctx.tracePaneMap[itemTrace.name]?.[0] : undefined;
-        const firstPaneName = firstPaneId ? paneName(ctx.panes, firstPaneId) : undefined;
-        const itemUnits: CardUnits = {
-          x: itemTrace?.units.x ?? ctx.targetTrace?.units.x ?? 'Hz',
-          y: itemTrace?.units.y ?? ctx.targetTrace?.units.y,
-        };
-        return {
-          id: item.id,
-          title: analysisCardTitle(item, itemLine),
-          source: analysisCardSourceText(item, itemTrace, firstPaneName, ctx.target.trace ?? undefined, itemLine, itemUnits),
-        };
-      });
-  }, [analyses, ctx.refLines, ctx.traceById, ctx.tracePaneMap, ctx.panes, ctx.targetTrace, ctx.target.trace]);
+  const otherCards = useMemo<MeasureCardChoice[]>(
+    () => buildMeasureCardChoices(analyses, ctx),
+    [analyses, ctx],
+  );
 
   // Undo only when the removal is the latest real step; steps that only changed the active pane don't count,
   // since clicking the pane (or this button) is one of them (SPEC 6.3).

@@ -67,9 +67,29 @@ describe('results-pane-view shaping', () => {
     expect(view.rows.every(row => row.value === '—' && row.placeholder)).toBe(true);
   });
 
-  it('returns no placeholder rows for variable-row tools', () => {
+  it('returns no placeholder rows for variable-row tools and includes harmonics placeholders', () => {
     expect(placeholderRowsForTool('peak-table')).toEqual([]);
     expect(placeholderRowsForTool('crossings')).toEqual([]);
     expect(analysisCardTitle(makeInstance('peak-table'))).toBe('Peak Table');
+    expect(placeholderRowsForTool('harmonics').map(r => r.label)).toEqual([
+      'THD', 'Fundamental', 'THD+N', 'SNR', 'SINAD', 'ENOB', 'SFDR', 'Noise floor',
+    ]);
+  });
+
+  it('exposes headline note visibly on the first row', () => {
+    const view = buildResultsPaneView(
+      makeInstance('bandwidth'),
+      {
+        outputs: [{
+          type: 'numbers',
+          values: { bandwidth: 2e6, centre: 10e6, left: 9e6, right: 11e6, refAmp: -3, refX: 10e6 },
+        }],
+      },
+      { x: 'Hz', y: 'dBm' },
+    );
+    expect(view.state).toBe('results');
+    expect(view.rows[0]?.label).toBe('Bandwidth');
+    expect(view.rows[0]?.note).toContain('centre');
+    expect(view.rows[0]?.note).toContain('→');
   });
 });
