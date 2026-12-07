@@ -21,6 +21,8 @@ export interface CardOption {
   label: string;
   disabledReason?: string;
   note?: string;
+  aside?: string;
+  group?: string;
   hint?: string;
   swatch?: RampSwatchStyle;
 }

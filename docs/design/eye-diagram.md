@@ -219,14 +219,14 @@ Shading was already excluded from the card's compute cache. Shading and density 
 
 Sourced masks now include STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48, 10GBASE-SR / LR / ER, HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL at TP2_EQ for already-equalized traces, PCIe 1.x at TX and RX, USB 2.0 HS Templates 1–6, and USB 3.2 Gen 1 and Gen 2 at TP4 after EQ. [USB 2.0 Specification Revision 2.0, §7.1.2.2, Figures 7-13 to 7-18](https://www.usb.org/document-library/usb-20-specification), [USB 3.2 Specification Revision 1.1 (June 2022), §6.6.1 Figure 6-17 and §6.7.3 Table 6-20](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
 
-### The Equalizer card (stage E1 built; E2–E4 future work)
+### The Equalizer card (stages E1–E4 built)
 
 A Math card (like Trace math or FFT) that takes a raw time-domain capture and outputs an equalized trace (`EQ · <source name>`). The output can get its own Eye card (**Add Eye card** or **Compare eyes** side by side), so the eye before and after equalization can be compared and after-equalizer masks (such as HDMI 2.0 / 2.1 FRL at TP2_EQ and USB 3.2 at TP4) give a real verdict on a raw capture.
 
 - **E1 (built):** CTLE → FFE signal chain, each stage independently toggleable and collapsed by default with a one-line summary; Auto or manual bit rate (using the Eye card's clock detection); CTLE in three forms (Peaking, Zero and poles, and Poles and zeros list up to 8 poles/zeros with complex conjugate pairs and form-switching conversion), sourced USB 3.2 Gen 1 (Eq. 13, Fig. 6-27) and Gen 2 (Eq. 14, Fig. 6-28) presets, bilinear transform SOS IIR filtering with pre-warping and settling UI exclusion; FFE with 0–4 pre-cursor and 0–8 post-cursor taps (up to 16), 1 UI or ½ UI spacing with linear fractional-delay interpolation, Σ|c| = 1 normalization, and generic de-emphasis/preshoot shortcuts; uneven-sample resampling; 80 px combined analytical `|H(f)|` response plot with Nyquist marker; **Add Eye card** and **Compare eyes** actions.
-- **E2 (future work):** CTLE from a trace — apply a measured transfer function from a Touchstone S21 or CSV response trace.
-- **E3 (future work):** DFE — manual taps plus Auto from the measured pulse response (cancels h+1, h+2 …), including the USB 3.2 Gen 2 one-tap reference DFE (`d1` from 0 to 50 mV, USB 3.2 Specification Rev. 1.1, §6.8.2.2.2, Equation 15).
-- **E4 (future work):** Auto-optimise — sweep CTLE steps and FFE presets and keep the setting with the largest eye height, as compliance tools do (with sample capping or progress feedback on large captures).
+- **E2 (built):** CTLE from a trace — apply a measured transfer function from a Touchstone S21 or CSV response trace via overlap-save FFT convolution, with complex phase (when Touchstone S-matrix is present), cepstral minimum-phase, or zero-phase reconstruction, plus auto/dB/linear scaling.
+- **E3 (built):** DFE — manual taps (1–8 post-cursor taps in mV) plus Auto from the measured pulse response (cancels h+1, h+2 … via least-squares / isolated pulse fallback, supporting NRZ and PAM4), and the USB 3.2 Gen 2 one-tap reference DFE (`d1` from 0 to 50 mV, manual or auto-fit, USB 3.2 Specification Rev. 1.1, §6.8.2.2.2, Equation 15).
+- **E4 (built):** Auto-optimise — sweep CTLE steps (peaking or USB 3.2 Gen 2 presets) and FFE presets with sample capping (32,768 samples by default), progress readout, and cancellation, applying the setting with the largest eye height.
 
 Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (public source needed), and additional USB and SATA masks as their geometry is sourced.
 

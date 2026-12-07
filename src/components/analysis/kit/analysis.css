@@ -201,7 +201,7 @@
 .an-eye-mask-editor textarea { height: auto; resize: vertical; }
 .an-eye-mask-editor .an-params__note { grid-column: auto; }
 .an-eye-mask-editor__polygons { display: grid; gap: 4px; max-height: 240px; overflow: auto; }
-.an-eye-mask-menu .an-menu__search { margin: 4px; }
+.an-eye-mask-menu .an-menu__search { margin: 0; }
 .an-eye-placement { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .an-eye-placement > span, .an-eye-placement > button { flex: none; }
 .an-eye-placement select { flex: 1; min-width: 0; }

@@ -152,19 +152,28 @@ function MaskMenu({ selection, saved, masks, pick }: {
     const presets = phraseMatches.length ? phraseMatches : candidates.filter(preset => matches(searchFields(preset).join(' ')));
     if (!presets.length) continue;
     entries.push({ heading: group }, ...presets.map(preset => ({
-      label: preset.name, note: preset.menuNote ? `${preset.rate} · ${preset.menuNote}` : preset.rate, noteBelow: true,
+      label: preset.name,
+      aside: preset.rate,
+      ...(preset.menuNote ? { note: preset.menuNote, noteBelow: true } : {}),
       hint: [preset.reference, preset.hint].filter(Boolean).join(' '),
       checked: selection === preset.id, onSelect: () => pick(preset.id),
     })));
   }
   return <div className="an-eye-mask-menu">
-    <label className="an-menu__search">
-      <input type="search" data-autofocus aria-label="Search masks" placeholder="Search masks" value={query}
-        onChange={event => setQuery(event.target.value)} />
-    </label>
-    <Menu label="Mask" checklist style={{ width: 220 }} entries={entries.length ? entries : [
-      { label: 'No matching masks', disabledReason: 'Try another search.' },
-    ]} />
+    <Menu
+      label="Mask"
+      checklist
+      style={{ width: 268 }}
+      header={
+        <label className="an-menu__search">
+          <input type="search" data-autofocus aria-label="Search masks" placeholder="Search masks" value={query}
+            onChange={event => setQuery(event.target.value)} />
+        </label>
+      }
+      entries={entries.length ? entries : [
+        { label: 'No matching masks', disabledReason: 'Try another search.' },
+      ]}
+    />
   </div>;
 }
 

@@ -67,3 +67,32 @@ test('the Eye card ISI group opens an Equalizer on its source and then shows it'
   await expect(equalizers).toHaveCount(1);
   await expect(equalizers.first()).toBeFocused();
 });
+
+test('supports DFE USB 3.2 Gen 2 / Auto mode and Auto-optimise on the Equalizer card', async ({ page }) => {
+  test.setTimeout(25_000);
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(lossyCapture);
+  await acceptImport(page);
+
+  const eqCard = await addAnalysis(page, 'Equalizer');
+
+  // Enable and expand DFE, verify USB 3.2 Gen 2 source citation and Auto tap fitting.
+  const dfeSection = eqCard.getByTestId('equalizer-dfe-section');
+  await dfeSection.getByRole('button', { name: 'Enable DFE' }).click();
+  await dfeSection.getByRole('button', { name: /^DFE/ }).click();
+  await dfeSection.getByRole('button', { name: 'DFE mode' }).click();
+  await page.getByRole('menuitemcheckbox', { name: /USB 3\.2 Gen 2/i }).click();
+  await expect(dfeSection.getByTestId('equalizer-dfe-source')).toContainText('Equation 15');
+
+  await dfeSection.getByRole('button', { name: 'DFE mode' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Auto (pulse)' }).click();
+  await expect(dfeSection.getByTestId('equalizer-dfe-auto-taps')).toContainText(/Fitted:\s*d1/);
+
+  // Turn DFE back off and run Auto-optimise (CTLE peaking scope) to verify sweep completes.
+  await dfeSection.getByRole('button', { name: 'Enable DFE' }).click();
+  const optSection = eqCard.getByTestId('equalizer-optimize-section');
+  await optSection.getByRole('button', { name: 'Auto-optimise scope' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'CTLE peaking' }).click();
+  await optSection.getByRole('button', { name: 'Auto-optimise', exact: true }).click();
+  await expect(optSection.getByTestId('equalizer-optimize-status')).toContainText('→', { timeout: 15_000 });
+});

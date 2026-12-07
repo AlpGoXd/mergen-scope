@@ -15,11 +15,11 @@ The empty-pane picker already shows Polar and Spectrogram as greyed tiles ("late
   - [x] First version: card and Eye pane, Levels Auto / NRZ / PAM4, Auto and Manual bit timing with the bit lines in the source pane, Clock, UI shown, Range, Trace hue and Grey shading, Amplitude / Timing / ISI and equalization results, opening and crossing overlays, card messages, v5 workspace migration
   - [x] Next: all six shadings, PAM3 and PAM-N, masks (Custom, Import, sourced presets) with hits and margin, created traces (TIE, pulse response, jitter histogram and spectrum, level histogram), "UI" as an X unit, search shortcut
   - [x] Later: Statistics (RJ / DJ, TJ and width at BER), bathtub with a Log Y scale, BER contour
-- [ ] Equalizer Math card: turns a raw capture into an equalized trace (`EQ · <source name>`) that gets its own Eye card, so after-equalizer masks give a real verdict and CTLE / FFE settings can be tuned live. Design in [design/eye-diagram.md](design/eye-diagram.md) section 9:
+- [x] Equalizer Math card: turns a raw capture into an equalized trace (`EQ · <source name>`) that gets its own Eye card, so after-equalizer masks give a real verdict and CTLE / FFE / DFE settings can be tuned live. Design in [design/eye-diagram.md](design/eye-diagram.md) section 9:
   - [x] E1: CTLE (Peaking, Zero and poles, Poles and zeros list, sourced USB 3.2 Gen 1/2 presets) and FFE (pre/post taps, 1 UI / ½ UI spacing, normalization, generic de-emphasis/preshoot shortcuts), analytical response plot, compact card, Add Eye card / Compare eyes
-  - [ ] E2: CTLE from a measured trace (Touchstone S21 or CSV response)
-  - [ ] E3: DFE (manual taps + Auto from the measured pulse response, including USB 3.2 Gen 2 one-tap reference DFE, d1 0–50 mV, §6.8.2.2.2 Eq. 15)
-  - [ ] E4: Auto-optimise (sweep CTLE steps and FFE presets, keep the largest eye height)
+  - [x] E2: CTLE from a measured trace (Touchstone S21 or CSV response)
+  - [x] E3: DFE (manual taps + Auto from the measured pulse response, including USB 3.2 Gen 2 one-tap reference DFE, d1 0–50 mV, §6.8.2.2.2 Eq. 15)
+  - [x] E4: Auto-optimise (sweep CTLE steps and FFE presets, keep the largest eye height)
 
 ## Smith chart
 

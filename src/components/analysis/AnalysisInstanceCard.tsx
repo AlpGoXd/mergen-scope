@@ -563,7 +563,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         onToggle={() => analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: !instance.collapsed } })}
         onMenu={anchor => { setMenuView('main'); setMenu(anchor); }} onRemove={remove}>
         {isEye ? null
-          : isEqualizer ? <EqualizerSettings instance={instance} source={source} traceField={traceField} openSelect={openSelect} onParams={setParams} />
+          : isEqualizer ? <EqualizerSettings instance={instance} source={source} traces={ctx.allKnownTraces} traceField={traceField} openSelect={openSelect} onParams={setParams} />
           : fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
         {isEye && <>
           <EyeKeyStrip numbers={eyeNumbers} />
@@ -742,21 +742,31 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         }} />}
       {select ? (
         <PopoverAt label={select.title} at={select.anchor} onClose={() => setSelect(null)} keepAnchorVisible>
-          <KitMenu label={select.title} title={select.title} checklist style={{ width: 220 }}
+          <KitMenu label={select.title} title={select.title} checklist style={{ width: 260 }}
             entries={select.options.length
-              ? select.options.map(
-                option => ({
-                  id: option.value,
-                  label: option.label,
-                  hint: option.hint,
-                  note: option.note ?? option.disabledReason,
-                  noteBelow: true,
-                  swatch: option.swatch,
-                  checked: option.value === select.value,
-                  disabledReason: option.disabledReason,
-                  onSelect: () => { select.onPick(option.value); setSelect(null); }
-                })
-              )
+              ? (() => {
+                const items: Parameters<typeof KitMenu>[0]['entries'] = [];
+                let lastGroup: string | undefined;
+                for (const option of select.options) {
+                  if (option.group && option.group !== lastGroup) {
+                    items.push({ heading: option.group });
+                    lastGroup = option.group;
+                  }
+                  items.push({
+                    id: option.value,
+                    label: option.label,
+                    hint: option.hint,
+                    aside: option.aside,
+                    note: option.note ?? option.disabledReason,
+                    noteBelow: true,
+                    swatch: option.swatch,
+                    checked: option.value === select.value,
+                    disabledReason: option.disabledReason,
+                    onSelect: () => { select.onPick(option.value); setSelect(null); },
+                  });
+                }
+                return items;
+              })()
               : [{ label: 'No visible traces', disabledReason: 'Load or show a trace first' }]} />
         </PopoverAt>
       ) : null}

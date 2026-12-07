@@ -106,6 +106,10 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
       return { reason: firstDenialReason };
     }
     selected = allowedTraces;
+  } else if (instance.toolId === 'equalizer') {
+    const ctleTraceId = typeof validated.values['ctleTraceId'] === 'string' ? validated.values['ctleTraceId'] : '';
+    const ctleTrace = ctleTraceId ? inputs.traces.find(trace => trace.id === ctleTraceId) : undefined;
+    selected = [primary, ctleTrace].filter((trace): trace is Trace => trace !== undefined);
   } else {
     selected = [primary, second].filter((trace): trace is Trace => trace !== undefined);
   }

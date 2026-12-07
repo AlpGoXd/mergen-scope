@@ -1,4 +1,4 @@
-import type { DataPoint } from '../../../types/trace';
+import type { DataPoint, Trace } from '../../../types/trace';
 import { findClockEdges, fitClock, hasClockEdges } from '../eye/clock';
 import { chooseLevels, levelHistogram, MAX_EYE_SAMPLES, readCapture } from '../eye/signal';
 import { resampleEven } from '../resample';
@@ -13,12 +13,20 @@ import {
   solvePeakingToZeroPoles,
   zeroPolesToTransferFunction,
 } from './ctle';
+import { applyDfe, buildDfeSummary, parseDfeTapsMv } from './dfe';
+import type { DfeMode } from './dfe';
 import {
   applyFfe,
   evalFfeMagnitude,
   normalizeFfeWeights,
   parseFfeWeights,
 } from './ffe';
+import {
+  applyTraceCtle,
+  evalMeasuredResponseMagnitude,
+  extractTraceResponse,
+} from './from-trace';
+import type { MeasuredTraceResponse, TracePhaseMode, TraceResponseScale } from './from-trace';
 import type {
   BitRateMode,
   CtleForm,
@@ -49,12 +57,21 @@ export interface EqualizerParams {
   readonly ctleGainDb: number;
   readonly ctleGainRefMode: CtleGainRefMode;
   readonly ctleGainRefFreqHz: number;
+  /** Frequency-response trace used when `ctleForm === 'from-trace'`. */
+  readonly ctleTrace?: Trace | null;
+  readonly ctleTraceScale?: TraceResponseScale;
+  readonly ctleTracePhaseMode?: TracePhaseMode;
   readonly ffeEnabled: boolean;
   readonly ffePreTaps: number;
   readonly ffePostTaps: number;
   readonly ffeWeightsText: string;
   readonly ffeSpacing: FfeSpacing;
   readonly ffeNormalize: boolean;
+  readonly dfeEnabled?: boolean;
+  readonly dfeMode?: DfeMode;
+  readonly dfeTapCount?: number;
+  readonly dfeTapsText?: string;
+  readonly dfeUsbAutoD1?: boolean;
 }
 
 const RESPONSE_POINT_COUNT = 120;
@@ -103,21 +120,42 @@ export function detectBitRateHz(time: Float64Array, value: Float64Array): number
   return 1 / fit.period;
 }
 
-/** Resolve the CTLE transfer function from the card's current parameters. */
+/** Resolve the CTLE stage (parametric transfer function or measured trace response) from the card's current parameters. */
 export function resolveCtleTransferFunction(
   params: EqualizerParams,
   nyquistHz: number,
 ):
-  | { readonly ok: true; readonly tf: CtleTransferFunction | null; readonly summary: string }
+  | {
+    readonly ok: true;
+    readonly tf: CtleTransferFunction | null;
+    readonly measured?: MeasuredTraceResponse | null;
+    readonly summary: string;
+  }
   | { readonly ok: false; readonly reason: string; readonly fieldErrors: EqualizerFieldErrors } {
   if (!params.ctleEnabled) {
-    return { ok: true, tf: null, summary: 'Off' };
+    return { ok: true, tf: null, measured: null, summary: 'Off' };
   }
   if (params.ctleForm === 'from-trace') {
+    if (!params.ctleTrace) {
+      return {
+        ok: false,
+        reason: 'Select a frequency-response trace (Touchstone S21 or CSV).',
+        fieldErrors: { ctle: 'Select a frequency-response trace (Touchstone S21 or CSV).' },
+      };
+    }
+    const extracted = extractTraceResponse(params.ctleTrace, params.ctleTraceScale ?? 'auto');
+    if (!extracted.ok) {
+      return {
+        ok: false,
+        reason: extracted.error,
+        fieldErrors: { ctle: extracted.error },
+      };
+    }
     return {
-      ok: false,
-      reason: 'Coming next: use a Touchstone S21 or a CSV response.',
-      fieldErrors: { ctle: 'Coming next: use a Touchstone S21 or a CSV response.' },
+      ok: true,
+      tf: null,
+      measured: extracted.response,
+      summary: `Trace · ${extracted.response.sourceLabel}`,
     };
   }
   if (params.ctleForm === 'peaking') {
@@ -220,6 +258,7 @@ export function computeCombinedResponse(
   ffePreTaps: number,
   ffeSpacing: FfeSpacing,
   bitRateHz: number,
+  measuredCtle?: MeasuredTraceResponse | null,
 ): {
   readonly response: readonly EqualizerResponsePoint[];
   readonly nyquistHz: number;
@@ -231,7 +270,11 @@ export function computeCombinedResponse(
   const tapSpacingSec = (ffeSpacing === 'half-ui' ? 0.5 : 1) / bitRateHz;
 
   const evalDb = (f: number): number => {
-    const ctleMag = ctleTf ? evalCtleMagnitude(ctleTf, f) : 1;
+    const ctleMag = ctleTf
+      ? evalCtleMagnitude(ctleTf, f)
+      : measuredCtle
+        ? evalMeasuredResponseMagnitude(measuredCtle, f)
+        : 1;
     const ffeMag = ffeEnabled ? evalFfeMagnitude(ffeWeights, ffePreTaps, tapSpacingSec, f) : 1;
     const mag = ctleMag * ffeMag;
     return mag > 1e-12 ? 20 * Math.log10(mag) : -240;
@@ -372,12 +415,15 @@ export function computeEqualizer(
     params.ffePreTaps,
     params.ffeSpacing,
     bitRateHz,
+    ctleResolved.measured ?? null,
   );
 
-  // Stage 1: CTLE
+  // Stage 1: CTLE (parametric biquads or measured frequency-response trace)
   let signal: Float64Array = valArr;
   let settlingSamples = 0;
   let lowSampleRateWarning = false;
+  let ctleTracePhaseUsed: 'complex' | 'minimum-phase' | 'zero-phase' | undefined;
+  let ctleTraceExtrapolated: boolean | undefined;
   if (ctleResolved.tf) {
     lowSampleRateWarning = hasHighRootWarning(ctleResolved.tf, sampleRateHz);
     const { sections, gain } = ctleToBiquads(ctleResolved.tf, sampleRateHz);
@@ -385,6 +431,14 @@ export function computeEqualizer(
     const samplesPerUi = sampleRateHz / bitRateHz;
     const maxSettleCheck = Math.min(n, Math.max(128, Math.ceil(64 * samplesPerUi)));
     settlingSamples = measureSettlingSamples(sections, gain, maxSettleCheck);
+  } else if (ctleResolved.measured) {
+    const traceRes = applyTraceCtle(signal, sampleRateHz, ctleResolved.measured, {
+      phaseMode: params.ctleTracePhaseMode ?? 'auto',
+    });
+    signal = traceRes.output;
+    settlingSamples = traceRes.settlingSamples;
+    ctleTracePhaseUsed = traceRes.phaseUsed;
+    ctleTraceExtrapolated = traceRes.extrapolatedLow || traceRes.extrapolatedHigh;
   }
 
   // Stage 2: FFE
@@ -412,9 +466,45 @@ export function computeEqualizer(
     offsetIndex = ffeRes.startIndex;
   }
 
+  // Stage 3: DFE (decision-directed post-cursor feedback after CTLE + FFE)
+  const dfeEnabled = params.dfeEnabled === true;
+  const dfeMode: DfeMode = params.dfeMode ?? 'manual';
+  const dfeTapCount = params.dfeTapCount ?? 1;
+  let dfeSummary = 'Off';
+  let dfeAppliedTapsVolts: readonly number[] | undefined;
+  let dfeTapSource: 'manual' | 'auto-pulse' | 'auto-ls' | 'usb-gen2-ref' | 'usb-gen2-ref-auto' | undefined;
+  let dfeSettlingUi = 0;
+  if (dfeEnabled) {
+    const dfeTime = timeArr.subarray(offsetIndex, offsetIndex + signal.length);
+    const tapsMv = parseDfeTapsMv(params.dfeTapsText ?? '20', dfeTapCount);
+    const dfeRes = applyDfe(dfeTime, signal, bitRateHz, {
+      mode: dfeMode,
+      tapCount: dfeTapCount,
+      tapsMv,
+      usbAutoD1: params.dfeUsbAutoD1 === true,
+    });
+    if (!dfeRes.ok) {
+      return {
+        ok: false,
+        reason: dfeRes.reason,
+        fieldErrors: { dfe: dfeRes.reason },
+        bitRateHz,
+        response,
+        nyquistHz,
+        nyquistGainDb,
+      };
+    }
+    signal = dfeRes.output;
+    dfeAppliedTapsVolts = dfeRes.appliedTapsVolts;
+    dfeTapSource = dfeRes.tapSource;
+    dfeSettlingUi = dfeRes.settlingUi;
+    dfeSummary = buildDfeSummary(true, dfeMode, dfeRes.appliedTapsVolts);
+  }
+
   // Drop settling UIs from the start (without dropping the entire trace).
   const samplesPerUi = sampleRateHz / bitRateHz;
-  const rawDropUi = settlingSamples > 0 && samplesPerUi > 0 ? Math.ceil(settlingSamples / samplesPerUi) : 0;
+  const ctleDropUi = settlingSamples > 0 && samplesPerUi > 0 ? Math.ceil(settlingSamples / samplesPerUi) : 0;
+  const rawDropUi = ctleDropUi + dfeSettlingUi;
   const maxDropSamples = Math.max(0, signal.length - Math.max(2, Math.ceil(samplesPerUi * 2)));
   const dropSamples = Math.min(Math.round(rawDropUi * samplesPerUi), maxDropSamples);
   const droppedSettlingUi = dropSamples > 0 && samplesPerUi > 0 ? Math.round(dropSamples / samplesPerUi) : 0;
@@ -443,5 +533,10 @@ export function computeEqualizer(
     nyquistGainDb,
     ctleSummary: ctleResolved.summary,
     ffeSummary,
+    dfeSummary,
+    ...(dfeAppliedTapsVolts ? { dfeAppliedTapsVolts } : {}),
+    ...(dfeTapSource ? { dfeTapSource } : {}),
+    ...(ctleTracePhaseUsed ? { ctleTracePhaseUsed } : {}),
+    ...(ctleTraceExtrapolated !== undefined ? { ctleTraceExtrapolated } : {}),
   };
 }

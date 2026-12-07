@@ -82,6 +82,7 @@ export interface EqualizerFieldErrors {
   readonly bitRate?: string;
   readonly ctle?: string;
   readonly ffe?: string;
+  readonly dfe?: string;
 }
 
 export interface EqualizerComputationResult {
@@ -98,6 +99,11 @@ export interface EqualizerComputationResult {
   readonly nyquistGainDb: number;
   readonly ctleSummary: string;
   readonly ffeSummary: string;
+  readonly dfeSummary: string;
+  readonly dfeAppliedTapsVolts?: readonly number[];
+  readonly dfeTapSource?: 'manual' | 'auto-pulse' | 'auto-ls' | 'usb-gen2-ref' | 'usb-gen2-ref-auto';
+  readonly ctleTracePhaseUsed?: 'complex' | 'minimum-phase' | 'zero-phase';
+  readonly ctleTraceExtrapolated?: boolean;
 }
 
 export interface EqualizerComputationFailure {

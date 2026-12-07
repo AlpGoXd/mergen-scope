@@ -156,7 +156,14 @@ export function resolveAnalysisComputePlan(
   traceById: ReadonlyMap<string, Trace>,
 ): AnalysisComputePlan {
   const primary = instance.source.traceId ? traceById.get(instance.source.traceId) : undefined;
-  const second = instance.source.secondTraceId ? traceById.get(instance.source.secondTraceId) : undefined;
+  const ctleTraceId = instance.toolId === 'equalizer' && typeof instance.params['ctleTraceId'] === 'string'
+    ? instance.params['ctleTraceId']
+    : '';
+  const second = instance.source.secondTraceId
+    ? traceById.get(instance.source.secondTraceId)
+    : ctleTraceId
+      ? traceById.get(ctleTraceId)
+      : undefined;
   const traceMathOutputId = instance.toolId === 'trace-math' ? instance.outputTraceId : null;
   const computeTarget: AnalysisInstance = {
     id: instance.id,

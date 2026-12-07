@@ -7,7 +7,7 @@ import { AggregateWorkspaceProvider, initialWorkspaceState, useAggregateWorkspac
 import { eyeSignal } from './eye-signal';
 import { makeTestTrace } from './helpers';
 
-function mountEqualizerCard() {
+function mountEqualizerCard(extraTraces: readonly ReturnType<typeof makeTestTrace>[] = []) {
   const signal = eyeSignal({ symbols: 256, samplesPerUI: 16 });
   const trace = makeTestTrace({
     id: 'ch1',
@@ -21,7 +21,7 @@ function mountEqualizerCard() {
     slice: 'files',
     action: {
       type: 'ADD_PARSED_FILE',
-      payload: { id: 'source', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [trace] } },
+      payload: { id: 'source', fileName: 'scope.csv', text: '', parsed: { format: 'tabular', meta: {}, traces: [trace, ...extraTraces] } },
     },
   });
   state = workspaceReducer(state, {
@@ -73,9 +73,13 @@ describe('Equalizer card', () => {
 
     const ctleSection = screen.getByTestId('equalizer-ctle-section');
     await user.click(within(ctleSection).getByRole('button', { name: /^CTLE/ }));
+    expect(screen.getByTestId('equalizer-ctle-hint')).toHaveTextContent(/high-frequency boost/i);
 
     await user.click(screen.getByRole('button', { name: 'CTLE preset' }));
-    await user.click(screen.getByRole('menuitemcheckbox', { name: /USB 3\.2 Gen 1, long channel/i }));
+    const presetMenu = screen.getByRole('menu', { name: 'CTLE preset' });
+    expect(Array.from(presetMenu.querySelectorAll('.lp-menu__heading'), h => h.textContent))
+      .toEqual(['USB 3.2 Gen 1', 'USB 3.2 Gen 2']);
+    await user.click(within(presetMenu).getByRole('menuitemcheckbox', { name: /Long channel/i }));
 
     // Switched to Zero and poles form and displays exact source citation
     expect(screen.getByRole('button', { name: 'CTLE form' })).toHaveTextContent('Zero and poles');
@@ -134,5 +138,74 @@ describe('Equalizer card', () => {
     // Clicking Compare eyes again reuses existing Eye cards (still 2)
     await user.click(screen.getByRole('button', { name: 'Compare eyes' }));
     expect(workspace().state.analysis.analyses.filter(a => a.toolId === 'eye-diagram')).toHaveLength(2);
+  });
+
+  it('supports CTLE from a measured frequency-response trace (E2)', async () => {
+    const user = userEvent.setup();
+    const s21 = makeTestTrace({
+      id: 's21',
+      name: 'S21',
+      dn: 'Channel S21',
+      domain: 'frequency',
+      family: 'spectrum',
+      units: { x: 'Hz', y: 'dB' },
+      data: [
+        { freq: 0, amp: -4 },
+        { freq: 2.5e9, amp: -1 },
+        { freq: 5e9, amp: 2 },
+        { freq: 10e9, amp: 0 },
+      ],
+    });
+    mountEqualizerCard([s21]);
+
+    const ctleSection = screen.getByTestId('equalizer-ctle-section');
+    const ctleHead = within(ctleSection).getByRole('button', { name: /^CTLE/ });
+    await user.click(ctleHead);
+    await user.click(screen.getByRole('button', { name: 'CTLE form' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'From a trace' }));
+
+    // Auto-selects the S21 frequency trace and updates CTLE summary + phase hint
+    expect(screen.getByRole('button', { name: 'CTLE response trace' })).toHaveTextContent('Channel S21');
+    expect(ctleHead).toHaveTextContent('Trace · Channel S21');
+    expect(screen.getByTestId('equalizer-trace-phase-note')).toHaveTextContent(/minimum-phase/i);
+  });
+
+  it('supports DFE section with Manual, Auto, and USB 3.2 Gen 2 1-tap reference mode (E3)', async () => {
+    const user = userEvent.setup();
+    mountEqualizerCard();
+
+    const dfeSection = screen.getByTestId('equalizer-dfe-section');
+    const dfeHead = within(dfeSection).getByRole('button', { name: /^DFE/ });
+    expect(dfeHead).toHaveAttribute('aria-expanded', 'false');
+    expect(dfeHead).toHaveTextContent(/Off/);
+
+    await user.click(within(dfeSection).getByRole('button', { name: 'Enable DFE' }));
+    await user.click(dfeHead);
+    expect(dfeHead).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'DFE mode' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: /USB 3\.2 Gen 2/i }));
+
+    expect(screen.getByTestId('equalizer-dfe-source')).toHaveTextContent(
+      'USB 3.2 Specification Rev. 1.1 (June 2022), §6.8.2.2.2, Equation 15.',
+    );
+    expect(dfeHead).toHaveTextContent(/USB Gen 2 · d1/);
+
+    await user.click(screen.getByRole('button', { name: 'DFE mode' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Auto (pulse)' }));
+    expect(screen.getByTestId('equalizer-dfe-auto-taps')).toHaveTextContent(/Fitted:\s*d1/);
+  });
+
+  it('runs Auto-optimise and reports baseline to best eye height (E4)', async () => {
+    const user = userEvent.setup();
+    mountEqualizerCard();
+
+    const optSection = screen.getByTestId('equalizer-optimize-section');
+    await user.click(within(optSection).getByRole('button', { name: 'Auto-optimise scope' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'CTLE peaking' }));
+    await user.click(within(optSection).getByRole('button', { name: 'Auto-optimise' }));
+
+    const status = await screen.findByTestId('equalizer-optimize-status');
+    expect(status).toHaveTextContent(/→/);
   });
 });
