@@ -951,7 +951,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
 
   // The hover legend steps aside for the cursor and the hover dots (see domain/chart/legend-placement.ts).
   const paneTraceNames = useMemo(() => paneTraces.map(trace => trace.name), [paneTraces]);
-  const legendDodge = useLegendDodge({ containerRef: chartAreaRef, rows: displayPlotData, xKey: 'fs', yKeys: paneTraceNames, plotView });
+  const legendDodge = useLegendDodge({ containerRef: chartAreaRef, rows: displayPlotData, xKey: 'fs', yKeys: paneTraceNames, plotView, active: hoverFreq !== null });
 
   const resolvePlacementTrace = React.useCallback((targetFreq?: number, pointerClientY?: number | null) => {
     const { markerTrace, selectedTraceName, allTraces, tracePaneMap, vis } = latestRef.current;
@@ -1187,20 +1187,78 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     };
   }, [draggingMarkerIdx, draggingRefLineId, draggingEyeBit, hasAggregate, historyDispatch, finishPointerDrag, resolveEyeDragTime]);
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const direction: -1 | 1 = e.deltaY > 0 ? 1 : -1; // +1 = out, -1 = in
-    if (e.ctrlKey) {
-      if (!xDomain) return;
-      const zoom = wheelAxisDomain(xDomain, direction, resolveClientFreq(e.clientX), false, xScale);
-      if (zoom) paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: { left: zoom.min, right: zoom.max } } });
-      return;
+  type QueuedWheel = { direction: -1 | 1; ctrlKey: boolean; shiftKey: boolean; clientX: number; clientY: number };
+  const applyWheelBatch = (events: readonly QueuedWheel[]) => {
+    let nextX = xDomain;
+    let xChanged = false;
+    let nextY: { min: number; max: number } | null = null;
+    let yChanged = false;
+    for (const ev of events) {
+      if (ev.ctrlKey) {
+        if (!nextX) continue;
+        const zoom = wheelAxisDomain(nextX, ev.direction, resolveClientFreq(ev.clientX, { left: nextX.min, right: nextX.max }), false, xScale);
+        if (zoom) {
+          nextX = zoom;
+          xChanged = true;
+        }
+        continue;
+      }
+      const baseDomain = nextY ?? (yScale === 'linear' ? yZoom : null) ?? ((plotGeometry() && drawnYDomain) || resolveBaseYDomain());
+      if (!baseDomain || !(baseDomain.max > baseDomain.min)) continue;
+      const zoom = wheelAxisDomain(baseDomain, ev.direction, resolveClientAmp(ev.clientY), ev.shiftKey, yScale);
+      if (zoom) {
+        nextY = zoom;
+        yChanged = true;
+      }
     }
-    const baseDomain = (yScale === 'linear' ? yZoom : null) ?? ((plotGeometry() && drawnYDomain) || resolveBaseYDomain());
-    if (!baseDomain || !(baseDomain.max > baseDomain.min)) return;
-    const zoom = wheelAxisDomain(baseDomain, direction, resolveClientAmp(e.clientY), e.shiftKey, yScale);
-    if (zoom) paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom } });
+    if (xChanged && nextX) paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: { left: nextX.min, right: nextX.max } } });
+    if (yChanged && nextY) paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: nextY } });
   };
+  const applyWheelBatchRef = useRef(applyWheelBatch);
+  applyWheelBatchRef.current = applyWheelBatch;
+
+  // React attaches wheel listeners as passive, so the 4x4 grid would scroll (and Ctrl+wheel would page-zoom): listen natively instead and batch per frame.
+  useEffect(() => {
+    const el = chartAreaRef.current;
+    if (!el) return;
+    let rafId: number | null = null;
+    let queued: QueuedWheel[] = [];
+
+    const scheduleFlush = () => {
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (queued.length === 0) return;
+        const batch = queued;
+        queued = [];
+        applyWheelBatchRef.current(batch);
+        scheduleFlush();
+      });
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.deltaY === 0) return;
+      const item: QueuedWheel = {
+        direction: e.deltaY > 0 ? 1 : -1, // +1 = out, -1 = in
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        clientX: e.clientX,
+        clientY: e.clientY,
+      };
+      if (rafId === null) {
+        applyWheelBatchRef.current([item]);
+        scheduleFlush();
+      } else {
+        queued.push(item);
+      }
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [hasChart]);
 
   const handleContainerMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (draggingEyeBit) return;
@@ -1628,7 +1686,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       settings={settings} exportView={exportView} axisInfo={axisInfo} xAxis={xAxis} yAxis={yAxis}
       paneTraces={paneTraces} xFormat={xFormat} visibleXSpan={visibleXSpan}
       resolveTraceColor={resolveTraceColor} traceSymbol={traceSymbol} huePalette={huePalette} colorAssignments={paneColorAssignments}
-      crosshairX={crosshairX} paneXUnit={paneXUnit} paneMarkers={paneMarkers} selectedMkrIdx={selectedPaneMkrIdx}
+      hasCrosshair={crosshairX !== null} paneXUnit={paneXUnit} paneMarkers={paneMarkers} selectedMkrIdx={selectedPaneMkrIdx}
       linesLayer={linesLayer}
       eyeCards={eyeCards} eyeBitTraces={sourceTraces} hideXTicks={hideXTicks} onEyeBitGripDown={startEyeBitDrag}
       paneRefLines={paneRefLines} vDeltaPairs={vDeltaPairs} hDeltaPairs={hDeltaPairs}
@@ -1636,54 +1694,85 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     />
   ) : null;
 
-  // Lightweight drag-zoom overlay: moves without re-rendering the Recharts LineChart.
-  const zoomOverlay = (() => {
-    if (dragStart === null || dragCurrent === null || !plotView) return null;
+  // Lightweight crosshair + drag-zoom overlay: moves without re-rendering the Recharts LineChart.
+  const plotOverlay = (() => {
+    if (!plotView || (crosshairX === null && (dragStart === null || dragCurrent === null))) return null;
     const { plot } = plotView;
     const xDom = plotView.x ? { min: plotView.x[0], max: plotView.x[1] } : xDomain;
     if (!xDom) return null;
-    const x1Raw = axisValueToPixel(dragStart, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
-    const x2Raw = axisValueToPixel(dragCurrent, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
-    if (x1Raw === null || x2Raw === null) return null;
-    const clampX = (px: number) => Math.max(plot.left, Math.min(plot.left + plot.width, px));
-    const x1 = clampX(x1Raw);
-    const x2 = clampX(x2Raw);
-    if (dragBoxY !== null && dragStart !== dragCurrent) {
-      const yDom = plotView.y ? { min: plotView.y[0], max: plotView.y[1] } : resolveBaseYDomain();
-      if (!yDom) return null;
-      const y1Raw = axisValueToPixel(dragBoxY[0], plot.top, plot.height, yDom.min, yDom.max, true, yScale);
-      const y2Raw = axisValueToPixel(dragBoxY[1], plot.top, plot.height, yDom.min, yDom.max, true, yScale);
-      if (y1Raw === null || y2Raw === null) return null;
-      const clampY = (px: number) => Math.max(plot.top, Math.min(plot.top + plot.height, px));
-      const y1 = clampY(y1Raw);
-      const y2 = clampY(y2Raw);
-      return (
-        <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
-          <rect
-            data-testid="chart-zoom-box"
-            x={Math.min(x1, x2)}
-            y={Math.min(y1, y2)}
-            width={Math.abs(x2 - x1)}
-            height={Math.abs(y2 - y1)}
-            fill="var(--accent)"
-            fillOpacity={0.14}
-            stroke="var(--accent)"
-            strokeWidth={1.25}
-            strokeDasharray="4 2"
+
+    let crosshairLine: React.ReactNode = null;
+    if (crosshairX !== null) {
+      const xPx = axisValueToPixel(crosshairX, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
+      if (xPx !== null && xPx >= plot.left - 0.5 && xPx <= plot.left + plot.width + 0.5) {
+        crosshairLine = (
+          <line
+            data-testid="chart-crosshair"
+            x1={xPx}
+            x2={xPx}
+            y1={plot.top}
+            y2={plot.top + plot.height}
+            stroke="color-mix(in oklch, var(--accent) 60%, var(--plot))"
+            strokeDasharray="4 4"
+            strokeWidth={1}
             pointerEvents="none"
           />
-        </svg>
-      );
+        );
+      }
     }
-    if (dragBoxY === null) {
-      return (
-        <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
-          <line x1={x1} x2={x1} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
-          <line x1={x2} x2={x2} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
-        </svg>
-      );
+
+    let zoomShape: React.ReactNode = null;
+    if (dragStart !== null && dragCurrent !== null) {
+      const x1Raw = axisValueToPixel(dragStart, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
+      const x2Raw = axisValueToPixel(dragCurrent, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
+      if (x1Raw !== null && x2Raw !== null) {
+        const clampX = (px: number) => Math.max(plot.left, Math.min(plot.left + plot.width, px));
+        const x1 = clampX(x1Raw);
+        const x2 = clampX(x2Raw);
+        if (dragBoxY !== null && dragStart !== dragCurrent) {
+          const yDom = plotView.y ? { min: plotView.y[0], max: plotView.y[1] } : resolveBaseYDomain();
+          if (yDom) {
+            const y1Raw = axisValueToPixel(dragBoxY[0], plot.top, plot.height, yDom.min, yDom.max, true, yScale);
+            const y2Raw = axisValueToPixel(dragBoxY[1], plot.top, plot.height, yDom.min, yDom.max, true, yScale);
+            if (y1Raw !== null && y2Raw !== null) {
+              const clampY = (px: number) => Math.max(plot.top, Math.min(plot.top + plot.height, px));
+              const y1 = clampY(y1Raw);
+              const y2 = clampY(y2Raw);
+              zoomShape = (
+                <rect
+                  data-testid="chart-zoom-box"
+                  x={Math.min(x1, x2)}
+                  y={Math.min(y1, y2)}
+                  width={Math.abs(x2 - x1)}
+                  height={Math.abs(y2 - y1)}
+                  fill="var(--accent)"
+                  fillOpacity={0.14}
+                  stroke="var(--accent)"
+                  strokeWidth={1.25}
+                  strokeDasharray="4 2"
+                  pointerEvents="none"
+                />
+              );
+            }
+          }
+        } else if (dragBoxY === null) {
+          zoomShape = (
+            <>
+              <line x1={x1} x2={x1} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
+              <line x1={x2} x2={x2} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
+            </>
+          );
+        }
+      }
     }
-    return null;
+
+    if (!crosshairLine && !zoomShape) return null;
+    return (
+      <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
+        {crosshairLine}
+        {zoomShape}
+      </svg>
+    );
   })();
 
   const choosePaneType = (id: PickerTileId) => selectPaneType(paneTypes[id]);
@@ -1870,13 +1959,13 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         ) : extent === null ? (
           <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--dim)', fontSize: 'var(--font-title)' }}>No visible traces in this pane.</div>
         ) : (
-          <div data-testid={`chart-plot-${paneId}`} data-line-labels={settings.showLineLabels ? 'on' : 'off'} ref={chartAreaRef} onWheel={handleWheel} onMouseDownCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; lastPointerButtonRef.current = e.button; lastCtrlPanRef.current = e.button === 0 && e.ctrlKey; }} onDoubleClick={handleDoubleClick} onMouseMoveCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; legendDodge.onPointerMove(e.clientX, e.clientY, hoverRows.map(row => ({ x: row.placement.freq, y: row.placement.amp }))); }} onMouseDown={handleContainerMouseDown} style={{ height: '100%', background: 'var(--plot)', cursor: draggingRefLineId !== null ? 'grabbing' : hoveredPaneRefLineType !== null ? (hoveredPaneRefLineType === 'h' ? 'ns-resize' : 'ew-resize') : undefined }}>
+          <div data-testid={`chart-plot-${paneId}`} data-line-labels={settings.showLineLabels ? 'on' : 'off'} ref={chartAreaRef} onMouseDownCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; lastPointerButtonRef.current = e.button; lastCtrlPanRef.current = e.button === 0 && e.ctrlKey; }} onDoubleClick={handleDoubleClick} onMouseMoveCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; legendDodge.onPointerMove(e.clientX, e.clientY, hoverRows.map(row => ({ x: row.placement.freq, y: row.placement.amp }))); }} onMouseDown={handleContainerMouseDown} style={{ height: '100%', background: 'var(--plot)', cursor: draggingRefLineId !== null ? 'grabbing' : hoveredPaneRefLineType !== null ? (hoveredPaneRefLineType === 'h' ? 'ns-resize' : 'ew-resize') : undefined }}>
             <div style={{ position: 'relative', height: omitted ? 'calc(100% - 18px)' : '100%' }} onClick={event => {
               const target = event.target;
               if (!(target instanceof Element) || !target.closest('.recharts-cartesian-axis-tick-value')) return;
               const axis = target.closest('.recharts-xAxis') ? 'x' : 'y';
               setAxisMenu({ axis, at: { x: event.clientX, y: event.clientY } });
-            }}>{chartPlot}{zoomOverlay}</div>
+            }}>{chartPlot}{plotOverlay}</div>
             {omitted > 0 && <div className="t-caption" style={{ color: 'var(--text-muted)', textAlign: 'center' }}>{omitted} points ≤ 0 not shown</div>}
             {axisMenu && axes && <PopoverAt label={`${axisMenu.axis.toUpperCase()} axis`} at={axisMenu.at} onClose={() => setAxisMenu(null)}>
               <div className="axis-pop" onClick={event => event.stopPropagation()}>

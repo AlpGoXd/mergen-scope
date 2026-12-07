@@ -23,6 +23,8 @@ export interface LegendDodgeOptions {
   xKey: string;
   yKeys: readonly string[];
   plotView: LegendPlotView | null;
+  /** When false (legend hidden), home-corner scans are deferred until the pane is hovered. */
+  active?: boolean;
 }
 
 // Legend box before it has been measured: 220 px minimum width, a title row and one row per trace.
@@ -36,7 +38,7 @@ const prefersReducedMotion = (): boolean =>
  * Keeps the hover legend off the point under the cursor.
  * The home corner is recomputed only when the traces, the domains or the pane size change; pointer moves only run the dodge state machine.
  */
-export function useLegendDodge({ containerRef, rows, xKey, yKeys, plotView }: LegendDodgeOptions) {
+export function useLegendDodge({ containerRef, rows, xKey, yKeys, plotView, active = true }: LegendDodgeOptions) {
   const legendRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState<PixelSize>({ width: 0, height: 0 });
   const [home, setHome] = useState<LegendCorner>('top-right');
@@ -69,10 +71,16 @@ export function useLegendDodge({ containerRef, rows, xKey, yKeys, plotView }: Le
     return el && el.offsetWidth > 0 ? { width: el.offsetWidth, height: el.offsetHeight } : { width: ESTIMATE_WIDTH, height: estimateHeight(yKeyCount) };
   }, [yKeyCount]);
 
-  // Home corner: only the traces, the domains and the pane size are dependencies, never the pointer.
+  // Home corner: only the traces, the domains and the pane size invalidate it; computation is deferred while the legend is hidden.
   const xLo = plotView?.x?.[0], xHi = plotView?.x?.[1], yLo = plotView?.y?.[0], yHi = plotView?.y?.[1];
   const plotLeft = plotView?.plot.left, plotTop = plotView?.plot.top, plotWidth = plotView?.plot.width, plotHeight = plotView?.plot.height;
+  const homeDirtyRef = useRef(true);
   useEffect(() => {
+    homeDirtyRef.current = true;
+  }, [rows, xKey, yKeys, size, legendSize, xLo, xHi, yLo, yHi, plotLeft, plotTop, plotWidth, plotHeight]);
+  useEffect(() => {
+    if (!active || !homeDirtyRef.current) return;
+    homeDirtyRef.current = false;
     const container = containerRef.current;
     const svg = container?.querySelector('svg.recharts-surface');
     let corner: LegendCorner = 'top-right';
@@ -90,7 +98,7 @@ export function useLegendDodge({ containerRef, rows, xKey, yKeys, plotView }: Le
     homeRef.current = corner;
     stateRef.current = initialDodgeState(corner);
     setHome(corner);
-  }, [containerRef, rows, xKey, yKeys, size, legendSize, xLo, xHi, yLo, yHi, plotLeft, plotTop, plotWidth, plotHeight]);
+  }, [active, containerRef, rows, xKey, yKeys, size, legendSize, xLo, xHi, yLo, yHi, plotLeft, plotTop, plotWidth, plotHeight]);
 
   // A new home resets everything; after that the shown corner follows the state with a short opacity fade.
   useEffect(() => { setTarget(home); setShown(home); setFaded(false); }, [home]);

@@ -117,7 +117,7 @@ test('the exported SVG has trace symbols and a legend, and no crosshair, selecti
   const box = await plot.boundingBox();
   if (!box) throw new Error('plot has no box');
   await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
-  await expect(plot.locator('.recharts-reference-line line[stroke-dasharray="4 4"]')).not.toHaveCount(0);
+  await expect(plot.getByTestId('chart-crosshair')).toHaveCount(1);
   await page.keyboard.press('Control+Shift+S');
   await expect(page.locator('.ui-toast')).toContainText('Saved');
   const svg = await lastSvg(page);
@@ -128,7 +128,7 @@ test('the exported SVG has trace symbols and a legend, and no crosshair, selecti
       parsed: doc.documentElement.nodeName,
       symbols: doc.querySelectorAll('[data-testid="trace-symbol"]').length,
       rings: doc.querySelectorAll('circle[r="9"]').length,
-      crosshair: dashed.length + doc.querySelectorAll('.x-ghost-crosshair').length,
+      crosshair: dashed.length + doc.querySelectorAll('.x-ghost-crosshair, [data-testid="chart-crosshair"]').length,
       header: doc.querySelectorAll('[class*="ph-"], [data-testid^="chart-pane-header"]').length,
       legend: [...doc.querySelectorAll('[data-export-legend-item] text')].map(text => text.textContent ?? ''),
     };
