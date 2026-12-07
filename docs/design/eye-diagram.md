@@ -49,9 +49,10 @@ PLL presets based on a specification require sourced settings. USB 3.2 Gen 1 and
 - In **Auto**, the same lines show the found timing, thinner (1 px, 70 %). Dragging one switches the card to Manual. The note under the fields says "Found from 642 edges. Drag a line in Pane 1 to switch to Manual."
 - The lines are drawn only while the card exists and only in panes that show the source trace. They are outlines of the tool, never markers (Measure rule).
 
-### 3.3 Mask presets
+### 3.3 Masks
 
-- The searchable menu lists **None** · Telecom (STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48) · Ethernet (10GBASE-SR / LR / ER) · HDMI (HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL after equalizer at TP2_EQ) · PCI Express (PCIe 1.x) · USB (USB 2.0 HS Templates 1–6, USB 3.2 Gen 1 and Gen 2 at TP4 after EQ) · **Custom…** (type polygon corners) · **Import mask…** (CSV of polygons).
+- The searchable menu lists **New mask…**, **Import mask…**, **None**, the selected imported mask if any, **My masks** when available, and presets grouped by standard.
+- **New mask…** builds a hexagon, rectangle, or octagon with optional bars and saves it to **My masks**. **Import mask…** and the wizard's **Import CSV…** button load free-form polygons from the same CSV format.
 - Each preset shows its rate. The mask follows the eye's bit period, and **TX / RX** selects the test point when both are available.
 - Presets record the source of their limits and any geometry approximations. HDMI 1.4 TMDS uses the source mask in ST AN5121 Rev 3, Figure 4. PCIe 1.x uses Base Specification 1.1 limits reported by Tektronix, NXP/Freescale and Samtec, with the diamond shape based on Samtec's Figure 4.
 - The TP2_EQ presets check traces already equalized after the reference cable, such as simulation results, equalized scope acquisitions, or receiver equalizer output. The Eye card uses the measured bit rate to select the diamond dimensions and reports the limits in the Mask group. An unsupported rate displays the reason and leaves the overlay empty. [ST AN5121 Rev 3, Figures 5–6](https://www.st.com/resource/en/application_note/an5121-hdmi-esd-protection-filtering-and-signal-conditioning-products-stmicroelectronics.pdf#page=5)
@@ -214,7 +215,7 @@ Shading was already excluded from the card's compute cache. Shading and density 
 ## 9. Build order
 
 1. **Stage 1 built.** The card and Eye pane, Auto / NRZ / PAM4 levels, Auto and Manual bit timing with bit lines, Clock, UI shown, Range, Trace hue and Grey shading, Amplitude, Timing and ISI/equalization results, opening and crossing overlays, and workspace migration.
-2. **Built in stage 2.** All six shadings, PAM3 and other PAM-N modes with per-eye groups, Custom and CSV mask entry with hits and margin, the UI X unit, Level histogram, Jitter histogram, Pulse response, TIE, Jitter spectrum, and the search shortcut for all six outputs.
+2. **Built in stage 2.** All six shadings, PAM3 and other PAM-N modes with per-eye groups, mask hits and margin, the UI X unit, Level histogram, Jitter histogram, Pulse response, TIE, Jitter spectrum, and the search shortcut for all six outputs.
 3. **Built in stage 3.** Estimated Statistics (RJ / DJ, TJ and width at BER), Bathtub with a Log Y scale, and the BER contour on the Eye pane.
 
 Sourced masks now include STM-1 / OC-3, STM-4 / OC-12, STM-16 / OC-48, 10GBASE-SR / LR / ER, HDMI 1.4 TMDS at TP1, HDMI 2.0 TMDS and HDMI 2.1 FRL at TP2_EQ for already-equalized traces, PCIe 1.x at TX and RX, USB 2.0 HS Templates 1–6, and USB 3.2 Gen 1 and Gen 2 at TP4 after EQ. [USB 2.0 Specification Revision 2.0, §7.1.2.2, Figures 7-13 to 7-18](https://www.usb.org/document-library/usb-20-specification), [USB 3.2 Specification Revision 1.1 (June 2022), §6.6.1 Figure 6-17 and §6.7.3 Table 6-20](https://www.usb.org/document-library/usb-32-revision-11-june-2022)
@@ -232,7 +233,7 @@ Remaining presets include PCIe 3.0+ (public mask values needed), DisplayPort (pu
 
 ## 10. Decisions (formerly open questions)
 
-- **Mask presets:** only presets whose geometry comes from a public, citable source ship (see section 9 for the list and sources). Anything else is entered with New mask…, Custom… or Import mask….
+- **Mask presets:** only presets whose geometry comes from a public, citable source ship (see section 9 for the list and sources). Other masks come from **New mask…** or **Import mask…**.
 - **Markers in an Eye pane:** not added. Hovering the Eye pane already reads time, level and density ("N passes here"), which is what a marker would have shown.
 - **Receiver presets (PLL):** Standard (bit rate ÷ 1667), USB 3.2 Gen 1 / Gen 2 golden PLLs, or Custom (Simple or Standard tracking, with damping and peaking for Standard tracking). Other standards' PLLs are added only with a public source.
 - **Long captures:** eye builds for 200 k samples or more run in an inline worker, with a main-thread fallback (section 8).

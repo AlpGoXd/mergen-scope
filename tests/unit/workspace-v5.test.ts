@@ -14,6 +14,7 @@ import { makeTestTrace } from './helpers';
 import { DEFAULT_CHART_AXES, DEFAULT_EYE_SETTINGS } from '../../src/types/pane';
 import { EYE_SHADINGS } from '../../src/domain/analysis/eye/colour-maps';
 import { defaultMaskTemplate } from '../../src/domain/analysis/eye/mask-templates';
+import { resolveEyeMask } from '../../src/domain/analysis/eye/masks';
 import type { DataPoint } from '../../src/types/trace';
 import { eyeSignal } from './eye-signal';
 
@@ -237,7 +238,7 @@ describe('Eye workspace ownership', () => {
     })) })).toBeNull();
   });
 
-  it('migrates the Mask overlay default and round trips both saved mask definitions', () => {
+  it('migrates the Mask overlay default and round trips imported masks', () => {
     const snapshot = savedEyeWorkspace();
     const old = migrateWorkspaceV5({
       ...snapshot,
@@ -256,10 +257,9 @@ describe('Eye workspace ownership', () => {
     expect(restored.analysis.analyses[0]?.params['mask']).toBe('none');
     expect(restored.analysis.analyses[0]?.params['userMask']).toBe('');
     expect(restored.analysis.analyses[0]?.params['targetBer']).toBe('1e-12');
-    const customMask = '# amplitude: normalized\npolygon,time_ui,amplitude\n1,0.4,0.2\n1,0.6,0.2\n1,0.5,0.8';
-    const importedMask = customMask.replace('normalized', 'volts');
+    const importedMask = '# amplitude: volts\npolygon,time_ui,amplitude\n1,0.4,0.2\n1,0.6,0.2\n1,0.5,0.8';
     const edited = workspaceReducer(restored, { slice: 'analysis', action: {
-      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { mask: 'imported', customMask, importedMask } },
+      type: 'SET_ANALYSIS_PARAMS', payload: { id: 'analysis-1', params: { mask: 'imported', importedMask } },
     } });
     const eye = edited.panes.panes[1]?.settings.eye;
     if (!eye) throw new Error('Missing Eye pane settings');
@@ -267,11 +267,60 @@ describe('Eye workspace ownership', () => {
       type: 'SET_PANE_SETTINGS', payload: { paneId: 'pane-2', patch: { eye: { ...eye, overlays: { ...eye.overlays, mask: false } } } },
     } });
     const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(hidden))));
-    expect(saved?.analyses?.[0]?.params).toMatchObject({ mask: 'imported', customMask, importedMask });
+    expect(saved?.analyses?.[0]?.params).toMatchObject({ mask: 'imported', importedMask });
     expect(saved?.panes[1]?.settings.eye?.overlays.mask).toBe(false);
     expect(migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
       ...card, params: { ...card.params, importedMask: 'untrusted broken CSV' },
     })) })).toBeNull();
+  });
+
+  it('migrates a valid legacy custom mask to an imported mask with the same polygons', () => {
+    const snapshot = savedEyeWorkspace();
+    const customMask = '# amplitude: volts\npolygon,time_ui,amplitude\n1,0.4,-0.2\n1,0.6,-0.2\n1,0.5,0.8'
+      + '\n2,0,-0.5\n2,0.2,-0.5\n2,0.1,-0.3';
+    const migrated = migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, params: { ...card.params, mask: 'custom', customMask, importedMask: 'stale CSV' },
+    })) });
+    const params = migrated?.analyses?.[0]?.params;
+    expect(params).toMatchObject({ mask: 'imported', importedMask: customMask });
+    expect(params).not.toHaveProperty('customMask');
+    const { mask, importedMask } = params ?? {};
+    expect(resolveEyeMask(String(mask), 'tx', String(importedMask))).toMatchObject({
+      amplitude: 'volts',
+      test: { regions: [
+        { kind: 'polygon', points: [[0.4, -0.2], [0.6, -0.2], [0.5, 0.8]] },
+        { kind: 'polygon', points: [[0, -0.5], [0.2, -0.5], [0.1, -0.3]] },
+      ] },
+    });
+    expect(migrateWorkspaceV5(migrated)).toEqual(migrated);
+  });
+
+  it.each([
+    { description: 'empty', customMask: '' },
+    { description: 'invalid', customMask: 'polygon,time_ui,amplitude\n1,0.5,NaN' },
+  ])('loads the workspace with no mask when the legacy custom mask is $description', ({ customMask }) => {
+    const snapshot = savedEyeWorkspace();
+    const migrated = migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, params: { ...card.params, mask: 'custom', customMask },
+    })) });
+    if (!migrated) throw new Error('Missing migrated workspace');
+    expect(migrated.analyses?.[0]?.params).toMatchObject({ mask: 'none', importedMask: '' });
+    expect(migrated.analyses?.[0]?.params).not.toHaveProperty('customMask');
+    const restored = workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    expect(restored.analysis.analyses[0]).toMatchObject({
+      source: { traceId: 'scope' }, ownedPaneId: 'pane-2', params: { mask: 'none', shading: 'grey' },
+    });
+    expect(restored.panes.panes[1]?.renderMode).toBe('eye');
+    expect(traceView(restored.files, restored.traces).allKnownTraces.map(trace => trace.id)).toContain('scope');
+  });
+
+  it('drops a stray legacy custom mask without changing the selected preset', () => {
+    const snapshot = savedEyeWorkspace();
+    const migrated = migrateWorkspaceV5({ ...snapshot, analyses: snapshot.analyses?.map(card => ({
+      ...card, params: { ...card.params, mask: 'pcie-1', maskTestPoint: 'rx', customMask: 'invalid CSV' },
+    })) });
+    expect(migrated?.analyses?.[0]?.params).toMatchObject({ mask: 'pcie-1', maskTestPoint: 'rx' });
+    expect(migrated?.analyses?.[0]?.params).not.toHaveProperty('customMask');
   });
 
   it('validates and round trips a saved mask copy without access to My masks', () => {

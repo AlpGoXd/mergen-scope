@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { computeEye } from '../../src/domain/analysis/eye';
-import { EYE_MASK_PRESETS, eyeMaskCsv, MASK_MAX_BYTES, measureEyeMask, parseEyeMaskCsv, parseEyeMaskEditor, resolveEyeMask } from '../../src/domain/analysis/eye/masks';
+import { EYE_MASK_PRESETS, eyeMaskCsv, MASK_MAX_BYTES, measureEyeMask, parseEyeMaskCsv, resolveEyeMask } from '../../src/domain/analysis/eye/masks';
 import type { MaskPoint } from '../../src/domain/analysis/eye/masks';
 import type { EyeFold } from '../../src/domain/analysis/eye/types';
 import { visibleEyeMask } from '../../src/domain/analysis/eye/eye-pane-model';
 import { eyeSignal } from './eye-signal';
 
 const header = 'polygon,time_ui,amplitude';
-const box = '0.4,0.25\n0.6,0.25\n0.6,0.75\n0.4,0.75';
 
 function fold(points: readonly MaskPoint[]): EyeFold {
   return { phaseUI: Float64Array.from(points, point => point[0]), value: Float64Array.from(points, point => point[1]),
@@ -255,10 +254,9 @@ describe('Counting hits and measuring margin', () => {
   });
 
   it('maps normalized amplitudes to the rail span and absolute voltages to the mid level', () => {
-    const parsed = parseEyeMaskEditor('normalized', [box]);
-    if (!parsed.mask) throw new Error(parsed.error);
-    const normalized = maskFor('custom', eyeMaskCsv(parsed.mask));
-    const volts = maskFor('imported', eyeMaskCsv({ ...parsed.mask, amplitude: 'volts' }));
+    const box = `${header}\n1,0.4,0.25\n1,0.6,0.25\n1,0.6,0.75\n1,0.4,0.75`;
+    const normalized = maskFor('imported', `# amplitude: normalized\n${box}`);
+    const volts = maskFor('imported', `# amplitude: volts\n${box}`);
     const samples = fold([[0.5, 4], [0.5, 4.5], [0.5, 6.5]]);
     const normalizedResult = measureEyeMask(samples, normalized, 0, 2, 10);
     expect(normalizedResult).toMatchObject({ hits: 3, regions: [
@@ -271,10 +269,9 @@ describe('Counting hits and measuring margin', () => {
     expect(measureEyeMask(samples, volts, 0, 2, 10, null)).toBeNull();
   });
 
-  it('uses a monotonic margin for concave custom shapes', () => {
-    const parsed = parseEyeMaskEditor('normalized', ['0.25,0.25\n0.75,0.25\n0.5,0.5\n0.75,0.75\n0.25,0.75']);
-    if (!parsed.mask) throw new Error(parsed.error);
-    const mask = maskFor('custom', eyeMaskCsv(parsed.mask));
+  it('uses a monotonic margin for concave imported shapes', () => {
+    const csv = `${header}\n1,0.25,0.25\n1,0.75,0.25\n1,0.5,0.5\n1,0.75,0.75\n1,0.25,0.75`;
+    const mask = maskFor('imported', csv);
     expect(measureEyeMask(fold([[0.125, 0.5]]), mask, 0, 0, 1)?.marginPercent).toBeCloseTo(50);
     expect(measureEyeMask(fold([[0.375, 0.5]]), mask, 0, 0, 1)?.marginPercent).toBeCloseTo(-50);
   });
