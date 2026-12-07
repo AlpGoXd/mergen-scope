@@ -96,14 +96,14 @@ test('the corner slot grows 3 × 3 to 4 × 4 and one Undo restores 3 × 3', asyn
   const corner = page.getByTestId('layout-add-both');
   await expect(corner).toHaveAttribute('title', 'Add a column and a row');
   await corner.click();
-  await expect(size).toHaveText('Grid: 4 × 4');
+  await expect(size).toHaveText('4 × 4');
   await expect(page.locator('.pane-layout-cell')).toHaveCount(16);
   await expect(corner).toBeDisabled();
   await expect(corner).toHaveAttribute('title', 'The grid is at its 4 × 4 maximum');
 
   await editLayout.click();
   await page.getByTestId('toast-undo').click();
-  await expect(size).toHaveText('Grid: 3 × 3');
+  await expect(size).toHaveText('3 × 3');
   await expect(page.locator('.pane-layout-cell')).toHaveCount(9);
 });
 

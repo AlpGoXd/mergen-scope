@@ -46,7 +46,7 @@ it('selects diagonal panes, ignores other units, and applies only on confirmatio
   render(<StoreRoot><Workspace /></StoreRoot>);
   const pane = within(screen.getByTestId('pane-tool-group'));
   expect(pane.getAllByRole('button').slice(-5).map(button => button.textContent)).toEqual([
-    'Edit layout', 'Grid: 2 × 2', 'Focus', 'Fit all', 'Link X',
+    'Edit layout', '2 × 2', 'Focus', 'Fit all', 'Link X',
   ]);
   click('link-x-mode-button');
   expect(screen.getByTestId('link-x-pane-hint-pane-3').textContent).toBe('No data');

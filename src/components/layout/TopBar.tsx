@@ -68,7 +68,7 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
     {embed ? <a className="topbar-brand" href="/" target="_top" data-testid="topbar-brand-link" style={brandStyle}>{brand}</a> : <span className="topbar-brand" style={brandStyle}>{brand}</span>}
     {/* Embed mode keeps the brand and the tool groups only: the panels and file actions do nothing in the landing frame. */}
     {!embed && <>
-    <Btn variant="chip" tone="left" active={ui.showSidebar} className="topbar-panel-toggle" title="Toggle left panel" onClick={() => toggle('showSidebar', ui.showSidebar)}>{panelIcon('M3 4h18v16H3zM9 4v16')}Left</Btn>
+    <Btn variant="chip" active={ui.showSidebar} className="topbar-panel-toggle" title="Toggle left panel" onClick={() => toggle('showSidebar', ui.showSidebar)}>{panelIcon('M3 4h18v16H3zM9 4v16')}Left</Btn>
     <span aria-hidden="true" style={{ height: 20, borderLeft: '1px solid var(--border)', margin: '0 4px' }} />
     <input data-testid="topbar-workspace-input" type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".json" onChange={e => { if (e.target.files?.[0]) loadFromFile(e.target.files[0]); e.target.value = ''; }} />
     <Btn title={onOpen ? 'Open… (Ctrl+O)' : 'Load Workspace JSON'} aria-label="Open" onClick={onOpen ?? (() => fileInputRef.current?.click())}>{icon(<path d="M3 19V5h7l2 3h9v11z" />)}<span className="topbar-action-label">Open</span></Btn>
@@ -81,11 +81,11 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
     </div>
     {/* Reserves Analysis's width on the first line only; the copy is invisible, inert and not in the tab order. */}
     {!embed && <div className="topbar-analysis-space" aria-hidden="true" inert style={{ ...cluster, float: 'right', visibility: 'hidden', marginLeft: 8 }}>
-      <Btn variant="chip" tone="analysis" className="topbar-panel-toggle" tabIndex={-1}>{analysisIcon}Analysis</Btn>
+      <Btn variant="chip" className="topbar-panel-toggle" tabIndex={-1}>{analysisIcon}Analysis</Btn>
     </div>}
     <ToolGroups />
     {!embed && <div className="topbar-analysis" style={{ ...cluster, position: 'absolute', top: 0, right: 8 }}>
-      <Btn variant="chip" tone="analysis" active={ui.showRightPanel} className="topbar-panel-toggle" onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{analysisIcon}Analysis</Btn>
+      <Btn variant="chip" active={ui.showRightPanel} className="topbar-panel-toggle" onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{analysisIcon}Analysis</Btn>
     </div>}
   </div>;
 }

@@ -168,7 +168,7 @@ describe('FooterBar session Done and Cancel', () => {
     const paneGroup = screen.getByTestId('pane-tool-group');
     const buttonLabels = () => within(paneGroup).getAllByRole('button').slice(1).map(button => button.textContent);
     const baseline = buttonLabels();
-    expect(baseline).toEqual(['Edit layout', 'Grid: 2 × 1', 'Focus', 'Fit all', 'Link X']);
+    expect(baseline).toEqual(['Edit layout', '2 × 1', 'Focus', 'Fit all', 'Link X']);
 
     click('layout-mode-button');
     expect(buttonLabels()).toEqual(baseline);
