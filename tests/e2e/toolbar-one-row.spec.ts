@@ -71,7 +71,7 @@ test('each open group is one joined strip: control height, one 1 px border, 7 px
       labelToFirst: Math.round((tools[0]?.left ?? 0) - nameBox.right), toolGaps: tools.slice(1).map((tool, i) => Math.round(tool.left - tools[i]!.right)), toolHeights: tools.map(tool => tool.height),
       lastToEdge: Math.round(zoneBox.right - tools[tools.length - 1]!.right), firstToEdge: Math.round(nameBox.left - zoneBox.left), toNext: next ? Math.round(box(next).left - zoneBox.right) : null,
       gapSpans: zone.querySelectorAll('.tool-zone__gap').length,
-      // The label cell: inside the border, no border or radius of its own, uppercase, letter-spaced, semibold, one px below the caption size.
+      // The label cell: inside the border, no border or radius of its own, uppercase, letter-spaced, semibold, at the caption size.
       name: {
         height: nameBox.height, radius: nameStyle.borderTopLeftRadius, weight: nameStyle.fontWeight, borderWidth: nameStyle.borderTopWidth, transform: nameStyle.textTransform,
         spacing: parseFloat(nameStyle.letterSpacing) / parseFloat(nameStyle.fontSize), size: parseFloat(nameStyle.fontSize), caption: parseFloat(root.getPropertyValue('--font-caption')),
@@ -96,7 +96,7 @@ test('each open group is one joined strip: control height, one 1 px border, 7 px
     if (zone.toNext !== null) expect(zone.toNext, zone.id).toBe(10);
     expect(zone.name, zone.id).toMatchObject({ height: zone.control - 2, radius: '0px', weight: '600', borderWidth: '0px', transform: 'uppercase', background: true, text: true, expanded: 'true' });
     expect(zone.name.spacing, zone.id).toBeCloseTo(0.08, 2);
-    expect(zone.name.size, zone.id).toBe(zone.name.caption - 1);
+    expect(zone.name.size, zone.id).toBe(zone.name.caption);
   }
 });
 

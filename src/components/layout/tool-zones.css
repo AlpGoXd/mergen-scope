@@ -47,10 +47,10 @@
 
 /* The label cell (the group button): the SAME box closed and open. Its label cell holds the label twice in one grid
    cell: the visible one, and a hidden copy that reserves the same width (both semibold), so the cell never changes
-   width between states. Uppercase, letter-spaced, one px below the caption size, on a light selection tint. No own
+   width between states. Uppercase, letter-spaced, the caption size (a text role), on a light selection tint. No own
    border or radius. The selectors out-rank the .ui-btn--chip.is-active rules and their :hover rule in index.css.
    Clicking it toggles the group (aria-expanded stays on it). */
-.tool-zone > .tool-zone__chip.ui-btn { flex: none; align-self: stretch; height: auto; min-height: 0; padding: 0 8px; gap: 5px; border: 0; border-radius: 0; background: color-mix(in oklch, var(--on-fill) 60%, var(--raised)); color: var(--on-ink); font-size: calc(var(--font-caption) - 1px); font-weight: var(--fw-semibold); letter-spacing: 0.08em; text-transform: uppercase; }
+.tool-zone > .tool-zone__chip.ui-btn { flex: none; align-self: stretch; height: auto; min-height: 0; padding: 0 8px; gap: 5px; border: 0; border-radius: 0; background: color-mix(in oklch, var(--on-fill) 60%, var(--raised)); color: var(--on-ink); font-size: var(--font-caption); font-weight: var(--fw-semibold); letter-spacing: 0.08em; text-transform: uppercase; }
 .tool-zone > .tool-zone__chip.ui-btn:hover:not(:disabled) { background: color-mix(in oklch, var(--on-fill) 85%, var(--raised)); border: 0; color: var(--on-ink); }
 :root[data-size="compact"] .tool-zone > .tool-zone__chip.ui-btn { padding: 0 6px; }
 .tool-zone__label { display: inline-grid; justify-items: center; }
@@ -127,10 +127,10 @@
 .tool-zone__field:has(.tool-zone__select:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tool-zone__field::after { content: "\25BE"; pointer-events: none; }
 .tool-zone__field-label { cursor: pointer; }
-.tool-zone__select { field-sizing: content; appearance: none; -webkit-appearance: none; min-height: 0; height: 100%; max-width: 80px; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-overflow: ellipsis; }
+.tool-zone__select { field-sizing: content; appearance: none; -webkit-appearance: none; min-height: 0; height: 100%; max-width: 64px; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-overflow: ellipsis; }
 /* A long trace name is cut with an ellipsis (the full name is in the picker), so choosing a trace cannot push the Pane
-   group to a second line: 80 px wide, 48 px in compact size. */
-:root[data-size="compact"] .tool-zone__select { max-width: 48px; }
+   group to a second line: 64 px wide, 40 px in compact size. */
+:root[data-size="compact"] .tool-zone__select { max-width: 40px; }
 .tool-zone__select option { background: var(--raised); color: var(--text); }
 :root[data-contrast="high"] .tool-zone .tool-zone__field:has(.tool-zone__select:focus-visible) { outline: 3px solid var(--text); outline-offset: -3px; }
 
