@@ -254,12 +254,13 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(size.getByRole('button', { name: 'Comfortable', exact: true })).toHaveCSS('text-overflow', 'clip');
     await sheet.getByRole('button', { name: 'Close settings' }).click();
 
-    // An open group's name stays a bold text label with no box in high contrast (its outline would crowd the zone's).
+    // An open group's name is inverted in high contrast like every selected small chip: text-colour fill, background-colour label, bold.
     const markers = page.getByRole('button', { name: 'Markers', exact: true });
     if (await markers.getAttribute('aria-expanded') !== 'true') await markers.click();
     await expect(markers).toHaveAttribute('aria-expanded', 'true');
     await page.mouse.move(0, 0);
-    await expect(markers).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(markers).toHaveCSS('background-color', ink);
+    await expect(markers).toHaveCSS('color', theme === 'light' ? 'oklch(0.99 0.003 255)' : 'oklch(0.1 0.008 255)');
     await expect(markers).toHaveCSS('font-weight', '700');
 
     // Target pane scale readout (X/div · Y/div) uses inverted on-ink over the high-contrast accent header.

@@ -30,12 +30,12 @@
    stays put) and 7 px after the tools; the tint and the hairline fade in. A group is never wider than the bar: in a
    window narrower than one group, its tools scroll sideways inside it (focus scrolls a tool into view). */
 .tool-zone { box-sizing: border-box; display: inline-flex; vertical-align: top; align-items: center; max-width: 100%; height: var(--control-height); padding: 0; margin: calc((var(--top-row-height) - var(--control-height)) / 2) 12px calc((var(--top-row-height) - var(--control-height)) / 2) 0; line-height: var(--lh-body); white-space: nowrap; border-radius: var(--zone-radius); background-color: transparent; box-shadow: inset 0 0 0 1px transparent; transition: background-color 120ms ease, box-shadow 120ms ease, padding 120ms cubic-bezier(0.4, 0, 1, 1), margin-left 120ms cubic-bezier(0.4, 0, 1, 1); }
-/* Colours come from the toolbar-group tokens (--<tone>-group-bg / -line / -ink in index.css, "C1 crisper"; the
-   high-contrast blocks in appearance-colours.css map them to each tone's high-contrast tint, line and ink). */
-.tool-zone--marker { --zone-bg: var(--marker-group-bg); --zone-ink: var(--marker-group-ink); --zone-line: var(--marker-group-line); }
-.tool-zone--search { --zone-bg: var(--search-group-bg); --zone-ink: var(--search-group-ink); --zone-line: var(--search-group-line); }
-.tool-zone--lines { --zone-bg: var(--lines-group-bg); --zone-ink: var(--lines-group-ink); --zone-line: var(--lines-group-line); }
-.tool-zone--pane { --zone-bg: var(--pane-group-bg); --zone-ink: var(--pane-group-ink); --zone-line: var(--pane-group-line); }
+/* Colours come from the app-wide tone scale ("C1 crisper", index.css): the zone tint, line and ink of each tone
+   (--<tone>-zone / -line / -ink; the high-contrast blocks in appearance-colours.css swap in the sharper set). */
+.tool-zone--marker { --zone-bg: var(--marker-zone); --zone-ink: var(--marker-ink); --zone-line: var(--marker-line); }
+.tool-zone--search { --zone-bg: var(--search-zone); --zone-ink: var(--search-ink); --zone-line: var(--search-line); }
+.tool-zone--lines { --zone-bg: var(--lines-zone); --zone-ink: var(--lines-ink); --zone-line: var(--lines-line); }
+.tool-zone--pane { --zone-bg: var(--pane-zone); --zone-ink: var(--pane-ink); --zone-line: var(--pane-line); }
 
 /* The group chip: the normal chip (control height), the SAME box closed and open. Its label cell holds the label twice
    in one grid cell: the visible one, and a hidden semibold copy that reserves the semibold width, so semibold (open)
@@ -59,9 +59,14 @@
 :root[data-contrast="high"] .tool-zone.is-open { box-shadow: inset 0 0 0 1.5px var(--zone-line); }
 .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active { background: transparent; border-color: transparent; color: var(--zone-ink); font-weight: var(--fw-semibold); }
 .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active:hover:not(:disabled) { background: color-mix(in oklch, var(--zone-bg) 85%, var(--zone-ink)); border-color: transparent; color: var(--zone-ink); }
-/* High contrast: the open chip stays a text label too (no box, so no outline crowds the zone's outline), in
-   bold. Open still shows without colour: bold name, flipped chevron, the zone's outline (1.5 px in high contrast). */
-:root[data-contrast="high"] .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active { font-weight: var(--fw-bold); }
+/* High contrast: the open chip is INVERTED like every selected small chip there: text-colour fill, background-colour
+   label, bold. Same box as closed (the 1.5 px border stays, transparent, and the fill is clipped to the padding box).
+   The chip is as tall as the zone, so a full-size dark box would sit on the zone's 1.5 px outline: an inset 1.5 px ring
+   of the zone tint keeps the outline and a ring of tint visible, and the dark pill ends about 3 px inside the chip box
+   on every side (about as tall as the small tools beside it). The chevron inherits the colour. The global high-contrast
+   "on" rule in appearance-colours.css excludes .tool-zone *, so nothing else out-ranks these. */
+:root[data-contrast="high"] .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active { background: var(--text); color: var(--bg); font-weight: var(--fw-bold); border-color: transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1.5px var(--zone-bg); }
+:root[data-contrast="high"] .tool-zone.is-open > .tool-zone__chip.ui-btn--chip.is-active:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 85%, var(--bg)); color: var(--bg); border-color: transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1.5px var(--zone-bg); }
 
 /* Glide (120 ms each way, the design review's panel timing): the tools sit in a track that grows from 0fr to 1fr, so the zone widens as they glide out of the chip. Close
    timings are on the base selectors and open timings on the .is-open ones, so each direction uses its own. The track
