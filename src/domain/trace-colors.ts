@@ -3,7 +3,6 @@ import type { Trace } from '../types/trace';
 import { allocateTraceColors, clampChroma, oklchToLinearSrgb, symbolFor, traceColor } from './trace-palette';
 import type { PaletteTrace, SymbolSetting, TraceColorAssignment, Theme } from './trace-palette';
 
-type Palette = 'standard' | 'colour-blind';
 export type ColourBlindAssignment = TraceColorAssignment & { readonly cbIndex?: number };
 
 // Palette A. Each entry contains the source and its matching created colour.
@@ -29,6 +28,82 @@ export const COLOUR_BLIND_PALETTE = {
     ['oklch(0.920 0.122 165)', 'oklch(0.760 0.122 165)'],
   ],
 } as const;
+
+export const COLOUR_BLIND_PALETTES = {
+  'colour-blind': COLOUR_BLIND_PALETTE,
+  'cb-protan': {
+    light: [
+      ['oklch(0.660 0.180 264)', 'oklch(0.510 0.144 264)'],
+      ['oklch(0.400 0.100 42)', 'oklch(0.550 0.100 42)'],
+      ['oklch(0.620 0.200 144)', 'oklch(0.470 0.152 144)'],
+      ['oklch(0.400 0.180 324)', 'oklch(0.550 0.180 324)'],
+      ['oklch(0.520 0.200 288)', 'oklch(0.370 0.160 288)'],
+      ['oklch(0.580 0.100 210)', 'oklch(0.430 0.074 210)'],
+      ['oklch(0.520 0.100 108)', 'oklch(0.370 0.078 108)'],
+      ['oklch(0.540 0.160 0)', 'oklch(0.390 0.128 0)'],
+    ],
+    dark: [
+      ['oklch(0.600 0.200 348)', 'oklch(0.720 0.200 348)'],
+      ['oklch(0.920 0.200 114)', 'oklch(0.720 0.160 114)'],
+      ['oklch(0.800 0.160 324)', 'oklch(0.600 0.160 324)'],
+      ['oklch(0.640 0.180 42)', 'oklch(0.760 0.148 42)'],
+      ['oklch(0.700 0.200 144)', 'oklch(0.500 0.162 144)'],
+      ['oklch(0.860 0.140 198)', 'oklch(0.660 0.112 198)'],
+      ['oklch(0.640 0.200 294)', 'oklch(0.760 0.136 294)'],
+      ['oklch(0.660 0.000 0)', 'oklch(0.500 0.000 0)'],
+    ],
+  },
+  'cb-deutan': {
+    light: [
+      ['oklch(0.400 0.160 264)', 'oklch(0.550 0.160 264)'],
+      ['oklch(0.660 0.200 30)', 'oklch(0.510 0.160 30)'],
+      ['oklch(0.680 0.200 312)', 'oklch(0.530 0.160 312)'],
+      ['oklch(0.400 0.100 126)', 'oklch(0.550 0.100 126)'],
+      ['oklch(0.460 0.180 342)', 'oklch(0.310 0.132 342)'],
+      ['oklch(0.640 0.060 192)', 'oklch(0.490 0.048 192)'],
+      ['oklch(0.540 0.100 66)', 'oklch(0.390 0.080 66)'],
+      ['oklch(0.540 0.180 288)', 'oklch(0.390 0.144 288)'],
+    ],
+    dark: [
+      ['oklch(0.600 0.200 264)', 'oklch(0.720 0.144 264)'],
+      ['oklch(0.920 0.200 114)', 'oklch(0.720 0.160 114)'],
+      ['oklch(0.600 0.140 54)', 'oklch(0.720 0.140 54)'],
+      ['oklch(0.760 0.140 228)', 'oklch(0.560 0.108 228)'],
+      ['oklch(0.880 0.120 168)', 'oklch(0.680 0.120 168)'],
+      ['oklch(0.600 0.100 318)', 'oklch(0.720 0.100 318)'],
+      ['oklch(0.780 0.140 78)', 'oklch(0.580 0.120 78)'],
+      ['oklch(0.700 0.200 0)', 'oklch(0.520 0.200 0)'],
+    ],
+  },
+  'cb-tritan': {
+    light: [
+      ['oklch(0.400 0.120 0)', 'oklch(0.550 0.120 0)'],
+      ['oklch(0.660 0.180 264)', 'oklch(0.510 0.144 264)'],
+      ['oklch(0.640 0.180 330)', 'oklch(0.490 0.144 330)'],
+      ['oklch(0.400 0.100 150)', 'oklch(0.550 0.100 150)'],
+      ['oklch(0.540 0.200 30)', 'oklch(0.390 0.156 30)'],
+      ['oklch(0.520 0.100 228)', 'oklch(0.370 0.072 228)'],
+      ['oklch(0.640 0.080 114)', 'oklch(0.490 0.064 114)'],
+      ['oklch(0.480 0.180 300)', 'oklch(0.330 0.144 300)'],
+    ],
+    dark: [
+      ['oklch(0.600 0.160 30)', 'oklch(0.720 0.160 30)'],
+      ['oklch(0.860 0.160 174)', 'oklch(0.660 0.124 174)'],
+      ['oklch(0.600 0.160 138)', 'oklch(0.720 0.160 138)'],
+      ['oklch(0.920 0.100 90)', 'oklch(0.720 0.100 90)'],
+      ['oklch(0.760 0.140 0)', 'oklch(0.560 0.140 0)'],
+      ['oklch(0.760 0.140 114)', 'oklch(0.560 0.124 114)'],
+      ['oklch(0.620 0.140 318)', 'oklch(0.740 0.140 318)'],
+      ['oklch(0.740 0.100 234)', 'oklch(0.540 0.100 234)'],
+    ],
+  },
+} as const;
+
+export type HuePalette = 'standard' | keyof typeof COLOUR_BLIND_PALETTES;
+
+export function isColourBlindPalette(palette: unknown): palette is keyof typeof COLOUR_BLIND_PALETTES {
+  return typeof palette === 'string' && Object.hasOwn(COLOUR_BLIND_PALETTES, palette);
+}
 
 export function allocateColourBlindCreated(traces: readonly PaletteTrace[], previous: ReadonlyMap<string, ColourBlindAssignment>): Map<string, ColourBlindAssignment> {
   const assignments: Map<string, ColourBlindAssignment> = allocateTraceColors(traces, previous);
@@ -100,7 +175,7 @@ function accessibleCreatedColour(lightness: number, chroma: number, hue: number,
   return `oklch(${lightness} ${clampChroma(lightness, chroma, hue)} ${hue})`;
 }
 
-function highContrastTraceColor(assignment: ColourBlindAssignment, theme: Theme, palette: Palette): string {
+function highContrastTraceColor(assignment: ColourBlindAssignment, theme: Theme, palette: HuePalette): string {
   if (palette === 'standard') {
     if (assignment.palette === 'source') {
       const chroma = HIGH_SOURCE_CHROMA[theme][assignment.index] ?? 0;
@@ -112,7 +187,7 @@ function highContrastTraceColor(assignment: ColourBlindAssignment, theme: Theme,
     return accessibleCreatedColour(normalLightness + parentShift, chroma, hue, theme);
   }
 
-  const pair = COLOUR_BLIND_PALETTE[theme][assignment.cbIndex ?? assignment.index];
+  const pair = COLOUR_BLIND_PALETTES[palette][theme][assignment.cbIndex ?? assignment.index];
   if (!pair) return highContrastTraceColor(assignment, theme, 'standard');
   const [sourceLightness, sourceChroma, hue] = parseOklch(pair[0]);
   const lightness = theme === 'light' ? Math.max(0.30, Math.min(0.52, sourceLightness - 0.06))
@@ -123,27 +198,27 @@ function highContrastTraceColor(assignment: ColourBlindAssignment, theme: Theme,
   return accessibleCreatedColour(lightness + createdLightness - sourceLightness, createdChroma * 1.15, hue, theme);
 }
 
-export function displayTraceColor(assignment: ColourBlindAssignment, theme: Theme, palette: Palette, highContrast = false): string {
+export function displayTraceColor(assignment: ColourBlindAssignment, theme: Theme, palette: HuePalette, highContrast = false): string {
   if (highContrast) return highContrastTraceColor(assignment, theme, palette);
   if (palette === 'standard') return traceColor(assignment, theme);
-  const pair = COLOUR_BLIND_PALETTE[theme][assignment.cbIndex ?? assignment.index];
+  const pair = COLOUR_BLIND_PALETTES[palette][theme][assignment.cbIndex ?? assignment.index];
   return pair?.[assignment.palette === 'created' ? 1 : 0] ?? traceColor(assignment, theme);
 }
 
-export function forcesHollowTraceSymbol(kind: 'raw' | 'derived', palette: Palette): boolean {
-  return kind === 'derived' && palette === 'colour-blind';
+export function forcesHollowTraceSymbol(kind: 'raw' | 'derived', palette: HuePalette): boolean {
+  return kind === 'derived' && isColourBlindPalette(palette);
 }
 
-export function traceDisplaySymbol(assignment: TraceColorAssignment, setting: SymbolSetting, palette: Palette) {
+export function traceDisplaySymbol(assignment: TraceColorAssignment, setting: SymbolSetting, palette: HuePalette) {
   const force = forcesHollowTraceSymbol(assignment.palette === 'created' ? 'derived' : 'raw', palette);
   return symbolFor(assignment, force ? 'always' : setting);
 }
 
-export function makeTraceColorResolver(traces: readonly Trace[], overrides: Readonly<Record<string, string>>, theme: Theme, slots: Readonly<Record<string, TraceColorAssignment>>, palette: Palette, highContrast = false) {
+export function makeTraceColorResolver(traces: readonly Trace[], overrides: Readonly<Record<string, string>>, theme: Theme, slots: Readonly<Record<string, TraceColorAssignment>>, palette: HuePalette, highContrast = false) {
   const assignments = allocateColourBlindCreated(traces, new Map(Object.entries(slots)));
   return (trace: Trace, prefer?: 'palette-a'): string => {
     const assignment = assignments.get(trace.id);
-    const useOverride = prefer !== 'palette-a' || palette !== 'colour-blind';
+    const useOverride = prefer !== 'palette-a' || !isColourBlindPalette(palette);
     return (useOverride && overrides[trace.name]) || (assignment ? displayTraceColor(assignment, theme, palette, highContrast) : 'var(--accent)');
   };
 }

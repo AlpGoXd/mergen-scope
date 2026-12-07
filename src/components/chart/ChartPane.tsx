@@ -57,6 +57,7 @@ import { sampleDotsVisible, sampleDotsZoomFactor, visibleSampleCount } from '../
 import { formatCount } from '../../domain/import-wizard';
 import { allocateTraceColors } from '../../domain/trace-palette';
 import type { TraceColorAssignment, TraceSymbol as SymbolKind } from '../../domain/trace-palette';
+import type { HuePalette } from '../../domain/trace-colors';
 import { Btn } from '../shared/Btn';
 import { ChartHoverLegend } from './ChartHoverLegend';
 import { ChartReferenceEdgeTags } from './ChartReferenceEdgeTags';
@@ -347,7 +348,7 @@ interface ChartPaneInnerProps {
   hoveredPaneRefLineType: 'v' | 'h' | null;
   selectedPaneTraceName: string | null;
   paneDropWarning: string | null;
-  huePalette: 'standard' | 'colour-blind';
+  huePalette: HuePalette;
   paneColorMap: ReadonlyMap<string, string>;
   paneSymbolMap: ReadonlyMap<string, SymbolKind | null>;
   paneColorAssignments: ReadonlyMap<string, TraceColorAssignment>;

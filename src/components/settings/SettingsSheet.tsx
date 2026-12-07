@@ -1,7 +1,7 @@
 ﻿import { useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import './settings-sheet.css';
-import { COLOUR_BLIND_PALETTE, displayTraceColor } from '../../domain/trace-colors';
+import { displayTraceColor, isColourBlindPalette } from '../../domain/trace-colors';
 import { SOURCE_HUES } from '../../domain/trace-palette';
 import { useAppHighContrast } from '../../hooks/use-app-high-contrast';
 import { useTheme } from '../../hooks/use-theme';
@@ -19,7 +19,10 @@ export type { AppPreferences } from './app-preferences';
 
 const palettes = [
   { id: 'standard', name: 'Standard', caption: 'The 8-colour wheel.' },
-  { id: 'colour-blind', name: 'Colour-blind safe', caption: 'Eight distinct colours with matching tones and hollow symbols for created traces.' },
+  { id: 'colour-blind', name: 'Colour-blind safe', caption: 'For every type of colour blindness. Eight distinct colours with matching tones and hollow symbols for created traces.' },
+  { id: 'cb-protan', name: 'Protan (red-weak)', caption: 'Tuned for protanopia and protanomaly. Hollow symbols for created traces.' },
+  { id: 'cb-deutan', name: 'Deutan (green-weak)', caption: 'Tuned for deuteranopia and deuteranomaly, the most common type. Hollow symbols for created traces.' },
+  { id: 'cb-tritan', name: 'Tritan (blue-weak)', caption: 'Tuned for tritanopia and tritanomaly. Hollow symbols for created traces.' },
 ] as const;
 
 function SettingsRow({ label, children }: { label: string; children: ReactNode }) {
@@ -62,8 +65,8 @@ function PaletteCards({ value, onChange }: {
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
-    // With two choices, every arrow moves to the other card, wrapping at either end.
-    const next = 1 - index;
+    const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+    const next = (index + direction + palettes.length) % palettes.length;
     const other = palettes[next];
     if (!other) return;
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
@@ -82,9 +85,9 @@ function PaletteCards({ value, onChange }: {
           <span className="ss-caption t-caption" id={`ss-palette-caption-${id}`}>{caption}</span>
           <span className="ss-swatches" aria-hidden="true">
             {SOURCE_HUES.map((hue, index) => (
-              <span className="ss-swatch" key={hue} style={{ background: high
-                ? displayTraceColor({ palette: 'source', hue, index, round: 0 }, theme, id, true)
-                : id === 'colour-blind' ? COLOUR_BLIND_PALETTE[theme][index]?.[0] : `var(--tr${index})` }} />
+              <span className="ss-swatch" key={hue} style={{ background: high || isColourBlindPalette(id)
+                ? displayTraceColor({ palette: 'source', hue, index, round: 0 }, theme, id, high)
+                : `var(--tr${index})` }} />
             ))}
           </span>
         </button>

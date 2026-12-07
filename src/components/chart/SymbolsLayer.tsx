@@ -4,6 +4,7 @@ import type { ChartScaleProps } from './LinesLayer';
 import type { DataPoint, Trace } from '../../types/trace';
 import type { SymbolSetting, Theme, TraceSymbol as SymbolKind } from '../../domain/trace-palette';
 import { forcesHollowTraceSymbol } from '../../domain/trace-colors';
+import type { HuePalette } from '../../domain/trace-colors';
 import { useUiState } from '../../stores/ui-store';
 import { DOT_RADIUS, planDotsAndSymbols, sampleDotsVisible, visibleSampleCount } from '../../domain/dots-and-symbols';
 import { decimateMinMax, traceBound } from '../../domain/trace-math';
@@ -63,7 +64,7 @@ export interface SymbolsLayerProps extends ChartScaleProps {
   paperTone?: boolean;
   resolveColorOverride?: (trace: Trace) => string;
   traceSymbolOverride?: (id: string) => SymbolKind | null;
-  huePaletteOverride?: 'standard' | 'colour-blind';
+  huePaletteOverride?: HuePalette;
 }
 
 function SymbolsLayerInner({
@@ -81,7 +82,7 @@ function SymbolsLayerInner({
   showDots: boolean;
   markScale?: number;
   symbol: (id: string) => SymbolKind | null;
-  huePalette: 'standard' | 'colour-blind';
+  huePalette: HuePalette;
   resolveTraceColor: (trace: Trace) => string;
 }) {
   const x = xAxisMap ? Object.values(xAxisMap)[0]?.scale : undefined;

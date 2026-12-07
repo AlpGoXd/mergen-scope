@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { allocateColourBlindCreated, displayTraceColor, forcesHollowTraceSymbol, traceDisplaySymbol } from '../../src/domain/trace-colors';
+import { allocateColourBlindCreated, displayTraceColor, forcesHollowTraceSymbol, makeTraceColorResolver, traceDisplaySymbol } from '../../src/domain/trace-colors';
 import { planDotsAndSymbols } from '../../src/domain/dots-and-symbols';
 import { symbolFor, traceColor, traceWidth } from '../../src/domain/trace-palette';
 import { initialWorkspaceEngine, workspaceEngineReducer } from '../../src/stores/aggregate-workspace-store';
@@ -20,9 +20,15 @@ it('maps source colours without changing slots on a palette switch', () => {
   expect(switched.history).toBe(engine.history);
 });
 
-it('assigns Palette A in next-free order, with the parent colour and a forced hollow symbol for created traces', () => {
-  const spec = readFileSync(new URL('../../docs/design/colour-values.md', import.meta.url), 'utf8');
-  const rows = Array.from(spec.matchAll(/^  \d\. (oklch\([^)]+\)) -> (oklch\([^)]+\))$/gm));
+it.each([
+  ['A', 'colour-blind'],
+  ['P (protan)', 'cb-protan'],
+  ['D (deutan)', 'cb-deutan'],
+  ['T (tritan)', 'cb-tritan'],
+] as const)('assigns Palette %s in next-free order, with the parent colour and a forced hollow symbol for created traces', (heading, palette) => {
+  const spec = readFileSync(new URL('../../docs/design/colour-values.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const section = spec.split(`\n## Colour-blind Palette ${heading}\n`)[1]?.split('\n## ')[0] ?? '';
+  const rows = Array.from(section.matchAll(/^  \d\. (oklch\([^)]+\)) -> (oklch\([^)]+\))$/gm));
   expect(rows).toHaveLength(16);
   const sources = Array.from({ length: 9 }, (_, index) => makeTestTrace({ id: `source-${index}` }));
   const child = makeTestTrace({ id: 'child', kind: 'derived', operationType: 'derived', sourceTraceIds: ['source-1'] });
@@ -37,19 +43,25 @@ it('assigns Palette A in next-free order, with the parent colour and a forced ho
     for (const [index, source] of sources.entries()) {
       const slot = slots.get(source.id);
       if (!slot) throw new Error('Missing source trace assignment');
-      expect(displayTraceColor(slot, theme, 'colour-blind')).toBe(rows[offset + index % 8]?.[1]);
+      expect(displayTraceColor(slot, theme, palette)).toBe(rows[offset + index % 8]?.[1]);
     }
-    expect(displayTraceColor(childSlot, theme, 'colour-blind')).toBe(rows[offset + 1]?.[2]);
-    expect(displayTraceColor(nestedSlot, theme, 'colour-blind')).toBe(rows[offset + 1]?.[2]);
+    expect(displayTraceColor(childSlot, theme, palette)).toBe(rows[offset + 1]?.[2]);
+    expect(displayTraceColor(nestedSlot, theme, palette)).toBe(rows[offset + 1]?.[2]);
   }
   expect(traceWidth(childSlot)).toBe(2);
   expect(displayTraceColor(childSlot, 'light', 'standard')).toBe(traceColor(childSlot, 'light'));
-  expect(traceDisplaySymbol(childSlot, 'off', 'colour-blind')).toBe(symbolFor(childSlot, 'always'));
+  expect(traceDisplaySymbol(childSlot, 'off', palette)).toBe(symbolFor(childSlot, 'always'));
+  expect(traceDisplaySymbol(nestedSlot, 'off', palette)).toBe(symbolFor(nestedSlot, 'always'));
   expect(traceDisplaySymbol(childSlot, 'off', 'standard')).toBeNull();
   const plan = planDotsAndSymbols({ points: [{ x: 0, y: 0 }], showDots: false,
-    showSymbols: true, forceHollow: forcesHollowTraceSymbol(child.kind, 'colour-blind') });
+    showSymbols: true, forceHollow: forcesHollowTraceSymbol(child.kind, palette) });
   expect(plan.hollow).toBe(true);
   expect(plan.symbols).toHaveLength(1);
+
+  const override = '#123456';
+  const resolve = makeTraceColorResolver([...sources, child, nested], { [child.name]: override }, 'light', Object.fromEntries(slots), palette);
+  expect(resolve(child)).toBe(override);
+  expect(resolve(child, 'palette-a')).toBe(rows[1]?.[2]);
 });
 
 it('keeps surviving assignments when a file is removed through the engine', () => {
