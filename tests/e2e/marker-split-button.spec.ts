@@ -9,11 +9,11 @@ const markerMenu = (page: Page) => page.getByRole('menu', { name: 'Marker type' 
 const face = (page: Page) => page.getByRole('button', { name: 'New Marker', exact: true });
 const faceLabel = (page: Page) => face(page).locator('.marker-tool-face > span').first();
 const more = (page: Page) => page.getByRole('button', { name: 'Choose marker type', exact: true });
-const colourOf = (page: Page, property: 'color' | 'backgroundColor', value: string) => page.evaluate(([prop, css]) => {
+const colourOf = (page: Page, property: 'color' | 'background-color' | 'border-top-color', value: string) => page.evaluate(([prop, css]) => {
   const span = document.createElement('span');
-  span.style.setProperty(prop === 'color' ? 'color' : 'background-color', css);
+  span.style.setProperty(prop, css);
   document.body.appendChild(span);
-  const colour = getComputedStyle(span).getPropertyValue(prop === 'color' ? 'color' : 'background-color');
+  const colour = getComputedStyle(span).getPropertyValue(prop);
   span.remove();
   return colour;
 }, [property, value] as const);
@@ -46,12 +46,12 @@ test('"+ Marker ▾" is one flat split button: main part, divider, ▾ part', as
   })).toEqual({ height: 22, radius: '6px', border: 'rgba(0, 0, 0, 0)', dividerWidth: 1 });
   // The old separate controls are gone.
   await expect(page.getByRole('button', { name: 'Choose a delta marker reference' })).toHaveCount(0);
-  // Hover tints the whole button (flat tools show no border); an open menu paints the ▾ part with the Slate fill.
+  // Hover tints the whole button. Opening the menu gives the ▾ part the theme selection fill.
   await split.hover();
   await expect.poll(() => split.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
   await more(page).click();
   await expect(more(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect.poll(() => more(page).evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await colourOf(page, 'backgroundColor', 'var(--on-fill)'));
+  await expect(more(page)).toHaveCSS('background-color', await colourOf(page, 'background-color', 'color-mix(in oklch, var(--on-fill) 70%, var(--accent))'));
 });
 
 test('the ▾ menu with no markers: Marker, a "Delta from…" heading and a disabled Selected row that says why', async ({ page }) => {
@@ -101,12 +101,21 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
-  // The armed face names the reference, the whole button fills solid in the marker colour, and the footer says the same.
+  // The armed face names the reference, the whole button uses the theme accent, and the footer names the action.
   await expect(faceLabel(page)).toHaveText('+ Δ from M1');
   await expect(face(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(face(page)).toHaveClass(/ui-btn--armed/);
   await expect(page.getByTestId('footer-sentence')).toHaveText('Placing DM3 (Δ from M1) · click a trace · Esc cancels');
-  await expect.poll(() => page.locator('.split-btn').evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await colourOf(page, 'backgroundColor', 'oklch(0.50 0.14 var(--marker-hue))'));
+  const split = page.locator('.split-btn');
+  const accent = await colourOf(page, 'background-color', 'var(--accent)');
+  const ink = await colourOf(page, 'color', 'var(--bg)');
+  await expect(split).toHaveCSS('background-color', accent);
+  await expect(split).toHaveCSS('border-top-color', await colourOf(page, 'border-top-color', 'var(--accent)'));
+  await expect(face(page)).toHaveCSS('color', ink);
+  await expect(more(page)).toHaveCSS('color', ink);
+  await expect(split.locator('.split-btn__divider')).toHaveCSS('background-color', await colourOf(page, 'background-color', 'color-mix(in oklch, var(--bg) 40%, transparent)'));
+  await more(page).hover();
+  await expect(split).toHaveCSS('background-color', accent);
   // Placing the delta returns the face to "+ Marker".
   await placeAt(page, 0.8);
   await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(3);
@@ -129,6 +138,22 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   await expect(faceLabel(page)).toHaveText('+ Marker');
   await expect(face(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('footer-sentence')).toContainText('Placing M4');
+});
+
+test('high contrast inverts both parts of the armed marker split button', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openApp(page);
+  await page.evaluate(() => { document.documentElement.dataset['contrast'] = 'high'; });
+  await face(page).click();
+  await expect(face(page)).toHaveAttribute('aria-pressed', 'true');
+  const split = page.locator('.split-btn');
+  const fill = await colourOf(page, 'background-color', 'var(--text)');
+  const ink = await colourOf(page, 'color', 'var(--bg)');
+  await expect(split).toHaveCSS('background-color', fill);
+  await expect(split).toHaveCSS('border-top-color', await colourOf(page, 'border-top-color', 'var(--text)'));
+  await expect(face(page)).toHaveCSS('background-color', fill);
+  await expect(face(page)).toHaveCSS('color', ink);
+  await expect(more(page)).toHaveCSS('color', ink);
 });
 
 test('Clear workspace… is in the Files ⋯ menu after a separator, in the danger colour, and is undoable', async ({ page }) => {
