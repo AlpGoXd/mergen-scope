@@ -8,8 +8,8 @@ import { ToastProvider, useToast } from '../../src/stores/toast-store';
 
 describe('shared controls', () => {
  it('supports legacy and explicit button roles without danger chips', () => {
-  const { rerender } = render(<Btn active color="var(--pane-color)">Pane</Btn>); expect(screen.getByRole('button')).toHaveAttribute('aria-pressed','true');
-  rerender(<Btn variant="chip" tone="marker" active danger>Marker</Btn>); expect(screen.getByRole('button')).not.toHaveClass('is-danger');
+  const { rerender } = render(<Btn active>Pane</Btn>); expect(screen.getByRole('button')).toHaveAttribute('aria-pressed','true');
+  rerender(<Btn variant="chip" active danger>Marker</Btn>); expect(screen.getByRole('button')).not.toHaveClass('is-danger');
   rerender(<Btn variant="solid" danger>Delete</Btn>); expect(screen.getByRole('button')).toHaveClass('is-danger');
  });
  it('offers disabled explanations to keyboard users', () => { render(<Tooltip text="Requires a trace"><Btn disabled>Fit</Btn></Tooltip>); expect(screen.getByText('Requires a trace')).toHaveAttribute('role','tooltip'); expect(screen.getByText('Requires a trace').parentElement).toHaveAttribute('tabindex','0'); });

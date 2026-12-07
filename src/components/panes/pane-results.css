@@ -381,6 +381,19 @@
   background: color-mix(in srgb, var(--accent) 20%, var(--panel));
 }
 
+:root[data-contrast="high"] .rp-drop-overlay--accepted,
+:root[data-contrast="high"] .rp-new-pane-strip {
+  background: color-mix(in oklch, var(--accent) 25%, var(--raised));
+  color: var(--text);
+  font-weight: var(--fw-bold);
+}
+
+:root[data-contrast="high"] .rp-drop-overlay--accepted.is-hovered,
+:root[data-contrast="high"] .rp-new-pane-strip.is-hovered {
+  background: color-mix(in oklch, var(--accent) 38%, var(--raised));
+  border-style: solid;
+}
+
 .rp-new-pane-strip.is-disabled {
   border-style: solid;
   border-width: 1px;

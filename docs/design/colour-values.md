@@ -2,7 +2,7 @@
 
 ## Normal contrast
 
-Surface, border, plot and text roles share their lightness and chroma across tints. Mist uses zero chroma for those roles and a low-chroma cool silver for selection. Sand and Ocean use their listed light accent and on-ink chroma. Raised surfaces are used for small controls, file cards and headers. Plot is used by live Chart, Smith and Table panes, with border-coloured grids and muted axes. Selection and links follow the tint. Toolbar zones and the Left and Analysis chips keep their own tones. The target pane has a tinted header, a 2 px accent top edge, and a bold name. The header-only treatment keeps the other three edges in the plain border colour.
+Surface, border, plot and text roles share their lightness and chroma across tints. Mist uses zero chroma for those roles and a low-chroma cool silver for selection. Sand and Ocean use their listed light accent and on-ink chroma. Raised surfaces are used for small controls, file cards and headers. Plot is used by live Chart, Smith and Table panes, with border-coloured grids and muted axes. Selection, links, the joined-strip toolbar, and the Left and Analysis toggles follow the tint. The target pane has a tinted header, a 2 px accent top edge, and a bold name. The header-only treatment keeps the other three edges in the plain border colour.
 
 Storm (hue 255):
   --bg: oklch(0.985 0.006 255) | oklch(0.170 0.014 255)
@@ -307,7 +307,7 @@ Scope uses the accent and Mergen uses the text colour. The favicon uses the Stor
 
 ## Sharper high-contrast colours
 
-Toolbar and panel tones keep their hues (Marker 20, Lines 80, Search 140, Pane 200, Left 230, Analysis 310, Export 160, Data 350). Light and dark zone L/C values are 0.93/0.05 and 0.22/0.06. Pressed fill uses 0.87/0.09 and 0.32/0.10, 1.5 px borders use 0.42/0.15 and 0.80/0.14, and ink uses 0.28/0.13 and 0.96/0.05. Armed tools use 0.42/0.16 with white text or 0.82/0.15 with 0.12/0.01 ink at the same hue. Danger, Warning, Success and Info use the same tint, line and ink values at their existing hues. Chroma is capped to sRGB.
+Danger, Warning, Success and Info status colours use stronger high-contrast values at their existing hues (Danger 25, Warning 85, Success 150, Info 245): light and dark tint L/C values are 0.93/0.05 and 0.22/0.06, fill uses 0.87/0.09 and 0.32/0.10, 1.5 px borders use 0.42/0.15 and 0.80/0.14, and ink uses 0.28/0.13 and 0.96/0.05 (chroma capped to sRGB). Toolbar strips and armed tools follow the theme's high-contrast accent and background tokens.
 
 Standard source strokes keep the original hue order.
 

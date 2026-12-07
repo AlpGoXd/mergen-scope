@@ -98,18 +98,14 @@
    none styles keep the other three sides invisible), in the strip's own line colour, so there is one line between
    cells and one colour for all lines. */
 :root[data-contrast="high"] .tool-zone__tools .zone-tool { border-left-width: 1.5px; }
-:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed),
-:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed):hover:not(:disabled) { border-left-color: var(--border-strong); }
+:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed) { border-left-color: var(--border-strong); }
+:root[data-contrast="high"] .tool-zone__tools .zone-tool:not(.is-active):not(.is-armed):hover:not(:disabled) { background: color-mix(in oklch, var(--accent) 28%, var(--raised)); border-left-color: var(--border-strong); color: var(--text); }
 .tool-zone__tools .zone-tool.ui-btn--armed.is-active,
 .tool-zone__tools .zone-tool.ui-btn--armed.is-active:hover:not(:disabled),
 .tool-zone__tools .split-btn.is-armed .zone-tool.split-btn__more,
 .tool-zone__tools .split-btn.is-armed .zone-tool.split-btn__more:hover { background: var(--accent); border-color: color-mix(in oklch, var(--bg) 40%, transparent); color: var(--bg); }
 .tool-zone__tools .zone-tool.ui-btn--slate.is-active,
 .tool-zone__tools .zone-tool.ui-btn--slate.is-active:hover:not(:disabled) { background: var(--on-fill); border-color: var(--border); color: var(--on-ink); }
-/* The global high-contrast armed rule reads these variables, including on the split button's wrapper (it sets the
-   marker tone there). Pin both so every armed cell is the strong theme accent with background ink. */
-:root[data-contrast="high"] .tool-zone__tools .zone-tool,
-:root[data-contrast="high"] .tool-zone__tools .split-btn { --armed-fill: var(--accent) !important; --armed-ink: var(--bg) !important; }
 /* High contrast: Focus on is filled like the armed tools (the global "on" rule skips everything inside .tool-zone). */
 :root[data-contrast="high"] .tool-zone__tools .zone-tool.ui-btn--slate.is-active,
 :root[data-contrast="high"] .tool-zone__tools .zone-tool.ui-btn--slate.is-active:hover:not(:disabled),
@@ -148,6 +144,8 @@
 .ui-popover .marker-menu [role=menuitem].lp-menu__item { display: flex; padding: 5px 8px; border-radius: 5px; background: none; }
 .ui-popover .marker-menu [role=menuitem].lp-menu__item:hover:not(:disabled):not([aria-disabled=true]),
 .ui-popover .marker-menu [role=menuitem].lp-menu__item:focus-visible { background: var(--sel-bg); }
+:root[data-contrast="high"] .ui-popover .marker-menu [role=menuitem].lp-menu__item:hover:not(:disabled):not([aria-disabled=true]),
+:root[data-contrast="high"] .ui-popover .marker-menu [role=menuitem].lp-menu__item:focus-visible { background: color-mix(in oklch, var(--accent) 25%, var(--raised)); color: var(--text); }
 .ui-popover .marker-menu [role=menuitem].lp-menu__item[aria-disabled=true] { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {

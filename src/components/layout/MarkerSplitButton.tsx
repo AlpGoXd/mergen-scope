@@ -62,8 +62,13 @@ export function MarkerSplitButton() {
     rows[next]?.focus();
   };
 
+  const toggleMain = () => {
+    if (armed) markerDispatch({ type: 'ARM', payload: null });
+    else selectNormal();
+  };
+
   return <span className={`split-btn${armed ? ' is-armed' : ''}${anchor ? ' is-open' : ''}`}>
-    <Btn small variant="armed" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="zone-tool split-btn__main" onClick={selectNormal}>
+    <Btn small variant="armed" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="zone-tool split-btn__main" onClick={toggleMain}>
       <span className="marker-tool-face">
         <span>{face}</span>
         {hasNormal && <>
