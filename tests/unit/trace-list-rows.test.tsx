@@ -6,6 +6,7 @@ import { PaneBadgeFace, TraceRow } from '../../src/components/left-panel/Rows';
 import css from '../../src/components/left-panel/left-panel.css?raw';
 import { ANALYSIS_DRAG_MIME, endAnalysisCardDrag, getActiveAnalysisDrag } from '../../src/components/panes/results-drag';
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from '../../src/domain/dataset-builders';
+import { parseMeasurementFile } from '../../src/domain/parsers/parse-file';
 import { createDerivedTrace } from '../../src/domain/trace-model';
 import { traceView } from '../../src/domain/workspace/workspace-trace-view';
 import { StoreRoot } from '../../src/stores/StoreRoot';
@@ -587,4 +588,29 @@ it.each(['trace', 'view'])('unfolds the parent and briefly highlights the new %s
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('shows parameter and view subtitle for a single plotted Touchstone trace', () => {
+  let current: ReturnType<typeof useAggregateWorkspace> | undefined;
+  function Harness() {
+    current = useAggregateWorkspace();
+    return <Sidebar />;
+  }
+  render(<StoreRoot><Harness /></StoreRoot>);
+  const row1 = '0.1 0 0.05 0 0.8 0 0.02 0';
+  const row2 = '0.05 0 0.1 0 0.02 0 0.8 0';
+  const row3 = '0.8 0 0.02 0 0.1 0 0.05 0';
+  const row4 = '0.02 0 0.8 0 0.05 0 0.1 0';
+  const s4p = `# GHz S RI R 50\n1.0 ${row1}\n${row2}\n${row3}\n${row4}\n2.0 ${row1}\n${row2}\n${row3}\n${row4}\n`;
+  act(() => {
+    current?.dispatch({
+      slice: 'files',
+      action: { type: 'ADD_PARSED_FILE', payload: { id: 'diff', fileName: 'diff.s4p', text: s4p, parsed: parseMeasurementFile(s4p, 'diff.s4p') } },
+    });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Mixed', exact: true }));
+  fireEvent.click(screen.getByTestId('touchstone-cell-SDD21'));
+  const rows = screen.getAllByTestId(/^trace-row-/);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.querySelector('.lp-sub')).toHaveTextContent('SDD21 · dB');
 });

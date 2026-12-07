@@ -1759,8 +1759,8 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         } else if (dragBoxY === null) {
           zoomShape = (
             <>
-              <line x1={x1} x2={x1} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
-              <line x1={x2} x2={x2} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
+              <line data-testid="chart-zoom-line" x1={x1} x2={x1} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
+              <line data-testid="chart-zoom-line" x1={x2} x2={x2} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={1} pointerEvents="none" />
             </>
           );
         }

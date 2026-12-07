@@ -92,11 +92,11 @@ test('a line menu opens when contextmenu fires before mouseup, as on Linux and m
   if (!box) throw new Error('The line label has no box');
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
-  const indicators = plot.locator('.recharts-reference-line');
-  const before = await indicators.count();
+  const indicators = plot.getByTestId('chart-zoom-line');
+  await expect(indicators).toHaveCount(0);
   await page.mouse.move(x, y);
   await page.mouse.down({ button: 'right' });
-  await expect.poll(() => indicators.count()).toBeGreaterThan(before);
+  await expect(indicators).toHaveCount(2);
   const hitLabel = await page.evaluate(({ px, py }) => {
     const target = document.elementFromPoint(px, py);
     target?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: px, clientY: py }));

@@ -999,10 +999,12 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                       const otherSource = knownById.get(otherSourceId);
                       return `with ${otherSource ? otherSource.dn || otherSource.name : 'missing trace'}`;
                     }
-                    if (fileTraceCount < 2) return undefined;
                     const source = displayForName?.source;
-                    return source?.sourceType === 'network-parameter'
-                      ? `${trace.kind === 'raw' && trace.networkSource?.parameterLabel ? trace.networkSource.parameterLabel : `${source.parameterFamily}${source.row + 1}${source.col + 1}`} · ${({
+                    if (source?.sourceType === 'network-parameter') {
+                      const param = trace.kind === 'raw' && trace.networkSource?.parameterLabel
+                        ? trace.networkSource.parameterLabel
+                        : `${source.parameterFamily}${source.row + 1}${source.col + 1}`;
+                      return `${param} · ${({
                         'magnitude-db': 'dB',
                         'magnitude-linear': 'Mag',
                         phase: 'Phase',
@@ -1016,8 +1018,10 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                         'stability-mu1': 'mu1',
                         'stability-mu2': 'mu2',
                         'stability-muprime': 'mu-prime'
-                      } as const)[source.component]}`
-                      : source?.sourceType === 'series' ? columnName : undefined;
+                      } as const)[source.component]}`;
+                    }
+                    if (fileTraceCount < 2) return undefined;
+                    return source?.sourceType === 'series' ? columnName : undefined;
                   })()}
                   isVisible={!!vis[trace.name]}
                   isSelected={selectedTraceName === trace.name}
