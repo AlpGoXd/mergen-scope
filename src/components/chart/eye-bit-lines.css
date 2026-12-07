@@ -1,6 +1,6 @@
 .eye-bit-grip {
-  fill: var(--analysis-fill);
-  stroke: var(--analysis-ink);
+  fill: var(--raised);
+  stroke: var(--text-muted);
   pointer-events: all;
   cursor: ew-resize;
 }
@@ -13,7 +13,7 @@
   margin-inline: auto;
   display: block;
   border-style: solid;
-  color: var(--analysis-ink);
+  color: var(--text-muted);
   cursor: inherit;
   pointer-events: none;
 }

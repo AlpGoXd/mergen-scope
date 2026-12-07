@@ -64,9 +64,9 @@ test('chart-view gap drag and keyboard resizing survive save and reopen', async 
   const path = await (await download).path();
   if (!path) throw new Error('Missing workspace download');
   await page.reload();
-  await expect(gridSize).toHaveText('Grid: 1 × 1');
+  await expect(gridSize).toHaveText('1 × 1');
   await page.getByTestId('topbar-workspace-input').setInputFiles(path);
-  await expect(gridSize).toHaveText('Grid: 2 × 2');
+  await expect(gridSize).toHaveText('2 × 2');
   await expect(plot).toBeVisible();
   await expect(gap).toHaveAttribute('aria-valuenow', saved ?? '');
 });
@@ -135,7 +135,7 @@ test('opening a file into a full grid appends one full-width bottom pane', async
     buffer: Buffer.from('Time (s),A (V)\n0,1\n1,2\n2,3\n'),
   });
   await acceptImport(page);
-  await expect(page.getByTestId('grid-size-button')).toHaveText('Grid: 2 × 3');
+  await expect(page.getByTestId('grid-size-button')).toHaveText('2 × 3');
   await expect(page.locator('.pane-layout-cell')).toHaveCount(5);
   await expect(paneFrame(page, 'Pane 5').getByTestId(/^chart-plot-/)).toBeVisible();
 

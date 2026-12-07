@@ -82,12 +82,12 @@ export function GridSizeMenu() {
     const pane = state.panes.panes[index];
     return pane ? [paneName(state.panes.panes, pane.id)] : [];
   }) ?? [];
-  return <><Btn small className="zone-tool grid-size-button" title="Grid size" aria-haspopup="dialog" aria-expanded={!!anchor}
+  return <><Btn small className="zone-tool grid-size-button" title="Grid size" aria-label={`Grid size ${sizeLabel(grid)}`} aria-haspopup="dialog" aria-expanded={!!anchor}
     data-testid="grid-size-button"
     onClick={event => {
       if (anchor) close();
       else { setFocus(initial); setAnchor(event.currentTarget); }
-    }}>Grid: <span>{sizeLabel(grid)}</span><CaretDownIcon /></Btn>
+    }}><span>{sizeLabel(grid)}</span><CaretDownIcon /></Btn>
     {anchor && <PopoverAt label="Grid size" at={anchor} onClose={close}>
       <div className="grid-size-menu" role="dialog" aria-label="Grid size" data-testid="grid-size-menu">
         <div className="grid-size-matrix" role="group" aria-label="Columns by rows"

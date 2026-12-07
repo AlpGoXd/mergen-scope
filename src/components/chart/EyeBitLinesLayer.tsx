@@ -134,11 +134,11 @@ function BitPair({ lines, top, bottom }: { lines: EyeBitGeometry; top: number; b
   return (
     <g data-eye-card={card.id}>
       {band && <rect x={band[0]} y={top} width={band[1] - band[0]} height={bottom - top}
-        fill="var(--analysis-tint)" fillOpacity={0.45} />}
+        fill="var(--on-fill)" fillOpacity={0.45} />}
       {ticks.length > 0 && <path d={ticks.map(x => `M${x},${top}v4 M${x},${bottom}v-4`).join(' ')}
-        stroke="var(--analysis-ink)" strokeOpacity={0.5} fill="none" />}
+        stroke="var(--text-muted)" strokeOpacity={0.5} fill="none" />}
       {grips.map(({ side, x }) => <line key={side} data-testid={`eye-bit-line-${side}`}
-        x1={x} x2={x} y1={top} y2={bottom} stroke="var(--analysis-ink)" strokeWidth={auto ? 1 : 1.5} strokeOpacity={auto ? 0.7 : 1} />)}
+        x1={x} x2={x} y1={top} y2={bottom} stroke="var(--text-muted)" strokeWidth={auto ? 1 : 1.5} strokeOpacity={auto ? 0.7 : 1} />)}
     </g>
   );
 }

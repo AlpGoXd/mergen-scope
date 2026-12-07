@@ -86,7 +86,6 @@
 .marker-tool-face { display: grid; }
 .marker-tool-face > span { grid-area: 1 / 1; }
 .marker-tool-face > [aria-hidden] { visibility: hidden; }
-.footer-row .footer-sentence[data-tone="pane"] { color: var(--pane-ink); }
 .layout-size-warning { margin: 2px; flex: none; }
 
 .is-editing { --layout-edge-size: 26px; }

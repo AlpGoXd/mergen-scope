@@ -10,8 +10,6 @@
 .footer-row > * { flex: none; }
 .footer-row .footer-sep { color: var(--text-muted); white-space: pre; }
 .footer-row .footer-sentence { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
-.footer-row .footer-sentence[data-tone="marker"] { color: var(--marker-ink); }
-.footer-row .footer-sentence[data-tone="lines"] { color: var(--lines-ink); }
 .footer-row .footer-item { color: var(--text-muted); }
 .footer-item strong { color: var(--text); font-weight: var(--fw-semibold); }
 .footer-readout-slot { display: inline-flex; align-items: center; }

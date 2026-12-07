@@ -12,9 +12,10 @@ import type { MenuEntry } from '../left-panel/Menu';
 import '../left-panel/left-panel.css';
 
 /**
- * The Markers group's one split button: "+ Marker" places a normal marker, "▾" chooses what the next click places
+ * The Markers group's split button: "+ Marker" places a normal marker, "▾" chooses what the next click places
  * (a marker, or a delta from the selected or a named marker). While a delta is armed the face says which one.
- * The store actions and keys are unchanged; this is only the control.
+ * The store actions and keys are unchanged; this is only the control. In the joined strip (7 Dec 2026) the two parts
+ * are two adjacent cells with the strip's normal divider between them; the wrapper has no box of its own.
  */
 export function MarkerSplitButton() {
   const { markers, selectedMkrIdx, armed } = useMarkerState();
@@ -61,8 +62,8 @@ export function MarkerSplitButton() {
     rows[next]?.focus();
   };
 
-  return <span className={`zone-tool split-btn${armed ? ' is-armed' : ''}${anchor ? ' is-open' : ''}`} style={{ '--armed-hue': 'var(--marker-hue)' } as React.CSSProperties}>
-    <Btn small variant="armed" tone="marker" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="split-btn__main" onClick={selectNormal}>
+  return <span className={`split-btn${armed ? ' is-armed' : ''}${anchor ? ' is-open' : ''}`}>
+    <Btn small variant="armed" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="zone-tool split-btn__main" onClick={selectNormal}>
       <span className="marker-tool-face">
         <span>{face}</span>
         {hasNormal && <>
@@ -72,8 +73,7 @@ export function MarkerSplitButton() {
         </>}
       </span>
     </Btn>
-    <span className="split-btn__divider" aria-hidden="true" />
-    <button type="button" ref={more} className="split-btn__more" aria-label="Choose marker type" title="Choose marker type" aria-haspopup="menu" aria-expanded={anchor !== null} onClick={event => setAnchor(anchor ? null : event.currentTarget)}><CaretDownIcon /></button>
+    <button type="button" ref={more} className="zone-tool split-btn__more" aria-label="Choose marker type" title="Choose marker type" aria-haspopup="menu" aria-expanded={anchor !== null} onClick={event => setAnchor(anchor ? null : event.currentTarget)}><CaretDownIcon /></button>
     {anchor && <PopoverAt label="Marker type" at={anchor} onClose={() => close(false)} onEscape={() => close(true)}>
       <div className="marker-menu" onKeyDown={onMenuKeys}><Menu label="Marker type" entries={entries} /></div>
     </PopoverAt>}

@@ -1,6 +1,16 @@
 import { addPane } from './pane-grid-helpers';
 ﻿import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { resolve } from 'node:path';
+
+const probeStyle = (page: Page, property: string, value: string) => page.evaluate(([prop, val]) => {
+  const span = document.createElement('span');
+  span.style.setProperty(prop, val);
+  document.body.appendChild(span);
+  const result = getComputedStyle(span).getPropertyValue(prop);
+  span.remove();
+  return result;
+}, [property, value] as const);
 
 test('settings and local-only disclosure remain usable', async ({ page }) => {
   await page.goto('/app.html');
@@ -234,6 +244,26 @@ test('Sakura and High persist while Palette A changes the trace colours', async 
   await expect(page.locator('.topbar-brand-mark path').last()).toHaveCSS('fill', 'oklch(0.58 0.108 225)');
 });
 
+test('a toolbar group label cell follows the neutral tint from Slate to Ember', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/app.html');
+  const markers = page.getByRole('button', { name: 'Markers', exact: true });
+  if (await markers.getAttribute('aria-expanded') !== 'true') await markers.click();
+  const label = page.locator('.tool-zone--marker.is-open > .tool-zone__chip');
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-neutral', 'slate');
+  const tint = 'color-mix(in oklch, var(--on-fill) 60%, var(--raised))';
+  const slate = await probeStyle(page, 'background-color', tint);
+  await expect(label).toHaveCSS('background-color', slate);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'App settings' }).getByRole('button', { name: 'Ember', exact: true }).click();
+  await expect(root).toHaveAttribute('data-neutral', 'ember');
+  const ember = await probeStyle(page, 'background-color', tint);
+  expect(ember).not.toBe(slate);
+  await expect(label).toHaveCSS('background-color', ember);
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`High contrast keeps selected palette cards and tool labels readable in ${theme}`, async ({ page }) => {
     await page.addInitScript(value => localStorage.setItem('mergen-theme-preference', value), theme);
@@ -254,19 +284,44 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(size.getByRole('button', { name: 'Comfortable', exact: true })).toHaveCSS('text-overflow', 'clip');
     await sheet.getByRole('button', { name: 'Close settings' }).click();
 
-    // An open group's name is inverted in high contrast like every selected small chip: text-colour fill, background-colour label, bold.
+    // An open group's label cell keeps a light accent tint in high contrast, with a text-colour bold label, in a 1.5 px strip.
     const markers = page.getByRole('button', { name: 'Markers', exact: true });
     if (await markers.getAttribute('aria-expanded') !== 'true') await markers.click();
     await expect(markers).toHaveAttribute('aria-expanded', 'true');
     await page.mouse.move(0, 0);
-    await expect(markers).toHaveCSS('background-color', ink);
-    await expect(markers).toHaveCSS('color', theme === 'light' ? 'oklch(0.99 0.003 255)' : 'oklch(0.1 0.008 255)');
+    const bg = await probeStyle(page, 'color', 'var(--bg)');
+    await expect(markers).toHaveCSS('background-color', await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--accent) 20%, var(--raised))'));
+    await expect(markers).toHaveCSS('color', ink);
     await expect(markers).toHaveCSS('font-weight', '700');
+    const zone = page.locator('.tool-zone--marker.is-open');
+    // Chrome rounds border widths down to whole device pixels, so compare with a 1.5 px probe border.
+    const lineWidth = await page.evaluate(() => { const span = document.createElement('span'); span.style.border = '1.5px solid'; document.body.appendChild(span); const out = getComputedStyle(span).borderTopWidth; span.remove(); return out; });
+    await expect(zone).toHaveCSS('border-top-width', lineWidth);
+    await expect(zone).toHaveCSS('border-top-color', await probeStyle(page, 'border-top-color', 'var(--border-strong)'));
+    await expect(zone).toHaveCSS('box-shadow', 'none');
+
+    const analysis = page.getByRole('button', { name: 'Analysis', exact: true });
+    await analysis.click();
+    // Left and Analysis when on: the strong theme accent with background ink.
+    const fill = await probeStyle(page, 'background-color', 'var(--accent)');
+    const line = await probeStyle(page, 'border-top-color', 'var(--accent)');
+    for (const button of [page.getByRole('button', { name: 'Left', exact: true }), analysis]) {
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await page.mouse.move(0, 0);
+      await expect(button).toHaveCSS('background-color', fill);
+      await expect(button).toHaveCSS('border-top-color', line);
+      await expect(button).toHaveCSS('color', bg);
+      await expect(button).toHaveCSS('font-weight', '700');
+      await button.hover();
+      await expect(button).toHaveCSS('background-color', fill);
+      await expect(button).toHaveCSS('border-top-color', line);
+      await expect(button).toHaveCSS('color', bg);
+    }
+    await analysis.click();
 
     // Target pane scale readout (X/div · Y/div) uses inverted on-ink over the high-contrast accent header.
     await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
     await expect(page.getByTestId('touchstone-cell-S11')).toBeVisible();
-    const bg = theme === 'light' ? 'oklch(0.99 0.003 255)' : 'oklch(0.1 0.008 255)';
     await expect(page.getByTestId('chart-pane-header-pane-1').locator('.ph-scale')).toHaveCSS('color', bg);
 
     // Disabled "Plot as" buttons on a Smith pane stay readable (panel fill, not solid accent fill).

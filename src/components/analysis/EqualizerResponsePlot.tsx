@@ -123,7 +123,7 @@ export function EqualizerResponsePlot({
         {/* Nyquist reference line (dashed 6 4) */}
         <line
           x1={nyquistX} y1={PAD_TOP} x2={nyquistX} y2={HEIGHT - PAD_BOTTOM}
-          stroke="var(--analysis-ink)" strokeWidth="1" strokeDasharray="6 4"
+          stroke="var(--text-muted)" strokeWidth="1" strokeDasharray="6 4"
           data-testid="equalizer-nyquist-line"
         />
 
@@ -131,7 +131,7 @@ export function EqualizerResponsePlot({
         <path
           d={pathD}
           fill="none"
-          stroke="var(--analysis-ink)"
+          stroke="var(--text)"
           strokeWidth="1.5"
           strokeLinejoin="round"
         />

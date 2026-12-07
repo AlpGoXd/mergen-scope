@@ -18,7 +18,7 @@
   flex: none; height: var(--bar-height, 32px); display: flex; align-items: center; gap: 6px;
   padding: 0 var(--panel-padding); border-bottom: 1px solid var(--border);
 }
-.an-panel__title { font-weight: var(--fw-bold); color: var(--analysis-ink); }
+.an-panel__title { font-weight: var(--fw-bold); color: var(--text); }
 .an-panel__count { color: var(--text-muted); }
 .an-panel__spacer { flex: 1; }
 .an-panel__body {
@@ -51,23 +51,23 @@
 .an-icon-btn--more { font-weight: var(--fw-bold); letter-spacing: 1px; font-size: var(--font-caption); }
 .an-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--font-caption); cursor: pointer; }
 
-/* ---------- card (AC-3: neutral card, tinted header band, no side stripe) ---------- */
+/* ---------- card (AC-3: neutral card, header band, no side stripe) ---------- */
 .an-card {
   flex: none; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-control);
   background: var(--raised); overflow: hidden;
 }
 .an-card:hover { border-color: var(--border-strong); }
-.an-card.is-selected { border-color: var(--analysis-line); box-shadow: 0 0 0 1px var(--analysis-line); }
+.an-card.is-selected { border-color: var(--border-strong); box-shadow: 0 0 0 1px var(--text); }
 .an-card__head {
   height: var(--row-height); display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px;
-  background: var(--analysis-tint); border-bottom: 1px solid var(--border);
+  background: var(--panel); border-bottom: 1px solid var(--border);
   cursor: pointer; user-select: none;
 }
 .an-card.is-collapsed .an-card__head { border-bottom: 0; }
 .an-card__drag-handle { flex: 0 0 10px; color: var(--text-muted); font-size: 11px; cursor: grab; }
 .an-card__drag-handle::before { content: '⠿'; }
 .an-card__drag-handle:active { cursor: grabbing; }
-.an-card__kind { flex: none; width: 14px; display: inline-flex; justify-content: center; color: var(--analysis-ink); }
+.an-card__kind { flex: none; width: 14px; display: inline-flex; justify-content: center; color: var(--text); }
 /* The eye / ··· / × buttons always stay inside the card: the source or collapsed summary shrinks with an ellipsis,
    and the title keeps its width up to what is left after the fixed items (drag 10 + kind 14 + swatch 8 + three
    18 px buttons + seven 6 px gaps = 128 px) and a 3ch summary. */
@@ -163,7 +163,7 @@
 /* pane badge (same look as the left panel) */
 .an-pane-badge {
   flex: none; height: 15px; display: inline-flex; align-items: center; padding: 0 4px; border-radius: 3px;
-  background: var(--pane-fill); color: var(--pane-ink); font-family: var(--font-mono); font-size: var(--font-caption);
+  border: 1px solid var(--border); color: var(--text-soft); font-family: var(--font-mono); font-size: var(--font-caption);
 }
 
 .an-eye-group { min-width: 0; }
@@ -172,8 +172,8 @@
   border: 0; border-radius: var(--radius-input); background: transparent; color: var(--text);
   font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer;
 }
-.an-eye-group__head:hover { background: var(--analysis-tint); }
-.an-eye-group__head:focus-visible { outline: 1px solid var(--analysis-ink); }
+.an-eye-group__head:hover { background: var(--panel); }
+.an-eye-group__head:focus-visible { outline: 1px solid var(--text); }
 .an-eye-group__caret { flex: 0 0 9px; color: var(--text-muted); }
 .an-eye-group__summary {
   min-width: 0; margin-left: auto; color: var(--text-muted); white-space: nowrap;
@@ -259,7 +259,7 @@
 .an-menu__item:hover, .an-menu__item[aria-selected='true'] { background: var(--on-fill); }
 .an-menu__item[aria-disabled='true'] { color: var(--text-muted); cursor: not-allowed; }
 .an-menu__item[aria-disabled='true']:hover { background: none; }
-.an-menu__lead { flex: none; width: 14px; display: inline-flex; justify-content: center; color: var(--analysis-ink); }
+.an-menu__lead { flex: none; width: 14px; display: inline-flex; justify-content: center; color: var(--text); }
 .an-menu__item[aria-disabled='true'] .an-menu__lead { opacity: 0.55; }
 .an-menu__text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-caption); }
 .an-menu__text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -276,9 +276,6 @@
 .an-output__swatch.is-created[style*='--h'] { --trace: oklch(0.36 0.10 var(--h)); }
 .theme-dark .an-output__swatch[style*='--h'], .theme-dark .an-cross__row[style*='--h'] { --trace: oklch(0.75 0.13 var(--h)); }
 .theme-dark .an-output__swatch.is-created[style*='--h'] { --trace: oklch(0.88 0.045 var(--h)); }
-
-/* dark: --analysis-tint has the same lightness as --raised, so the band would vanish; mix in more fill */
-.theme-dark .an-card__head { background: color-mix(in oklch, var(--analysis-fill) 45%, var(--raised)); }
 
 /* ---------- added after the first integration (R1 parity) ---------- */
 /* trace colour swatch: card source, trace pickers */
@@ -297,7 +294,7 @@
 .an-create__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .an-create--named .an-create__note { flex-basis: 100%; }
 .an-btn--primary { background: var(--on-fill); color: var(--on-ink); border-color: var(--on-line); font-weight: var(--fw-semibold); }
-.an-output__fx { flex: none; color: var(--analysis-ink); }
+.an-output__fx { flex: none; color: var(--text); }
 .an-output__note { flex: none; font-size: var(--font-caption); color: var(--text-muted); }
 .an-eye-create { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: var(--font-caption); }
 .an-eye-create__buttons { display: flex; flex-wrap: wrap; gap: 4px; }

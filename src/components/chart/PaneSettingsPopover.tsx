@@ -43,7 +43,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function Chip({ on, label, onToggle, testId, disabled, title }: { on: boolean; label: string; onToggle: () => void; testId?: string; disabled?: boolean; title?: string }) {
-  return <Btn variant="chip" tone="pane" small active={on} aria-pressed={on} data-testid={testId} disabled={disabled} title={title} onClick={onToggle}>{label}</Btn>;
+  return <Btn variant="chip" small active={on} aria-pressed={on} data-testid={testId} disabled={disabled} title={title} onClick={onToggle}>{label}</Btn>;
 }
 
 function NumInput({ label, value, min, max, step, onChange }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void }) {

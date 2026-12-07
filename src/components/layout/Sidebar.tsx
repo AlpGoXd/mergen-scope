@@ -29,7 +29,6 @@ import { appendTouchstoneDisplayTrace, effectiveMixedModeConfig, makeDefaultTouc
 import { canInvertMixedModeOrder } from '../../domain/touchstone/mixed-mode';
 import { adaptDisplayTracesToLegacyTraces } from '../../domain/display-trace-adapter';
 import { useTouchstoneState } from '../../hooks/use-touchstone-state';
-import { useTheme } from '../../hooks/use-theme';
 import { useTraceActions } from '../../hooks/use-trace-actions';
 import { useClearWorkspace } from '../../hooks/use-clear-workspace';
 import { useFileDispatch, useFileState } from '../../stores/file-store';
@@ -153,7 +152,6 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
   const uiDispatch = useUiDispatch();
   const { touchstoneStateByFileId, appendCell, setActiveFamily, setActiveView } = useTouchstoneState();
   const { selectTrace, removeTrace, toggleVisibility } = useTraceActions();
-  const { colors } = useTheme();
   const { clearWorkspace, canClear } = useClearWorkspace();
   const traceListRef = useRef<HTMLDivElement>(null);
   const pendingOutputScroll = useRef<string | null>(null);
@@ -1125,7 +1123,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                 const traceIndex = trace ? allTraces.findIndex((item) => item.name === trace.name) : index;
                 const traceColor = trace
                   ? resolveTraceColor(trace, Math.max(traceIndex, 0))
-                  : (colors?.mn ?? 'var(--accent)');
+                  : 'var(--text)';
                 const paneId = tracePaneMap[marker.trace]?.[0] ?? 'pane-1';
                 const paneNumber = panes.findIndex(pane => pane.id === paneId) + 1;
 

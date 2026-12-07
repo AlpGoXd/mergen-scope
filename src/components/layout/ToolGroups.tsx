@@ -17,7 +17,7 @@ import { GridSizeMenu } from '../chart/GridSizeMenu';
 import { ChainIcon } from '../chart/XLinkChip';
 import './tool-zones.css';
 
-type ZoneTone = 'marker' | 'search' | 'lines' | 'pane';
+type ZoneId = 'marker' | 'search' | 'lines' | 'pane';
 
 const Chevron = () => <svg className="tool-zone__chevron" aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 5l7 7-7 7" /></svg>;
 
@@ -27,21 +27,21 @@ const prefersReducedMotion = () => typeof window !== 'undefined' && typeof windo
 const CLOSE_FALLBACK_MS = 250;
 
 /**
- * One tool group of the top bar: its chip is the zone's title (a text label on the open zone), and when open the tools
- * glide out to its right, in the same row. Closed, it is just the chip. The chip keeps the SAME box closed and open (only
- * its colours and the chevron's direction change): the label cell also holds a hidden semibold copy of the label, so the
- * chip is as wide as its semibold text in both states and does not jump when it opens.
+ * One tool group of the top bar (7 Dec 2026, joined strip): ONE bordered strip per group. Its first cell is the group
+ * button, a small uppercase label cell, and when the group is open the tools follow it as square cells in the same strip
+ * (no gaps, no colour per group; the cells only differ by a 1 px divider). Closed, the strip is just the label cell.
+ * The label cell keeps the SAME box closed and open (only the chevron's direction changes): it also holds a hidden
+ * semibold copy of the label, so the cell is as wide as its semibold text in both states and does not jump.
+ * The group id only names a neutral class (`tool-zone--marker` and so on) that tests and the layout can select; it has
+ * no colour.
  *
  * Lifecycle: `open` (the prop) drives aria-expanded at once. The tools stay mounted while the group closes and unmount
  * when the close ends (the track's grid-template-columns transitionend, or a timeout); while closing the track is inert.
  * `.is-open` (the visual and test signal) is set only while `open` is true. Opening from closed mounts the track while
- * the zone is not yet `.is-open`, flushes style, then sets `.is-open` before paint, so the transition runs from 0fr.
+ * the strip is not yet `.is-open`, flushes style, then sets `.is-open` before paint, so the transition runs from 0fr.
  * A group that is open at first paint renders open with no animation.
  */
-/** A wider gap between two sets of tools in an open zone (where the job changes); spacing only, no line. */
-const ToolGap = () => <span className="tool-zone__gap" aria-hidden="true" />;
-
-function ToolZone({ tone, label, open, onToggle, children }: { tone: ZoneTone; label: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+function ToolZone({ id, label, open, onToggle, children }: { id: ZoneId; label: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   const [mounted, setMounted] = React.useState(open);
   const [shown, setShown] = React.useState(open);
   const track = React.useRef<HTMLDivElement>(null);
@@ -73,8 +73,8 @@ function ToolZone({ tone, label, open, onToggle, children }: { tone: ZoneTone; l
 
   const present = open || mounted;
   const isOpen = open && shown;
-  return <div className={`tool-zone tool-zone--${tone}${isOpen ? ' is-open' : ''}`} data-testid={tone === 'pane' ? 'pane-tool-group' : undefined}>
-    <Btn variant="chip" tone={tone} active={open} aria-expanded={open} className="tool-zone__chip" onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
+  return <div className={`tool-zone tool-zone--${id}${isOpen ? ' is-open' : ''}`} data-testid={id === 'pane' ? 'pane-tool-group' : undefined}>
+    <Btn variant="chip" active={open} aria-expanded={open} className="tool-zone__chip" onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
     {present && <div ref={track} className="tool-zone__track" inert={!open} onTransitionEnd={event => { if (event.target === event.currentTarget && event.propertyName === 'grid-template-columns') finishClose(); }}>
       <div className="tool-zone__clip"><div className="tool-zone__tools">{children}</div></div>
     </div>}
@@ -176,7 +176,7 @@ export function ToolGroups() {
       event.preventDefault();
     }
   }}>
-    <ToolZone tone="marker" label="Markers" open={showMarkerTools} onToggle={() => toggle('showMarkerTools', showMarkerTools)}>
+    <ToolZone id="marker" label="Markers" open={showMarkerTools} onToggle={() => toggle('showMarkerTools', showMarkerTools)}>
       {/* "Trace:" and the arrow sit inside the control's face; a click anywhere on it opens the same picker. */}
       <span className="zone-tool tool-zone__field" onMouseDown={event => { if (event.target === traceSelect.current) return; event.preventDefault(); traceSelect.current?.focus(); traceSelect.current?.showPicker?.(); }}>
         <span className="tool-zone__field-label" aria-hidden="true">Trace:</span>
@@ -184,31 +184,27 @@ export function ToolGroups() {
           <option value="__auto__">Auto</option>{visiblePaneTraces.map(trace => <option key={trace.name} value={trace.name}>{trace.dn || trace.name}</option>)}
         </select>
       </span>
-      <ToolGap />
       <MarkerSplitButton />
     </ToolZone>
-    <ToolZone tone="search" label="Search" open={showSearchTools} onToggle={() => toggle('showSearchTools', showSearchTools)}>
+    <ToolZone id="search" label="Search" open={showSearchTools} onToggle={() => toggle('showSearchTools', showSearchTools)}>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find peak' : 'Select a trace with data'} onClick={handlePeak}>Peak</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next peak' : 'Select a trace with data'} onClick={handleNextPeak}>Next peak</Btn>
-      <ToolGap />
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find minimum' : 'Select a trace with data'} onClick={handleMin}>Min</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next minimum' : 'Select a trace with data'} onClick={handleNextMin}>Next min</Btn>
-      <ToolGap />
       <Btn small className="zone-tool" title="Change search direction" onClick={() => uiDispatch({ type: 'SET', payload: { key: 'searchDirection', value: searchDirection === 'right' ? 'left' : 'right' } })}>{searchDirection === 'right' ? 'Dir L → R' : 'Dir L ← R'}</Btn>
     </ToolZone>
-    <ToolZone tone="lines" label="Lines" open={showLineTools} onToggle={() => toggle('showLineTools', showLineTools)}>
-      <Btn small className="zone-tool" variant="armed" tone="lines" active={refMode === 'v'} aria-pressed={refMode === 'v'} aria-label="V-Line" title="Place vertical line" onClick={() => toggleRefPlacement('v')}>V line</Btn>
-      <Btn small className="zone-tool" variant="armed" tone="lines" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
+    <ToolZone id="lines" label="Lines" open={showLineTools} onToggle={() => toggle('showLineTools', showLineTools)}>
+      <Btn small className="zone-tool" variant="armed" active={refMode === 'v'} aria-pressed={refMode === 'v'} aria-label="V-Line" title="Place vertical line" onClick={() => toggleRefPlacement('v')}>V line</Btn>
+      <Btn small className="zone-tool" variant="armed" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
     </ToolZone>
-    <ToolZone tone="pane" label="Pane" open={showPaneTools} onToggle={() => toggle('showPaneTools', showPaneTools)}>
+    <ToolZone id="pane" label="Pane" open={showPaneTools} onToggle={() => toggle('showPaneTools', showPaneTools)}>
       {aggregate && <>
-        <Btn small className="zone-tool" variant="armed" tone="pane" active={layoutArmed} aria-pressed={layoutArmed}
+        <Btn small className="zone-tool" variant="armed" active={layoutArmed} aria-pressed={layoutArmed}
           title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}
           data-testid="layout-mode-button" onClick={toggleLayout}>
           <EditLayoutIcon grid={aggregate.state.layout.grid} />Edit layout
         </Btn>
         <GridSizeMenu />
-        <ToolGap />
         <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}
           disabled={layoutArmed} data-testid="pane-focus-button" title="Focus the target pane" onClick={() => {
             if (linkArmed) finishPaneSession();
@@ -220,8 +216,7 @@ export function ToolGroups() {
         window.dispatchEvent(new CustomEvent('mergen-fit-pane', { detail: { paneId: null } }));
       }}>Fit all</Btn>
       {aggregate && <>
-        <ToolGap />
-        <Btn small className="zone-tool" variant="armed" tone="pane" active={linkArmed} aria-pressed={linkArmed}
+        <Btn small className="zone-tool" variant="armed" active={linkArmed} aria-pressed={linkArmed}
           data-testid="link-x-mode-button" onClick={toggleLinkX}><ChainIcon />Link X</Btn>
       </>}
     </ToolZone>
