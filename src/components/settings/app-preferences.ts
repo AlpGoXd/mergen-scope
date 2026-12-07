@@ -1,5 +1,7 @@
 import { DEFAULT_APP_SIZE, normalizeAppSize } from './app-size';
 import type { AppSize } from './app-size';
+import { isColourBlindPalette } from '../../domain/trace-colors';
+import type { HuePalette } from '../../domain/trace-colors';
 import type { SymbolSetting } from '../../domain/trace-palette';
 
 export const appNeutrals = ['slate', 'stone', 'zinc', 'ocean', 'moss', 'purple', 'pink', 'ember'] as const;
@@ -20,7 +22,7 @@ export const appNeutralLabels: Readonly<Record<AppNeutral, string>> = {
 export type AppPreferences = {
   size: AppSize;
   neutral: AppNeutral;
-  palette: 'standard' | 'colour-blind';
+  palette: HuePalette;
   traceSymbols: SymbolSetting;
   contrast: 'normal' | 'high';
 };
@@ -43,7 +45,7 @@ export function readAppPreferences(): AppPreferences {
     return {
       size: normalizeAppSize(v.size),
       neutral: appNeutrals.find(neutral => neutral === v.neutral) ?? defaultAppPreferences.neutral,
-      palette: v.palette === 'colour-blind' ? v.palette : 'standard',
+      palette: isColourBlindPalette(v.palette) ? v.palette : defaultAppPreferences.palette,
       traceSymbols: v.traceSymbols === 'off' || v.traceSymbols === 'always' ? v.traceSymbols : 'repeat',
       contrast: v.contrast === 'high' ? 'high' : 'normal',
     };

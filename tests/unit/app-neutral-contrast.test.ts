@@ -58,6 +58,8 @@ function contrastRatio(a: number, b: number): number {
 
 const greyTokens = ['bg', 'panel', 'raised', 'border', 'border-strong', 'text', 'text-muted'] as const;
 const selectionTokens = ['accent', 'on-fill', 'on-ink', 'on-line'] as const;
+const perTypePalettes = ['cb-protan', 'cb-deutan', 'cb-tritan'] as const;
+const huePalettes = ['standard', 'colour-blind', ...perTypePalettes] as const;
 
 it('includes Ember as the eighth tint', () => {
   expect(appNeutrals).toHaveLength(8);
@@ -125,7 +127,7 @@ it.each(['light', 'dark'] as const)('every sharpened trace has at least 4.5:1 co
     const plot = computedToken('--plot', appPalette(theme, tint, 'high'));
     const background = luminance(tuple(plot));
     for (const [index, hue] of SOURCE_HUES.entries()) {
-      for (const palette of ['standard', 'colour-blind'] as const) {
+      for (const palette of huePalettes) {
         const source = displayTraceColor({ palette: 'source', index, hue, round: 0 }, theme, palette, true);
         expect(contrastRatio(luminance(tuple(source)), background), `${tint} ${palette} ${source}`).toBeGreaterThanOrEqual(4.5);
         for (const createdHue of CREATED_HUES) {
@@ -135,6 +137,20 @@ it.each(['light', 'dark'] as const)('every sharpened trace has at least 4.5:1 co
       }
     }
   }
+});
+
+describe.each(['light', 'dark'] as const)('%s normal-contrast plots', theme => {
+  it.each(perTypePalettes)('keep at least 3:1 contrast for every %s source and created trace', palette => {
+    for (const tint of appNeutrals) {
+      const background = luminance(tuple(computedToken('--plot', appPalette(theme, tint, 'normal'))));
+      for (const [index, hue] of SOURCE_HUES.entries()) {
+        for (const kind of ['source', 'created'] as const) {
+          const colour = displayTraceColor({ palette: kind, index, hue, round: 0 }, theme, palette);
+          expect(contrastRatio(luminance(tuple(colour)), background), `${tint} ${palette} ${kind} slot ${index + 1} ${colour}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
 });
 
 function mixOklch(
@@ -148,7 +164,7 @@ function mixOklch(
 }
 
 describe.each(['light', 'dark'] as const)('%s X-link chips', theme => {
-  it.each(['standard', 'colour-blind'] as const)('keep at least 4.5:1 ink contrast with the %s palette', palette => {
+  it.each(huePalettes)('keep at least 4.5:1 ink contrast with the %s palette', palette => {
     for (const tint of appNeutrals) {
       const normal = appPalette(theme, tint, 'normal');
       const high = appPalette(theme, tint, 'high');

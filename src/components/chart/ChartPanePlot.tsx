@@ -14,6 +14,7 @@ import { traceWidth } from '../../domain/trace-palette';
 import { placeMarker } from '../../domain/markers';
 import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { TraceColorAssignment } from '../../domain/trace-palette';
+import type { HuePalette } from '../../domain/trace-colors';
 import type { useTraceSymbols } from '../../hooks/use-trace-symbols';
 import type { Marker } from '../../types/marker';
 import type { ChartAxesSettings, PaneSettings } from '../../types/pane';
@@ -68,7 +69,7 @@ interface ChartPanePlotProps {
   visibleXSpan: number;
   resolveTraceColor: (name: string) => string;
   traceSymbol: ReturnType<typeof useTraceSymbols>;
-  huePalette?: 'standard' | 'colour-blind';
+  huePalette?: HuePalette;
   colorAssignments: ReadonlyMap<string, TraceColorAssignment>;
   crosshairX: number | null;
   paneXUnit: string | null;

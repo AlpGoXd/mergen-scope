@@ -202,6 +202,8 @@ Ember:
 
 ## Colour-blind Palette A
 
+Palette A stays the general set, and Palettes P, D and T are tuned for protan, deutan and tritan colour blindness, respectively.
+
 COLOUR-BLIND PALETTE A, light theme, assignment order (source -> created trace):
   1. oklch(0.655 0.160 244) -> oklch(0.495 0.122 244)
   2. oklch(0.379 0.102 48) -> oklch(0.539 0.102 48)
@@ -221,6 +223,72 @@ COLOUR-BLIND PALETTE A, dark theme, assignment order (source -> created trace):
   6. oklch(0.822 0 0) -> oklch(0.622 0 0)
   7. oklch(0.807 0.118 48) -> oklch(0.587 0.118 48)
   8. oklch(0.920 0.122 165) -> oklch(0.760 0.122 165)
+
+## Colour-blind Palette P (protan)
+
+COLOUR-BLIND PALETTE P, light theme, assignment order (source -> created trace):
+  1. oklch(0.660 0.180 264) -> oklch(0.510 0.144 264)
+  2. oklch(0.400 0.100 42) -> oklch(0.550 0.100 42)
+  3. oklch(0.620 0.200 144) -> oklch(0.470 0.152 144)
+  4. oklch(0.400 0.180 324) -> oklch(0.550 0.180 324)
+  5. oklch(0.520 0.200 288) -> oklch(0.370 0.160 288)
+  6. oklch(0.580 0.100 210) -> oklch(0.430 0.074 210)
+  7. oklch(0.520 0.100 108) -> oklch(0.370 0.078 108)
+  8. oklch(0.540 0.160 0) -> oklch(0.390 0.128 0)
+
+COLOUR-BLIND PALETTE P, dark theme, assignment order (source -> created trace):
+  1. oklch(0.600 0.200 348) -> oklch(0.720 0.200 348)
+  2. oklch(0.920 0.200 114) -> oklch(0.720 0.160 114)
+  3. oklch(0.800 0.160 324) -> oklch(0.600 0.160 324)
+  4. oklch(0.640 0.180 42) -> oklch(0.760 0.148 42)
+  5. oklch(0.700 0.200 144) -> oklch(0.500 0.162 144)
+  6. oklch(0.860 0.140 198) -> oklch(0.660 0.112 198)
+  7. oklch(0.640 0.200 294) -> oklch(0.760 0.136 294)
+  8. oklch(0.660 0.000 0) -> oklch(0.500 0.000 0)
+
+## Colour-blind Palette D (deutan)
+
+COLOUR-BLIND PALETTE D, light theme, assignment order (source -> created trace):
+  1. oklch(0.400 0.160 264) -> oklch(0.550 0.160 264)
+  2. oklch(0.660 0.200 30) -> oklch(0.510 0.160 30)
+  3. oklch(0.680 0.200 312) -> oklch(0.530 0.160 312)
+  4. oklch(0.400 0.100 126) -> oklch(0.550 0.100 126)
+  5. oklch(0.460 0.180 342) -> oklch(0.310 0.132 342)
+  6. oklch(0.640 0.060 192) -> oklch(0.490 0.048 192)
+  7. oklch(0.540 0.100 66) -> oklch(0.390 0.080 66)
+  8. oklch(0.540 0.180 288) -> oklch(0.390 0.144 288)
+
+COLOUR-BLIND PALETTE D, dark theme, assignment order (source -> created trace):
+  1. oklch(0.600 0.200 264) -> oklch(0.720 0.144 264)
+  2. oklch(0.920 0.200 114) -> oklch(0.720 0.160 114)
+  3. oklch(0.600 0.140 54) -> oklch(0.720 0.140 54)
+  4. oklch(0.760 0.140 228) -> oklch(0.560 0.108 228)
+  5. oklch(0.880 0.120 168) -> oklch(0.680 0.120 168)
+  6. oklch(0.600 0.100 318) -> oklch(0.720 0.100 318)
+  7. oklch(0.780 0.140 78) -> oklch(0.580 0.120 78)
+  8. oklch(0.700 0.200 0) -> oklch(0.520 0.200 0)
+
+## Colour-blind Palette T (tritan)
+
+COLOUR-BLIND PALETTE T, light theme, assignment order (source -> created trace):
+  1. oklch(0.400 0.120 0) -> oklch(0.550 0.120 0)
+  2. oklch(0.660 0.180 264) -> oklch(0.510 0.144 264)
+  3. oklch(0.640 0.180 330) -> oklch(0.490 0.144 330)
+  4. oklch(0.400 0.100 150) -> oklch(0.550 0.100 150)
+  5. oklch(0.540 0.200 30) -> oklch(0.390 0.156 30)
+  6. oklch(0.520 0.100 228) -> oklch(0.370 0.072 228)
+  7. oklch(0.640 0.080 114) -> oklch(0.490 0.064 114)
+  8. oklch(0.480 0.180 300) -> oklch(0.330 0.144 300)
+
+COLOUR-BLIND PALETTE T, dark theme, assignment order (source -> created trace):
+  1. oklch(0.600 0.160 30) -> oklch(0.720 0.160 30)
+  2. oklch(0.860 0.160 174) -> oklch(0.660 0.124 174)
+  3. oklch(0.600 0.160 138) -> oklch(0.720 0.160 138)
+  4. oklch(0.920 0.100 90) -> oklch(0.720 0.100 90)
+  5. oklch(0.760 0.140 0) -> oklch(0.560 0.140 0)
+  6. oklch(0.760 0.140 114) -> oklch(0.560 0.124 114)
+  7. oklch(0.620 0.140 318) -> oklch(0.740 0.140 318)
+  8. oklch(0.740 0.100 234) -> oklch(0.540 0.100 234)
 
 ## Logo
 

@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useReducer, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import type { WorkspaceUiState } from '../types/workspace';
 import type { TraceColorAssignment } from '../domain/trace-palette';
+import type { HuePalette } from '../domain/trace-colors';
 import { readAppPreferences } from '../components/settings/app-preferences';
 
 export interface UiState extends WorkspaceUiState {
   traceHueSlots: Readonly<Record<string, TraceColorAssignment>>;
-  huePalette: 'standard' | 'colour-blind';
+  huePalette: HuePalette;
   vis: Record<string, boolean>;
   selectedTraceName: string | null;
   focusAnalysisId: string | null;

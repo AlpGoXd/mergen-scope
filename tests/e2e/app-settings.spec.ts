@@ -118,7 +118,7 @@ test('neutral colour and palette persist, and Reset restores all defaults', asyn
   await settings.click();
 
   const standard = sheet.getByRole('radio', { name: 'Standard', exact: true });
-  const colourBlind = sheet.getByRole('radio', { name: 'Colour-blind safe', exact: true });
+  const colourBlind = sheet.getByRole('radio', { name: 'Universal', exact: true });
   await colourBlind.click();
   await expect(colourBlind).toHaveAttribute('aria-checked', 'true');
   await colourBlind.press('ArrowUp');
@@ -217,7 +217,7 @@ test('Sakura and High persist while Palette A changes the trace colours', async 
   await expect(curve).toHaveCSS('stroke', 'oklch(0.48 0.22 270)');
   await expect(curve).toHaveCSS('stroke-width', '2px');
   await expect(plot.locator('.recharts-cartesian-grid line').first()).toHaveCSS('stroke-opacity', '1');
-  await sheet.getByRole('radio', { name: 'Colour-blind safe' }).click();
+  await sheet.getByRole('radio', { name: 'Universal' }).click();
   await expect(curve).toHaveCSS('stroke', /^oklch\(0\.52 [\d.]+ 244\)$/);
   await page.reload();
   await loadChart();
@@ -226,7 +226,7 @@ test('Sakura and High persist while Palette A changes the trace colours', async 
   await settings.click();
   await expect(sheet.getByRole('button', { name: 'Sakura', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(sheet.getByRole('button', { name: 'High', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(sheet.getByRole('radio', { name: 'Colour-blind safe' })).toHaveAttribute('aria-checked', 'true');
+  await expect(sheet.getByRole('radio', { name: 'Universal' })).toHaveAttribute('aria-checked', 'true');
   const ember = sheet.getByRole('button', { name: 'Ember', exact: true });
   await ember.click();
   await expect(app).toHaveCSS('background-color', 'oklch(0.99 0.006 25)');
