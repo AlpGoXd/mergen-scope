@@ -196,11 +196,6 @@
 .an-eye-chip--warning { --eye-chip-line: var(--warning-line); --eye-chip-ink: var(--warning-ink); }
 .an-eye-chip--success { --eye-chip-line: var(--success-line); --eye-chip-ink: var(--success-ink); }
 .an-eye-chip--danger { --eye-chip-line: var(--danger-line); --eye-chip-ink: var(--danger-ink); }
-.an-eye-mask-editor { display: grid; gap: 4px; padding: 4px 0; }
-.an-eye-mask-editor__row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.an-eye-mask-editor textarea { height: auto; resize: vertical; }
-.an-eye-mask-editor .an-params__note { grid-column: auto; }
-.an-eye-mask-editor__polygons { display: grid; gap: 4px; max-height: 240px; overflow: auto; }
 .an-eye-mask-menu .an-menu__search { margin: 0; }
 .an-eye-placement { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .an-eye-placement > span, .an-eye-placement > button { flex: none; }

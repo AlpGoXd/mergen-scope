@@ -75,9 +75,8 @@ const params = {
   range: { kind: 'choice', title: 'Range', defaultValue: 'all', options: ['all', 'visible'] },
   riseFall: { kind: 'choice', title: 'Rise and fall', defaultValue: '20-80', options: ['20-80', '10-90'] },
   targetBer: { kind: 'choice', title: 'Target BER', defaultValue: DEFAULT_EYE_BER, options: EYE_BER_OPTIONS },
-  mask: { kind: 'choice', title: 'Mask', defaultValue: 'none', options: ['none', ...EYE_MASK_PRESETS.map(preset => preset.id), 'custom', 'imported'], accepts: isUserMaskId },
+  mask: { kind: 'choice', title: 'Mask', defaultValue: 'none', options: ['none', ...EYE_MASK_PRESETS.map(preset => preset.id), 'imported'], accepts: isUserMaskId },
   maskTestPoint: { kind: 'choice', title: 'Test point', defaultValue: 'tx', options: ['tx', 'rx'] },
-  customMask: { kind: 'text', title: 'Custom mask points', defaultValue: '' },
   importedMask: { kind: 'text', title: 'Imported mask points', defaultValue: '' },
   userMask: { kind: 'text', title: 'Saved mask definition', defaultValue: '' },
   shading: { kind: 'choice', title: 'Shading', defaultValue: 'trace-hue', options: EYE_SHADINGS.map(map => map.value) },
@@ -109,7 +108,7 @@ export function prepareEyeCompute(trace: Trace, inputs: AnalysisInputs, p: Param
     pllBandwidthHz: p.pllBandwidthMHz ? p.pllBandwidthMHz * 1e6 : undefined,
     uiShown: p.uiShown, riseFall: p.riseFall, targetBer: p.targetBer,
     mask: p.mask === 'none' ? undefined : {
-      id: p.mask, point: p.maskTestPoint, csv: p.mask === 'custom' ? p.customMask : p.importedMask, userMask: p.userMask,
+      id: p.mask, point: p.maskTestPoint, csv: p.mask === 'imported' ? p.importedMask : '', userMask: p.userMask,
       voltsToTrace: yUnit?.base === 'V' ? 1 / yUnit.factor : null,
     },
   };

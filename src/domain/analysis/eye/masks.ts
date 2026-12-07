@@ -327,19 +327,8 @@ export function eyeMaskCsv({ amplitude, polygons }: MaskFile): string {
     ...polygons.flatMap((points, i) => points.map(([x, y]) => `${i + 1},${x},${y}`))].join('\n');
 }
 
-export function parseEyeMaskEditor(amplitude: MaskAmplitude, polygons: readonly string[]): ParsedMask {
-  if (polygons.reduce((size, points) => size + points.length, 0) > MASK_MAX_BYTES) {
-    return { error: 'Mask points must be 1 MB or smaller.' };
-  }
-  const rows = polygons.flatMap((polygon, i) => polygon.trim()
-    ? polygon.trim().split(/\r?\n/).map(point => `${i + 1},${point}`)
-    : [`${i + 1},,`]);
-  return parseEyeMaskCsv([`# amplitude: ${amplitude}`, columns, ...rows].join('\n'));
-}
-
 export function eyeMaskName(id: unknown, copy?: unknown): string | undefined {
   if (typeof id === 'string' && id.startsWith('user:')) return readEyeMaskCopy(id, copy)?.name;
-  if (id === 'custom') return 'Custom';
   if (id === 'imported') return 'Imported mask';
   return EYE_MASK_PRESETS.find(preset => preset.id === id)?.name;
 }
@@ -347,7 +336,6 @@ export function eyeMaskName(id: unknown, copy?: unknown): string | undefined {
 export function eyeMaskReference(id: unknown, copy?: unknown): string | undefined {
   const saved = readEyeMaskCopy(id, copy);
   if (saved) return savedMaskReference(saved);
-  if (id === 'custom') return 'Custom points';
   if (id === 'imported') return 'Imported CSV';
   return EYE_MASK_PRESETS.find(preset => preset.id === id)?.reference;
 }
@@ -369,12 +357,12 @@ export function resolveEyeMask(
     const test = preset.testPoints[point] ?? preset.testPoints.tx ?? preset.testPoints.rx;
     if (test) return { ...preset, test };
   }
-  if (id !== 'custom' && id !== 'imported') return undefined;
+  if (id !== 'imported') return undefined;
   const { mask } = parseEyeMaskCsv(csv);
   if (!mask) return undefined;
   return {
-    name: id === 'custom' ? 'Custom' : 'Imported mask', amplitude: mask.amplitude,
-    reference: id === 'custom' ? 'Custom points' : 'Imported CSV',
+    name: 'Imported mask', amplitude: mask.amplitude,
+    reference: 'Imported CSV',
     test: { rule: zeroHits, regions: mask.polygons.map(points => ({ kind: 'polygon', points })) },
   };
 }

@@ -212,17 +212,20 @@ test('shows why HDMI 2.0 TP2_EQ cannot be applied to a 10 Gb/s eye', async ({ pa
   await expect(card.locator('dt').filter({ hasText: /^Margin$/ }).locator('+ dd')).toHaveText('—');
 });
 
-test('applies typed Custom mask points', async ({ page }) => {
+test('imports a polygon from the Mask menu and shows its hits', async ({ page }) => {
   test.setTimeout(20_000);
   const { card, eye } = await openNoisyEye(page);
   await card.getByRole('button', { name: 'Mask no mask', exact: true }).click();
   await card.getByRole('button', { name: 'Mask', exact: true }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'Custom points…', exact: true }).click();
-  await card.getByRole('textbox', { name: 'Polygon 1' }).fill('0.15,-0.1\n0.85,-0.1\n0.85,1.1\n0.15,1.1');
-  await card.getByRole('button', { name: 'Apply mask', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Import mask…', exact: true }).click();
+  await (await chooser).element().setInputFiles({
+    name: 'polygon.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('# amplitude: normalized\npolygon,time_ui,amplitude\n1,0.15,-0.1\n1,0.85,-0.1\n1,0.85,1.1\n1,0.15,1.1'),
+  });
   await expect(eye.getByTestId('eye-mask').locator('polygon').first()).toBeVisible();
   await expect(eye.getByTestId('eye-mask-hits')).toBeVisible();
-  await expect(card.getByText('Custom points', { exact: true })).toBeVisible();
+  await expect(card.getByText('Imported CSV', { exact: true })).toBeVisible();
 });
 
 test('imports a mask CSV from the New mask wizard', async ({ page }) => {
@@ -542,7 +545,7 @@ test('Eye pane paints density and shares one shading change with the card', asyn
   await expect(scope.getByText('Scope', { exact: true })).toBeVisible();
   await expect(scope.locator('.lp-menu__note')).toHaveText('Classic rainbow. Not colour-blind safe.');
   await expect(scope.locator('.ramp-swatch')).toHaveClass(/eye-dark-plot/);
-  await expect(shadingMenu).toHaveCSS('width', '220px');
+  await expect(shadingMenu).toHaveCSS('width', '260px');
   await shadingMenu.getByRole('menuitemcheckbox', { name: 'Grey', exact: true }).click();
   await settingsButton.click();
   await paneShading.click();
