@@ -24,7 +24,15 @@ async function openApp(page: Page, width: number) {
 
 const rows = (page: Page) => page.locator('.tool-zone').evaluateAll(zones => new Set(zones.map(zone => Math.round(zone.getBoundingClientRect().y))).size);
 
-const probeStyle = (page: Page, property: string, value: string) => page.evaluate(([prop, val]) => { const span = document.createElement('span'); span.style.setProperty(prop!, val!); document.body.appendChild(span); const out = getComputedStyle(span).getPropertyValue(prop!); span.remove(); return out; }, [property, value]);
+const probeStyle = (page: Page, property: string, value: string) => page.evaluate(([prop, val]) => { const span = document.createElement('span'); span.style.setProperty(prop, val); document.body.appendChild(span); const out = getComputedStyle(span).getPropertyValue(prop); span.remove(); return out; }, [property, value] as const);
+const zoneLine = 'color-mix(in oklch, var(--accent) 65%, var(--on-fill))';
+
+async function expectPaint(target: Locator, fill: string, line: string, ink: string) {
+  const page = target.page();
+  for (const [property, value] of [['background-color', fill], ['border-top-color', line], ['color', ink]] as const) {
+    await expect(target).toHaveCSS(property, await probeStyle(page, property, value));
+  }
+}
 
 // The hover tint of a flat zone tool, resolved inside its own zone.
 const tint = (target: Locator) => target.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'color-mix(in oklch, var(--zone-bg) 84%, var(--zone-ink))'; el.closest('.tool-zone')!.appendChild(span); const colour = getComputedStyle(span).backgroundColor; span.remove(); return colour; });
@@ -32,7 +40,7 @@ const tint = (target: Locator) => target.evaluate(el => { const span = document.
 test('each open group is a rounded tint zone with one hairline around its text-label chip: control height like a closed chip, centred, 6 px before the chip and 7 px after the tools, tools inside at 7 px', async ({ page }) => {
   await openApp(page, 2048);
   await expect.poll(() => rows(page)).toBe(1);
-  const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map((zone, index) => {
+  const report = await page.locator('.tool-zone.is-open').evaluateAll((zones, line) => zones.map((zone, index) => {
     const box = (el: Element) => el.getBoundingClientRect();
     const probe = (property: string, value: string) => { const span = document.createElement('span'); span.style.setProperty(property, value); document.body.appendChild(span); const out = getComputedStyle(span).getPropertyValue(property); span.remove(); return out; };
     const tone = /tool-zone--(\w+)/.exec(zone.className)![1]!;
@@ -46,22 +54,22 @@ test('each open group is a rounded tint zone with one hairline around its text-l
       tone, control: parseFloat(root.getPropertyValue('--control-height')), small: parseFloat(root.getPropertyValue('--control-sm-height')), row: parseFloat(root.getPropertyValue('--top-row-height')), height: zoneBox.height,
       // Centred in the row, with the same space above and below, and it fits.
       above: zoneBox.top - barBox.top, below: barBox.top + content - zoneBox.bottom, content,
-      // ONE outline: a solid 1 px line drawn as an inset shadow (no border), in the tone line colour.
+      // One accent outline drawn as a 1 px inset shadow.
       radius: style.borderTopLeftRadius + style.borderBottomRightRadius, border: style.borderTopWidth, padding: style.padding, marginLeft: style.marginLeft,
-      hairline: style.boxShadow === probe('box-shadow', `inset 0 0 0 1px var(--${tone}-line)`),
-      bg: style.backgroundColor === probe('background-color', `var(--${tone}-zone)`),
+      hairline: style.boxShadow === probe('box-shadow', `inset 0 0 0 1px ${line}`),
+      bg: style.backgroundColor === probe('background-color', 'var(--on-fill)'),
       inside: nameBox.left >= zoneBox.left && tools.every(tool => tool.right <= zoneBox.right + 0.01),
       centred: [nameBox, ...tools].every(rect => Math.abs(mid(rect) - mid(zoneBox)) <= 0.5),
       chipToFirst: Math.round((tools[0]?.left ?? 0) - nameBox.right), toolGaps: tools.slice(1).map((tool, i) => Math.round(tool.left - tools[i]!.right)), toolHeights: tools.map(tool => tool.height),
       lastToEdge: Math.round(zoneBox.right - tools[tools.length - 1]!.right), firstToEdge: Math.round(nameBox.left - zoneBox.left), toNext: next ? Math.round(box(next).left - zoneBox.right) : null,
-      // The chip is a text label on the open zone: no fill, no visible border (its 1 px border keeps its width), the group's ink, semibold, control height, 8 px corners.
+      // The open chip uses semibold theme ink and keeps its control height and 8 px corners.
       name: {
         height: nameBox.height, radius: nameStyle.borderTopLeftRadius, weight: nameStyle.fontWeight, borderWidth: nameStyle.borderTopWidth,
-        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, text: nameStyle.color === probe('color', `var(--${tone}-ink)`),
+        background: nameStyle.backgroundColor, border: nameStyle.borderTopColor, text: nameStyle.color === probe('color', 'var(--on-ink)'),
         expanded: name.getAttribute('aria-expanded'),
       },
     };
-  }));
+  }), zoneLine);
   expect(report).toHaveLength(4);
   for (const zone of report) {
     expect(zone, zone.tone).toMatchObject({ height: zone.control, radius: '8px8px', border: '0px', padding: '0px 7px 0px 6px', marginLeft: '-6px', hairline: true, bg: true, inside: true, centred: true, chipToFirst: 2, lastToEdge: 7, firstToEdge: 6 });
@@ -158,14 +166,14 @@ test('Trace is one control with its label inside it, and a group chip keeps the 
   const closed = await read();
   expect(open.box[3]).toBe(control);
   expect(closed).toMatchObject({ box: open.box, label: open.label, chevron: open.chevron, padding: open.padding, fontSize: open.fontSize, borderWidth: open.borderWidth, radius: '8px' });
-  // Open it is a text label: no fill, no visible border, the 8 px top-bar radius, the group ink.
+  // The open text label uses the 8 px top-bar radius and theme ink.
   expect(open).toMatchObject({ flipped: true, expanded: 'true', weight: '600', radius: '8px', background: 'rgba(0, 0, 0, 0)', border: 'rgba(0, 0, 0, 0)' });
   expect(closed).toMatchObject({ flipped: false, expanded: 'false' });
   expect(closed.weight).not.toBe('600');
-  // Only the colours and weight change: open, the name turns the group ink (the tools are neutral).
+  // Opening changes the chip's colours and weight.
   expect(closed.background).not.toBe(open.background);
   expect(closed.border).not.toBe(open.border);
-  expect(open.color).toBe(await probeStyle(page, 'color', 'var(--lines-ink)'));
+  expect(open.color).toBe(await probeStyle(page, 'color', 'var(--on-ink)'));
   expect(closed.color).not.toBe(open.color);
   // The accessible name is still just the label (the hidden semibold copy is aria-hidden).
   await expect(chip).toHaveAccessibleName('Lines');
@@ -189,19 +197,17 @@ test('Left and Analysis are panel toggles with their icon, and the wordmark is s
     expect(textGap).toBe(5);
     expect(height).toBe((await group.boundingBox())?.height);
   }
-  // Off = neutral, on = the panel's chip colours; never the open-group zone look.
-  const paint = (button: typeof left) => button.evaluate(el => { const style = getComputedStyle(el); return { bg: style.backgroundColor, border: style.borderTopColor, inZone: !!el.closest('.tool-zone') }; });
+  // Active panel toggles share the theme selection colours.
   await expect(analysis).toHaveAttribute('aria-pressed', 'false');
-  const off = await paint(analysis);
+  await expect(analysis).toHaveCSS('color', await probeStyle(page, 'color', 'var(--text)'));
   await analysis.click();
-  await expect(analysis).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(async () => (await paint(analysis)).bg).not.toBe(off.bg);
-  expect((await paint(analysis)).inZone || off.inZone).toBe(false);
-  const probe = (variable: string) => page.evaluate(name => { const span = document.createElement('span'); span.style.color = `var(${name})`; document.body.appendChild(span); const colour = getComputedStyle(span).color; span.remove(); return colour; }, variable);
-  // Colours transition over 120 ms, so poll for the settled value.
-  await expect.poll(() => analysis.evaluate(el => getComputedStyle(el).color)).toBe(await probe('--analysis-ink'));
-  await expect(left).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => left.evaluate(el => getComputedStyle(el).color)).toBe(await probe('--left-ink'));
+  for (const button of [left, analysis]) {
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(0, 0);
+    await expectPaint(button, 'var(--on-fill)', 'var(--on-line)', 'var(--on-ink)');
+    await button.hover();
+    await expectPaint(button, 'var(--on-fill)', 'var(--on-line)', 'var(--on-ink)');
+  }
 
   // Wordmark: semibold, accent "Scope", logo centred on the text.
   const brand = page.getByText('Mergen', { exact: false }).first();
@@ -436,18 +442,18 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   await expect(tools).toHaveCount(2);
 });
 
-test('the open chip is a text label: transparent, the group ink, a faint fill on hover that reads as clickable', async ({ page }) => {
+test('the open chip uses theme ink and a faint fill on hover', async ({ page }) => {
   await openApp(page, 2048);
   const chip = page.getByRole('button', { name: 'Lines', exact: true });
   await page.mouse.move(0, 0);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
   await chip.hover();
-  const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--lines-zone) 85%, var(--lines-ink))');
+  const faint = await probeStyle(page, 'background-color', 'color-mix(in oklch, var(--on-fill) 85%, var(--on-ink))');
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(faint);
-  // Still no visible border, and still the group ink (the tools are neutral).
+  // Hover keeps the same ink and transparent border.
   expect(await chip.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--lines-ink)'));
+  expect(await chip.evaluate(el => getComputedStyle(el).color)).toBe(await probeStyle(page, 'color', 'var(--on-ink)'));
 });
 
 test('reduced motion: no transitions, and a closing group unmounts its tools at once', async ({ page }) => {
@@ -489,29 +495,33 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
   });
 }
 
-test('armed tools fill solid in the group colour; the Focus toggle takes the Slate selected look, so the two read apart', async ({ page }) => {
+test('armed tools use solid theme accent and Focus uses a softer theme fill', async ({ page }) => {
   await openApp(page, 2048);
-  const filled = (target: Locator, bg: string, ink: string) => target.evaluate((el, [b, i]) => { const span = document.createElement('span'); span.style.backgroundColor = b!; span.style.color = i!; el.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return style.backgroundColor === out.bg && style.borderTopColor === out.bg && style.color === out.ink; }, [bg, ink]);
   const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
   const weight = await vLine.evaluate(el => getComputedStyle(el).fontWeight);
   const box = await vLine.boundingBox();
   await vLine.click();
   await expect(vLine).toHaveAttribute('aria-pressed', 'true');
   await page.mouse.move(0, 0);
-  await expect.poll(() => filled(vLine, 'oklch(0.50 0.14 var(--lines-hue))', 'oklch(1 0 0)')).toBe(true);
+  await expectPaint(vLine, 'var(--accent)', 'var(--accent)', 'var(--bg)');
   // Nothing moves: same weight, same box.
   expect(await vLine.evaluate(el => getComputedStyle(el).fontWeight)).toBe(weight);
   expect(await vLine.boundingBox()).toEqual(box);
+  await vLine.hover();
+  await expectPaint(vLine, 'var(--accent)', 'var(--accent)', 'var(--bg)');
   await vLine.click();
   const focus = page.getByTestId('pane-focus-button');
   await focus.click();
   await expect(focus).toHaveAttribute('aria-pressed', 'true');
   await page.mouse.move(0, 0);
-  await expect.poll(() => focus.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'var(--on-fill)'; span.style.borderTopColor = 'var(--on-line)'; span.style.color = 'var(--on-ink)'; el.appendChild(span); const want = getComputedStyle(span); const style = getComputedStyle(el); const ok = style.backgroundColor === want.backgroundColor && style.borderTopColor === want.borderTopColor && style.color === want.color; span.remove(); return ok; })).toBe(true);
+  const focusFill = 'color-mix(in oklch, var(--on-fill) 70%, var(--accent))';
+  await expectPaint(focus, focusFill, zoneLine, 'var(--on-ink)');
+  await focus.hover();
+  await expectPaint(focus, focusFill, zoneLine, 'var(--on-ink)');
   await focus.click();
 });
 
-test('neutral tools: the open name is the group ink, tools are neutral text, and space (not lines) splits the sets', async ({ page }) => {
+test('open names use theme ink, tools use neutral text, and space splits the sets', async ({ page }) => {
   await openApp(page, 2048);
   const report = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => {
     const colour = (value: string) => { const span = document.createElement('span'); span.style.color = value; zone.appendChild(span); const out = getComputedStyle(span).color; span.remove(); return out; };
@@ -522,7 +532,7 @@ test('neutral tools: the open name is the group ink, tools are neutral text, and
     const gaps = [...new Set(boxes.slice(1).map((box, i) => Math.round(box.left - boxes[i]!.right)))].sort((a, b) => a - b);
     return {
       tone: /tool-zone--(\w+)/.exec(zone.className)![1]!,
-      name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--zone-ink)'),
+      name: getComputedStyle(zone.querySelector('.tool-zone__chip')!).color === colour('var(--on-ink)'),
       // Every tool's text, the split button's "+ Marker" part included, is neutral (an action, design review H1).
       ink: tools.every(tool => getComputedStyle(tool).color === colour('var(--text)')) && Array.from(zone.querySelectorAll('.split-btn__main')).every(part => getComputedStyle(part).color === colour('var(--text)')),
       sets, gaps,
@@ -538,17 +548,19 @@ test('neutral tools: the open name is the group ink, tools are neutral text, and
 });
 
 test('high contrast: the open name is inverted (text fill, background label, bold, a tint ring inside the chip box), and every tool shows the neutral button border (no underlines)', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
   await openApp(page, 2048);
   await page.evaluate(() => { document.documentElement.dataset['contrast'] = 'high'; });
-  // The zone uses the tone's high-contrast set: its tint, and a 1.5 px outline in its line colour.
+  // The zone uses the neutral hue and a 1.5 px strong outline.
   const zone = page.locator('.tool-zone--search');
-  // Polled: switching contrast fades the tint and outline (120 ms).
-  await expect.poll(() => zone.evaluate(el => { const probe = (property: string, value: string) => { const span = document.createElement('span'); span.style.setProperty(property, value); document.body.appendChild(span); const out = getComputedStyle(span).getPropertyValue(property); span.remove(); return out; }; const style = getComputedStyle(el); return { bg: style.backgroundColor === probe('background-color', 'var(--search-zone)'), outline: style.boxShadow === probe('box-shadow', 'inset 0 0 0 1.5px var(--search-line)') }; })).toEqual({ bg: true, outline: true });
+  const zoneFill = 'oklch(0.93 0.025 var(--neutral-h))';
+  await expect(zone).toHaveCSS('background-color', await probeStyle(page, 'background-color', zoneFill));
+  await expect(zone).toHaveCSS('box-shadow', await probeStyle(page, 'box-shadow', 'inset 0 0 0 1.5px var(--border-strong)'));
   const chip = page.getByRole('button', { name: 'Search', exact: true });
   await page.mouse.move(0, 0);
   // Inverted like every selected small chip in high contrast: --text fill, --bg label, bold, no visible border, and an inset 1.5 px ring of the zone tint
   // (the dark pill sits inside the chip box, so the chip's size and position are the same closed and open).
-  const ringShadow = await probeStyle(page, 'box-shadow', 'inset 0 0 0 1.5px var(--search-zone)');
+  const ringShadow = await probeStyle(page, 'box-shadow', `inset 0 0 0 1.5px ${zoneFill}`);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await probeStyle(page, 'background-color', 'var(--text)'));
   expect(await chip.evaluate(el => { const style = getComputedStyle(el); return { color: style.color, border: style.borderTopColor, weight: style.fontWeight, shadow: style.boxShadow, clip: style.backgroundClip }; })).toEqual({ color: await probeStyle(page, 'color', 'var(--bg)'), border: 'rgba(0, 0, 0, 0)', weight: '700', shadow: ringShadow, clip: 'padding-box' });
   // Every tool shows the neutral high-contrast button border (1.5 px in --border) and no underline (underlines mean links).
@@ -561,10 +573,10 @@ test('high contrast: the open name is inverted (text fill, background label, bol
   }));
   expect(looks.length).toBeGreaterThan(0);
   for (const look of looks) expect(look).toEqual({ image: 'none', width, border, bg: 'rgba(0, 0, 0, 0)' });
-  // Armed keeps the app's solid high-contrast armed fill (the group's armed colour and ink).
+  // Armed tools use inverted theme colours in high contrast.
   const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
   await vLine.click();
   await expect(vLine).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => vLine.evaluate(el => { const span = document.createElement('span'); span.style.backgroundColor = 'var(--armed-fill)'; span.style.color = 'var(--armed-ink)'; el.appendChild(span); const want = getComputedStyle(span); const out = { bg: want.backgroundColor, ink: want.color }; span.remove(); const style = getComputedStyle(el); return { solid: style.backgroundColor === out.bg, ink: style.color === out.ink }; })).toEqual({ solid: true, ink: true });
+  await expectPaint(vLine, 'var(--text)', 'var(--text)', 'var(--bg)');
   await vLine.click();
 });

@@ -61,7 +61,7 @@ export function MarkerSplitButton() {
     rows[next]?.focus();
   };
 
-  return <span className={`zone-tool split-btn${armed ? ' is-armed' : ''}${anchor ? ' is-open' : ''}`} style={{ '--armed-hue': 'var(--marker-hue)' } as React.CSSProperties}>
+  return <span className={`zone-tool split-btn${armed ? ' is-armed' : ''}${anchor ? ' is-open' : ''}`}>
     <Btn small variant="armed" tone="marker" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="split-btn__main" onClick={selectNormal}>
       <span className="marker-tool-face">
         <span>{face}</span>
