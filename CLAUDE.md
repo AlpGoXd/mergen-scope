@@ -149,10 +149,10 @@ Don't delegate trivial edits, one-file fixes Claude can verify in a minute, or a
 
 ## Design documentation
 
-Use [design decisions](docs/design/design-decisions-2026-11-10.md) and [the plan](docs/plan.md).
+Use [the design docs](docs/design/README.md) (start with `principles.md`) and [the plan](docs/plan.md). A change that alters a rule or behaviour edits its module in the same commit, then rebuilds the reading page with `node scripts/build-design-docs.mjs` (a unit test fails if it is stale).
 
 ## AI and tool leftovers
 
 Temporary work goes in .scratch/: handoff notes, kits, screenshots, evidence, reports, patches. Never commit them. Kits are copied into src/ and tests/; the kit folder itself stays untracked. Evidence for a change goes in the chat report, not the repo.
 
-The staged-file guard permits an intentional exception only with `ALLOW_AI_FILES=1`. The existing README workspace image and `docs/design/references/` images are allowed.
+The staged-file guard permits an intentional exception only with `ALLOW_AI_FILES=1`. The existing README workspace image and the demo images are allowed.

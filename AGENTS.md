@@ -46,6 +46,7 @@ Don't run the full e2e suite locally unless the user asks; don't run any full su
 - `src/components/chart/ChartPane.tsx` is no longer treated as fragile (2026-11-23). Run the chart e2e specs that cover what you touched, like any other change.
 - Workspace files are v5. A change to the saved shape needs a migration in `workspace-migrate-v5.ts` and a test in `tests/unit/workspace-v5.test.ts`.
 - Parsers read untrusted files: keep their input validation and bounds checks.
+- Design docs are in `docs/design/`. A change that alters a rule or behaviour edits its module in the same commit, then rebuilds the page with `node scripts/build-design-docs.mjs`.
 
 ## Security
 
@@ -61,4 +62,4 @@ Since 2026-11-23 some jobs run through the Antigravity CLI in their own worktree
 
 Temporary work goes in `.scratch/`: handoff notes, kits, screenshots, evidence, reports, patches. Never commit them. Kits are copied into `src/` and `tests/`; the kit folder itself stays untracked. Evidence for a change goes in your report, not the repo.
 
-The staged-file guard permits an intentional exception only with `ALLOW_AI_FILES=1`. The existing README workspace image and `docs/design/references/` images are allowed.
+The staged-file guard permits an intentional exception only with `ALLOW_AI_FILES=1`. The existing README workspace image and the demo images are allowed.

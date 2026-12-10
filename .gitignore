@@ -44,7 +44,6 @@ capture*.mjs
 capture*.spec.ts
 **/screenshots/
 docs/**/*.png
-!docs/design/references/**/*.png
 !docs/images/mergen-scope-workspace.png
 !docs/images/demo-*.png
 playwright-report*/

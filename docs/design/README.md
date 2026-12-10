@@ -1,41 +1,34 @@
 # Mergen Scope design
 
-The design spec for Mergen Scope: how the app looks and behaves. The whole design review is one self-contained HTML file, [design-review.html](design-review.html). Download it and open it in any browser; no build or server needed.
+How the app looks and behaves, one small module per area. Start with [principles](principles.md): where a module disagrees with it, the principles win.
 
-**Rules win.** The first board holds the rules every screen follows. If any other board disagrees with them, the rules are right; please open an issue for that board.
+## Modules
 
-## What's inside
+| Area | Modules |
+|---|---|
+| Rules | [Principles](principles.md) |
+| Look | [Colour](look/colour.md) · [Colour values](colour-values.md) · [Type, size and spacing](look/type-and-size.md) · [Controls](look/controls.md) · [Messages and motion](look/messages-and-motion.md) |
+| Shell | [Top bar](shell/toolbar.md) · [Left panel](shell/left-panel.md) · [Analysis panel](shell/analysis-panel.md) · [Footer, settings and help](shell/footer-and-settings.md) · [Keyboard and mouse](shell/keyboard-and-mouse.md) |
+| Panes | [Layout](panes/layout.md) · [Chart](panes/chart.md) · [Smith](panes/smith.md) · [Polar](panes/polar.md) · [Table and Results](panes/table-and-results.md) · [Eye](panes/eye.md) |
+| Features | [Markers and lines](features/markers-and-lines.md) · [Touchstone](features/touchstone.md) · [Analysis tools](features/analysis-tools.md) · [Eye diagram](features/eye-diagram.md) · [Equalizer](features/equalizer.md) · [Export](features/export.md) |
+| Flows | [Opening files](flows/opening-files.md) · [Import wizard](flows/import-wizard.md) · [Workspaces, history and demos](flows/workspaces-and-history.md) |
 
-The file shows 17 boards in seven rows, read top to bottom and left to right:
+To read it all as one page, open [design.html](design.html) in a browser. It is generated: after editing any module, run `node scripts/build-design-docs.mjs` (a unit test fails if you forget).
 
-1. **Start here:** what the app is, how to read the boards, and the rules.
-2. **Look:** Foundations (colour, type and size tokens, interface sizes, motion, toasts) · Colours and themes (trace colours, the colour-blind palette, neutral tints, high contrast, the logo).
-3. **Left panel:** files, traces, markers and lines together, with the trace and marker rows · the file card, the Info panel and the Touchstone (S-parameter) matrix.
-4. **Panes and charts:** chart type and the pane picker, the chart and its axes · markers and reference lines · layouts, drops and X linking · the Smith pane · planned panes (Polar, Eye diagram, Spectrogram) · export.
-5. **App frame:** the one-row toolbar · the Bench toolbar and the rule that UI colour is only data and status (T3, 7 Dec 2026; it replaces the tinted zones and group colours on the one-row toolbar board) · the footer and App settings · the Analysis panel, armed tools and messages.
-6. **Flows:** opening and dropping files, the import wizard.
-7. **Landing page.**
+Planned work is in the [roadmap](../plan.md). The user guide is [separate](../guide/README.md).
 
-Exact colour values (OKLCH) for every theme are in [colour-values.md](colour-values.md).
+## What belongs in a module
 
-The eye diagram was designed after this export (24 Nov 2026). Its written guide is [eye-diagram.md](eye-diagram.md); where it differs from the Eye section of the planned-panes board, the guide is right.
+- **Rules and contracts:** what must stay true, and why.
+- **Behaviour you cannot guess** from using or reading the code.
+- Where the code and tests are.
 
-## How to view
+Not here: every control, label and pixel size (the code is the reference), roadmap items, build history, or dated decision logs.
 
-- It is not published on mergenscope.com.
-- GitHub shows HTML files as source, so to read it offline, download `design-review.html` (Raw → save) or clone the repo, then open it in a browser.
-- Fonts (IBM Plex Sans, JetBrains Mono) load from Google Fonts when you're online; offline, a system font is used.
-- Interactive parts (the toolbar demo, the landing page) are saved in one state.
+## Keeping it true
 
-## What it is and isn't
-
-- It shows the decided design. Anything still open or planned says so on its board.
-- It is a picture of the design, not app code. The real tokens live in `src/index.css`, and the app is the final reference for behaviour.
-
-## Changing the design
-
-The review is made in a design canvas and exported here as one file. To propose a change, open an issue or a pull request that describes it in words (a screenshot helps). When a change is accepted, the canvas is updated, re-exported, and `design-review.html` is replaced.
-
-## Licence
-
-The design review is part of this repository and uses its licence. Fonts are linked from Google Fonts under the SIL Open Font License; no font files are included.
+- A change that alters a rule or behaviour edits its module **in the same commit**.
+- Rewrite the sentence; do not append "newer, overrides above".
+- One fact lives in one module; others link to it.
+- A new area gets a new module and a row in the table.
+- Keep a module to about one screen. If it outgrows that, split it.

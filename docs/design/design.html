@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<!-- Generated from the Markdown in docs/design by scripts/build-design-docs.mjs. Do not edit. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mergen Scope design</title>
+<style>
+:root{color-scheme:light;--bg:oklch(0.975 0.004 255);--page:oklch(0.998 0.001 255);--line:oklch(0.9 0.012 255);--text:oklch(0.24 0.015 255);--muted:oklch(0.5 0.012 255);--accent:oklch(0.5 0.13 255);--fill:oklch(0.935 0.028 255);--code:oklch(0.955 0.008 255)}
+:root[data-theme=dark]{color-scheme:dark;--bg:oklch(0.17 0.012 255);--page:oklch(0.205 0.014 255);--line:oklch(0.32 0.018 255);--text:oklch(0.92 0.01 255);--muted:oklch(0.72 0.014 255);--accent:oklch(0.76 0.11 255);--fill:oklch(0.3 0.045 255);--code:oklch(0.26 0.016 255)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;grid-template-columns:264px minmax(0,1fr)}
+aside{position:sticky;top:0;height:100vh;overflow:auto;padding:20px 12px;border-right:1px solid var(--line);font-size:14px;line-height:1.4}
+aside header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 8px 12px;font-weight:600}
+button,input{font:inherit;color:inherit;background:var(--page);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}
+input{width:100%;margin-bottom:8px}
+nav h2{margin:16px 8px 4px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+nav a{display:block;padding:5px 8px;border-radius:6px;color:var(--text);text-decoration:none}
+nav a:hover{background:var(--code)}
+nav a[aria-current=page]{background:var(--fill);font-weight:600}
+main{padding:32px 24px 64px}
+article{max-width:780px;margin:0 auto;background:var(--page);border:1px solid var(--line);border-radius:12px;padding:40px 48px 48px}
+h1{margin:0 0 16px;font-size:30px;line-height:1.25;letter-spacing:-.01em}
+h2{margin:32px 0 8px;font-size:20px;line-height:1.35}
+h3,h4{margin:24px 0 6px;font-size:16px}
+p,ul,ol{margin:0 0 12px}
+ul,ol{padding-left:22px}
+li{margin:3px 0}
+a{color:var(--accent)}
+code,pre{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:.85em;background:var(--code);border-radius:4px}
+code{padding:1px 5px;overflow-wrap:anywhere}
+pre{padding:12px 14px;overflow:auto;line-height:1.7;font-size:.76em}
+.table{overflow-x:auto;margin:0 0 16px}
+table{width:100%;border-collapse:collapse;font-size:14.5px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--muted);font-weight:600}
+.chip{display:inline-block;width:.95em;height:.95em;margin-right:5px;vertical-align:-.1em;border-radius:3px;border:1px solid var(--line)}
+.pager{display:flex;justify-content:space-between;gap:16px;max-width:780px;margin:16px auto 0;font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:760px){body{display:block}aside{position:static;height:auto;max-height:45vh;border-right:0;border-bottom:1px solid var(--line)}main{padding:12px}article{padding:20px}}
+@media print{body{display:block}aside,.pager{display:none}article[hidden]{display:block!important}article{border:0;max-width:none;padding:0;break-before:page}}
+</style>
+</head>
+<body>
+<aside>
+<header><span>Mergen Scope design</span><button type="button" aria-label="Switch light or dark">◐</button></header>
+<input type="search" placeholder="Search" aria-label="Search the design docs">
+<nav>
+<section><a href="#home">Overview</a></section>
+<section><h2>Rules</h2><a href="#principles">Principles</a></section>
+<section><h2>Look</h2><a href="#look/colour">Colour</a><a href="#colour-values">Colour values</a><a href="#look/type-and-size">Type, size and spacing</a><a href="#look/controls">Controls</a><a href="#look/messages-and-motion">Messages and motion</a></section>
+<section><h2>Shell</h2><a href="#shell/toolbar">Top bar and tools</a><a href="#shell/left-panel">Left panel</a><a href="#shell/analysis-panel">Analysis panel</a><a href="#shell/footer-and-settings">Footer, settings and help</a><a href="#shell/keyboard-and-mouse">Keyboard and mouse</a></section>
+<section><h2>Panes</h2><a href="#panes/layout">Panes and layout</a><a href="#panes/chart">Chart pane</a><a href="#panes/smith">Smith pane</a><a href="#panes/polar">Polar pane</a><a href="#panes/table-and-results">Table and Results panes</a><a href="#panes/eye">Eye pane</a></section>
+<section><h2>Features</h2><a href="#features/markers-and-lines">Markers and lines</a><a href="#features/touchstone">Touchstone network files</a><a href="#features/analysis-tools">Analysis tools</a><a href="#features/eye-diagram">Eye diagram</a><a href="#features/equalizer">Equalizer</a><a href="#features/export">Export</a></section>
+<section><h2>Flows</h2><a href="#flows/opening-files">Opening files</a><a href="#flows/import-wizard">Import wizard</a><a href="#flows/workspaces-and-history">Workspaces, history and demos</a></section>
+</nav>
+</aside>
+<main>
+<article data-page="home">
+<h1 id="home:mergen-scope-design">Mergen Scope design</h1>
+<p>How the app looks and behaves, one small module per area. Start with <a href="#principles">principles</a>: where a module disagrees with it, the principles win.</p>
+<h2 id="home:modules">Modules</h2>
+<div class="table"><table><thead><tr><th>Area</th><th>Modules</th></tr></thead><tbody><tr><td>Rules</td><td><a href="#principles">Principles</a></td></tr><tr><td>Look</td><td><a href="#look/colour">Colour</a> · <a href="#colour-values">Colour values</a> · <a href="#look/type-and-size">Type, size and spacing</a> · <a href="#look/controls">Controls</a> · <a href="#look/messages-and-motion">Messages and motion</a></td></tr><tr><td>Shell</td><td><a href="#shell/toolbar">Top bar</a> · <a href="#shell/left-panel">Left panel</a> · <a href="#shell/analysis-panel">Analysis panel</a> · <a href="#shell/footer-and-settings">Footer, settings and help</a> · <a href="#shell/keyboard-and-mouse">Keyboard and mouse</a></td></tr><tr><td>Panes</td><td><a href="#panes/layout">Layout</a> · <a href="#panes/chart">Chart</a> · <a href="#panes/smith">Smith</a> · <a href="#panes/polar">Polar</a> · <a href="#panes/table-and-results">Table and Results</a> · <a href="#panes/eye">Eye</a></td></tr><tr><td>Features</td><td><a href="#features/markers-and-lines">Markers and lines</a> · <a href="#features/touchstone">Touchstone</a> · <a href="#features/analysis-tools">Analysis tools</a> · <a href="#features/eye-diagram">Eye diagram</a> · <a href="#features/equalizer">Equalizer</a> · <a href="#features/export">Export</a></td></tr><tr><td>Flows</td><td><a href="#flows/opening-files">Opening files</a> · <a href="#flows/import-wizard">Import wizard</a> · <a href="#flows/workspaces-and-history">Workspaces, history and demos</a></td></tr></tbody></table></div>
+<p>To read it all as one page, open <a href="#home">design.html</a> in a browser. It is generated: after editing any module, run <code>node scripts/build-design-docs.mjs</code> (a unit test fails if you forget).</p>
+<p>Planned work is in the <a href="../plan.md">roadmap</a>. The user guide is <a href="../guide/README.md">separate</a>.</p>
+<h2 id="home:what-belongs-in-a-module">What belongs in a module</h2>
+<ul><li><strong>Rules and contracts:</strong> what must stay true, and why.</li><li><strong>Behaviour you cannot guess</strong> from using or reading the code.</li><li>Where the code and tests are.</li></ul>
+<p>Not here: every control, label and pixel size (the code is the reference), roadmap items, build history, or dated decision logs.</p>
+<h2 id="home:keeping-it-true">Keeping it true</h2>
+<ul><li>A change that alters a rule or behaviour edits its module <strong>in the same commit</strong>.</li><li>Rewrite the sentence; do not append &quot;newer, overrides above&quot;.</li><li>One fact lives in one module; others link to it.</li><li>A new area gets a new module and a row in the table.</li><li>Keep a module to about one screen. If it outgrows that, split it.</li></ul>
+</article>
+<article data-page="principles">
+<h1 id="principles:principles">Principles</h1>
+<p>Rules every screen follows. If a module disagrees with this page, this page wins.</p>
+<h2 id="principles:the-product">The product</h2>
+<ul><li>A browser tool for reading and analysing RF and signal files. One window, panes of charts, a left panel of what is loaded, a right panel of analysis.</li><li><strong>Files stay in the browser.</strong> Nothing is uploaded. No cookies, bundled fonts, no network calls except same-site files (demos, lazy-loaded modules). Feedback only opens a link.</li></ul>
+<h2 id="principles:data">Data</h2>
+<ul><li><strong>Never invent data.</strong> Interpolated values are marked as such. Math is computed only where all inputs exist; there is no extrapolation.</li><li><strong>Never hide data.</strong> Symbols, markers and decorations sit on top of samples; no sample dot is removed to make room.</li><li><strong>Say why.</strong> A disabled control, a greyed tile or a refused drop shows its reason, before the user commits where possible.</li><li><strong>Units are real.</strong> Numbers follow the visible span, use a real minus, a space before the unit, and engineering prefixes.</li></ul>
+<h2 id="principles:interface">Interface</h2>
+<ul><li><strong>Colour is data and status only.</strong> Traces, marker tags and X-link chips carry colour; messages carry status colour. Controls, bars and panels are neutral plus the theme tint.</li><li><strong>One thing at a time.</strong> One armed tool, one selected item in the left panel, one target pane, one toast.</li><li><strong>Undo before confirm.</strong> Do the action and offer Undo. Ask only when user-made work would be lost.</li><li><strong>Nothing happens unasked.</strong> A line goes only into the pane you click; adding a Math card creates no trace; tools do not add markers by themselves.</li><li><strong>No animation on charts.</strong> Interface motion is short and stops under reduced motion.</li><li><strong>Every theme, tint, contrast, palette and size works.</strong> Use tokens; never type a colour, font size or weight in a component.</li></ul>
+<h2 id="principles:workspaces-and-preferences">Workspaces and preferences</h2>
+<ul><li>A <strong>workspace</strong> holds what belongs to the work: files, traces, panes, markers, lines, analysis cards, zooms.</li><li><strong>Preferences</strong> (theme, size, tint, contrast, palette, symbols) stay in the browser and are never written to a workspace.</li></ul>
+</article>
+<article data-page="look/colour">
+<h1 id="look/colour:colour">Colour</h1>
+<p>Tokens, trace colours and symbols. Exact OKLCH numbers are in <a href="#colour-values">colour-values.md</a>, which unit tests read; do not copy numbers here.</p>
+<h2 id="look/colour:theme-axes">Theme axes</h2>
+<div class="table"><table><thead><tr><th>Axis</th><th>Choices</th></tr></thead><tbody><tr><td>Theme</td><td>Light · Dark · System</td></tr><tr><td>Neutral tint</td><td>Storm (default) · Sand · Mist · Ocean · Moss · Amethyst · Sakura · Ember</td></tr><tr><td>Contrast</td><td>Normal · High</td></tr><tr><td>Palette</td><td>Standard · Universal · Protan · Deutan · Tritan</td></tr></tbody></table></div>
+<p>The tint supplies surface, plot, grid, border, text, accent and selection tokens. It does not change trace or status colours. Mist has no chroma on surfaces. The stored tint ids (<code>slate</code>, <code>stone</code>, …) differ from the display names and must stay stable.</p>
+<p>High contrast has its own values: plot equals background, selection fills with the accent, thicker lines and focus rings, underlined links, full-strength grid.</p>
+<h2 id="look/colour:rules">Rules</h2>
+<ul><li>Components use tokens only: surfaces (<code>--bg --panel --raised --plot</code>), lines (<code>--border --border-strong --grid</code>), text (<code>--text --text-muted</code>), selection (<code>--on-fill --on-line --on-ink</code>), <code>--accent</code>, <code>--solid</code>.</li><li>There are no per-group UI hues. A control is never coloured by the area it belongs to.</li><li>Status hues (danger, warning, success, info) are for messages and warnings only: border and icon, never a filled bar.</li><li>Image export defines its own palette and does not follow the live theme or contrast.</li></ul>
+<h2 id="look/colour:trace-colours">Trace colours</h2>
+<ul><li>A <strong>source</strong> trace (read from a file) takes the first free slot in a fixed order of 8 hues, keeps it for life, and a freed slot is reused first.</li><li>A <strong>created</strong> trace (ƒ) uses 8 other hues between the source hues, starting next to its parent.</li><li>With a colour-blind palette, a created trace takes the created tone of its parent's colour and always has a hollow symbol.</li><li>Traces are <strong>never dashed</strong> on screen. Source lines are thinner than created lines.</li><li>A colour set by hand on a trace overrides the slot.</li></ul>
+<h2 id="look/colour:symbols">Symbols</h2>
+<ul><li>Setting: Off · Repeat (default; only when a colour is used a second time) · Always. Graph export defaults to Always.</li><li>Order: ○ □ △ ◇ ▽ + × ☆, hollow, spaced along the line, and shown in the row swatch and in exports too.</li><li>With sample dots on, a symbol snaps to a real sample and is stroke-only so the dot stays visible.</li></ul>
+<h2 id="look/colour:code">Code</h2>
+<ul><li><code>src/appearance-colours.css</code> (tints, contrast), <code>src/index.css</code> (base and status tokens)</li><li><code>src/domain/trace-palette.ts</code> (allocation), <code>trace-colors.ts</code> (colour-blind and high contrast), <code>trace-symbols.ts</code>, <code>dots-and-symbols.ts</code>, <code>x-link-colours.ts</code></li></ul>
+<h2 id="look/colour:tests">Tests</h2>
+<p><code>app-neutral-contrast</code>, <code>trace-hues</code>, <code>dots-and-symbols</code> (unit) · <code>trace-colours</code>, <code>dots-symbols</code>, <code>app-settings</code> (e2e)</p>
+</article>
+<article data-page="colour-values">
+<h1 id="colour-values:colour-values">Colour values</h1>
+<h2 id="colour-values:normal-contrast">Normal contrast</h2>
+<p>Surface, border, plot and text roles share their lightness and chroma across tints. Mist uses zero chroma for those roles and a low-chroma cool silver for selection. Sand and Ocean use their listed light accent and on-ink chroma. Raised surfaces are used for small controls, file cards and headers. Plot is used by live Chart, Smith and Table panes, with border-coloured grids and muted axes. Selection, links, the joined-strip toolbar, and the Left and Analysis toggles follow the tint. The target pane has a tinted header, a 2 px accent top edge, and a bold name. The header-only treatment keeps the other three edges in the plain border colour.</p>
+<p>Storm (hue 255):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.006 255)"></span>oklch(0.985 0.006 255) | <span class="chip" style="background:oklch(0.170 0.014 255)"></span>oklch(0.170 0.014 255)
+--panel: <span class="chip" style="background:oklch(0.965 0.012 255)"></span>oklch(0.965 0.012 255) | <span class="chip" style="background:oklch(0.200 0.016 255)"></span>oklch(0.200 0.016 255)
+--raised: <span class="chip" style="background:oklch(0.978 0.012 255)"></span>oklch(0.978 0.012 255) | <span class="chip" style="background:oklch(0.250 0.020 255)"></span>oklch(0.250 0.020 255)
+--plot: <span class="chip" style="background:oklch(0.996 0.003 255)"></span>oklch(0.996 0.003 255) | <span class="chip" style="background:oklch(0.150 0.008 255)"></span>oklch(0.150 0.008 255)
+--border: <span class="chip" style="background:oklch(0.900 0.016 255)"></span>oklch(0.900 0.016 255) | <span class="chip" style="background:oklch(0.310 0.020 255)"></span>oklch(0.310 0.020 255)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.022 255)"></span>oklch(0.780 0.022 255) | <span class="chip" style="background:oklch(0.420 0.022 255)"></span>oklch(0.420 0.022 255)
+--text: <span class="chip" style="background:oklch(0.220 0.016 255)"></span>oklch(0.220 0.016 255) | <span class="chip" style="background:oklch(0.930 0.012 255)"></span>oklch(0.930 0.012 255)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.012 255)"></span>oklch(0.500 0.012 255) | <span class="chip" style="background:oklch(0.720 0.014 255)"></span>oklch(0.720 0.014 255)
+--accent: <span class="chip" style="background:oklch(0.500 0.130 255)"></span>oklch(0.500 0.130 255) | <span class="chip" style="background:oklch(0.740 0.110 255)"></span>oklch(0.740 0.110 255)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.035 255)"></span>oklch(0.920 0.035 255) | <span class="chip" style="background:oklch(0.340 0.050 255)"></span>oklch(0.340 0.050 255)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.070 255)"></span>oklch(0.320 0.070 255) | <span class="chip" style="background:oklch(0.930 0.030 255)"></span>oklch(0.930 0.030 255)
+--on-line: <span class="chip" style="background:oklch(0.800 0.050 255)"></span>oklch(0.800 0.050 255) | <span class="chip" style="background:oklch(0.500 0.070 255)"></span>oklch(0.500 0.070 255)</pre>
+<p>Sand (hue 70):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.006 70)"></span>oklch(0.985 0.006 70) | <span class="chip" style="background:oklch(0.170 0.014 70)"></span>oklch(0.170 0.014 70)
+--panel: <span class="chip" style="background:oklch(0.965 0.012 70)"></span>oklch(0.965 0.012 70) | <span class="chip" style="background:oklch(0.200 0.016 70)"></span>oklch(0.200 0.016 70)
+--raised: <span class="chip" style="background:oklch(0.978 0.012 70)"></span>oklch(0.978 0.012 70) | <span class="chip" style="background:oklch(0.250 0.020 70)"></span>oklch(0.250 0.020 70)
+--plot: <span class="chip" style="background:oklch(0.996 0.003 70)"></span>oklch(0.996 0.003 70) | <span class="chip" style="background:oklch(0.150 0.008 70)"></span>oklch(0.150 0.008 70)
+--border: <span class="chip" style="background:oklch(0.900 0.016 70)"></span>oklch(0.900 0.016 70) | <span class="chip" style="background:oklch(0.310 0.020 70)"></span>oklch(0.310 0.020 70)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.022 70)"></span>oklch(0.780 0.022 70) | <span class="chip" style="background:oklch(0.420 0.022 70)"></span>oklch(0.420 0.022 70)
+--text: <span class="chip" style="background:oklch(0.220 0.016 70)"></span>oklch(0.220 0.016 70) | <span class="chip" style="background:oklch(0.930 0.012 70)"></span>oklch(0.930 0.012 70)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.012 70)"></span>oklch(0.500 0.012 70) | <span class="chip" style="background:oklch(0.720 0.014 70)"></span>oklch(0.720 0.014 70)
+--accent: <span class="chip" style="background:oklch(0.500 0.108 70)"></span>oklch(0.500 0.108 70) | <span class="chip" style="background:oklch(0.740 0.110 70)"></span>oklch(0.740 0.110 70)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.035 70)"></span>oklch(0.920 0.035 70) | <span class="chip" style="background:oklch(0.340 0.050 70)"></span>oklch(0.340 0.050 70)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.068 70)"></span>oklch(0.320 0.068 70) | <span class="chip" style="background:oklch(0.930 0.030 70)"></span>oklch(0.930 0.030 70)
+--on-line: <span class="chip" style="background:oklch(0.800 0.050 70)"></span>oklch(0.800 0.050 70) | <span class="chip" style="background:oklch(0.500 0.070 70)"></span>oklch(0.500 0.070 70)</pre>
+<p>Mist (hue 255):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.000 255)"></span>oklch(0.985 0.000 255) | <span class="chip" style="background:oklch(0.170 0.000 255)"></span>oklch(0.170 0.000 255)
+--panel: <span class="chip" style="background:oklch(0.965 0.000 255)"></span>oklch(0.965 0.000 255) | <span class="chip" style="background:oklch(0.200 0.000 255)"></span>oklch(0.200 0.000 255)
+--raised: <span class="chip" style="background:oklch(0.978 0.000 255)"></span>oklch(0.978 0.000 255) | <span class="chip" style="background:oklch(0.250 0.000 255)"></span>oklch(0.250 0.000 255)
+--plot: <span class="chip" style="background:oklch(0.996 0.000 255)"></span>oklch(0.996 0.000 255) | <span class="chip" style="background:oklch(0.150 0.000 255)"></span>oklch(0.150 0.000 255)
+--border: <span class="chip" style="background:oklch(0.900 0.000 255)"></span>oklch(0.900 0.000 255) | <span class="chip" style="background:oklch(0.310 0.000 255)"></span>oklch(0.310 0.000 255)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.000 255)"></span>oklch(0.780 0.000 255) | <span class="chip" style="background:oklch(0.420 0.000 255)"></span>oklch(0.420 0.000 255)
+--text: <span class="chip" style="background:oklch(0.220 0.000 255)"></span>oklch(0.220 0.000 255) | <span class="chip" style="background:oklch(0.930 0.000 255)"></span>oklch(0.930 0.000 255)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.000 255)"></span>oklch(0.500 0.000 255) | <span class="chip" style="background:oklch(0.720 0.000 255)"></span>oklch(0.720 0.000 255)
+--accent: <span class="chip" style="background:oklch(0.500 0.026 255)"></span>oklch(0.500 0.026 255) | <span class="chip" style="background:oklch(0.740 0.022 255)"></span>oklch(0.740 0.022 255)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.007 255)"></span>oklch(0.920 0.007 255) | <span class="chip" style="background:oklch(0.340 0.010 255)"></span>oklch(0.340 0.010 255)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.014 255)"></span>oklch(0.320 0.014 255) | <span class="chip" style="background:oklch(0.930 0.006 255)"></span>oklch(0.930 0.006 255)
+--on-line: <span class="chip" style="background:oklch(0.800 0.010 255)"></span>oklch(0.800 0.010 255) | <span class="chip" style="background:oklch(0.500 0.014 255)"></span>oklch(0.500 0.014 255)</pre>
+<p>Ocean (hue 222):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.006 222)"></span>oklch(0.985 0.006 222) | <span class="chip" style="background:oklch(0.170 0.014 222)"></span>oklch(0.170 0.014 222)
+--panel: <span class="chip" style="background:oklch(0.965 0.012 222)"></span>oklch(0.965 0.012 222) | <span class="chip" style="background:oklch(0.200 0.016 222)"></span>oklch(0.200 0.016 222)
+--raised: <span class="chip" style="background:oklch(0.978 0.012 222)"></span>oklch(0.978 0.012 222) | <span class="chip" style="background:oklch(0.250 0.020 222)"></span>oklch(0.250 0.020 222)
+--plot: <span class="chip" style="background:oklch(0.996 0.003 222)"></span>oklch(0.996 0.003 222) | <span class="chip" style="background:oklch(0.150 0.008 222)"></span>oklch(0.150 0.008 222)
+--border: <span class="chip" style="background:oklch(0.900 0.016 222)"></span>oklch(0.900 0.016 222) | <span class="chip" style="background:oklch(0.310 0.020 222)"></span>oklch(0.310 0.020 222)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.022 222)"></span>oklch(0.780 0.022 222) | <span class="chip" style="background:oklch(0.420 0.022 222)"></span>oklch(0.420 0.022 222)
+--text: <span class="chip" style="background:oklch(0.220 0.016 222)"></span>oklch(0.220 0.016 222) | <span class="chip" style="background:oklch(0.930 0.012 222)"></span>oklch(0.930 0.012 222)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.012 222)"></span>oklch(0.500 0.012 222) | <span class="chip" style="background:oklch(0.720 0.014 222)"></span>oklch(0.720 0.014 222)
+--accent: <span class="chip" style="background:oklch(0.500 0.092 222)"></span>oklch(0.500 0.092 222) | <span class="chip" style="background:oklch(0.740 0.110 222)"></span>oklch(0.740 0.110 222)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.035 222)"></span>oklch(0.920 0.035 222) | <span class="chip" style="background:oklch(0.340 0.050 222)"></span>oklch(0.340 0.050 222)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.058 222)"></span>oklch(0.320 0.058 222) | <span class="chip" style="background:oklch(0.930 0.030 222)"></span>oklch(0.930 0.030 222)
+--on-line: <span class="chip" style="background:oklch(0.800 0.050 222)"></span>oklch(0.800 0.050 222) | <span class="chip" style="background:oklch(0.500 0.070 222)"></span>oklch(0.500 0.070 222)</pre>
+<p>Moss (hue 150):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.006 150)"></span>oklch(0.985 0.006 150) | <span class="chip" style="background:oklch(0.170 0.014 150)"></span>oklch(0.170 0.014 150)
+--panel: <span class="chip" style="background:oklch(0.965 0.012 150)"></span>oklch(0.965 0.012 150) | <span class="chip" style="background:oklch(0.200 0.016 150)"></span>oklch(0.200 0.016 150)
+--raised: <span class="chip" style="background:oklch(0.978 0.012 150)"></span>oklch(0.978 0.012 150) | <span class="chip" style="background:oklch(0.250 0.020 150)"></span>oklch(0.250 0.020 150)
+--plot: <span class="chip" style="background:oklch(0.996 0.003 150)"></span>oklch(0.996 0.003 150) | <span class="chip" style="background:oklch(0.150 0.008 150)"></span>oklch(0.150 0.008 150)
+--border: <span class="chip" style="background:oklch(0.900 0.016 150)"></span>oklch(0.900 0.016 150) | <span class="chip" style="background:oklch(0.310 0.020 150)"></span>oklch(0.310 0.020 150)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.022 150)"></span>oklch(0.780 0.022 150) | <span class="chip" style="background:oklch(0.420 0.022 150)"></span>oklch(0.420 0.022 150)
+--text: <span class="chip" style="background:oklch(0.220 0.016 150)"></span>oklch(0.220 0.016 150) | <span class="chip" style="background:oklch(0.930 0.012 150)"></span>oklch(0.930 0.012 150)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.012 150)"></span>oklch(0.500 0.012 150) | <span class="chip" style="background:oklch(0.720 0.014 150)"></span>oklch(0.720 0.014 150)
+--accent: <span class="chip" style="background:oklch(0.500 0.130 150)"></span>oklch(0.500 0.130 150) | <span class="chip" style="background:oklch(0.740 0.110 150)"></span>oklch(0.740 0.110 150)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.035 150)"></span>oklch(0.920 0.035 150) | <span class="chip" style="background:oklch(0.340 0.050 150)"></span>oklch(0.340 0.050 150)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.070 150)"></span>oklch(0.320 0.070 150) | <span class="chip" style="background:oklch(0.930 0.030 150)"></span>oklch(0.930 0.030 150)
+--on-line: <span class="chip" style="background:oklch(0.800 0.050 150)"></span>oklch(0.800 0.050 150) | <span class="chip" style="background:oklch(0.500 0.070 150)"></span>oklch(0.500 0.070 150)</pre>
+<p>Amethyst (hue 300):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.006 300)"></span>oklch(0.985 0.006 300) | <span class="chip" style="background:oklch(0.170 0.014 300)"></span>oklch(0.170 0.014 300)
+--panel: <span class="chip" style="background:oklch(0.965 0.012 300)"></span>oklch(0.965 0.012 300) | <span class="chip" style="background:oklch(0.200 0.016 300)"></span>oklch(0.200 0.016 300)
+--raised: <span class="chip" style="background:oklch(0.978 0.012 300)"></span>oklch(0.978 0.012 300) | <span class="chip" style="background:oklch(0.250 0.020 300)"></span>oklch(0.250 0.020 300)
+--plot: <span class="chip" style="background:oklch(0.996 0.003 300)"></span>oklch(0.996 0.003 300) | <span class="chip" style="background:oklch(0.150 0.008 300)"></span>oklch(0.150 0.008 300)
+--border: <span class="chip" style="background:oklch(0.900 0.016 300)"></span>oklch(0.900 0.016 300) | <span class="chip" style="background:oklch(0.310 0.020 300)"></span>oklch(0.310 0.020 300)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.022 300)"></span>oklch(0.780 0.022 300) | <span class="chip" style="background:oklch(0.420 0.022 300)"></span>oklch(0.420 0.022 300)
+--text: <span class="chip" style="background:oklch(0.220 0.016 300)"></span>oklch(0.220 0.016 300) | <span class="chip" style="background:oklch(0.930 0.012 300)"></span>oklch(0.930 0.012 300)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.012 300)"></span>oklch(0.500 0.012 300) | <span class="chip" style="background:oklch(0.720 0.014 300)"></span>oklch(0.720 0.014 300)
+--accent: <span class="chip" style="background:oklch(0.500 0.130 300)"></span>oklch(0.500 0.130 300) | <span class="chip" style="background:oklch(0.740 0.110 300)"></span>oklch(0.740 0.110 300)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.035 300)"></span>oklch(0.920 0.035 300) | <span class="chip" style="background:oklch(0.340 0.050 300)"></span>oklch(0.340 0.050 300)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.070 300)"></span>oklch(0.320 0.070 300) | <span class="chip" style="background:oklch(0.930 0.030 300)"></span>oklch(0.930 0.030 300)
+--on-line: <span class="chip" style="background:oklch(0.800 0.050 300)"></span>oklch(0.800 0.050 300) | <span class="chip" style="background:oklch(0.500 0.070 300)"></span>oklch(0.500 0.070 300)</pre>
+<p>Sakura (hue 355):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.006 355)"></span>oklch(0.985 0.006 355) | <span class="chip" style="background:oklch(0.170 0.014 355)"></span>oklch(0.170 0.014 355)
+--panel: <span class="chip" style="background:oklch(0.965 0.012 355)"></span>oklch(0.965 0.012 355) | <span class="chip" style="background:oklch(0.200 0.016 355)"></span>oklch(0.200 0.016 355)
+--raised: <span class="chip" style="background:oklch(0.978 0.012 355)"></span>oklch(0.978 0.012 355) | <span class="chip" style="background:oklch(0.250 0.020 355)"></span>oklch(0.250 0.020 355)
+--plot: <span class="chip" style="background:oklch(0.996 0.003 355)"></span>oklch(0.996 0.003 355) | <span class="chip" style="background:oklch(0.150 0.008 355)"></span>oklch(0.150 0.008 355)
+--border: <span class="chip" style="background:oklch(0.900 0.016 355)"></span>oklch(0.900 0.016 355) | <span class="chip" style="background:oklch(0.310 0.020 355)"></span>oklch(0.310 0.020 355)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.022 355)"></span>oklch(0.780 0.022 355) | <span class="chip" style="background:oklch(0.420 0.022 355)"></span>oklch(0.420 0.022 355)
+--text: <span class="chip" style="background:oklch(0.220 0.016 355)"></span>oklch(0.220 0.016 355) | <span class="chip" style="background:oklch(0.930 0.012 355)"></span>oklch(0.930 0.012 355)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.012 355)"></span>oklch(0.500 0.012 355) | <span class="chip" style="background:oklch(0.720 0.014 355)"></span>oklch(0.720 0.014 355)
+--accent: <span class="chip" style="background:oklch(0.500 0.130 355)"></span>oklch(0.500 0.130 355) | <span class="chip" style="background:oklch(0.740 0.110 355)"></span>oklch(0.740 0.110 355)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.035 355)"></span>oklch(0.920 0.035 355) | <span class="chip" style="background:oklch(0.340 0.050 355)"></span>oklch(0.340 0.050 355)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.070 355)"></span>oklch(0.320 0.070 355) | <span class="chip" style="background:oklch(0.930 0.030 355)"></span>oklch(0.930 0.030 355)
+--on-line: <span class="chip" style="background:oklch(0.800 0.050 355)"></span>oklch(0.800 0.050 355) | <span class="chip" style="background:oklch(0.500 0.070 355)"></span>oklch(0.500 0.070 355)</pre>
+<p>Ember (hue 25):</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.985 0.006 25)"></span>oklch(0.985 0.006 25) | <span class="chip" style="background:oklch(0.170 0.014 25)"></span>oklch(0.170 0.014 25)
+--panel: <span class="chip" style="background:oklch(0.965 0.012 25)"></span>oklch(0.965 0.012 25) | <span class="chip" style="background:oklch(0.200 0.016 25)"></span>oklch(0.200 0.016 25)
+--raised: <span class="chip" style="background:oklch(0.978 0.012 25)"></span>oklch(0.978 0.012 25) | <span class="chip" style="background:oklch(0.250 0.020 25)"></span>oklch(0.250 0.020 25)
+--plot: <span class="chip" style="background:oklch(0.996 0.003 25)"></span>oklch(0.996 0.003 25) | <span class="chip" style="background:oklch(0.150 0.008 25)"></span>oklch(0.150 0.008 25)
+--border: <span class="chip" style="background:oklch(0.900 0.016 25)"></span>oklch(0.900 0.016 25) | <span class="chip" style="background:oklch(0.310 0.020 25)"></span>oklch(0.310 0.020 25)
+--border-strong: <span class="chip" style="background:oklch(0.780 0.022 25)"></span>oklch(0.780 0.022 25) | <span class="chip" style="background:oklch(0.420 0.022 25)"></span>oklch(0.420 0.022 25)
+--text: <span class="chip" style="background:oklch(0.220 0.016 25)"></span>oklch(0.220 0.016 25) | <span class="chip" style="background:oklch(0.930 0.012 25)"></span>oklch(0.930 0.012 25)
+--text-muted: <span class="chip" style="background:oklch(0.500 0.012 25)"></span>oklch(0.500 0.012 25) | <span class="chip" style="background:oklch(0.720 0.014 25)"></span>oklch(0.720 0.014 25)
+--accent: <span class="chip" style="background:oklch(0.500 0.130 25)"></span>oklch(0.500 0.130 25) | <span class="chip" style="background:oklch(0.740 0.110 25)"></span>oklch(0.740 0.110 25)
+--on-fill: <span class="chip" style="background:oklch(0.920 0.035 25)"></span>oklch(0.920 0.035 25) | <span class="chip" style="background:oklch(0.340 0.050 25)"></span>oklch(0.340 0.050 25)
+--on-ink: <span class="chip" style="background:oklch(0.320 0.070 25)"></span>oklch(0.320 0.070 25) | <span class="chip" style="background:oklch(0.930 0.030 25)"></span>oklch(0.930 0.030 25)
+--on-line: <span class="chip" style="background:oklch(0.800 0.050 25)"></span>oklch(0.800 0.050 25) | <span class="chip" style="background:oklch(0.500 0.070 25)"></span>oklch(0.500 0.070 25)</pre>
+<h2 id="colour-values:high-contrast">High contrast</h2>
+<p>Plot uses the background. Small on controls use the high-contrast tinted accent fill and border, background-coloured labels and bold weight (WCAG AAA ≥ 10:1). Larger selections keep their regular text and swatches with a 2 px accent border. The target header uses accent fill and background-coloured labels within a 1.5 px accent pane border. Focus rings are 3 px with a 2 px offset, and links are underlined in the accent colour. Matrix diagonals have a strong border and bold label. Unavailable cells are striped and struck through, with the reason retained. Count badges use the inverted accent colours. The mark and Scope word use the accent colour, with a 2.2 stroke and Scope at weight 800.</p>
+<p>Storm:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.003 255)"></span>oklch(0.990 0.003 255) | <span class="chip" style="background:oklch(0.100 0.008 255)"></span>oklch(0.100 0.008 255)
+--panel: <span class="chip" style="background:oklch(0.970 0.005 255)"></span>oklch(0.970 0.005 255) | <span class="chip" style="background:oklch(0.140 0.008 255)"></span>oklch(0.140 0.008 255)
+--raised: <span class="chip" style="background:oklch(1.000 0.001 255)"></span>oklch(1.000 0.001 255) | <span class="chip" style="background:oklch(0.180 0.008 255)"></span>oklch(0.180 0.008 255)
+--border: <span class="chip" style="background:oklch(0.620 0.005 255)"></span>oklch(0.620 0.005 255) | <span class="chip" style="background:oklch(0.620 0.008 255)"></span>oklch(0.620 0.008 255)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.005 255)"></span>oklch(0.450 0.005 255) | <span class="chip" style="background:oklch(0.800 0.008 255)"></span>oklch(0.800 0.008 255)
+--text: <span class="chip" style="background:oklch(0.120 0.007 255)"></span>oklch(0.120 0.007 255) | <span class="chip" style="background:oklch(0.980 0.008 255)"></span>oklch(0.980 0.008 255)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.005 255)"></span>oklch(0.300 0.005 255) | <span class="chip" style="background:oklch(0.860 0.008 255)"></span>oklch(0.860 0.008 255)
+--accent: <span class="chip" style="background:oklch(0.350 0.115 255)"></span>oklch(0.350 0.115 255) | <span class="chip" style="background:oklch(0.840 0.080 255)"></span>oklch(0.840 0.080 255)</pre>
+<p>Sand:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.003 70)"></span>oklch(0.990 0.003 70) | <span class="chip" style="background:oklch(0.100 0.006 70)"></span>oklch(0.100 0.006 70)
+--panel: <span class="chip" style="background:oklch(0.970 0.004 70)"></span>oklch(0.970 0.004 70) | <span class="chip" style="background:oklch(0.140 0.006 70)"></span>oklch(0.140 0.006 70)
+--raised: <span class="chip" style="background:oklch(1.000 0.000 70)"></span>oklch(1.000 0.000 70) | <span class="chip" style="background:oklch(0.180 0.006 70)"></span>oklch(0.180 0.006 70)
+--border: <span class="chip" style="background:oklch(0.620 0.004 70)"></span>oklch(0.620 0.004 70) | <span class="chip" style="background:oklch(0.620 0.006 70)"></span>oklch(0.620 0.006 70)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.004 70)"></span>oklch(0.450 0.004 70) | <span class="chip" style="background:oklch(0.800 0.006 70)"></span>oklch(0.800 0.006 70)
+--text: <span class="chip" style="background:oklch(0.120 0.006 70)"></span>oklch(0.120 0.006 70) | <span class="chip" style="background:oklch(0.980 0.006 70)"></span>oklch(0.980 0.006 70)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.004 70)"></span>oklch(0.300 0.004 70) | <span class="chip" style="background:oklch(0.860 0.006 70)"></span>oklch(0.860 0.006 70)
+--accent: <span class="chip" style="background:oklch(0.350 0.075 70)"></span>oklch(0.350 0.075 70) | <span class="chip" style="background:oklch(0.840 0.110 70)"></span>oklch(0.840 0.110 70)</pre>
+<p>Mist:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.000 255)"></span>oklch(0.990 0.000 255) | <span class="chip" style="background:oklch(0.100 0.000 255)"></span>oklch(0.100 0.000 255)
+--panel: <span class="chip" style="background:oklch(0.970 0.000 255)"></span>oklch(0.970 0.000 255) | <span class="chip" style="background:oklch(0.140 0.000 255)"></span>oklch(0.140 0.000 255)
+--raised: <span class="chip" style="background:oklch(1.000 0.000 255)"></span>oklch(1.000 0.000 255) | <span class="chip" style="background:oklch(0.180 0.000 255)"></span>oklch(0.180 0.000 255)
+--border: <span class="chip" style="background:oklch(0.620 0.000 255)"></span>oklch(0.620 0.000 255) | <span class="chip" style="background:oklch(0.620 0.000 255)"></span>oklch(0.620 0.000 255)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.000 255)"></span>oklch(0.450 0.000 255) | <span class="chip" style="background:oklch(0.800 0.000 255)"></span>oklch(0.800 0.000 255)
+--text: <span class="chip" style="background:oklch(0.120 0.000 255)"></span>oklch(0.120 0.000 255) | <span class="chip" style="background:oklch(0.980 0.000 255)"></span>oklch(0.980 0.000 255)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.000 255)"></span>oklch(0.300 0.000 255) | <span class="chip" style="background:oklch(0.860 0.000 255)"></span>oklch(0.860 0.000 255)
+--accent: <span class="chip" style="background:oklch(0.350 0.020 255)"></span>oklch(0.350 0.020 255) | <span class="chip" style="background:oklch(0.840 0.020 255)"></span>oklch(0.840 0.020 255)</pre>
+<p>Ocean:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.005 222)"></span>oklch(0.990 0.005 222) | <span class="chip" style="background:oklch(0.100 0.016 222)"></span>oklch(0.100 0.016 222)
+--panel: <span class="chip" style="background:oklch(0.970 0.011 222)"></span>oklch(0.970 0.011 222) | <span class="chip" style="background:oklch(0.140 0.018 222)"></span>oklch(0.140 0.018 222)
+--raised: <span class="chip" style="background:oklch(1.000 0.001 222)"></span>oklch(1.000 0.001 222) | <span class="chip" style="background:oklch(0.180 0.022 222)"></span>oklch(0.180 0.022 222)
+--border: <span class="chip" style="background:oklch(0.620 0.015 222)"></span>oklch(0.620 0.015 222) | <span class="chip" style="background:oklch(0.620 0.024 222)"></span>oklch(0.620 0.024 222)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.015 222)"></span>oklch(0.450 0.015 222) | <span class="chip" style="background:oklch(0.800 0.024 222)"></span>oklch(0.800 0.024 222)
+--text: <span class="chip" style="background:oklch(0.120 0.012 222)"></span>oklch(0.120 0.012 222) | <span class="chip" style="background:oklch(0.980 0.013 222)"></span>oklch(0.980 0.013 222)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.008 222)"></span>oklch(0.300 0.008 222) | <span class="chip" style="background:oklch(0.860 0.013 222)"></span>oklch(0.860 0.013 222)
+--accent: <span class="chip" style="background:oklch(0.350 0.064 222)"></span>oklch(0.350 0.064 222) | <span class="chip" style="background:oklch(0.840 0.110 222)"></span>oklch(0.840 0.110 222)</pre>
+<p>Moss:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.008 150)"></span>oklch(0.990 0.008 150) | <span class="chip" style="background:oklch(0.100 0.021 150)"></span>oklch(0.100 0.021 150)
+--panel: <span class="chip" style="background:oklch(0.970 0.013 150)"></span>oklch(0.970 0.013 150) | <span class="chip" style="background:oklch(0.140 0.021 150)"></span>oklch(0.140 0.021 150)
+--raised: <span class="chip" style="background:oklch(1.000 0.002 150)"></span>oklch(1.000 0.002 150) | <span class="chip" style="background:oklch(0.180 0.021 150)"></span>oklch(0.180 0.021 150)
+--border: <span class="chip" style="background:oklch(0.620 0.013 150)"></span>oklch(0.620 0.013 150) | <span class="chip" style="background:oklch(0.620 0.021 150)"></span>oklch(0.620 0.021 150)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.013 150)"></span>oklch(0.450 0.013 150) | <span class="chip" style="background:oklch(0.800 0.021 150)"></span>oklch(0.800 0.021 150)
+--text: <span class="chip" style="background:oklch(0.120 0.011 150)"></span>oklch(0.120 0.011 150) | <span class="chip" style="background:oklch(0.980 0.011 150)"></span>oklch(0.980 0.011 150)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.007 150)"></span>oklch(0.300 0.007 150) | <span class="chip" style="background:oklch(0.860 0.011 150)"></span>oklch(0.860 0.011 150)
+--accent: <span class="chip" style="background:oklch(0.350 0.096 150)"></span>oklch(0.350 0.096 150) | <span class="chip" style="background:oklch(0.840 0.110 150)"></span>oklch(0.840 0.110 150)</pre>
+<p>Amethyst:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.006 300)"></span>oklch(0.990 0.006 300) | <span class="chip" style="background:oklch(0.100 0.025 300)"></span>oklch(0.100 0.025 300)
+--panel: <span class="chip" style="background:oklch(0.970 0.018 300)"></span>oklch(0.970 0.018 300) | <span class="chip" style="background:oklch(0.140 0.025 300)"></span>oklch(0.140 0.025 300)
+--raised: <span class="chip" style="background:oklch(1.000 0.002 300)"></span>oklch(1.000 0.002 300) | <span class="chip" style="background:oklch(0.180 0.025 300)"></span>oklch(0.180 0.025 300)
+--border: <span class="chip" style="background:oklch(0.620 0.028 300)"></span>oklch(0.620 0.028 300) | <span class="chip" style="background:oklch(0.620 0.025 300)"></span>oklch(0.620 0.025 300)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.037 300)"></span>oklch(0.450 0.037 300) | <span class="chip" style="background:oklch(0.800 0.025 300)"></span>oklch(0.800 0.025 300)
+--text: <span class="chip" style="background:oklch(0.120 0.013 300)"></span>oklch(0.120 0.013 300) | <span class="chip" style="background:oklch(0.980 0.013 300)"></span>oklch(0.980 0.013 300)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.009 300)"></span>oklch(0.300 0.009 300) | <span class="chip" style="background:oklch(0.860 0.013 300)"></span>oklch(0.860 0.013 300)
+--accent: <span class="chip" style="background:oklch(0.350 0.130 300)"></span>oklch(0.350 0.130 300) | <span class="chip" style="background:oklch(0.840 0.093 300)"></span>oklch(0.840 0.093 300)</pre>
+<p>Sakura:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.006 355)"></span>oklch(0.990 0.006 355) | <span class="chip" style="background:oklch(0.100 0.022 355)"></span>oklch(0.100 0.022 355)
+--panel: <span class="chip" style="background:oklch(0.970 0.016 355)"></span>oklch(0.970 0.016 355) | <span class="chip" style="background:oklch(0.140 0.022 355)"></span>oklch(0.140 0.022 355)
+--raised: <span class="chip" style="background:oklch(1.000 0.002 355)"></span>oklch(1.000 0.002 355) | <span class="chip" style="background:oklch(0.180 0.022 355)"></span>oklch(0.180 0.022 355)
+--border: <span class="chip" style="background:oklch(0.620 0.024 355)"></span>oklch(0.620 0.024 355) | <span class="chip" style="background:oklch(0.620 0.022 355)"></span>oklch(0.620 0.022 355)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.033 355)"></span>oklch(0.450 0.033 355) | <span class="chip" style="background:oklch(0.800 0.022 355)"></span>oklch(0.800 0.022 355)
+--text: <span class="chip" style="background:oklch(0.120 0.011 355)"></span>oklch(0.120 0.011 355) | <span class="chip" style="background:oklch(0.980 0.012 355)"></span>oklch(0.980 0.012 355)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.007 355)"></span>oklch(0.300 0.007 355) | <span class="chip" style="background:oklch(0.860 0.012 355)"></span>oklch(0.860 0.012 355)
+--accent: <span class="chip" style="background:oklch(0.350 0.130 355)"></span>oklch(0.350 0.130 355) | <span class="chip" style="background:oklch(0.840 0.099 355)"></span>oklch(0.840 0.099 355)</pre>
+<p>Ember:</p>
+<pre>--bg: <span class="chip" style="background:oklch(0.990 0.006 25)"></span>oklch(0.990 0.006 25) | <span class="chip" style="background:oklch(0.100 0.022 25)"></span>oklch(0.100 0.022 25)
+--panel: <span class="chip" style="background:oklch(0.970 0.016 25)"></span>oklch(0.970 0.016 25) | <span class="chip" style="background:oklch(0.140 0.022 25)"></span>oklch(0.140 0.022 25)
+--raised: <span class="chip" style="background:oklch(1.000 0.002 25)"></span>oklch(1.000 0.002 25) | <span class="chip" style="background:oklch(0.180 0.022 25)"></span>oklch(0.180 0.022 25)
+--border: <span class="chip" style="background:oklch(0.620 0.024 25)"></span>oklch(0.620 0.024 25) | <span class="chip" style="background:oklch(0.620 0.022 25)"></span>oklch(0.620 0.022 25)
+--border-strong: <span class="chip" style="background:oklch(0.450 0.033 25)"></span>oklch(0.450 0.033 25) | <span class="chip" style="background:oklch(0.800 0.022 25)"></span>oklch(0.800 0.022 25)
+--text: <span class="chip" style="background:oklch(0.120 0.011 25)"></span>oklch(0.120 0.011 25) | <span class="chip" style="background:oklch(0.980 0.012 25)"></span>oklch(0.980 0.012 25)
+--text-muted: <span class="chip" style="background:oklch(0.300 0.007 25)"></span>oklch(0.300 0.007 25) | <span class="chip" style="background:oklch(0.860 0.012 25)"></span>oklch(0.860 0.012 25)
+--accent: <span class="chip" style="background:oklch(0.350 0.130 25)"></span>oklch(0.350 0.130 25) | <span class="chip" style="background:oklch(0.840 0.087 25)"></span>oklch(0.840 0.087 25)</pre>
+<h2 id="colour-values:colour-blind-palette-a">Colour-blind Palette A</h2>
+<p>Palette A stays the general set, and Palettes P, D and T are tuned for protan, deutan and tritan colour blindness, respectively.</p>
+<p>COLOUR-BLIND PALETTE A, light theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.655 0.160 244)"></span>oklch(0.655 0.160 244) -&gt; <span class="chip" style="background:oklch(0.495 0.122 244)"></span>oklch(0.495 0.122 244)
+2. <span class="chip" style="background:oklch(0.379 0.102 48)"></span>oklch(0.379 0.102 48) -&gt; <span class="chip" style="background:oklch(0.539 0.102 48)"></span>oklch(0.539 0.102 48)
+3. <span class="chip" style="background:oklch(0.571 0.120 105)"></span>oklch(0.571 0.120 105) -&gt; <span class="chip" style="background:oklch(0.411 0.086 105)"></span>oklch(0.411 0.086 105)
+4. <span class="chip" style="background:oklch(0.456 0.098 236)"></span>oklch(0.456 0.098 236) -&gt; <span class="chip" style="background:oklch(0.316 0.068 236)"></span>oklch(0.316 0.068 236)
+5. <span class="chip" style="background:oklch(0.470 0.098 77)"></span>oklch(0.470 0.098 77) -&gt; <span class="chip" style="background:oklch(0.650 0.098 77)"></span>oklch(0.650 0.098 77)
+6. <span class="chip" style="background:oklch(0.656 0 0)"></span>oklch(0.656 0 0) -&gt; <span class="chip" style="background:oklch(0.456 0 0)"></span>oklch(0.456 0 0)
+7. <span class="chip" style="background:oklch(0.539 0.112 165)"></span>oklch(0.539 0.112 165) -&gt; <span class="chip" style="background:oklch(0.379 0.078 165)"></span>oklch(0.379 0.078 165)
+8. <span class="chip" style="background:oklch(0.479 0.170 346)"></span>oklch(0.479 0.170 346) -&gt; <span class="chip" style="background:oklch(0.339 0.142 346)"></span>oklch(0.339 0.142 346)</pre>
+<p>COLOUR-BLIND PALETTE A, dark theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.695 0.170 244)"></span>oklch(0.695 0.170 244) -&gt; <span class="chip" style="background:oklch(0.495 0.122 244)"></span>oklch(0.495 0.122 244)
+2. <span class="chip" style="background:oklch(0.888 0.098 77)"></span>oklch(0.888 0.098 77) -&gt; <span class="chip" style="background:oklch(0.648 0.098 77)"></span>oklch(0.648 0.098 77)
+3. <span class="chip" style="background:oklch(0.745 0.158 105)"></span>oklch(0.745 0.158 105) -&gt; <span class="chip" style="background:oklch(0.505 0.106 105)"></span>oklch(0.505 0.106 105)
+4. <span class="chip" style="background:oklch(0.839 0.092 236)"></span>oklch(0.839 0.092 236) -&gt; <span class="chip" style="background:oklch(0.679 0.092 236)"></span>oklch(0.679 0.092 236)
+5. <span class="chip" style="background:oklch(0.726 0.170 346)"></span>oklch(0.726 0.170 346) -&gt; <span class="chip" style="background:oklch(0.526 0.170 346)"></span>oklch(0.526 0.170 346)
+6. <span class="chip" style="background:oklch(0.822 0 0)"></span>oklch(0.822 0 0) -&gt; <span class="chip" style="background:oklch(0.622 0 0)"></span>oklch(0.622 0 0)
+7. <span class="chip" style="background:oklch(0.807 0.118 48)"></span>oklch(0.807 0.118 48) -&gt; <span class="chip" style="background:oklch(0.587 0.118 48)"></span>oklch(0.587 0.118 48)
+8. <span class="chip" style="background:oklch(0.920 0.122 165)"></span>oklch(0.920 0.122 165) -&gt; <span class="chip" style="background:oklch(0.760 0.122 165)"></span>oklch(0.760 0.122 165)</pre>
+<h2 id="colour-values:colour-blind-palette-p-protan">Colour-blind Palette P (protan)</h2>
+<p>COLOUR-BLIND PALETTE P, light theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.660 0.180 264)"></span>oklch(0.660 0.180 264) -&gt; <span class="chip" style="background:oklch(0.510 0.144 264)"></span>oklch(0.510 0.144 264)
+2. <span class="chip" style="background:oklch(0.400 0.100 42)"></span>oklch(0.400 0.100 42) -&gt; <span class="chip" style="background:oklch(0.550 0.100 42)"></span>oklch(0.550 0.100 42)
+3. <span class="chip" style="background:oklch(0.620 0.200 144)"></span>oklch(0.620 0.200 144) -&gt; <span class="chip" style="background:oklch(0.470 0.152 144)"></span>oklch(0.470 0.152 144)
+4. <span class="chip" style="background:oklch(0.400 0.180 324)"></span>oklch(0.400 0.180 324) -&gt; <span class="chip" style="background:oklch(0.550 0.180 324)"></span>oklch(0.550 0.180 324)
+5. <span class="chip" style="background:oklch(0.520 0.200 288)"></span>oklch(0.520 0.200 288) -&gt; <span class="chip" style="background:oklch(0.370 0.160 288)"></span>oklch(0.370 0.160 288)
+6. <span class="chip" style="background:oklch(0.580 0.100 210)"></span>oklch(0.580 0.100 210) -&gt; <span class="chip" style="background:oklch(0.430 0.074 210)"></span>oklch(0.430 0.074 210)
+7. <span class="chip" style="background:oklch(0.520 0.100 108)"></span>oklch(0.520 0.100 108) -&gt; <span class="chip" style="background:oklch(0.370 0.078 108)"></span>oklch(0.370 0.078 108)
+8. <span class="chip" style="background:oklch(0.540 0.160 0)"></span>oklch(0.540 0.160 0) -&gt; <span class="chip" style="background:oklch(0.390 0.128 0)"></span>oklch(0.390 0.128 0)</pre>
+<p>COLOUR-BLIND PALETTE P, dark theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.600 0.200 348)"></span>oklch(0.600 0.200 348) -&gt; <span class="chip" style="background:oklch(0.720 0.200 348)"></span>oklch(0.720 0.200 348)
+2. <span class="chip" style="background:oklch(0.920 0.200 114)"></span>oklch(0.920 0.200 114) -&gt; <span class="chip" style="background:oklch(0.720 0.160 114)"></span>oklch(0.720 0.160 114)
+3. <span class="chip" style="background:oklch(0.800 0.160 324)"></span>oklch(0.800 0.160 324) -&gt; <span class="chip" style="background:oklch(0.600 0.160 324)"></span>oklch(0.600 0.160 324)
+4. <span class="chip" style="background:oklch(0.640 0.180 42)"></span>oklch(0.640 0.180 42) -&gt; <span class="chip" style="background:oklch(0.760 0.148 42)"></span>oklch(0.760 0.148 42)
+5. <span class="chip" style="background:oklch(0.700 0.200 144)"></span>oklch(0.700 0.200 144) -&gt; <span class="chip" style="background:oklch(0.500 0.162 144)"></span>oklch(0.500 0.162 144)
+6. <span class="chip" style="background:oklch(0.860 0.140 198)"></span>oklch(0.860 0.140 198) -&gt; <span class="chip" style="background:oklch(0.660 0.112 198)"></span>oklch(0.660 0.112 198)
+7. <span class="chip" style="background:oklch(0.640 0.200 294)"></span>oklch(0.640 0.200 294) -&gt; <span class="chip" style="background:oklch(0.760 0.136 294)"></span>oklch(0.760 0.136 294)
+8. <span class="chip" style="background:oklch(0.660 0.000 0)"></span>oklch(0.660 0.000 0) -&gt; <span class="chip" style="background:oklch(0.500 0.000 0)"></span>oklch(0.500 0.000 0)</pre>
+<h2 id="colour-values:colour-blind-palette-d-deutan">Colour-blind Palette D (deutan)</h2>
+<p>COLOUR-BLIND PALETTE D, light theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.400 0.160 264)"></span>oklch(0.400 0.160 264) -&gt; <span class="chip" style="background:oklch(0.550 0.160 264)"></span>oklch(0.550 0.160 264)
+2. <span class="chip" style="background:oklch(0.660 0.200 30)"></span>oklch(0.660 0.200 30) -&gt; <span class="chip" style="background:oklch(0.510 0.160 30)"></span>oklch(0.510 0.160 30)
+3. <span class="chip" style="background:oklch(0.680 0.200 312)"></span>oklch(0.680 0.200 312) -&gt; <span class="chip" style="background:oklch(0.530 0.160 312)"></span>oklch(0.530 0.160 312)
+4. <span class="chip" style="background:oklch(0.400 0.100 126)"></span>oklch(0.400 0.100 126) -&gt; <span class="chip" style="background:oklch(0.550 0.100 126)"></span>oklch(0.550 0.100 126)
+5. <span class="chip" style="background:oklch(0.460 0.180 342)"></span>oklch(0.460 0.180 342) -&gt; <span class="chip" style="background:oklch(0.310 0.132 342)"></span>oklch(0.310 0.132 342)
+6. <span class="chip" style="background:oklch(0.640 0.060 192)"></span>oklch(0.640 0.060 192) -&gt; <span class="chip" style="background:oklch(0.490 0.048 192)"></span>oklch(0.490 0.048 192)
+7. <span class="chip" style="background:oklch(0.540 0.100 66)"></span>oklch(0.540 0.100 66) -&gt; <span class="chip" style="background:oklch(0.390 0.080 66)"></span>oklch(0.390 0.080 66)
+8. <span class="chip" style="background:oklch(0.540 0.180 288)"></span>oklch(0.540 0.180 288) -&gt; <span class="chip" style="background:oklch(0.390 0.144 288)"></span>oklch(0.390 0.144 288)</pre>
+<p>COLOUR-BLIND PALETTE D, dark theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.600 0.200 264)"></span>oklch(0.600 0.200 264) -&gt; <span class="chip" style="background:oklch(0.720 0.144 264)"></span>oklch(0.720 0.144 264)
+2. <span class="chip" style="background:oklch(0.920 0.200 114)"></span>oklch(0.920 0.200 114) -&gt; <span class="chip" style="background:oklch(0.720 0.160 114)"></span>oklch(0.720 0.160 114)
+3. <span class="chip" style="background:oklch(0.600 0.140 54)"></span>oklch(0.600 0.140 54) -&gt; <span class="chip" style="background:oklch(0.720 0.140 54)"></span>oklch(0.720 0.140 54)
+4. <span class="chip" style="background:oklch(0.760 0.140 228)"></span>oklch(0.760 0.140 228) -&gt; <span class="chip" style="background:oklch(0.560 0.108 228)"></span>oklch(0.560 0.108 228)
+5. <span class="chip" style="background:oklch(0.880 0.120 168)"></span>oklch(0.880 0.120 168) -&gt; <span class="chip" style="background:oklch(0.680 0.120 168)"></span>oklch(0.680 0.120 168)
+6. <span class="chip" style="background:oklch(0.600 0.100 318)"></span>oklch(0.600 0.100 318) -&gt; <span class="chip" style="background:oklch(0.720 0.100 318)"></span>oklch(0.720 0.100 318)
+7. <span class="chip" style="background:oklch(0.780 0.140 78)"></span>oklch(0.780 0.140 78) -&gt; <span class="chip" style="background:oklch(0.580 0.120 78)"></span>oklch(0.580 0.120 78)
+8. <span class="chip" style="background:oklch(0.700 0.200 0)"></span>oklch(0.700 0.200 0) -&gt; <span class="chip" style="background:oklch(0.520 0.200 0)"></span>oklch(0.520 0.200 0)</pre>
+<h2 id="colour-values:colour-blind-palette-t-tritan">Colour-blind Palette T (tritan)</h2>
+<p>COLOUR-BLIND PALETTE T, light theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.400 0.120 0)"></span>oklch(0.400 0.120 0) -&gt; <span class="chip" style="background:oklch(0.550 0.120 0)"></span>oklch(0.550 0.120 0)
+2. <span class="chip" style="background:oklch(0.660 0.180 264)"></span>oklch(0.660 0.180 264) -&gt; <span class="chip" style="background:oklch(0.510 0.144 264)"></span>oklch(0.510 0.144 264)
+3. <span class="chip" style="background:oklch(0.640 0.180 330)"></span>oklch(0.640 0.180 330) -&gt; <span class="chip" style="background:oklch(0.490 0.144 330)"></span>oklch(0.490 0.144 330)
+4. <span class="chip" style="background:oklch(0.400 0.100 150)"></span>oklch(0.400 0.100 150) -&gt; <span class="chip" style="background:oklch(0.550 0.100 150)"></span>oklch(0.550 0.100 150)
+5. <span class="chip" style="background:oklch(0.540 0.200 30)"></span>oklch(0.540 0.200 30) -&gt; <span class="chip" style="background:oklch(0.390 0.156 30)"></span>oklch(0.390 0.156 30)
+6. <span class="chip" style="background:oklch(0.520 0.100 228)"></span>oklch(0.520 0.100 228) -&gt; <span class="chip" style="background:oklch(0.370 0.072 228)"></span>oklch(0.370 0.072 228)
+7. <span class="chip" style="background:oklch(0.640 0.080 114)"></span>oklch(0.640 0.080 114) -&gt; <span class="chip" style="background:oklch(0.490 0.064 114)"></span>oklch(0.490 0.064 114)
+8. <span class="chip" style="background:oklch(0.480 0.180 300)"></span>oklch(0.480 0.180 300) -&gt; <span class="chip" style="background:oklch(0.330 0.144 300)"></span>oklch(0.330 0.144 300)</pre>
+<p>COLOUR-BLIND PALETTE T, dark theme, assignment order (source -&gt; created trace):</p>
+<pre>1. <span class="chip" style="background:oklch(0.600 0.160 30)"></span>oklch(0.600 0.160 30) -&gt; <span class="chip" style="background:oklch(0.720 0.160 30)"></span>oklch(0.720 0.160 30)
+2. <span class="chip" style="background:oklch(0.860 0.160 174)"></span>oklch(0.860 0.160 174) -&gt; <span class="chip" style="background:oklch(0.660 0.124 174)"></span>oklch(0.660 0.124 174)
+3. <span class="chip" style="background:oklch(0.600 0.160 138)"></span>oklch(0.600 0.160 138) -&gt; <span class="chip" style="background:oklch(0.720 0.160 138)"></span>oklch(0.720 0.160 138)
+4. <span class="chip" style="background:oklch(0.920 0.100 90)"></span>oklch(0.920 0.100 90) -&gt; <span class="chip" style="background:oklch(0.720 0.100 90)"></span>oklch(0.720 0.100 90)
+5. <span class="chip" style="background:oklch(0.760 0.140 0)"></span>oklch(0.760 0.140 0) -&gt; <span class="chip" style="background:oklch(0.560 0.140 0)"></span>oklch(0.560 0.140 0)
+6. <span class="chip" style="background:oklch(0.760 0.140 114)"></span>oklch(0.760 0.140 114) -&gt; <span class="chip" style="background:oklch(0.560 0.124 114)"></span>oklch(0.560 0.124 114)
+7. <span class="chip" style="background:oklch(0.620 0.140 318)"></span>oklch(0.620 0.140 318) -&gt; <span class="chip" style="background:oklch(0.740 0.140 318)"></span>oklch(0.740 0.140 318)
+8. <span class="chip" style="background:oklch(0.740 0.100 234)"></span>oklch(0.740 0.100 234) -&gt; <span class="chip" style="background:oklch(0.540 0.100 234)"></span>oklch(0.540 0.100 234)</pre>
+<h2 id="colour-values:logo">Logo</h2>
+<p>Scope uses the accent and Mergen uses the text colour. The favicon uses the Storm pair. The mark uses these line and triangle colours in normal contrast.</p>
+<div class="table"><table><thead><tr><th>Tint</th><th>Light line</th><th>Dark line</th><th>Light marker</th><th>Dark marker</th></tr></thead><tbody><tr><td>Storm</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.160 270)"></span>oklch(0.580 0.160 270)"></span><span class="chip" style="background:oklch(0.580 0.160 270)"></span>oklch(0.580 0.160 270)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 270)"></span>oklch(0.750 0.127 270)"></span><span class="chip" style="background:oklch(0.750 0.127 270)"></span>oklch(0.750 0.127 270)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)"></span><span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)"></span><span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)</code></td></tr><tr><td>Sand</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.118 90)"></span>oklch(0.580 0.118 90)"></span><span class="chip" style="background:oklch(0.580 0.118 90)"></span>oklch(0.580 0.118 90)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 90)"></span>oklch(0.750 0.127 90)"></span><span class="chip" style="background:oklch(0.750 0.127 90)"></span>oklch(0.750 0.127 90)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)"></span><span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)"></span><span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)</code></td></tr><tr><td>Mist</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.520 0.026 255)"></span>oklch(0.520 0.026 255)"></span><span class="chip" style="background:oklch(0.520 0.026 255)"></span>oklch(0.520 0.026 255)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.740 0.022 255)"></span>oklch(0.740 0.022 255)"></span><span class="chip" style="background:oklch(0.740 0.022 255)"></span>oklch(0.740 0.022 255)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)"></span><span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)"></span><span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)</code></td></tr><tr><td>Ocean</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.108 225)"></span>oklch(0.580 0.108 225)"></span><span class="chip" style="background:oklch(0.580 0.108 225)"></span>oklch(0.580 0.108 225)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 225)"></span>oklch(0.750 0.127 225)"></span><span class="chip" style="background:oklch(0.750 0.127 225)"></span>oklch(0.750 0.127 225)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)"></span><span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)"></span><span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)</code></td></tr><tr><td>Moss</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.160 135)"></span>oklch(0.580 0.160 135)"></span><span class="chip" style="background:oklch(0.580 0.160 135)"></span>oklch(0.580 0.160 135)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 135)"></span>oklch(0.750 0.127 135)"></span><span class="chip" style="background:oklch(0.750 0.127 135)"></span>oklch(0.750 0.127 135)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)"></span><span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)"></span><span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)</code></td></tr><tr><td>Amethyst</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.160 315)"></span>oklch(0.580 0.160 315)"></span><span class="chip" style="background:oklch(0.580 0.160 315)"></span>oklch(0.580 0.160 315)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 315)"></span>oklch(0.750 0.127 315)"></span><span class="chip" style="background:oklch(0.750 0.127 315)"></span>oklch(0.750 0.127 315)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)"></span><span class="chip" style="background:oklch(0.600 0.180 21)"></span>oklch(0.600 0.180 21)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)"></span><span class="chip" style="background:oklch(0.700 0.160 21)"></span>oklch(0.700 0.160 21)</code></td></tr><tr><td>Sakura</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.160 0)"></span>oklch(0.580 0.160 0)"></span><span class="chip" style="background:oklch(0.580 0.160 0)"></span>oklch(0.580 0.160 0)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 0)"></span>oklch(0.750 0.127 0)"></span><span class="chip" style="background:oklch(0.750 0.127 0)"></span>oklch(0.750 0.127 0)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.108 225)"></span>oklch(0.580 0.108 225)"></span><span class="chip" style="background:oklch(0.580 0.108 225)"></span>oklch(0.580 0.108 225)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 225)"></span>oklch(0.750 0.127 225)"></span><span class="chip" style="background:oklch(0.750 0.127 225)"></span>oklch(0.750 0.127 225)</code></td></tr><tr><td>Ember</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.160 45)"></span>oklch(0.580 0.160 45)"></span><span class="chip" style="background:oklch(0.580 0.160 45)"></span>oklch(0.580 0.160 45)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 45)"></span>oklch(0.750 0.127 45)"></span><span class="chip" style="background:oklch(0.750 0.127 45)"></span>oklch(0.750 0.127 45)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.580 0.108 225)"></span>oklch(0.580 0.108 225)"></span><span class="chip" style="background:oklch(0.580 0.108 225)"></span>oklch(0.580 0.108 225)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.750 0.127 225)"></span>oklch(0.750 0.127 225)"></span><span class="chip" style="background:oklch(0.750 0.127 225)"></span>oklch(0.750 0.127 225)</code></td></tr></tbody></table></div>
+<h2 id="colour-values:sharper-high-contrast-colours">Sharper high-contrast colours</h2>
+<p>Danger, Warning, Success and Info status colours use stronger high-contrast values at their existing hues (Danger 25, Warning 85, Success 150, Info 245): light and dark tint L/C values are 0.93/0.05 and 0.22/0.06, fill uses 0.87/0.09 and 0.32/0.10, 1.5 px borders use 0.42/0.15 and 0.80/0.14, and ink uses 0.28/0.13 and 0.96/0.05 (chroma capped to sRGB). Toolbar strips and armed tools follow the theme's high-contrast accent and background tokens.</p>
+<p>Standard source strokes keep the original hue order.</p>
+<div class="table"><table><thead><tr><th>Hue</th><th>Light</th><th>Dark</th></tr></thead><tbody><tr><td>270</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.220 270)"></span>oklch(0.480 0.220 270)"></span><span class="chip" style="background:oklch(0.480 0.220 270)"></span>oklch(0.480 0.220 270)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.088 270)"></span>oklch(0.820 0.088 270)"></span><span class="chip" style="background:oklch(0.820 0.088 270)"></span>oklch(0.820 0.088 270)</code></td></tr><tr><td>0</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.194 0)"></span>oklch(0.480 0.194 0)"></span><span class="chip" style="background:oklch(0.480 0.194 0)"></span>oklch(0.480 0.194 0)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.108 0)"></span>oklch(0.820 0.108 0)"></span><span class="chip" style="background:oklch(0.820 0.108 0)"></span>oklch(0.820 0.108 0)</code></td></tr><tr><td>90</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.098 90)"></span>oklch(0.480 0.098 90)"></span><span class="chip" style="background:oklch(0.480 0.098 90)"></span>oklch(0.480 0.098 90)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.166 90)"></span>oklch(0.820 0.166 90)"></span><span class="chip" style="background:oklch(0.820 0.166 90)"></span>oklch(0.820 0.166 90)</code></td></tr><tr><td>180</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.086 180)"></span>oklch(0.480 0.086 180)"></span><span class="chip" style="background:oklch(0.480 0.086 180)"></span>oklch(0.480 0.086 180)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.148 180)"></span>oklch(0.820 0.148 180)"></span><span class="chip" style="background:oklch(0.820 0.148 180)"></span>oklch(0.820 0.148 180)</code></td></tr><tr><td>315</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.220 315)"></span>oklch(0.480 0.220 315)"></span><span class="chip" style="background:oklch(0.480 0.220 315)"></span>oklch(0.480 0.220 315)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.132 315)"></span>oklch(0.820 0.132 315)"></span><span class="chip" style="background:oklch(0.820 0.132 315)"></span>oklch(0.820 0.132 315)</code></td></tr><tr><td>45</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.136 45)"></span>oklch(0.480 0.136 45)"></span><span class="chip" style="background:oklch(0.480 0.136 45)"></span>oklch(0.480 0.136 45)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.108 45)"></span>oklch(0.820 0.108 45)"></span><span class="chip" style="background:oklch(0.820 0.108 45)"></span>oklch(0.820 0.108 45)</code></td></tr><tr><td>135</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.140 135)"></span>oklch(0.480 0.140 135)"></span><span class="chip" style="background:oklch(0.480 0.140 135)"></span>oklch(0.480 0.140 135)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.180 135)"></span>oklch(0.820 0.180 135)"></span><span class="chip" style="background:oklch(0.820 0.180 135)"></span>oklch(0.820 0.180 135)</code></td></tr><tr><td>225</td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.480 0.090 225)"></span>oklch(0.480 0.090 225)"></span><span class="chip" style="background:oklch(0.480 0.090 225)"></span>oklch(0.480 0.090 225)</code></td><td><code><span class="chip" style="background:<span class="chip" style="background:oklch(0.820 0.120 225)"></span>oklch(0.820 0.120 225)"></span><span class="chip" style="background:oklch(0.820 0.120 225)"></span>oklch(0.820 0.120 225)</code></td></tr></tbody></table></div>
+<p>Palette A sources keep their hue. Lightness drops by 0.06 in light mode (bounded by 0.30 and 0.52) and rises by 0.05 in dark mode (bounded by 0.72 and 0.92). Chroma is multiplied by 1.15 and capped to sRGB. Created traces use the normal lightness step from the sharpened parent. If that step would fall below 4.5:1 against a plot, lightness is adjusted just enough to meet the contrast floor. The export palette is independent of the live contrast setting.</p>
+</article>
+<article data-page="look/type-and-size">
+<h1 id="look/type-and-size:type-size-and-spacing">Type, size and spacing</h1>
+<h2 id="look/type-and-size:type">Type</h2>
+<ul><li>IBM Plex Sans (400, 600, 700) for the interface; JetBrains Mono (400 only) for readouts. Never bold Mono.</li><li>Seven text roles and nothing else, as classes: <code>t-title</code>, <code>t-section</code>, <code>t-card-title</code>, <code>t-label</code>, <code>t-value</code>, <code>t-caption</code>, <code>t-readout</code>. Add <code>t-muted</code> for the muted form.</li><li>Components never type a size, weight or line height. A rule that changes one property uses the <code>--font-*</code>, <code>--lh-*</code> and <code>--fw-*</code> variables.</li></ul>
+<h2 id="look/type-and-size:size-setting">Size setting</h2>
+<p>Compact · Comfortable (default) · Large, applied as <code>html[data-size]</code>. Control, row, bar, footer, input, gap and padding sizes and the type scale all follow it, so layouts use the variables and never fixed pixel heights.</p>
+<h2 id="look/type-and-size:spacing-and-shape">Spacing and shape</h2>
+<ul><li>Spacing steps <code>--space-1</code> to <code>--space-5</code> (4 · 8 · 12 · 16 · 24).</li><li>Radii: control, card, input and badge each have a token. Top-bar keys have their own shape (see <a href="#shell/toolbar">toolbar</a>).</li><li>Narrow places shed content in a fixed order and never wrap text inside a control.</li></ul>
+<h2 id="look/type-and-size:window">Window</h2>
+<p>Designed for 1024 × 640 and up. Below 1280 px the side panels overlay the panes.</p>
+<h2 id="look/type-and-size:code">Code</h2>
+<p><code>src/index.css</code> (size tokens), <code>src/text-roles.css</code>, <code>src/components/settings/app-size.ts</code></p>
+<h2 id="look/type-and-size:tests">Tests</h2>
+<p><code>app-size</code> (unit) · <code>app-size</code>, <code>text-roles</code> (e2e)</p>
+</article>
+<article data-page="look/controls">
+<h1 id="look/controls:controls">Controls</h1>
+<p>Shared building blocks. Use these before writing a new one.</p>
+<h2 id="look/controls:button-roles">Button roles</h2>
+<div class="table"><table><thead><tr><th>Role</th><th>Meaning</th></tr></thead><tbody><tr><td><code>neutral</code></td><td>An action</td></tr><tr><td><code>chip</code> / <code>slate</code></td><td>An on/off toggle or the selected option, in the theme selection fill</td></tr><tr><td><code>armed</code></td><td>A tool waiting for a click, filled with the accent, so it reads apart from a toggle</td></tr><tr><td><code>solid</code></td><td>The one confirm of a dialog; with <code>danger</code> when it destroys something</td></tr><tr><td><code>secondary</code></td><td>The other choice in a dialog</td></tr></tbody></table></div>
+<h2 id="look/controls:shared-pieces">Shared pieces</h2>
+<p><code>Btn</code>, and from <code>Controls</code>: <code>Select</code>, <code>Segmented</code>, <code>Menu</code>, <code>SplitButton</code>, <code>Popover</code> / <code>PopoverAt</code>, <code>Tooltip</code>, <code>MessageBar</code>, <code>Dialog</code>, <code>Icon</code>. Also <code>EditableValue</code> (inline editing) and <code>PretextLabel</code>.</p>
+<h2 id="look/controls:rules">Rules</h2>
+<ul><li>Menus and popovers render in one layer above all panes, stay on screen and follow their anchor. A pane never clips them.</li><li>Keyboard: arrows move inside a menu or choice group, Enter picks, Esc closes and returns focus to the opener.</li><li>Focus ring: accent outline with offset. Disabled: faded, with a reason.</li><li>Rename and value editing happen in place, no popup: Enter or blur saves, Esc cancels.</li><li>Questions use the app dialog (<code>useAsk</code>), never <code>window.confirm</code>. The message says what will be lost.</li><li>Icons are drawn line icons, not emoji or text characters.</li></ul>
+<h2 id="look/controls:code">Code</h2>
+<p><code>src/components/shared/</code>, <code>src/stores/dialog-store.tsx</code></p>
+<h2 id="look/controls:tests">Tests</h2>
+<p><code>shared-controls</code>, <code>shared-icons</code> (unit) · <code>shared-controls</code>, <code>popover-layer</code>, <code>app-dialogs</code> (e2e)</p>
+</article>
+<article data-page="look/messages-and-motion">
+<h1 id="look/messages-and-motion:messages-and-motion">Messages and motion</h1>
+<h2 id="look/messages-and-motion:toasts">Toasts</h2>
+<ul><li>Only for: delete, closing a file, Apply to all, moved traces, opened files, layout changes.</li><li>Never for: placing or moving markers and lines, toggles, Undo and Redo, history housekeeping.</li><li>One at a time; a new one replaces the old. Bottom centre, above the footer.</li><li>Five seconds, paused while hovered or focused. Errors stay until dismissed.</li><li>Undo or one follow-up action sits in the toast.</li></ul>
+<h2 id="look/messages-and-motion:message-bars">Message bars</h2>
+<p>A neutral bar with a thin status-colour border and a coloured icon, next to the thing it is about. Status colour never fills the bar.</p>
+<h2 id="look/messages-and-motion:motion">Motion</h2>
+<ul><li>Menus, popovers and tool groups: about 120 ms. Toast entry: about 150 ms.</li><li>Charts and pane sizes never animate.</li><li>Reduced motion turns animations and transitions off.</li></ul>
+<h2 id="look/messages-and-motion:code">Code</h2>
+<p><code>src/stores/toast-store.tsx</code>, <code>MessageBar</code> in <code>src/components/shared/Controls.tsx</code></p>
+<h2 id="look/messages-and-motion:tests">Tests</h2>
+<p><code>toast-policy</code> (unit) · <code>toasts</code> (e2e)</p>
+</article>
+<article data-page="shell/toolbar">
+<h1 id="shell/toolbar:top-bar-and-tools">Top bar and tools</h1>
+<p>One row: brand · Left · Open · Save · Export… | tool groups | Analysis.</p>
+<h2 id="shell/toolbar:rules">Rules</h2>
+<ul><li>Four groups in a fixed order: <strong>Markers · Search · Lines · Pane</strong>. Each is one bordered strip: a label cell, and when open its tools as square cells split by dividers. No per-group colour.</li><li>Opening a group only pushes groups to its right. The label cell has the same box open and closed.</li><li>Tools act on the <strong>target pane</strong>.</li><li>Rest: neutral. <strong>Armed</strong> (V line, H line, + Marker, Edit layout, Link X): solid accent. <strong>On</strong> (Focus, Left, Analysis): selection fill.</li><li>One tool armed at a time. Esc cancels. The hint for what the next click does is in the footer only.</li></ul>
+<h2 id="shell/toolbar:behaviour">Behaviour</h2>
+<ul><li><strong>Wrapping:</strong> groups wrap as whole groups onto full-width lines below; Analysis stays at the right of the first line.</li><li><strong>Narrow window</strong> (below 1280 px): Open, Save and Export drop their words.</li><li><strong>Motion:</strong> tools glide out and back in about 120 ms; closing tools are inert; none under reduced motion.</li><li><strong>Export</strong> is disabled with no trace to export.</li><li><strong>Embed mode</strong> (landing page frame): brand links back to the site, and only the tool groups remain.</li></ul>
+<div class="table"><table><thead><tr><th>Group</th><th>Tools</th></tr></thead><tbody><tr><td>Markers</td><td>Trace picker (Auto = selected trace, else first visible in the target pane) · + Marker split button</td></tr><tr><td>Search</td><td>Peak · Next peak · Min · Next min · search direction. They move the selected marker, or place one</td></tr><tr><td>Lines</td><td>V line · H line</td></tr><tr><td>Pane</td><td>Edit layout · Grid size · Focus · Fit all · Link X</td></tr></tbody></table></div>
+<p><strong>+ Marker:</strong> the main part arms a normal marker; the caret offers a delta from the selected or a named marker. While a delta is armed the button reads &quot;+ Δ from M1&quot;. Unavailable choices say what to do first.</p>
+<p>Clear workspace is <strong>not</strong> here: it is in the Files menu, so it cannot be hit by accident.</p>
+<h2 id="shell/toolbar:code">Code</h2>
+<p><code>src/components/layout/</code> (<code>TopBar</code>, <code>ToolGroups</code>, <code>MarkerSplitButton</code>, <code>ExportMenu</code>, <code>tool-zones.css</code>), <code>src/hooks/use-interaction-mode.ts</code>, <code>src/domain/default-trace.ts</code></p>
+<h2 id="shell/toolbar:tests">Tests</h2>
+<p><code>tool-groups</code>, <code>armed-single</code> (unit) · <code>toolbar-one-row</code>, <code>armed-tools</code>, <code>marker-split-button</code>, <code>marker-toolbar-visual</code> (e2e)</p>
+</article>
+<article data-page="shell/left-panel">
+<h1 id="shell/left-panel:left-panel">Left panel</h1>
+<p>What is loaded and what has been placed: <strong>Files → Traces → Markers → Lines</strong>, in one scroll with sticky section headers.</p>
+<h2 id="shell/left-panel:rules">Rules</h2>
+<ul><li>One selected item in the whole panel (trace, marker or line). Selecting one clears the others, and selection is shared with the charts.</li><li>Each section header has a count, collapses, and has a ⋯ menu with its &quot;all&quot; actions. Only Files has a button (Open…).</li><li>An empty section says where its items come from. With no file open, the panel is one drop zone with Open and a demo.</li><li>Removing asks only when more than the thing itself would be lost (a file with several traces or markers, a trace with markers). Otherwise it just does it, with Undo.</li></ul>
+<h2 id="shell/left-panel:files">Files</h2>
+<ul><li>Row: format badge · name (middle-shortened) · <strong>Matrix</strong> (network files) or <strong>Columns</strong> (multi-column tables) · ⋯ · remove.</li><li>⋯: Info · Import settings (where a wizard applies) · Rename · Show all / Hide all · Remove.</li><li>A single-trace file whose trace was removed turns dashed and offers Plot.</li><li>Section menu: Close all files · Try a demo · Clear workspace (danger, undoable). Close all also removes the cards and created traces that depend on the files; <strong>frozen</strong> copies stay.</li><li>Matrix and Info open under the row. See <a href="#features/touchstone">Touchstone</a>.</li></ul>
+<h2 id="shell/left-panel:traces">Traces</h2>
+<ul><li>The list <strong>shows and removes</strong> traces; adding network views is the Matrix's job.</li><li>Row: visibility · swatch (with symbol when one is used) · name · interpolation · pane badges · remove.</li><li>Double-click or F2 renames in place; an empty name restores the automatic one, and the name is used everywhere.</li><li>Created traces nest under their first source, with ƒ, named by their operation. Outputs can be folded. A trace that also fed another output links to it.</li><li>An Eye diagram card appears as its own row under its source.</li><li>Drag to reorder within siblings, or onto a pane.</li><li>Interpolation: Snap to samples · Linear · Cubic · Sinc (uniform samples only) · Nearest · Previous · Next; can be applied to all traces of the file.</li><li>Pane badges open &quot;Show in&quot;: panes that cannot take the trace are greyed with the reason, plus &quot;New pane&quot;.</li></ul>
+<h2 id="shell/left-panel:markers-and-lines">Markers and lines</h2>
+<p>See <a href="#features/markers-and-lines">markers and lines</a>.</p>
+<h2 id="shell/left-panel:code">Code</h2>
+<p><code>src/components/left-panel/</code> (presentational), <code>src/components/sidebar/</code> (rows wired to stores), <code>src/components/layout/Sidebar.tsx</code>, <code>src/domain/trace-order.ts</code></p>
+<h2 id="shell/left-panel:tests">Tests</h2>
+<p><code>trace-list-rows</code>, <code>phase4-sidebar</code>, <code>middle-ellipsis</code> (unit) · <code>phase4-sidebar</code>, <code>sidebar-completion</code>, <code>selection-single</code>, <code>trace-order</code>, <code>trace-rename</code>, <code>file-rename</code>, <code>left-kit-rename</code>, <code>left-kit-interpolation</code> (e2e)</p>
+</article>
+<article data-page="shell/analysis-panel">
+<h1 id="shell/analysis-panel:analysis-panel">Analysis panel</h1>
+<p>The right panel holds only Analysis, closed by default. Tools themselves are in <a href="#features/analysis-tools">analysis tools</a>.</p>
+<h2 id="shell/analysis-panel:rules">Rules</h2>
+<ul><li>A card is a neutral box with a header (kind · title · source · ⋯ · remove): settings above, results below.</li><li>A tool that cannot run on the target trace is shown with the reason, not hidden.</li><li><strong>Measure</strong> cards draw outlines on the chart while open; they do not place markers by themselves.</li><li><strong>Math</strong> cards create nothing when added. &quot;Create trace&quot; makes the output, which then follows its inputs and settings. &quot;Freeze as a copy&quot; makes an independent trace.</li></ul>
+<h2 id="shell/analysis-panel:add-analysis">Add analysis</h2>
+<ul><li>Search (titles, descriptions, aliases and named outputs), the last three used, then task groups: Signal integrity · Spectrum &amp; RF · Network &amp; antenna · Measure · Math.</li><li>The specialist group with the most usable tools for the selected trace comes first; unusable tools fold under &quot;Not for this trace&quot;.</li><li>Arrows and Enter work from the search box.</li></ul>
+<h2 id="shell/analysis-panel:cards">Cards</h2>
+<ul><li>Collapse to a one-line summary; drag to reorder.</li><li>A card can be dragged onto a pane to show its results there (<a href="#panes/table-and-results">results pane</a>); an Eye diagram card drops as its <a href="#panes/eye">Eye pane</a>.</li><li>Adding a card, or choosing a threshold list from a line, opens the panel and focuses the card.</li></ul>
+<h2 id="shell/analysis-panel:code">Code</h2>
+<p><code>src/components/analysis/</code> (<code>AnalysisPanelStack</code>, <code>AnalysisInstanceCard</code>, <code>kit/</code>), <code>src/stores/analysis-store.tsx</code>, <code>src/domain/analysis/tool-groups.ts</code></p>
+<h2 id="shell/analysis-panel:tests">Tests</h2>
+<p><code>add-analysis-menu</code>, <code>analysis-card-results</code> (unit) · <code>analysis-panel</code>, <code>analysis-math</code>, <code>analysis-overlay</code> (e2e)</p>
+</article>
+<article data-page="shell/footer-and-settings">
+<h1 id="shell/footer-and-settings:footer-settings-and-help">Footer, settings and help</h1>
+<h2 id="shell/footer-and-settings:footer">Footer</h2>
+<p>One line: <strong>what a click does now</strong> · target pane · trace · pointer position … mouse hints · version · Local only · Feedback · Settings · Help.</p>
+<ul><li>The first sentence is the single place for armed hints and for Edit layout / Link X selection state; those two also get Cancel and Done here.</li><li>Mouse hints follow the target pane's type and the armed state. They come from the same registry as Help, so the two cannot disagree.</li><li>As the window narrows it sheds in order: hints to two, then none, then button words, then the trace name. It never wraps.</li><li>It stays visible with no file open.</li></ul>
+<h2 id="shell/footer-and-settings:local-only-and-feedback">Local only and feedback</h2>
+<ul><li>&quot;Local only&quot; states that files are read in the browser and not uploaded, with no cookies.</li><li>Feedback opens a pre-filled GitHub issue link. It may carry app version, browser and OS, <strong>never file names or data</strong>.</li></ul>
+<h2 id="shell/footer-and-settings:app-settings">App settings</h2>
+<p>A side sheet over the right side, so charts stay visible and update live. Saved in the browser, never in a workspace.</p>
+<div class="table"><table><thead><tr><th>Section</th><th>Settings</th></tr></thead><tbody><tr><td>Appearance</td><td>Theme · Size · Neutral tint · Contrast</td></tr><tr><td>Colours</td><td>Palette · Trace symbols</td></tr><tr><td>Experimental</td><td>Larger pane grids (up to 8 × 8)</td></tr><tr><td>Links</td><td>Keyboard shortcuts · About</td></tr></tbody></table></div>
+<p>&quot;Reset all to defaults&quot; restores every setting. Per-pane options are not here; they are on each pane header.</p>
+<h2 id="shell/footer-and-settings:help">Help</h2>
+<p>Opens from the footer or Shift+/. Lists mouse gestures and keyboard shortcuts from the one registry.</p>
+<h2 id="shell/footer-and-settings:code">Code</h2>
+<p><code>src/components/layout/FooterBar.tsx</code>, <code>src/domain/footer-state.ts</code>, <code>src/components/settings/</code>, <code>src/components/help/</code></p>
+<h2 id="shell/footer-and-settings:tests">Tests</h2>
+<p><code>footer-state</code>, <code>app-preferences</code>, <code>app-version</code> (unit) · <code>footer</code>, <code>app-settings</code> (e2e)</p>
+</article>
+<article data-page="shell/keyboard-and-mouse">
+<h1 id="shell/keyboard-and-mouse:keyboard-and-mouse">Keyboard and mouse</h1>
+<p>**The list lives in <code>src/domain/shortcuts.ts</code>.** It binds the keys, fills Help and picks the footer hints. It is not copied here; change a gesture and its entry together.</p>
+<h2 id="shell/keyboard-and-mouse:rules">Rules</h2>
+<ul><li>Keys never fire in a text field. A plain key (no Ctrl) also yields to a focused button, menu or slider.</li><li>Esc cancels or closes the innermost thing first: an open sheet before an armed tool.</li><li>Every pointer action that changes the workspace has Undo.</li><li>A drag or a held key press is one Undo step.</li><li>Gestures mean the same on every pane type; where a type cannot do one (a Smith pane has no X range), it does the nearest thing.</li></ul>
+<h2 id="shell/keyboard-and-mouse:gestures">Gestures</h2>
+<p>Right-drag box zoom · scroll Y scale (Smith, Polar: zoom) · Ctrl+scroll X zoom at the cursor · Shift+scroll Y offset · Ctrl+drag pan · double-click fit.</p>
+<h2 id="shell/keyboard-and-mouse:code">Code</h2>
+<p><code>src/domain/shortcuts.ts</code>, <code>src/stores/shortcut-store.tsx</code>, <code>src/hooks/use-keyboard.ts</code>, <code>src/domain/zoom-history.ts</code></p>
+<h2 id="shell/keyboard-and-mouse:tests">Tests</h2>
+<p><code>shortcuts</code>, <code>keyboard-scope</code>, <code>keyboard-text-entry</code> (unit) · <code>shortcuts</code>, <code>chart-drag-lifecycle</code> (e2e)</p>
+</article>
+<article data-page="panes/layout">
+<h1 id="panes/layout:panes-and-layout">Panes and layout</h1>
+<h2 id="panes/layout:rules">Rules</h2>
+<ul><li>The layout is a <strong>grid</strong> of columns and rows; neighbouring cells can be merged. Default limit 4 × 4; 6 × 6 and 8 × 8 are experimental settings. Never assume a pane count.</li><li>One pane is the <strong>target</strong>: clicking selects it. New items and tools go there.</li><li>A pane has one <strong>type</strong> and its header says which. Default pane names follow position.</li><li>Changing the layout never deletes traces or lines. They move to the nearest pane that can show them; if none can, they stay in the list &quot;not in a pane&quot; and the app asks first.</li><li>A trace never goes into a pane with a different X unit.</li><li>One trace can be in several panes, once each, with the same colour and markers.</li></ul>
+<h2 id="panes/layout:pane-types">Pane types</h2>
+<div class="table"><table><thead><tr><th>Type</th><th>Chosen how</th><th>Accepts</th></tr></thead><tbody><tr><td><a href="#panes/chart">Chart</a></td><td>picker</td><td>scalar traces</td></tr><tr><td><a href="#panes/table-and-results">Table</a></td><td>picker</td><td>scalar traces</td></tr><tr><td><a href="#panes/smith">Smith</a></td><td>picker</td><td>reflections (S11, S22 …)</td></tr><tr><td><a href="#panes/polar">Polar</a></td><td>picker</td><td>complex network traces or an angle on X</td></tr><tr><td><a href="#panes/table-and-results">Results</a></td><td>a Measure card</td><td>that card's numbers</td></tr><tr><td><a href="#panes/eye">Eye</a></td><td>an Eye diagram card</td><td>its one trace; type locked</td></tr><tr><td>Spectrogram</td><td>not built, shown greyed</td><td></td></tr></tbody></table></div>
+<p>Types are one registry; each declares what it accepts and gives the refusal reason.</p>
+<h2 id="panes/layout:behaviour">Behaviour</h2>
+<ul><li><strong>Empty pane:</strong> a picker of types plus &quot;Open file&quot;. Dropping a file or trace picks a fitting type.</li><li><strong>Header:</strong> name · type · trace count · scale (click to edit axis ranges) · X link · Samples · settings. It never wraps; items drop by priority as it narrows and settings always stays.</li><li><strong>Pane settings</strong> hold everything that belongs to one pane, and its export actions.</li><li><strong>Drag a header</strong> onto another pane to swap. Dragging a trace moves it; a refused target dims and says why before release; &quot;+ New pane&quot; appears while the grid has room.</li><li><strong>Resize</strong> by dragging a gap; minimum pane 160 × 120; double-click evens out.</li></ul>
+<h3 id="panes/layout:edit-layout">Edit layout</h3>
+<p>A session armed from the Pane group: select panes, then Merge, Split, Swap, or insert and delete rows and columns. Done is one Undo step; Cancel restores everything.</p>
+<h3 id="panes/layout:focus">Focus</h3>
+<p>Shows the target pane alone; the layout is untouched.</p>
+<h3 id="panes/layout:link-x">Link X</h3>
+<p>Opt-in; panes start unlinked. Only panes with the same known X unit can link, and a pane is in at most one group. Linked panes share X zoom and pan. Groups have a letter and a colour. Eye and Results panes cannot link. Choosing is a session in the footer: nothing links until applied.</p>
+<h2 id="panes/layout:code">Code</h2>
+<p><code>src/domain/pane-grid.ts</code>, <code>pane-placement.ts</code>, <code>pane-membership.ts</code>, <code>pane-type-registry.ts</code>, <code>x-link.ts</code>; <code>src/components/chart/</code> (<code>PaneLayoutGrid</code>, <code>PaneHeader</code>, <code>LayoutModeOverlay</code>, <code>LayoutSelectionBar</code>, <code>XLinkOverlay</code>); <code>src/stores/pane-store.tsx</code></p>
+<h2 id="panes/layout:tests">Tests</h2>
+<p><code>pane-grid</code>, <code>pane-grid-spec</code>, <code>pane-placement</code>, <code>pane-membership</code> (unit) · <code>pane-layouts</code>, <code>layout-editor</code>, <code>pane-close</code>, <code>x-link</code>, <code>pane-type-picker</code>, <code>pane-chrome</code> (e2e)</p>
+</article>
+<article data-page="panes/chart">
+<h1 id="panes/chart:chart-pane">Chart pane</h1>
+<p>The Cartesian plot (Recharts).</p>
+<h2 id="panes/chart:rules">Rules</h2>
+<ul><li>No animation. Gestures are in <a href="#shell/keyboard-and-mouse">keyboard and mouse</a>.</li><li><strong>Drawing may be thinned, measuring never is.</strong> The plot draws about a min and max per pixel column; markers, analysis and tables read the full data.</li><li>Sample dots mark real samples only, and appear only when they are far enough apart to read.</li><li>Units are written once at the axis ends; precision follows the zoom step.</li><li>A log axis is offered only where the data allows it, otherwise it is refused with the reason and the chart stays linear.</li></ul>
+<h2 id="panes/chart:behaviour">Behaviour</h2>
+<ul><li><strong>Axes:</strong> per pane, linear or log on X and Y, wrapped or unwrapped phase, dB or linear gain where it applies. Click the scale text in the header to type ranges.</li><li><strong>Grid</strong> dashed; reference lines dashed differently; traces solid.</li><li><strong>Cursor:</strong> crosshair, an X tag on the axis and a hover legend with each visible trace's value. The legend moves out of the way of the cursor and hover points.</li><li><strong>Right-drag</strong> box zooms; a flat horizontal drag zooms X and fits Y. Backspace steps back one zoom.</li><li><strong>Double-click</strong> fits both axes, except while a tool is armed or over a line.</li><li><strong>Right-click</strong> on empty chart cancels an armed tool.</li></ul>
+<h2 id="panes/chart:overlays-drawn-on-a-chart">Overlays drawn on a chart</h2>
+<p>Markers and lines (<a href="#features/markers-and-lines">markers and lines</a>), analysis outlines from open Measure cards, Eye bit lines in the source pane, X-link range chips.</p>
+<h2 id="panes/chart:code">Code</h2>
+<p><code>src/components/chart/</code> (<code>ChartPane</code>, <code>ChartPanePlot</code>, <code>ChartHoverLegend</code>, <code>PaneSettingsPopover</code>, <code>LinesLayer</code>, <code>SymbolsLayer</code>, <code>OverlaysLayer</code>), <code>src/domain/chart/</code></p>
+<h2 id="panes/chart:tests">Tests</h2>
+<p><code>chart-axis-scale</code>, <code>chart-axis-range</code>, <code>chart-drag-state</code>, <code>plot-thinning</code>, <code>decimate</code> (unit) · <code>line-chart</code>, <code>chart-log-axes</code>, <code>chart-drag-lifecycle</code>, <code>legend-dodge</code>, <code>samples-button</code>, <code>pane-axis-feedback</code> (e2e)</p>
+</article>
+<article data-page="panes/smith">
+<h1 id="panes/smith:smith-pane">Smith pane</h1>
+<p>An own SVG renderer, no chart library.</p>
+<h2 id="panes/smith:rules">Rules</h2>
+<ul><li><strong>Reflections only</strong> (Sii, single-ended or mixed-mode), converted with the port's reference impedance. Other traces are refused with the reason.</li><li>The point is Γ: switching the grid never moves traces or markers.</li><li>Markers store a frequency, like chart markers.</li><li>|Γ| &gt; 1 is shown, not clipped away.</li></ul>
+<h2 id="panes/smith:behaviour">Behaviour</h2>
+<ul><li><strong>Grid:</strong> Z, Y or both; labels normalised, ohms or off. More circles appear as you zoom.</li><li><strong>Direction:</strong> chevrons, labelled ends, or off.</li><li><strong>Frequency range:</strong> a bar under the plot limits what is drawn; data outside is hidden or faint. Linked to a Hz chart, it follows that chart's visible band, and shows the full range if the band misses every sample.</li><li><strong>Readout strip:</strong> the selected marker as Z, Y, |Γ|∠, VSWR, return loss (chosen in settings); steps through the pane's markers.</li><li><strong>Zoom and pan</strong> belong to this pane only. Scroll zooms around the cursor; double-click fits.</li><li>Markers can be dragged along their own trace.</li></ul>
+<h2 id="panes/smith:not-built">Not built</h2>
+<p>Marker right-click menu, saved zoom, thinning of very large traces. See the <a href="../plan.md">roadmap</a>.</p>
+<h2 id="panes/smith:code">Code</h2>
+<p><code>src/components/smith/</code>, <code>src/domain/smith/</code>, <code>src/domain/smith-pane-model.ts</code></p>
+<h2 id="panes/smith:tests">Tests</h2>
+<p><code>smith-grid</code>, <code>smith-labels</code>, <code>smith-readout</code>, <code>smith-range</code>, <code>smith-pane-model</code> (unit) · <code>smith-pane</code>, <code>smith-range</code> (e2e)</p>
+</article>
+<article data-page="panes/polar">
+<h1 id="panes/polar:polar-pane">Polar pane</h1>
+<p>Magnitude against angle.</p>
+<h2 id="panes/polar:rules">Rules</h2>
+<ul><li>Two kinds of data: <strong>network</strong> (a complex parameter; angle is its phase) and <strong>pattern</strong> (any trace whose X is an angle, such as an antenna cut). One pane shows one kind at a time.</li><li>Pattern gain in dBi or dBd is power gain (10·log10); other values are amplitude (20·log10).</li></ul>
+<h2 id="panes/polar:behaviour">Behaviour</h2>
+<ul><li><strong>Radius:</strong> Auto, Linear or dB. Auto picks dB only when every trace is an angle pattern already in dB. dB mode shows a 40 dB span by default; ring limits can be set by hand.</li><li><strong>Angle:</strong> zero at the right or top; counter-clockwise or clockwise.</li><li><strong>Frequency range</strong> applies to network traces, and follows a linked Hz chart.</li><li>Scroll zooms the radius; double-click fits. Markers can be placed and dragged.</li></ul>
+<h2 id="panes/polar:code">Code</h2>
+<p><code>src/components/panes/PolarPane.tsx</code>, <code>src/domain/polar.ts</code></p>
+<h2 id="panes/polar:tests">Tests</h2>
+<p><code>polar</code>, <code>antenna-far-field</code> (unit) · <code>polar-pane</code>, <code>antenna-far-field</code> (e2e)</p>
+</article>
+<article data-page="panes/table-and-results">
+<h1 id="panes/table-and-results:table-and-results-panes">Table and Results panes</h1>
+<h2 id="panes/table-and-results:table">Table</h2>
+<ul><li><strong>Rows are real samples.</strong> The rows are the union of the traces' own X values; a trace with no sample there has an empty cell. A table never interpolates.</li><li>Columns: X, then each trace with its unit. Markers show on their rows, or between rows.</li><li>Range: All, or Visible when the table is X-linked to a chart with the same unit.</li><li>Select cells, rows, columns or all; Ctrl+C copies tab-separated text with ordinary minus signs.</li></ul>
+<h2 id="panes/table-and-results:results">Results</h2>
+<ul><li>Shows one <strong>Measure</strong> card's numbers, live. Math cards and Eye diagram cannot be shown.</li><li>Put a card there by dragging it onto a pane or from the card menu, including &quot;New pane at the bottom&quot; while the grid has room. A refused pane says why.</li><li>Values and &quot;Copy results&quot; match the card exactly. While inputs are missing it shows named placeholders, not zeros.</li><li>No traces, no X axis, no X link.</li></ul>
+<h2 id="panes/table-and-results:code">Code</h2>
+<p><code>src/components/panes/</code> (<code>TablePane</code>, <code>ResultsPane</code>), <code>src/domain/table-*.ts</code>, <code>src/domain/results-pane-targets.ts</code>, <code>src/domain/analysis/results-pane-view.ts</code></p>
+<h2 id="panes/table-and-results:tests">Tests</h2>
+<p><code>table-rows</code>, <code>table-view</code>, <code>table-selection</code>, <code>table-markers</code>, <code>results-pane-store</code>, <code>results-pane-view</code>, <code>results-pane-targets</code> (unit) · <code>table-pane</code>, <code>results-pane</code> (e2e)</p>
+</article>
+<article data-page="panes/eye">
+<h1 id="panes/eye:eye-pane">Eye pane</h1>
+<p>The picture of an <a href="#features/eye-diagram">Eye diagram</a> card.</p>
+<h2 id="panes/eye:rules">Rules</h2>
+<ul><li><strong>One card, one pane, one trace.</strong> The type is locked, drops are refused, and it never appears in the pane picker.</li><li>Closing the pane keeps the card (&quot;Not shown&quot;, with Show in a pane). Removing the card removes both, with Undo.</li><li>It counts toward the pane limit. With no free pane the card offers to take over one, moving that pane's traces.</li><li><strong>Overlays never change with the colour map.</strong></li></ul>
+<h2 id="panes/eye:behaviour">Behaviour</h2>
+<ul><li>X in UI with 0 at a crossing (or in time); Y in the trace's unit.</li><li>Density is a 2-D histogram, log by default.</li><li><strong>Shading</strong> is one setting shown in both card and pane: Trace hue (default) and Grey follow the theme; Viridis, Inferno, Cividis and Scope always use a dark plot. Scope is uneven and not colour-blind safe, and its hint says so.</li><li><strong>Overlays:</strong> eye height and width bars (never a diamond, which means a mask), crossing dots, mask regions with hits, BER contour (off by default).</li><li>Cursor reads time, level and how many passes cross the point. There are no markers or lines.</li><li>Scroll scales Y, Ctrl+scroll zooms UI, double-click fits.</li><li>Export redraws the density at the target size.</li></ul>
+<h2 id="panes/eye:code">Code</h2>
+<p><code>src/components/panes/EyePane.tsx</code>, <code>src/domain/analysis/eye/</code> (<code>eye-pane-model.ts</code>, <code>colour-maps.ts</code>)</p>
+<h2 id="panes/eye:tests">Tests</h2>
+<p><code>eye-pane</code>, <code>eye-pane-model</code> (unit) · <code>eye-diagram</code> (e2e)</p>
+</article>
+<article data-page="features/markers-and-lines">
+<h1 id="features/markers-and-lines:markers-and-lines">Markers and lines</h1>
+<h2 id="features/markers-and-lines:markers">Markers</h2>
+<ul><li>A marker <strong>belongs to a trace</strong> and shows in every pane that trace is in. It stores an X value; its Y comes from the trace, through the trace's interpolation. An interpolated value is marked as such.</li><li>Normal or <strong>delta</strong> (from a named reference marker). If the reference is deleted, the delta keeps its position and becomes normal.</li><li>Placing: N or &quot;+ Marker&quot;, then click. Shift+N: a delta from the selected marker. Arrow keys move the selected one by one sample. Delete removes it.</li><li>Search tools move the selected marker, or place one if none is selected.</li><li>Some analyses read <strong>role</strong> markers (IP3 tones and products).</li></ul>
+<h2 id="features/markers-and-lines:lines">Lines</h2>
+<ul><li>A vertical (V) or horizontal (H) reference line is <strong>one object shown in one or more panes</strong>, with one row in the panel.</li><li><strong>A line goes only into the pane you click.</strong> Nothing adds it to linked or new panes; more panes come from its &quot;Show in&quot; badges.</li><li>H lines belong to exactly one pane.</li><li>All copies show the pane count, light together on hover, and move together. A copy can be removed from one pane; deleting removes them all.</li><li>Out of a pane's view, a V line leaves an edge tag; clicking it pans there.</li><li>Where lines cross traces, hollow dots mark the crossings. &quot;List crossings&quot; opens a card; each pane counts its own.</li><li>Right-click: Show in · Edit value · List crossings · Remove from pane · Delete.</li></ul>
+<h2 id="features/markers-and-lines:on-the-chart">On the chart</h2>
+<p>The glyph shape shows the kind (not colour alone); the tag shows the name (M or DM) and X, and says when the value is interpolated. The selected marker has a ring, and selection is shared with the left panel.</p>
+<h2 id="features/markers-and-lines:not-built">Not built</h2>
+<p>A marker right-click menu, and marker tags that avoid each other. See the <a href="../plan.md">roadmap</a>.</p>
+<h2 id="features/markers-and-lines:code">Code</h2>
+<p><code>src/domain/markers.ts</code>, <code>ref-lines.ts</code>, <code>line-view.ts</code>, <code>chart/marker-placement.ts</code>; <code>src/stores/marker-store.tsx</code>, <code>ref-line-store.tsx</code>; <code>src/components/lines/</code>, <code>chart/LinesLayer.tsx</code>, <code>sidebar/MarkerItem.tsx</code>, <code>sidebar/LiveLineRow.tsx</code></p>
+<h2 id="features/markers-and-lines:tests">Tests</h2>
+<p><code>marker-placement</code>, <code>marker-identity</code>, <code>line-view</code>, <code>line-membership</code>, <code>line-crossings</code> (unit) · <code>line-rows</code>, <code>line-membership</code>, <code>line-context-menu</code>, <code>line-crossings</code>, <code>line-cursor</code>, <code>export-marker-tags</code> (e2e)</p>
+</article>
+<article data-page="features/touchstone">
+<h1 id="features/touchstone:touchstone-network-files">Touchstone network files</h1>
+<p><code>.s1p</code> to <code>.sNp</code> and <code>.ts</code>, Touchstone 1.x, 2.0 and 2.1.</p>
+<h2 id="features/touchstone:rules">Rules</h2>
+<ul><li><strong>The matrix only adds.</strong> Pick a family and a view, click a cell, and a trace goes into the target pane. The Traces list shows and removes.</li><li>Adding an exact duplicate to the target pane highlights the existing trace instead.</li><li>Parameters are converted from the complex data; a view is computed from them, never from another view.</li><li>Anything that cannot be converted is disabled with the reason.</li></ul>
+<h2 id="features/touchstone:matrix">Matrix</h2>
+<div class="table"><table><thead><tr><th>Control</th><th>Choices</th></tr></thead><tbody><tr><td>Family</td><td>S · Mixed · Y · Z · ABCD (2-port only)</td></tr><tr><td>Plot as</td><td>dB · Mag · Phase · Re · Im (no dB for Y, Z, ABCD)</td></tr><tr><td>More</td><td>VSWR · Return loss · Group delay (S only; the first two on Sii only)</td></tr><tr><td>Quick picks</td><td>all reflections, all transmissions, lower triangle (3 or more ports)</td></tr></tbody></table></div>
+<ul><li>A grid of cells; large port counts get a list with the grid in a popover. Indices of 10 and above are written with a comma.</li><li>On a Smith target, &quot;Plot as&quot; is ignored and only reflections can be added.</li></ul>
+<h2 id="features/touchstone:mixed-mode">Mixed mode</h2>
+<p>Differential and common parameters need port pairs. A file with <code>[Mixed-Mode Order]</code> shows its own pairing; otherwise the user sets pairs, starting from adjacent ports. Changing pairs removes traces that no longer exist.</p>
+<h2 id="features/touchstone:what-opens-by-default">What opens by default</h2>
+<p>1 port: S11. 2 ports: S21 and S11. 3 or more: nothing, with the matrix open.</p>
+<h2 id="features/touchstone:code">Code</h2>
+<p><code>src/domain/parsers/touchstone.ts</code>, <code>src/domain/touchstone/</code>, <code>touchstone-math.ts</code>, <code>matrix-add.ts</code>; <code>src/components/left-panel/FileRow.tsx</code>, <code>sidebar/MixedModePairsControl.tsx</code>, <code>sidebar/TouchstoneMatrixPicker.tsx</code></p>
+<h2 id="features/touchstone:tests">Tests</h2>
+<p><code>parser-touchstone-spec</code>, <code>parser-touchstone-deep</code>, <code>touchstone-mixed-mode</code>, <code>matrix-add</code> (unit) · <code>matrix-add</code>, <code>touchstone-sparams</code> (e2e)</p>
+</article>
+<article data-page="features/analysis-tools">
+<h1 id="features/analysis-tools:analysis-tools">Analysis tools</h1>
+<p>Card behaviour is in the <a href="#shell/analysis-panel">analysis panel</a>.</p>
+<h2 id="features/analysis-tools:contract">Contract</h2>
+<p>Each tool is one module plus one registry line: <strong>kind</strong> (measure or math) · <strong>meta</strong> (title, description, search aliases) · <strong>appliesTo</strong> (yes, or the reason) · <strong>params</strong> (a schema the form is built from) · <strong>compute</strong> (pure, may run in a worker) · <strong>outputs</strong> (numbers, table, overlay, traces).</p>
+<p>A new tool also needs a task group, or a test fails.</p>
+<h2 id="features/analysis-tools:tools">Tools</h2>
+<div class="table"><table><thead><tr><th>Group</th><th>Tools</th></tr></thead><tbody><tr><td>Signal integrity</td><td><a href="#features/eye-diagram">Eye diagram</a> · <a href="#features/equalizer">Equalizer</a> · Threshold crossings · Waveform</td></tr><tr><td>Spectrum &amp; RF</td><td>FFT · Harmonics · Noise PSD · Channel power · Occupied bandwidth · IP3</td></tr><tr><td>Network &amp; antenna</td><td>Reciprocity / isolation · Two-port stability · Antenna far field</td></tr><tr><td>Measure</td><td>Peak table · Range statistics · Bandwidth · Ripple</td></tr><tr><td>Math</td><td>Trace math · Offset / scale · Resample · Smoothing</td></tr></tbody></table></div>
+<p>Line crossings is added from a line, not from the menu. VSWR, return loss and group delay are <a href="#features/touchstone">matrix views</a>, not tools.</p>
+<h2 id="features/analysis-tools:rules-for-results">Rules for results</h2>
+<ul><li>A value that cannot be measured is shown as &quot;—&quot; with the reason, never estimated silently.</li><li>Tools that integrate power need density units; others say what they need.</li><li>Min/max envelope data (decimated captures) is refused by tools that would give wrong answers on it.</li></ul>
+<h3 id="features/analysis-tools:trace-math">Trace math</h3>
+<ul><li>Same X points: computed point by point.</li><li>Different points: show the mismatch and make the user choose the points (A's, B's, both) and the fill method. No default.</li><li>Compute only where both exist. Hz against s, or no overlap, is refused.</li><li>Units combine by one table (<code>trace-math-units.ts</code>: for example dBm − dBm = dB); other pairs are allowed with a warning and no unit.</li></ul>
+<h2 id="features/analysis-tools:outputs">Outputs</h2>
+<p>A math output is a created trace nested under its first source. It goes to a pane with matching units, else a new pane, else it is &quot;not in a pane&quot; with the reason. Renaming it keeps the name across setting changes.</p>
+<h2 id="features/analysis-tools:code">Code</h2>
+<p><code>src/domain/analysis/</code> (<code>tools/</code>, <code>tool-registry.ts</code>, <code>instances.ts</code>, <code>trace-math-align.ts</code>, <code>output-placement.ts</code> in <code>domain/</code>), <code>src/stores/analysis-store.tsx</code>, <code>analysis-cache-store.tsx</code></p>
+<h2 id="features/analysis-tools:tests">Tests</h2>
+<p><code>analysis-registry</code>, <code>analysis-tools</code>, <code>analysis-instances</code>, <code>analysis-math-lifecycle</code>, <code>trace-math-align</code>, <code>output-placement</code> (unit) · <code>analysis-*</code>, <code>ip3</code>, <code>fft-placement</code> (e2e)</p>
+</article>
+<article data-page="features/eye-diagram">
+<h1 id="features/eye-diagram:eye-diagram">Eye diagram</h1>
+<p>An analysis card that folds a time-domain trace into one bit period and measures it. The picture is the <a href="#panes/eye">Eye pane</a>.</p>
+<h2 id="features/eye-diagram:settings">Settings</h2>
+<div class="table"><table><thead><tr><th>Setting</th><th>Notes</th></tr></thead><tbody><tr><td>Levels</td><td>Auto · NRZ · PAM3/4/6/8 · Custom voltages. Auto checks for direct jumps between the outer levels before calling a signal PAM. N levels give N − 1 eyes</td></tr><tr><td>Bit timing</td><td>Auto, or Manual offset and bit length. Manual can be set by dragging two bit lines in the source pane; dragging in Auto switches to Manual</td></tr><tr><td>Clock</td><td>Steady, or follows drift like a receiver (PLL): Standard (rate ÷ 1667), sourced USB presets, or custom</td></tr><tr><td>Range</td><td>Whole trace, or the source pane's view</td></tr><tr><td>UI shown, Mask, Shading</td><td></td></tr></tbody></table></div>
+<p>An eye needs at least 100 UI and is called rough below 10 000.</p>
+<h2 id="features/eye-diagram:definitions">Definitions</h2>
+<ul><li><strong>Eye height:</strong> inner opening midway between crossings, from the upper rail's 0.1st and the lower rail's 99.9th percentile (inner extrema below 1000 samples). A 3σ height is reported too.</li><li><strong>Eye width:</strong> horizontal opening at the crossing level.</li><li><strong>Q:</strong> (μ1 − μ0) / (σ1 + σ0).</li><li><strong>Equalization check:</strong> level right after a transition against level inside a run, in dB: below −0.4 Under, above +0.4 Over, else Balanced.</li><li><strong>Statistics (always tagged estimated):</strong> random and deterministic jitter from a dual-Dirac fit of the crossing tails; width and total jitter at the target BER from the fitted bathtub.</li><li><strong>Masks:</strong> hits and margin (how far the mask can grow before the first hit).</li></ul>
+<h2 id="features/eye-diagram:masks">Masks</h2>
+<ul><li><strong>A preset ships only if its geometry comes from a public, citable source.</strong> The source and any approximation are recorded with the preset.</li><li>Users can build a mask (hexagon, rectangle, octagon, bars), import a CSV polygon, and save it.</li><li>A preset that does not cover the measured bit rate says so and draws nothing.</li></ul>
+<h2 id="features/eye-diagram:created-traces">Created traces</h2>
+<p>Bathtub · Pulse response · TIE · Jitter histogram · Jitter spectrum · Level histogram.</p>
+<p>One live output of each kind per card: asking again selects it. &quot;Freeze as a copy&quot; keeps a snapshot; removing the card keeps the outputs frozen. Each brings its own units and goes only to a pane that matches.</p>
+<h2 id="features/eye-diagram:performance">Performance</h2>
+<p>Captures of 200 000 samples or more are built in an inline worker, with a main-thread fallback. Shading and density only repaint; timing, clock, levels and range refold.</p>
+<h2 id="features/eye-diagram:code">Code</h2>
+<p><code>src/domain/analysis/eye/</code> (mask sources are in <code>mask-templates.ts</code> and <code>masks.ts</code>), <code>tools/eye-diagram.ts</code>, <code>src/components/analysis/Eye*.tsx</code>, <code>src/stores/eye.worker.ts</code></p>
+<h2 id="features/eye-diagram:tests">Tests</h2>
+<p><code>eye-engine</code>, <code>eye-masks</code>, <code>eye-statistics</code>, <code>eye-outputs</code>, <code>eye-bit-lines</code>, <code>eye-worker</code> (unit) · <code>eye-diagram</code>, <code>eye-mask-wizard</code>, <code>eye-outputs</code> (e2e)</p>
+</article>
+<article data-page="features/equalizer">
+<h1 id="features/equalizer:equalizer">Equalizer</h1>
+<p>A Math card: a raw time capture in, an equalized trace (<code>EQ · &lt;source&gt;</code>) out. The output can have its own <a href="#features/eye-diagram">Eye diagram</a>, so before and after compare side by side and after-equalizer masks give a real verdict.</p>
+<h2 id="features/equalizer:rules">Rules</h2>
+<ul><li>Stages run in a fixed order: <strong>CTLE → FFE → DFE</strong>. Each is off until turned on and collapses to a one-line summary.</li><li>Standard presets are sourced from the public specification and say so.</li><li>The response plot is analytical.</li></ul>
+<h2 id="features/equalizer:stages">Stages</h2>
+<div class="table"><table><thead><tr><th>Stage</th><th>Choices</th></tr></thead><tbody><tr><td>CTLE</td><td>Peaking; zero and poles; a list of poles and zeros; USB 3.2 Gen 1 and Gen 2 presets; or a measured response (Touchstone S21 or a CSV trace)</td></tr><tr><td>FFE</td><td>Pre- and post-cursor taps, 1 UI or ½ UI spacing, normalised so the absolute taps sum to 1</td></tr><tr><td>DFE</td><td>Manual taps, Auto from the measured pulse response, or the USB 3.2 Gen 2 one-tap reference</td></tr></tbody></table></div>
+<p><strong>Auto-optimise</strong> sweeps CTLE and FFE settings on a capped number of samples, shows progress, can be cancelled, and keeps the largest eye height.</p>
+<h2 id="features/equalizer:code">Code</h2>
+<p><code>src/domain/analysis/equalizer/</code>, <code>tools/equalizer.ts</code>, <code>src/components/analysis/EqualizerSettings.tsx</code>, <code>EqualizerResponsePlot.tsx</code></p>
+<h2 id="features/equalizer:tests">Tests</h2>
+<p><code>equalizer</code>, <code>equalizer-dfe</code>, <code>equalizer-from-trace</code>, <code>equalizer-optimize</code>, <code>equalizer-card</code> (unit) · <code>equalizer</code> (e2e)</p>
+</article>
+<article data-page="features/export">
+<h1 id="features/export:export">Export</h1>
+<h2 id="features/export:rules">Rules</h2>
+<ul><li><strong>Redraw, never screenshot.</strong> Output is rendered again at the target size, so it is sharp.</li><li>Screen furniture is never exported: crosshair, selection, cursor card, header buttons.</li><li>Export has its own theme (Print, Dark, As app), independent of the live theme and contrast.</li><li>Paper output is sized in millimetres with text and lines in points, and uses trace symbols so it survives grayscale.</li></ul>
+<h2 id="features/export:paths">Paths</h2>
+<ul><li><strong>Quick:</strong> from the shortcuts or pane settings: copy or download the image, download SVG, copy as LaTeX, export data. They use the last options.</li><li><strong>Dialog:</strong> the Export button or shortcut.</li></ul>
+<div class="table"><table><thead><tr><th>Option</th><th>Choices</th></tr></thead><tbody><tr><td>What</td><td>This pane · all panes · picked panes</td></tr><tr><td>Format</td><td>PNG · SVG · PDF · LaTeX (TikZ) · CSV</td></tr><tr><td>Size</td><td>Screen · Slide · Report · IEEE 1 or 2 columns · Custom</td></tr><tr><td>Include</td><td>Title, legend, marker tags, marker table, reference lines, date</td></tr><tr><td>Names</td><td>Full or short; file name pattern <code>{file}_{pane}_{date}</code></td></tr></tbody></table></div>
+<ul><li>LaTeX: figure or picture only, inline data or zipped data files, thinned or all points, colour or grayscale.</li><li>CSV: visible range or full data, visible or all traces, optionally markers.</li><li>PDF modules load from the same site only when a PDF is saved.</li><li>Options are remembered in the browser, not the workspace.</li></ul>
+<h2 id="features/export:code">Code</h2>
+<p><code>src/components/chart/export/</code>, <code>src/domain/export*.ts</code></p>
+<h2 id="features/export:tests">Tests</h2>
+<p><code>export-image</code>, <code>export-latex</code>, <code>export-pdf</code>, <code>export-plot</code>, <code>export-text-fit</code> (unit) · <code>export-image</code>, <code>export-svg-latex</code>, <code>export-document</code>, <code>tikz-preview</code> (e2e)</p>
+</article>
+<article data-page="flows/opening-files">
+<h1 id="flows/opening-files:opening-files">Opening files</h1>
+<p>Open button, drop on a pane, drop elsewhere and the empty app all follow <strong>one path</strong>: read and parse first, then plan, then apply as one step.</p>
+<h2 id="flows/opening-files:rules">Rules</h2>
+<ul><li>Content decides the format where it can; the extension is a hint.</li><li>Files are untrusted input: bounds are checked, and a file that fails stays listed with its reason.</li><li>Large files warn at 50 MB and are refused at 500 MB.</li><li>Drop feedback is local to what would receive the drop.</li></ul>
+<h2 id="flows/opening-files:decisions-asked-of-the-user">Decisions asked of the user</h2>
+<div class="table"><table><thead><tr><th>Case</th><th>Choices</th></tr></thead><tbody><tr><td>A workspace over open work</td><td>Replace (says what is lost) or Cancel</td></tr><tr><td>A file name already open</td><td>Replace (traces keep colour, panes and markers where they still exist) or add as a new file</td></tr><tr><td>Layout not recognised</td><td>the <a href="#flows/import-wizard">import wizard</a></td></tr></tbody></table></div>
+<h2 id="flows/opening-files:which-traces-appear">Which traces appear</h2>
+<p>A single trace file: its trace. A table: the Y columns (up to 8 when recognised without the wizard). Touchstone: see <a href="#features/touchstone:what-opens-by-default">Touchstone</a>.</p>
+<h2 id="flows/opening-files:where-they-go">Where they go</h2>
+<p>Dropped on a pane: that pane, or the drop is refused with the reason. Otherwise: the target pane if it fits, else the first that fits, else a new pane, else &quot;not in a pane&quot; with the reason.</p>
+<h2 id="flows/opening-files:formats">Formats</h2>
+<p>R&amp;S <code>.dat</code>, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol, LeCroy, Siglent, Tektronix, OWON), WAV, NumPy, raw samples and I/Q, and saved workspaces. Decoders are our own, written from public specifications.</p>
+<h2 id="flows/opening-files:code">Code</h2>
+<p><code>src/hooks/use-file-import.ts</code>, <code>src/domain/open-files-plan.ts</code>, <code>open-file-read.ts</code>, <code>prepare-open-input.ts</code>, <code>file-size-policy.ts</code>, <code>parsers/</code></p>
+<h2 id="flows/opening-files:tests">Tests</h2>
+<p><code>open-files-plan</code>, <code>open-file-read</code>, <code>prepare-open-input</code>, <code>file-size-policy</code>, <code>parser-hostile-input</code>, <code>parsers</code> (unit) · <code>workflows</code>, <code>large-files</code> (e2e)</p>
+</article>
+<article data-page="flows/import-wizard">
+<h1 id="flows/import-wizard:import-wizard">Import wizard</h1>
+<p>For files whose layout the app cannot be sure of. Two dialogs: <strong>text tables</strong> and <strong>binary data</strong>.</p>
+<h2 id="flows/import-wizard:rules">Rules</h2>
+<ul><li>Settings on one side, a <strong>live preview</strong> on the other. What you see is what will be created.</li><li>Exactly one X column; choosing a new one frees the old.</li><li>Units are picked as units, not as multipliers; a manual multiplier is the advanced case.</li><li>The confirm button names what it will do and is disabled with the reason when it cannot.</li><li>Several files: one at a time, with &quot;use these settings for the others&quot; and Skip.</li><li><strong>Import settings</strong> on an open file reopens the wizard with its real previous settings and says what will happen to existing traces.</li></ul>
+<h2 id="flows/import-wizard:text-tables">Text tables</h2>
+<p>Delimiter, rows to skip, X and Y quantity and unit, column roles; S-parameter tables map columns to a matrix with format, angle unit and reference impedance.</p>
+<h2 id="flows/import-wizard:binary">Binary</h2>
+<p>Auto-detects a known container, or the user picks the parser; raw data takes sample type, layout and skip bytes, with a hex view. Very large captures show a point budget and offer reduction.</p>
+<h2 id="flows/import-wizard:code">Code</h2>
+<p><code>src/components/wizard/</code>, <code>src/domain/import-wizard.ts</code>, <code>point-budget.ts</code>, <code>parsers/tabular*.ts</code>, <code>binary-*.ts</code>, <code>raw-binary.ts</code></p>
+<h2 id="flows/import-wizard:tests">Tests</h2>
+<p><code>import-wizard</code>, <code>binary-wizard</code>, <code>binary-reduce</code>, <code>point-budget</code>, <code>tabular-column-identity</code> (unit) · <code>import-wizard</code>, <code>binary-point-budget</code>, <code>wavebin-import</code> (e2e)</p>
+</article>
+<article data-page="flows/workspaces-and-history">
+<h1 id="flows/workspaces-and-history:workspaces-history-and-demos">Workspaces, history and demos</h1>
+<h2 id="flows/workspaces-and-history:workspace-files">Workspace files</h2>
+<ul><li>A saved workspace holds the work: files and their data, traces, panes and layout, markers, lines, analysis cards and zooms. Never browser preferences.</li><li>Format <strong>v5</strong> is the only one written. Every older version still loads through migrations.</li><li>Changing the saved shape needs a migration and a test.</li><li>A loaded file is untrusted: it is validated before use.</li></ul>
+<h2 id="flows/workspaces-and-history:undo">Undo</h2>
+<ul><li>One user action is one step; a drag is one step.</li><li>History is bounded (50 steps or 128 MB); the oldest drop silently.</li><li>Anything destructive is either undoable or asks first.</li></ul>
+<h2 id="flows/workspaces-and-history:kept-in-the-browser">Kept in the browser</h2>
+<p>Theme and appearance, pane-grid limit, export options, recent analyses, collapsed panel sections, saved eye masks.</p>
+<h2 id="flows/workspaces-and-history:demos">Demos</h2>
+<p>Demos are ordinary workspaces built from sample files, so they exercise the real open path. <code>?demo=&lt;id&gt;</code> opens one; <code>?embed=1</code> is the landing page's frame (no side panels, toasts or Help).</p>
+<h2 id="flows/workspaces-and-history:code">Code</h2>
+<p><code>src/hooks/use-workspace-v5.ts</code>, <code>src/types/workspace-v5.ts</code>, <code>src/domain/workspace-migrate-v5.ts</code>, <code>workspace-migrate-v4.ts</code>, <code>transaction-history.ts</code>; <code>src/stores/workspace/</code>; <code>src/demo/</code></p>
+<h2 id="flows/workspaces-and-history:tests">Tests</h2>
+<p><code>workspace-v5</code>, <code>aggregate-workspace</code>, <code>demo-data</code>, <code>demo-recipes</code> (unit) · <code>demos</code>, <code>demo-workspace</code>, <code>embed-mode</code>, <code>history-warning</code> (e2e) · <code>demo-local</code> (static)</p>
+</article>
+<div class="pager"></div>
+</main>
+<script>
+const articles=[...document.querySelectorAll('article')],links=[...document.querySelectorAll('nav a')],pager=document.querySelector('.pager');
+function show(){
+  const route=decodeURIComponent(location.hash.slice(1)),id=route.split(':')[0];
+  const index=Math.max(0,articles.findIndex(a=>a.dataset.page===id));
+  articles.forEach((a,i)=>a.hidden=i!==index);
+  links.forEach(l=>l.toggleAttribute('aria-current',false));
+  const current=links.find(l=>l.hash==='#'+articles[index].dataset.page);
+  if(current)current.setAttribute('aria-current','page');
+  pager.replaceChildren(...[-1,1].map(step=>{
+    const other=articles[index+step],el=document.createElement(other?'a':'span');
+    if(other){el.href='#'+other.dataset.page;const name=other.querySelector('h1').textContent;el.textContent=step<0?'← '+name:name+' →';}
+    return el;
+  }));
+  const heading=route.includes(':')&&document.getElementById(route);
+  if(heading)heading.scrollIntoView();else scrollTo(0,0);
+}
+addEventListener('hashchange',show);
+document.querySelector('input').addEventListener('input',event=>{
+  const term=event.target.value.trim().toLowerCase();
+  links.forEach(l=>{const a=articles.find(x=>'#'+x.dataset.page===l.hash);l.hidden=!!term&&!a.textContent.toLowerCase().includes(term);});
+  document.querySelectorAll('nav section').forEach(s=>s.hidden=!s.querySelector('a:not([hidden])'));
+});
+const media=matchMedia('(prefers-color-scheme: dark)');
+let theme=null;try{theme=localStorage.getItem('mergen-design-theme')}catch{}
+const paint=()=>document.documentElement.dataset.theme=theme||(media.matches?'dark':'light');
+media.addEventListener('change',paint);paint();
+document.querySelector('button').addEventListener('click',()=>{
+  theme=document.documentElement.dataset.theme==='dark'?'light':'dark';
+  try{localStorage.setItem('mergen-design-theme',theme)}catch{}
+  paint();
+});
+show();
+</script>
+</body>
+</html>

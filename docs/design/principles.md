@@ -1,0 +1,29 @@
+# Principles
+
+Rules every screen follows. If a module disagrees with this page, this page wins.
+
+## The product
+
+- A browser tool for reading and analysing RF and signal files. One window, panes of charts, a left panel of what is loaded, a right panel of analysis.
+- **Files stay in the browser.** Nothing is uploaded. No cookies, bundled fonts, no network calls except same-site files (demos, lazy-loaded modules). Feedback only opens a link.
+
+## Data
+
+- **Never invent data.** Interpolated values are marked as such. Math is computed only where all inputs exist; there is no extrapolation.
+- **Never hide data.** Symbols, markers and decorations sit on top of samples; no sample dot is removed to make room.
+- **Say why.** A disabled control, a greyed tile or a refused drop shows its reason, before the user commits where possible.
+- **Units are real.** Numbers follow the visible span, use a real minus, a space before the unit, and engineering prefixes.
+
+## Interface
+
+- **Colour is data and status only.** Traces, marker tags and X-link chips carry colour; messages carry status colour. Controls, bars and panels are neutral plus the theme tint.
+- **One thing at a time.** One armed tool, one selected item in the left panel, one target pane, one toast.
+- **Undo before confirm.** Do the action and offer Undo. Ask only when user-made work would be lost.
+- **Nothing happens unasked.** A line goes only into the pane you click; adding a Math card creates no trace; tools do not add markers by themselves.
+- **No animation on charts.** Interface motion is short and stops under reduced motion.
+- **Every theme, tint, contrast, palette and size works.** Use tokens; never type a colour, font size or weight in a component.
+
+## Workspaces and preferences
+
+- A **workspace** holds what belongs to the work: files, traces, panes, markers, lines, analysis cards, zooms.
+- **Preferences** (theme, size, tint, contrast, palette, symbols) stay in the browser and are never written to a workspace.

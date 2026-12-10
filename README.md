@@ -120,7 +120,7 @@ Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.
 
 ## Design
 
-The full UI specification lives in [docs/design/design-review.html](docs/design/design-review.html) (download Raw and open locally in any browser), with notes in [docs/design/README.md](docs/design/README.md) and exact OKLCH colour values in [docs/design/colour-values.md](docs/design/colour-values.md).
+How the app looks and behaves is written up in [docs/design/](docs/design/README.md), one short module per area. To read it as one page, download [docs/design/design.html](docs/design/design.html) (Raw) and open it in any browser.
 
 ## Feedback
 
@@ -223,7 +223,7 @@ tests/
 
 ### Contributing
 
-Issues and pull requests are welcome. Follow [AGENTS.md](AGENTS.md); design guidelines are in [design decisions](docs/design/design-decisions-2026-11-10.md) and planned work is in [docs/plan.md](docs/plan.md).
+Issues and pull requests are welcome. Follow [AGENTS.md](AGENTS.md); design guidelines are in the [design docs](docs/design/README.md) and planned work is in [docs/plan.md](docs/plan.md).
 
 ## License and contact
 

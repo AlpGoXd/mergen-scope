@@ -1,0 +1,32 @@
+# Chart pane
+
+The Cartesian plot (Recharts).
+
+## Rules
+
+- No animation. Gestures are in [keyboard and mouse](../shell/keyboard-and-mouse.md).
+- **Drawing may be thinned, measuring never is.** The plot draws about a min and max per pixel column; markers, analysis and tables read the full data.
+- Sample dots mark real samples only, and appear only when they are far enough apart to read.
+- Units are written once at the axis ends; precision follows the zoom step.
+- A log axis is offered only where the data allows it, otherwise it is refused with the reason and the chart stays linear.
+
+## Behaviour
+
+- **Axes:** per pane, linear or log on X and Y, wrapped or unwrapped phase, dB or linear gain where it applies. Click the scale text in the header to type ranges.
+- **Grid** dashed; reference lines dashed differently; traces solid.
+- **Cursor:** crosshair, an X tag on the axis and a hover legend with each visible trace's value. The legend moves out of the way of the cursor and hover points.
+- **Right-drag** box zooms; a flat horizontal drag zooms X and fits Y. Backspace steps back one zoom.
+- **Double-click** fits both axes, except while a tool is armed or over a line.
+- **Right-click** on empty chart cancels an armed tool.
+
+## Overlays drawn on a chart
+
+Markers and lines ([markers and lines](../features/markers-and-lines.md)), analysis outlines from open Measure cards, Eye bit lines in the source pane, X-link range chips.
+
+## Code
+
+`src/components/chart/` (`ChartPane`, `ChartPanePlot`, `ChartHoverLegend`, `PaneSettingsPopover`, `LinesLayer`, `SymbolsLayer`, `OverlaysLayer`), `src/domain/chart/`
+
+## Tests
+
+`chart-axis-scale`, `chart-axis-range`, `chart-drag-state`, `plot-thinning`, `decimate` (unit) · `line-chart`, `chart-log-axes`, `chart-drag-lifecycle`, `legend-dodge`, `samples-button`, `pane-axis-feedback` (e2e)

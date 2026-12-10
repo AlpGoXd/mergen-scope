@@ -23,7 +23,7 @@ if git "$@" | xargs -0 sh -c '
     esac
     case "$path" in
       docs/*.png)
-        case "$path" in docs/design/references/*.png|docs/images/mergen-scope-workspace.png|docs/images/demo-*.png) ;; *) forbidden=1 ;; esac
+        case "$path" in docs/images/mergen-scope-workspace.png|docs/images/demo-*.png) ;; *) forbidden=1 ;; esac
         ;;
     esac
     if [ "$forbidden" -eq 1 ]; then printf "  %s\n" "$path" >&2; bad=1; fi
