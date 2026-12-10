@@ -6,13 +6,13 @@ The design spec for Mergen Scope: how the app looks and behaves. The whole desig
 
 ## What's inside
 
-The file shows 16 boards in seven rows, read top to bottom and left to right:
+The file shows 17 boards in seven rows, read top to bottom and left to right:
 
 1. **Start here:** what the app is, how to read the boards, and the rules.
 2. **Look:** Foundations (colour, type and size tokens, interface sizes, motion, toasts) · Colours and themes (trace colours, the colour-blind palette, neutral tints, high contrast, the logo).
 3. **Left panel:** files, traces, markers and lines together, with the trace and marker rows · the file card, the Info panel and the Touchstone (S-parameter) matrix.
 4. **Panes and charts:** chart type and the pane picker, the chart and its axes · markers and reference lines · layouts, drops and X linking · the Smith pane · planned panes (Polar, Eye diagram, Spectrogram) · export.
-5. **App frame:** the one-row toolbar · the footer and App settings · the Analysis panel, armed tools and messages.
+5. **App frame:** the one-row toolbar · the Bench toolbar and the rule that UI colour is only data and status (T3, 7 Dec 2026; it replaces the tinted zones and group colours on the one-row toolbar board) · the footer and App settings · the Analysis panel, armed tools and messages.
 6. **Flows:** opening and dropping files, the import wizard.
 7. **Landing page.**
 
