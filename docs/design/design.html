@@ -704,7 +704,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <h2 id="flows/workspaces-and-history:workspace-files">Workspace files</h2>
 <ul><li>A saved workspace holds the work: files and their data, traces, panes and layout, markers, lines, analysis cards and zooms. Never browser preferences.</li><li>Format <strong>v5</strong> is the only one written. Every older version still loads through migrations.</li><li>Changing the saved shape needs a migration and a test.</li><li>A loaded file is untrusted: it is validated before use.</li></ul>
 <h2 id="flows/workspaces-and-history:undo">Undo</h2>
-<ul><li>One user action is one step; a drag is one step.</li><li>History is bounded (50 steps or 128 MB); the oldest drop silently.</li><li>Anything destructive is either undoable or asks first.</li></ul>
+<ul><li>One user action is one step; a drag is one step.</li><li>History is bounded (50 steps or 128 MB); the oldest drop silently.</li><li>Anything destructive is either undoable or asks first.</li><li>Live device sweeps update in place without adding undo steps, and undo never brings back an older sweep.</li></ul>
 <h2 id="flows/workspaces-and-history:kept-in-the-browser">Kept in the browser</h2>
 <p>Theme and appearance, pane-grid limit, export options, recent analyses, collapsed panel sections, saved eye masks.</p>
 <h2 id="flows/workspaces-and-history:demos">Demos</h2>

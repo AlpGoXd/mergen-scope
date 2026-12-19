@@ -1,0 +1,261 @@
+// ============================================================================
+// Mergen Scope — Built-in Simulated VNA Plugin
+// ============================================================================
+// React-free, deterministic per-session PRNG (no Math.random), no mutable
+// module-level state. Models a 3-pole Butterworth bandpass filter around 1 GHz.
+// ============================================================================
+
+import type {
+  DeviceContext,
+  DeviceDefinition,
+  DeviceReading,
+  DeviceSession,
+  FormSchema,
+  FormValues,
+  PluginComplexArray,
+  PluginDefinition,
+} from '../../types/plugin';
+
+export interface SimulatedVnaOptions {
+  readonly seed?: number;
+  readonly sweepMs?: number;
+}
+
+const SIMULATED_VNA_PANEL: FormSchema = {
+  start: {
+    kind: 'frequency',
+    title: 'Start',
+    defaultValue: 800e6,
+    min: 1e3,
+    max: 6e9,
+  },
+  stop: {
+    kind: 'frequency',
+    title: 'Stop',
+    defaultValue: 1200e6,
+    min: 1e3,
+    max: 6e9,
+  },
+  points: {
+    kind: 'choice',
+    title: 'Points',
+    options: ['101', '201', '401', '1001'],
+    defaultValue: '201',
+  },
+  measure: {
+    kind: 'choice',
+    title: 'Measure',
+    options: ['S11 + S21', 'All'],
+    defaultValue: 'All',
+  },
+};
+
+const LOADED_Q = 10;
+const PASSBAND_SCALE = 0.97;
+const LINE_DELAY_SECONDS = 1.5e-9;
+const NOISE_SIGMA = 3e-4;
+const CENTER_FREQ_HZ = 1e9;
+const DRIFT_FRACTION = 0.01;
+const DRIFT_PERIOD_SWEEPS = 50;
+
+function mulberry32(initialSeed: number): () => number {
+  let state = initialSeed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function nextGaussian(rand: () => number): number {
+  let u1 = rand();
+  while (u1 <= 0) {
+    u1 = rand();
+  }
+  const u2 = rand();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+function waitSweepDuration(sweepMs: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(new Error('Sweep aborted.'));
+  }
+  if (sweepMs <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Sweep aborted.'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, sweepMs);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Create the Simulated VNA device definition with optional seed and sweep duration overrides. */
+export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceDefinition {
+  const seed = options?.seed ?? 1;
+  const sweepMs = options?.sweepMs ?? 100;
+
+  return {
+    id: 'simulated-vna',
+    name: 'Simulated VNA',
+    transport: { kind: 'none' },
+    panel: SIMULATED_VNA_PANEL,
+    async connect(ctx: DeviceContext<null>): Promise<DeviceSession> {
+      let sweepCount = 0;
+      const rand = mulberry32(seed);
+      ctx.log('Connected to Simulated VNA.');
+
+      return {
+        async identify() {
+          return {
+            model: 'Simulated VNA',
+            firmware: '1.0',
+            serialNumber: 'SIM-001',
+          };
+        },
+
+        async read(settings: FormValues): Promise<DeviceReading> {
+          if (ctx.signal.aborted) {
+            throw new Error('Sweep aborted.');
+          }
+
+          const rawStart = settings['start'] ?? 800e6;
+          const rawStop = settings['stop'] ?? 1200e6;
+          const rawPoints = settings['points'] ?? '201';
+          const rawMeasure = settings['measure'] ?? 'All';
+
+          const start = typeof rawStart === 'number' ? rawStart : Number(rawStart);
+          const stop = typeof rawStop === 'number' ? rawStop : Number(rawStop);
+          if (!Number.isFinite(start) || !Number.isFinite(stop) || start <= 0) {
+            throw new Error('Start frequency must be positive and stop frequency must be greater than start frequency.');
+          }
+          if (stop <= start) {
+            throw new Error('Stop frequency must be greater than start frequency.');
+          }
+
+          const parsedPoints = Number.parseInt(String(rawPoints), 10);
+          const pointCount = Number.isInteger(parsedPoints) && parsedPoints >= 2 ? parsedPoints : 201;
+          const measure = rawMeasure === 'S11 + S21' ? 'S11 + S21' : 'All';
+
+          if (sweepMs > 0) {
+            await waitSweepDuration(sweepMs, ctx.signal);
+          }
+          if (ctx.signal.aborted) {
+            throw new Error('Sweep aborted.');
+          }
+
+          const f0 = CENTER_FREQ_HZ * (1 + DRIFT_FRACTION * Math.sin((2 * Math.PI * sweepCount) / DRIFT_PERIOD_SWEEPS));
+          sweepCount += 1;
+          const sweepNumber = sweepCount;
+
+          const freqHz: number[] = [];
+          const s11Re: number[] = [];
+          const s11Im: number[] = [];
+          const s21Re: number[] = [];
+          const s21Im: number[] = [];
+          const s12Re: number[] = [];
+          const s12Im: number[] = [];
+          const s22Re: number[] = [];
+          const s22Im: number[] = [];
+
+          for (let i = 0; i < pointCount; i++) {
+            const f = start + ((stop - start) * i) / (pointCount - 1);
+            freqHz.push(f);
+
+            const x = LOADED_Q * (f / f0 - f0 / f);
+            const bRe = 1 - 2 * x * x;
+            const bIm = 2 * x - x * x * x;
+            const bMag2 = bRe * bRe + bIm * bIm;
+
+            // 1 / B
+            const invBRe = bRe / bMag2;
+            const invBIm = -bIm / bMag2;
+
+            // (j*x)^3 / B = (-j * x^3) / B
+            const x3 = x * x * x;
+            const s3DivBRe = (-x3 * bIm) / bMag2;
+            const s3DivBIm = (-x3 * bRe) / bMag2;
+
+            // Line delay factor exp(-j * 2 * pi * f * tau)
+            const theta = -2 * Math.PI * f * LINE_DELAY_SECONDS;
+            const cosT = Math.cos(theta);
+            const sinT = Math.sin(theta);
+
+            const baseS21Re = PASSBAND_SCALE * (invBRe * cosT - invBIm * sinT);
+            const baseS21Im = PASSBAND_SCALE * (invBRe * sinT + invBIm * cosT);
+            const baseS11Re = PASSBAND_SCALE * (s3DivBRe * cosT - s3DivBIm * sinT);
+            const baseS11Im = PASSBAND_SCALE * (s3DivBRe * sinT + s3DivBIm * cosT);
+
+            s11Re.push(baseS11Re + NOISE_SIGMA * nextGaussian(rand));
+            s11Im.push(baseS11Im + NOISE_SIGMA * nextGaussian(rand));
+            s21Re.push(baseS21Re + NOISE_SIGMA * nextGaussian(rand));
+            s21Im.push(baseS21Im + NOISE_SIGMA * nextGaussian(rand));
+
+            if (measure === 'All') {
+              s12Re.push(baseS21Re + NOISE_SIGMA * nextGaussian(rand));
+              s12Im.push(baseS21Im + NOISE_SIGMA * nextGaussian(rand));
+              s22Re.push(baseS11Re + NOISE_SIGMA * nextGaussian(rand));
+              s22Im.push(baseS11Im + NOISE_SIGMA * nextGaussian(rand));
+            }
+          }
+
+          const s: Readonly<Record<string, PluginComplexArray>> = measure === 'S11 + S21'
+            ? {
+                S11: { re: s11Re, im: s11Im },
+                S21: { re: s21Re, im: s21Im },
+              }
+            : {
+                S11: { re: s11Re, im: s11Im },
+                S12: { re: s12Re, im: s12Im },
+                S21: { re: s21Re, im: s21Im },
+                S22: { re: s22Re, im: s22Im },
+              };
+
+          return {
+            kind: 'network',
+            network: {
+              name: 'Simulated VNA',
+              ports: 2,
+              z0: 50,
+              freqHz,
+              s,
+              meta: {
+                Source: 'Simulated VNA (synthetic filter model)',
+                Simulated: 'true',
+                Sweep: sweepNumber,
+              },
+            },
+          };
+        },
+
+        async close(): Promise<void> {
+          ctx.log('Disconnected Simulated VNA.');
+        },
+      };
+    },
+  };
+}
+
+/** Create the Simulated VNA plugin definition. */
+export function createSimulatedVnaPlugin(options?: SimulatedVnaOptions): PluginDefinition {
+  return {
+    id: 'builtin-simulated-vna',
+    name: 'Simulated VNA',
+    version: '1.0.0',
+    apiVersion: 1,
+    author: 'Mergen Scope',
+    description: 'Built-in synthetic two-port Butterworth bandpass filter VNA for testing and demos.',
+    contributes: {
+      devices: [createSimulatedVnaDevice(options)],
+    },
+  };
+}
+
+export const simulatedVnaPlugin: PluginDefinition = createSimulatedVnaPlugin();

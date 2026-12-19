@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **draft for review**. Nothing here is built yet, and every type and name can still change. The NanoVNA-H reader from PR #21 (Dale and Quip) is the first plugin that will be built on it.
+Status: **core engine built (no visible UI yet)**. The plugin contract (`src/types/plugin.ts`), reading and form validation (`src/domain/plugin-reading.ts`, `src/domain/plugin-form.ts`), live workspace engine (`updateNetworkFile`, `liveFileIds`), device runner (`src/domain/device-runner.ts`), plugin registry (`src/plugins/registry.ts`), `DeviceProvider` (`src/stores/device-store.tsx`), and built-in **Simulated VNA** (`src/plugins/builtin/simulated-vna.ts`) exist. Visible UI (Connect button, device panel, LIVE/PAUSED badges), the NanoVNA-H plugin, Web Serial/WebSocket transports, and external/worker plugins are planned.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -77,40 +77,36 @@ TypeScript authors write against `mergen-plugin.d.ts` and compile to a single `.
 
 ## 4. The data plugins work with
 
-Plugins never see internal app objects. They see these plain shapes:
+Plugins never see internal app objects. They see these plain shapes (from `src/types/plugin.ts`):
 
 ```ts
-/** One real-valued trace: magnitude vs frequency, voltage vs time, … */
-interface PluginTrace {
-  name: string;                       // 'S11 |dB|', 'CH1'
-  domain: 'frequency' | 'time';
-  x: number[];                        // Hz or s, strictly increasing
-  xUnit: 'Hz' | 's';
-  y: number[];                        // same length as x
-  yUnit: string;                      // 'dB', 'dBm', 'V', 'A', 'SWR', '' …
-  meta?: Record<string, string | number>;   // instrument, firmware, RBW, …
+/** Real and imaginary component arrays for one S-parameter over frequency. */
+interface PluginComplexArray {
+  readonly re: readonly number[];
+  readonly im: readonly number[];
 }
 
-/** Complex network data (S-parameters), like a Touchstone file. */
+/** Complex S-parameter network data returned by a device plugin. */
 interface PluginNetwork {
-  name: string;                       // 'NanoVNA-H 2026-12-10 14:02'
-  ports: number;                      // 1 for S11 only, 2 for S11/S21/…
-  z0: number;                         // reference impedance, ohms
-  freqHz: number[];
-  /** Keyed 'S11', 'S21', … ; missing entries are simply not measured. */
-  s: Record<string, { re: number[]; im: number[] }>;
-  meta?: Record<string, string | number>;
+  readonly name: string;                       // 1 to 120 characters
+  readonly ports: number;                      // integer 1 to 4
+  readonly z0: number;                         // reference impedance, ohms (> 0)
+  readonly freqHz: readonly number[];          // strictly increasing, 2 to 20,001 points
+  /** Keyed 'S11', 'S21', …; missing entries mean not measured. */
+  readonly s: Readonly<Record<string, PluginComplexArray>>;
+  readonly meta?: Readonly<Record<string, string | number>>;
 }
 
-/** What devices and parsers hand back to the app. */
-interface PluginOutput {
-  traces?: PluginTrace[];
-  networks?: PluginNetwork[];
-  files?: File[];                     // e.g. an .s1p; goes through the normal importer
+/** A single reading returned by a device session. */
+interface DeviceReading {
+  readonly kind: 'network';
+  readonly network: PluginNetwork;
 }
 ```
 
 A network shows up exactly like an imported Touchstone file: SWR, return loss, Smith, polar, markers and the existing analyses all work on it with no extra code.
+
+Scalar `PluginTrace` / `'spectrum'` readings and multi-item `PluginOutput` envelopes (`traces`, `networks`, `files`) are planned for later phases when parsers and scalar instruments are added.
 
 ---
 
@@ -118,29 +114,52 @@ A network shows up exactly like an imported Touchstone file: SWR, return loss, S
 
 Browsers only let the page itself open hardware, and only after the user picks the device. So:
 
-1. The plugin declares which devices it supports (for USB: vendor and product IDs).
-2. The user clicks **Connect → NanoVNA**. The host shows the browser's device chooser, opens the port and handles timeouts, size limits, disconnects and clean closing.
-3. The plugin gets a ready-made **link** and only implements the instrument's protocol.
+1. The plugin declares which transport and devices it supports (`none`, `serial` USB vendor/product IDs, or loopback `websocket`).
+2. The user connects from the host. The host shows any browser device chooser, opens the link, and handles timeouts, size limits, disconnects and clean closing.
+3. The plugin gets a ready-made **link** (`null`, `SerialLink`, or `MessageLink`) and only implements the instrument's protocol.
 
-### 5.1 Serial link (`ctx.serial`), Phase 1
+Currently only `transport: { kind: 'none' }` is active; `'serial'` and `'websocket'` reject until their browser/bridge transports are wired.
+
+### 5.1 Transports and links (`src/types/plugin.ts`)
 
 ```ts
+interface SerialDeviceMatch {
+  readonly usbVendorId: number;
+  readonly usbProductId?: number;
+}
+
+type DeviceTransport =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] }
+  | {
+      /** Host only ever connects to the loopback address. */
+      readonly kind: 'websocket';
+      readonly defaultPort: number;
+    };
+
+interface SerialCommandOptions {
+  readonly prompt?: string;
+  readonly expectEcho?: boolean;
+  readonly timeoutMs?: number;
+  readonly maxLines?: number;
+}
+
 interface SerialLink {
   /** Send raw text or bytes. */
   write(data: string | Uint8Array): Promise<void>;
   /** Read one line (without the line ending). Rejects on timeout or disconnect. */
-  readLine(options?: { timeoutMs?: number }): Promise<string>;
+  readLine(options?: { readonly timeoutMs?: number }): Promise<string>;
   /**
    * Shell-style command: send `command\r`, wait for its echo, collect lines until
    * the prompt. Covers NanoVNA and TinySA style firmware.
    */
-  command(command: string, options?: {
-    prompt?: string;                  // default 'ch> '
-    expectEcho?: boolean;             // default true
-    timeoutMs?: number;               // default 8000
-    maxLines?: number;                // default 4096
-  }): Promise<string[]>;
-  readonly info: { usbVendorId?: number; usbProductId?: number };
+  command(command: string, options?: SerialCommandOptions): Promise<string[]>;
+  readonly info: { readonly usbVendorId?: number; readonly usbProductId?: number };
+}
+
+interface MessageLink {
+  send(message: unknown): Promise<void>;
+  receive(options?: { readonly timeoutMs?: number }): Promise<unknown>;
 }
 ```
 
@@ -150,10 +169,10 @@ The host enforces hard limits whatever the plugin asks for (reply size, line len
 
 | Transport | For | When |
 |---|---|---|
-| `ctx.serial` | NanoVNA, TinySA, Arduino-style loggers | Phase 1 |
+| `SerialLink` | NanoVNA, TinySA, Arduino-style loggers | Phase 1 (next) |
 | `ctx.audio` | Microphone / line-in as a signal source | With live audio |
 | `ctx.usb`, `ctx.hid` | USB devices without a serial port | When a plugin needs one |
-| `ctx.bridge` | LAN / VISA / SCPI bench instruments through a small helper app on the PC (`ws://localhost`) | Late; the helper can be a separate community project, the host defines its protocol |
+| `MessageLink` (`websocket`) | LAN / VISA / SCPI bench instruments through a small helper app on the PC (`ws://localhost`, loopback only) | Contract defined; bridge planned |
 
 Web Serial, WebUSB and WebHID work in desktop Chrome and Edge. In other browsers the Connect menu explains that and offers file import instead.
 
@@ -210,33 +229,59 @@ panel: {
 ### 7.1 Devices
 
 ```ts
-interface DeviceDefinition {
-  id: string;
-  name: string;
-  transport: 'serial';                        // more later (5.2)
-  match: { usbVendorId: number; usbProductId?: number }[];
-  panel?: FormSchema;                         // section 6
-  connect(ctx: DeviceContext): Promise<DeviceSession>;
+type FormValue = number | string | boolean;
+type FormValues = Readonly<Record<string, FormValue>>;
+type FormSchema = Readonly<Record<string, FormField>>; // number, frequency, choice, boolean, readout, action
+
+interface DeviceContext<Link = null | SerialLink | MessageLink> {
+  readonly link: Link;                        // narrowed by transport.kind
+  readonly signal: AbortSignal;               // aborted on Disconnect / timeout
+  log(message: string): void;                 // goes to the device log
 }
 
-interface DeviceContext {
-  serial: SerialLink;                         // already open
-  signal: AbortSignal;                        // aborted on Disconnect / close
-  progress(fraction: number, text?: string): void;
-  log(message: string): void;                 // goes to the device panel's log
+interface DeviceIdentity {
+  readonly model: string;
+  readonly firmware?: string;
+  readonly serialNumber?: string;
 }
 
 interface DeviceSession {
   /** Confirm this really is the expected instrument; show model and firmware. */
-  identify(): Promise<{ model: string; firmware?: string; serialNumber?: string }>;
-  /** Push panel settings to the instrument (control). Optional. */
-  apply?(settings: FormValues): Promise<void>;
-  /** Take one reading. The host calls this repeatedly for Continuous. */
-  read(settings: FormValues): Promise<PluginOutput>;
+  identify(): Promise<DeviceIdentity>;
+  /** Optional dynamic panel replacing the definition's panel once connected. */
+  readonly panel?: FormSchema;
+  /** Take one reading using validated panel settings. */
+  read(settings: FormValues): Promise<DeviceReading>;
   /** Run a panel action button. Optional. */
-  action?(id: string, settings: FormValues): Promise<PluginOutput | void>;
+  action?(id: string, settings: FormValues): Promise<void>;
   close(): Promise<void>;
 }
+
+type DeviceDefinition =
+  | {
+      readonly id: string;
+      readonly name: string;
+      readonly panel?: FormSchema;            // section 6
+      readonly readTimeoutMs?: number;
+      readonly transport: { readonly kind: 'none' };
+      connect(ctx: DeviceContext<null>): Promise<DeviceSession>;
+    }
+  | {
+      readonly id: string;
+      readonly name: string;
+      readonly panel?: FormSchema;
+      readonly readTimeoutMs?: number;
+      readonly transport: { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] };
+      connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
+    }
+  | {
+      readonly id: string;
+      readonly name: string;
+      readonly panel?: FormSchema;
+      readonly readTimeoutMs?: number;
+      readonly transport: { readonly kind: 'websocket'; readonly defaultPort: number };
+      connect(ctx: DeviceContext<MessageLink>): Promise<DeviceSession>;
+    };
 ```
 
 What the user gets for free from the host:
@@ -245,7 +290,7 @@ What the user gets for free from the host:
 - Pause, Capture, disconnect handling, error messages, a busy state, and the LIVE badge.
 - Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work.
 
-The plugin's job: identify the instrument, translate panel settings into commands, parse replies into `PluginOutput`, and validate everything it receives (point counts, number formats, frequency lists unchanged during a read).
+The plugin's job: identify the instrument, translate panel settings into commands, parse replies into `DeviceReading`, and validate everything it receives (point counts, number formats, frequency lists unchanged during a read).
 
 ### 7.2 Parsers
 

@@ -1,0 +1,467 @@
+import { describe, expect, it } from 'vitest';
+import {
+  metadataFromReading,
+  networkFromReading,
+  validateDeviceReading,
+} from '../../src/domain/plugin-reading';
+import type { DeviceReading, PluginNetwork } from '../../src/types/plugin';
+
+function makeValid2PortNetwork(overrides?: Partial<PluginNetwork>): PluginNetwork {
+  return {
+    name: 'Test Filter',
+    ports: 2,
+    z0: 50,
+    freqHz: [1e9, 2e9],
+    s: {
+      S11: { re: [0.1, 0.2], im: [-0.05, -0.1] },
+      S21: { re: [0.8, 0.7], im: [0.1, 0.2] },
+    },
+    ...overrides,
+  };
+}
+
+function makeValid2PortReading(networkOverrides?: Partial<PluginNetwork>): DeviceReading {
+  return {
+    kind: 'network',
+    network: makeValid2PortNetwork(networkOverrides),
+  };
+}
+
+function assertRejection(input: unknown, expectedPattern?: RegExp): void {
+  const result = validateDeviceReading(input);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(typeof result.reason).toBe('string');
+  expect(result.reason.trim().length).toBeGreaterThan(0);
+  expect(result.reason).toMatch(/^[A-Z].*\.$/);
+  if (expectedPattern) {
+    expect(result.reason).toMatch(expectedPattern);
+  }
+}
+
+describe('validateDeviceReading', () => {
+  it('accepts valid 1-port and 2-port readings', () => {
+    const onePortInput: unknown = {
+      kind: 'network',
+      network: {
+        name: '1-Port Load',
+        ports: 1,
+        z0: 50,
+        freqHz: [0, 1e6, 2e6],
+        s: {
+          S11: { re: [0.01, 0.02, 0.03], im: [-0.01, -0.02, -0.03] },
+        },
+        meta: {
+          Instrument: 'TestVNA',
+          Sweep: 1,
+        },
+      },
+    };
+    const res1 = validateDeviceReading(onePortInput);
+    expect(res1.ok).toBe(true);
+    if (res1.ok) {
+      expect(res1.reading.kind).toBe('network');
+      expect(res1.reading.network.ports).toBe(1);
+      expect(res1.reading.network.freqHz).toEqual([0, 1e6, 2e6]);
+      expect(res1.reading.network.meta).toEqual({ Instrument: 'TestVNA', Sweep: 1 });
+    }
+
+    const twoPortInput: unknown = makeValid2PortReading();
+    const res2 = validateDeviceReading(twoPortInput);
+    expect(res2.ok).toBe(true);
+    if (res2.ok) {
+      expect(res2.reading.network.name).toBe('Test Filter');
+      expect(res2.reading.network.ports).toBe(2);
+      expect(Object.keys(res2.reading.network.s)).toEqual(['S11', 'S21']);
+    }
+  });
+
+  it('accepts boundary limits: 120-char name, 4 ports, 20001 points, and 50 meta entries', () => {
+    const maxPoints = 20001;
+    const freqHz = Array.from({ length: maxPoints }, (_, i) => i * 1000);
+    const re = Array.from({ length: maxPoints }, () => 0.5);
+    const im = Array.from({ length: maxPoints }, () => -0.25);
+    const meta: Record<string, string | number> = {};
+    for (let i = 0; i < 50; i++) {
+      meta[`k${i}`] = i % 2 === 0 ? `val-${i}` : i;
+    }
+
+    const res = validateDeviceReading({
+      kind: 'network',
+      network: {
+        name: 'A'.repeat(120),
+        ports: 4,
+        z0: 75,
+        freqHz,
+        s: { S44: { re, im } },
+        meta,
+      },
+    });
+    expect(res.ok).toBe(true);
+  });
+
+  it('rejects non-object, null, array, and non-plain built-in top-level inputs', () => {
+    assertRejection(null, /object/i);
+    assertRejection(undefined, /object/i);
+    assertRejection(42, /object/i);
+    assertRejection('network', /object/i);
+    assertRejection(true, /object/i);
+    assertRejection([], /object/i);
+    assertRejection(new Date(), /object/i);
+    assertRejection(new Map(), /object/i);
+    assertRejection(/re/, /object/i);
+  });
+
+  it('rejects non-plain built-in objects for network, s, s entries, and meta while accepting Object.create(null)', () => {
+    assertRejection({ kind: 'network', network: new Date() }, /network/i);
+    assertRejection({ kind: 'network', network: new Map() }, /network/i);
+    assertRejection({ kind: 'network', network: /re/ }, /network/i);
+
+    assertRejection({ kind: 'network', network: { ...makeValid2PortNetwork(), s: new Map() } }, /s-parameter/i);
+    assertRejection({ kind: 'network', network: { ...makeValid2PortNetwork(), s: new Date() } }, /s-parameter/i);
+    assertRejection({ kind: 'network', network: { ...makeValid2PortNetwork(), s: { S11: new Date() } } }, /'re' and 'im'/);
+
+    assertRejection({ kind: 'network', network: { ...makeValid2PortNetwork(), meta: new Date() } }, /metadata/i);
+    assertRejection({ kind: 'network', network: { ...makeValid2PortNetwork(), meta: new Map() } }, /metadata/i);
+    assertRejection({ kind: 'network', network: { ...makeValid2PortNetwork(), meta: /re/ } }, /metadata/i);
+
+    const nullProtoS11 = Object.assign(Object.create(null) as Record<string, unknown>, {
+      re: [0.1, 0.2],
+      im: [-0.05, -0.1],
+    });
+    const nullProtoS = Object.assign(Object.create(null) as Record<string, unknown>, {
+      S11: nullProtoS11,
+    });
+    const nullProtoMeta = Object.assign(Object.create(null) as Record<string, unknown>, {
+      Source: 'NullProto',
+    });
+    const nullProtoNet = Object.assign(Object.create(null) as Record<string, unknown>, {
+      name: 'Null Proto Reading',
+      ports: 1,
+      z0: 50,
+      freqHz: [1e9, 2e9],
+      s: nullProtoS,
+      meta: nullProtoMeta,
+    });
+    const nullProtoReading = Object.assign(Object.create(null) as Record<string, unknown>, {
+      kind: 'network',
+      network: nullProtoNet,
+    });
+
+    const res = validateDeviceReading(nullProtoReading);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.reading.network.name).toBe('Null Proto Reading');
+      expect(res.reading.network.meta).toEqual({ Source: 'NullProto' });
+    }
+  });
+
+  it('rejects invalid or missing kind', () => {
+    assertRejection({}, /kind/i);
+    assertRejection({ kind: 'spectrum', network: makeValid2PortNetwork() }, /kind/i);
+    assertRejection({ kind: 123, network: makeValid2PortNetwork() }, /kind/i);
+  });
+
+  it('rejects missing or non-object network', () => {
+    assertRejection({ kind: 'network' }, /network/i);
+    assertRejection({ kind: 'network', network: null }, /network/i);
+    assertRejection({ kind: 'network', network: [] }, /network/i);
+    assertRejection({ kind: 'network', network: 'bad' }, /network/i);
+  });
+
+  it('rejects empty, whitespace-only, non-string, or >120 char network names', () => {
+    assertRejection(makeValid2PortReading({ name: '' }), /name/i);
+    assertRejection(makeValid2PortReading({ name: '   \t\n  ' }), /name/i);
+    assertRejection(makeValid2PortReading({ name: 'x'.repeat(121) }), /120/);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), name: 42 },
+    }, /name/i);
+  });
+
+  it('rejects invalid port counts (0, 5, 1.5, NaN, non-number)', () => {
+    assertRejection(makeValid2PortReading({ ports: 0 }), /port/i);
+    assertRejection(makeValid2PortReading({ ports: 5 }), /port/i);
+    assertRejection(makeValid2PortReading({ ports: -1 }), /port/i);
+    assertRejection(makeValid2PortReading({ ports: 1.5 }), /port/i);
+    assertRejection(makeValid2PortReading({ ports: Number.NaN }), /port/i);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), ports: '2' },
+    }, /port/i);
+  });
+
+  it('rejects invalid reference impedance z0 (0, -50, Infinity, NaN, non-number)', () => {
+    assertRejection(makeValid2PortReading({ z0: 0 }), /z0|impedance/i);
+    assertRejection(makeValid2PortReading({ z0: -50 }), /z0|impedance/i);
+    assertRejection(makeValid2PortReading({ z0: Number.POSITIVE_INFINITY }), /z0|impedance/i);
+    assertRejection(makeValid2PortReading({ z0: Number.NEGATIVE_INFINITY }), /z0|impedance/i);
+    assertRejection(makeValid2PortReading({ z0: Number.NaN }), /z0|impedance/i);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), z0: '50' },
+    }, /z0|impedance/i);
+  });
+
+  it('rejects freqHz with <2 points, >20001 points, or non-array', () => {
+    assertRejection({
+      kind: 'network',
+      network: {
+        ...makeValid2PortNetwork(),
+        freqHz: [],
+        s: { S11: { re: [], im: [] } },
+      },
+    }, /2 and 20,001/);
+    assertRejection({
+      kind: 'network',
+      network: {
+        ...makeValid2PortNetwork(),
+        freqHz: [1e9],
+        s: { S11: { re: [0.1], im: [0.2] } },
+      },
+    }, /2 and 20,001/);
+
+    const tooMany = 20002;
+    assertRejection({
+      kind: 'network',
+      network: {
+        ...makeValid2PortNetwork(),
+        freqHz: Array.from({ length: tooMany }, (_, i) => i + 1),
+        s: {
+          S11: {
+            re: Array.from({ length: tooMany }, () => 0),
+            im: Array.from({ length: tooMany }, () => 0),
+          },
+        },
+      },
+    }, /2 and 20,001/);
+
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), freqHz: '1e9,2e9' },
+    }, /frequency/i);
+  });
+
+  it('rejects negative, non-increasing, duplicate, NaN, and Infinity frequencies', () => {
+    assertRejection(makeValid2PortReading({ freqHz: [-1, 1e9] }), /frequenc/i);
+    assertRejection(makeValid2PortReading({ freqHz: [2e9, 1e9] }), /increasing/i);
+    assertRejection(makeValid2PortReading({ freqHz: [1e9, 1e9] }), /increasing/i);
+    assertRejection(makeValid2PortReading({ freqHz: [1e9, Number.NaN] }), /frequenc/i);
+    assertRejection(makeValid2PortReading({ freqHz: [1e9, Number.POSITIVE_INFINITY] }), /frequenc/i);
+    assertRejection(makeValid2PortReading({ freqHz: [Number.NEGATIVE_INFINITY, 1e9] }), /frequenc/i);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), freqHz: ['1e9', 2e9] },
+    }, /frequenc/i);
+  });
+
+  it('rejects empty or non-object s', () => {
+    assertRejection(makeValid2PortReading({ s: {} }), /at least one/i);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), s: null },
+    }, /s-parameter/i);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), s: [] },
+    }, /s-parameter/i);
+  });
+
+  it('rejects invalid S-parameter keys for the port count', () => {
+    const onePortBase: PluginNetwork = {
+      name: 'One Port',
+      ports: 1,
+      z0: 50,
+      freqHz: [1e9, 2e9],
+      s: { S11: { re: [0.1, 0.2], im: [0, 0] } },
+    };
+
+    assertRejection({
+      kind: 'network',
+      network: { ...onePortBase, s: { S21: { re: [0.1, 0.2], im: [0, 0] } } },
+    }, /S21.*1-port/);
+
+    for (const badKey of ['S00', 's11', 'S51', 'S15', 'S111', 'Z11']) {
+      assertRejection(
+        makeValid2PortReading({
+          ports: 4,
+          s: { [badKey]: { re: [0.1, 0.2], im: [0, 0] } },
+        }),
+        new RegExp(badKey),
+      );
+    }
+  });
+
+  it('rejects mismatched re/im lengths, non-arrays, and NaN/Infinity in re/im', () => {
+    assertRejection(
+      makeValid2PortReading({
+        s: { S11: { re: [0.1], im: [0, 0] } },
+      }),
+      /'re' and 'im'/,
+    );
+    assertRejection(
+      makeValid2PortReading({
+        s: { S11: { re: [0.1, 0.2], im: [0] } },
+      }),
+      /'re' and 'im'/,
+    );
+    assertRejection({
+      kind: 'network',
+      network: {
+        ...makeValid2PortNetwork(),
+        s: { S11: 'bad' },
+      },
+    }, /'re' and 'im'/);
+    assertRejection({
+      kind: 'network',
+      network: {
+        ...makeValid2PortNetwork(),
+        s: { S11: { re: 'bad', im: [0, 0] } },
+      },
+    }, /'re' and 'im'/);
+
+    assertRejection(
+      makeValid2PortReading({
+        s: { S11: { re: [0.1, Number.NaN], im: [0, 0] } },
+      }),
+      /non-finite/i,
+    );
+    assertRejection(
+      makeValid2PortReading({
+        s: { S11: { re: [0.1, 0.2], im: [0, Number.POSITIVE_INFINITY] } },
+      }),
+      /non-finite/i,
+    );
+    assertRejection(
+      makeValid2PortReading({
+        s: { S11: { re: [Number.NEGATIVE_INFINITY, 0.2], im: [0, 0] } },
+      }),
+      /non-finite/i,
+    );
+  });
+
+  it('rejects non-object meta, >50 meta entries, and invalid meta values', () => {
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), meta: null },
+    }, /metadata/i);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), meta: ['a'] },
+    }, /metadata/i);
+
+    const tooManyMeta: Record<string, string> = {};
+    for (let i = 0; i < 51; i++) {
+      tooManyMeta[`k${i}`] = 'v';
+    }
+    assertRejection(makeValid2PortReading({ meta: tooManyMeta }), /50/);
+
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), meta: { ok: true } },
+    }, /Metadata entry 'ok'/);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), meta: { nested: { a: 1 } } },
+    }, /Metadata entry 'nested'/);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), meta: { badNum: Number.NaN } },
+    }, /Metadata entry 'badNum'/);
+    assertRejection({
+      kind: 'network',
+      network: { ...makeValid2PortNetwork(), meta: { infNum: Number.POSITIVE_INFINITY } },
+    }, /Metadata entry 'infNum'/);
+  });
+});
+
+describe('networkFromReading', () => {
+  it('builds a TouchstoneNetwork with S/Hz/RI/full/v1/spec and zero cells for unmeasured entries', () => {
+    const net = networkFromReading(makeValid2PortNetwork({ z0: 75 }));
+    expect(net.parameterType).toBe('S');
+    expect(net.portCount).toBe(2);
+    expect(net.referenceOhms).toEqual([75, 75]);
+    expect(net.freqUnit).toBe('Hz');
+    expect(net.dataFormat).toBe('RI');
+    expect(net.comments).toEqual([]);
+    expect(net.matrixFormat).toBe('full');
+    expect(net.version).toBe(1);
+    expect(net.cellOrder).toBe('spec');
+    expect(net.samples).toHaveLength(2);
+
+    const s0 = net.samples[0];
+    expect(s0?.freq).toBe(1e9);
+    expect(s0?.sMatrix[0]?.[0]).toEqual({ re: 0.1, im: -0.05 });
+    expect(s0?.sMatrix[1]?.[0]).toEqual({ re: 0.8, im: 0.1 });
+    // Unmeasured S12 and S22 must be zero cells
+    expect(s0?.sMatrix[0]?.[1]).toEqual({ re: 0, im: 0 });
+    expect(s0?.sMatrix[1]?.[1]).toEqual({ re: 0, im: 0 });
+
+    const s1 = net.samples[1];
+    expect(s1?.freq).toBe(2e9);
+    expect(s1?.sMatrix[0]?.[0]).toEqual({ re: 0.2, im: -0.1 });
+    expect(s1?.sMatrix[1]?.[0]).toEqual({ re: 0.7, im: 0.2 });
+    expect(s1?.sMatrix[0]?.[1]).toEqual({ re: 0, im: 0 });
+    expect(s1?.sMatrix[1]?.[1]).toEqual({ re: 0, im: 0 });
+  });
+});
+
+describe('metadataFromReading', () => {
+  it('lists missing cells under "Not measured" in row-major order and includes standard fields', () => {
+    const meta = metadataFromReading(
+      makeValid2PortNetwork({
+        meta: { Source: 'Bench VNA', Sweep: 4 },
+      }),
+    );
+
+    expect(meta).toEqual({
+      Source: 'Bench VNA',
+      Sweep: '4',
+      Format: 'Live device',
+      'Port Count': '2',
+      'Data Format': 'RI',
+      'Frequency Unit': 'Hz',
+      Reference: '50',
+      'Not measured': 'S12, S22',
+    });
+  });
+
+  it('omits "Not measured" when all S-parameter cells are measured', () => {
+    const meta = metadataFromReading(
+      makeValid2PortNetwork({
+        s: {
+          S11: { re: [0.1, 0.2], im: [0, 0] },
+          S12: { re: [0.1, 0.2], im: [0, 0] },
+          S21: { re: [0.8, 0.7], im: [0, 0] },
+          S22: { re: [0.1, 0.2], im: [0, 0] },
+        },
+      }),
+    );
+
+    expect(meta['Not measured']).toBeUndefined();
+    expect(Object.hasOwn(meta, 'Not measured')).toBe(false);
+  });
+
+  it('prevents network.meta from overwriting or injecting "Not measured"', () => {
+    const partialMeta = metadataFromReading(
+      makeValid2PortNetwork({
+        meta: { 'Not measured': 'Nothing missing' },
+      }),
+    );
+    expect(partialMeta['Not measured']).toBe('S12, S22');
+
+    const fullMeta = metadataFromReading(
+      makeValid2PortNetwork({
+        s: {
+          S11: { re: [0.1, 0.2], im: [0, 0] },
+          S12: { re: [0.1, 0.2], im: [0, 0] },
+          S21: { re: [0.8, 0.7], im: [0, 0] },
+          S22: { re: [0.1, 0.2], im: [0, 0] },
+        },
+        meta: { 'Not measured': 'Fake cell' },
+      }),
+    );
+    expect(fullMeta['Not measured']).toBeUndefined();
+    expect(Object.hasOwn(fullMeta, 'Not measured')).toBe(false);
+  });
+});

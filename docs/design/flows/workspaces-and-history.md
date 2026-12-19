@@ -12,6 +12,7 @@
 - One user action is one step; a drag is one step.
 - History is bounded (50 steps or 128 MB); the oldest drop silently.
 - Anything destructive is either undoable or asks first.
+- Live device sweeps update in place without adding undo steps, and undo never brings back an older sweep.
 
 ## Kept in the browser
 

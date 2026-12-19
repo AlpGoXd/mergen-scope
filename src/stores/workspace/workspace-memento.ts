@@ -30,8 +30,9 @@ function transientWizard(entry: FileState['wizardQueue'][number]): boolean {
 
 export function captureWorkspace(state: WorkspaceState): WorkspaceMemento {
   const { traceColors, traceHueSlots, traceInterpolations, noiseFilter, noiseSource, ip3Gain, selectedTraceName } = state.ui;
+  const { liveFileIds: _liveFileIds, ...restFiles } = state.files;
   return {
-    files: { ...state.files, wizardQueue: state.files.wizardQueue.filter(entry => !transientWizard(entry)) },
+    files: { ...restFiles, wizardQueue: state.files.wizardQueue.filter(entry => !transientWizard(entry)) },
     traces: state.traces,
     panes: state.panes,
     markers: state.markers.markers,
@@ -59,10 +60,13 @@ export function sameWorkspaceMemento(a: WorkspaceMemento, b: WorkspaceMemento): 
 }
 
 export function restoreWorkspaceMemento(state: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
+  const restoredIds = new Set(memento.files.files.map(file => String(file.id)));
+  const liveFileIds = (state.files.liveFileIds ?? []).filter(id => restoredIds.has(id));
   return refreshRestoredEyeOutputs({
     ...state,
     files: {
       ...memento.files,
+      ...(liveFileIds.length ? { liveFileIds } : {}),
       wizardQueue: [...memento.files.wizardQueue, ...state.files.wizardQueue.filter(transientWizard)],
     },
     traces: memento.traces,

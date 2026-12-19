@@ -46,8 +46,12 @@ function mapParameterType(parameterFamily: string): TouchstoneParameterType {
   return 'S';
 }
 
+const touchstoneNetworkCache = new WeakMap<NetworkDataset, TouchstoneNetwork>();
+
 function makeTouchstoneNetwork(dataset: NetworkDataset): TouchstoneNetwork {
-  return {
+  const cached = touchstoneNetworkCache.get(dataset);
+  if (cached) return cached;
+  const network: TouchstoneNetwork = {
     parameterType: mapParameterType(dataset.parameterFamily),
     portCount: dataset.portCount,
     referenceOhms: dataset.referenceOhms,
@@ -62,6 +66,8 @@ function makeTouchstoneNetwork(dataset: NetworkDataset): TouchstoneNetwork {
     version: 1,
     ...(dataset.mixedModePorts ? { mixedModeOrder: dataset.mixedModePorts } : {}),
   };
+  touchstoneNetworkCache.set(dataset, network);
+  return network;
 }
 
 function makeNetworkSource(

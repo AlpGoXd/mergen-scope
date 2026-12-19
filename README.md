@@ -203,6 +203,7 @@ src/
     workspace-migrate-*     Workspace migrations (v1-v4 -> v5)
     transaction-history.ts  Undo/redo transaction history
   hooks/                    UI and domain integration hooks
+  plugins/                  Built-in device plugins and plugin registry
   stores/                   React context + reducer stores, analysis cache, Eye worker
     workspace/              Aggregate workspace reducer, undo engine, snapshots, open-data
   types/                    Shared React-free TypeScript contracts

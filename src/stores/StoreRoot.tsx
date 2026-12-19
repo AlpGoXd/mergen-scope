@@ -5,6 +5,7 @@ import { SharedHoverProvider } from './shared-hover-store';
 import { ShortcutProvider } from './shortcut-store';
 import { PointerReadoutProvider } from './pointer-readout-store';
 import { DialogProvider } from './dialog-store';
+import { DeviceProvider } from './device-store';
 import { AnalysisCacheProvider } from './analysis-cache-store';
 import { PaneViewProvider, useOptionalPaneViewStore } from './pane-view-store';
 import { useAnalysisState } from './analysis-store';
@@ -80,11 +81,13 @@ export function StoreRoot({ children }: { children: React.ReactNode }) {
             <PointerReadoutProvider>
               <PaneViewProvider>
                 <AggregateWorkspaceProvider>
-                  <AnalysisCacheProvider>
-                    <PaneViewOutputSync />
-                    <EyeOutputs />
-                    {children}
-                  </AnalysisCacheProvider>
+                  <DeviceProvider>
+                    <AnalysisCacheProvider>
+                      <PaneViewOutputSync />
+                      <EyeOutputs />
+                      {children}
+                    </AnalysisCacheProvider>
+                  </DeviceProvider>
                 </AggregateWorkspaceProvider>
               </PaneViewProvider>
             </PointerReadoutProvider>
