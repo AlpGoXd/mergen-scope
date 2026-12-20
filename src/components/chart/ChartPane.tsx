@@ -12,6 +12,9 @@ import { usePaneViewPublisher } from '../../stores/pane-view-store';
 import { useUiState, useUiDispatch } from '../../stores/ui-store';
 import type { UiAction } from '../../stores/ui-store';
 import { useTraceState } from '../../stores/trace-store';
+import { useFileState } from '../../stores/file-store';
+import { useOptionalDevice } from '../../stores/device-store';
+import { isTraceFromLiveFiles } from '../../domain/live-traces';
 import { useChartHover } from '../../hooks/use-chart-hover';
 import { useLegendDodge } from '../../hooks/use-legend-dodge';
 import { dragReducer, idleDragState } from '../../domain/chart/drag-state';
@@ -26,6 +29,8 @@ import {
   withinXAxisTolerance,
 } from '../../domain/chart/marker-placement';
 import { axisValueToPixel, centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, wheelAxisDomain } from '../../domain/chart/plot-coords';
+import { buildLiveYRangeKey, nextLiveYRange } from '../../domain/chart/live-y-range';
+import type { LiveYRangeState } from '../../domain/chart/live-y-range';
 import { chartAxisData, isPhase, logTickLabel, logTicks, logXReason, logYReason, positiveDomain, suggestLog } from '../../domain/chart/axis-scale';
 import { chartGainView } from '../../domain/chart/gain-view';
 import { ampRangeInX, mergePaneData, paneExtent, plotBuckets } from '../../domain/pane-data';
@@ -96,7 +101,7 @@ import { usePaneImageExport } from './export/export-context';
 import { exportTraceName } from '../../domain/export-plot';
 import type { ExportView, PaneImageExport } from './export/export-context';
 import { DEFAULT_CHART_AXES, DEFAULT_POLAR_SETTINGS, defaultPaneSettings } from '../../types/pane';
-import type { ChartAxesSettings, Pane, PaneSettings, PolarSettings, SmithSettings, TableSettings } from '../../types/pane';
+import type { ChartAxesSettings, Pane, PaneSettings, PolarSettings, SmithSettings, TableSettings, YDomain } from '../../types/pane';
 import type { Marker, ZoomWindow } from '../../types/marker';
 import type { RefLine } from '../../types/ref-line';
 import type { Trace } from '../../types/trace';
@@ -348,6 +353,8 @@ interface ChartPaneInnerProps {
   hoveredPaneRefLineType: 'v' | 'h' | null;
   selectedPaneTraceName: string | null;
   paneDropWarning: string | null;
+  hasLiveTrace: boolean;
+  liveWord: 'live' | 'paused';
   huePalette: HuePalette;
   paneColorMap: ReadonlyMap<string, string>;
   paneSymbolMap: ReadonlyMap<string, SymbolKind | null>;
@@ -375,7 +382,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   hasAggregate, hasImageExport, currentXZoom, currentYZoom, activeTraceName,
   traceNamesInPane, sourceTraces, eyeCards, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
-  hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, huePalette,
+  hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, hasLiveTrace, liveWord, huePalette,
   paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', eyeChrome, eyePlot, colors, ask, importFiles,
   publishPaneView, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
   getDropHintInput, latestRef,
@@ -412,6 +419,8 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   // The line layer reports the plot rectangle and the real scale domains: they feed the edge tags here and the rows' "off view" text.
   const [plotView, setPlotView] = useState<PlotView | null>(null);
   const [radialFitRequest, setRadialFitRequest] = useState(0);
+  const [fitEpoch, setFitEpoch] = useState(0);
+  const liveYRangeRef = useRef<LiveYRangeState | null>(null);
   // Radial panes keep their own viewport.
   useEffect(() => {
     if (!isRadial) return;
@@ -451,6 +460,16 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const RadialRenderer = isRadial ? rendererFor(currentType) : null;
   const TableRenderer = currentType === 'table' ? rendererFor(currentType) : null;
   const ResultsRenderer = currentType === 'results' ? rendererFor(currentType) : null;
+  useEffect(() => {
+    if (isRadial || isEye || TableRenderer || ResultsRenderer) return;
+    const fit = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const target = (event.detail as { paneId?: string | null } | null)?.paneId;
+      if (target === paneId || target === null) setFitEpoch(value => value + 1);
+    };
+    window.addEventListener('mergen-fit-pane', fit);
+    return () => window.removeEventListener('mergen-fit-pane', fit);
+  }, [isRadial, isEye, TableRenderer, ResultsRenderer, paneId]);
   const tileFromTarget = (target: EventTarget | null): PickerTileId | null => {
     if (!(target instanceof Element)) return null;
     const tile = target.closest('.ptm-tile');
@@ -562,23 +581,88 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     return formatPerDivision(second - first);
   }, [paneTraces, currentXZoom, linkedFit, xFormat]);
 
+  const hasRows = extent !== null;
+  const axisInfo = useMemo(() => deriveAxisInfo(gain.traces, paneVis, selectedPaneTraceName, null, hasRows),
+    [gain.traces, paneVis, selectedPaneTraceName, hasRows]);
+
+  const yZoom = currentYZoom;
+  const yAxisUnit = axisInfo.yUnit || activePaneTrace?.units.y || null;
+  const yPicosecondFactor = jitterYAxisQuantity(activePaneTrace) ? 1e-12 : undefined;
+
+  const totalVisiblePoints = useMemo(() => {
+    if (yScale !== 'log') return 0;
+    return displayTraces.reduce((sum, trace) => {
+      if (zoomLeft === undefined || zoomRight === undefined) {
+        return sum + trace.data.length;
+      }
+      let count = 0;
+      for (const point of trace.data) {
+        if (point.freq >= zoomLeft && point.freq <= zoomRight) {
+          count += 1;
+        }
+      }
+      return sum + count;
+    }, 0);
+  }, [yScale, displayTraces, zoomLeft, zoomRight]);
+
+  const currentAutoYDomain = useMemo((): YDomain | null => {
+    if (yScale === 'log') {
+      return extent !== null && logYFit.min > 0 && logYFit.max >= logYFit.min && omitted < totalVisiblePoints
+        ? logYFit
+        : null;
+    }
+    return extent?.y ? paddedYDomain(extent.y.min, extent.y.max, 0.05, yPicosecondFactor ?? 1) : null;
+  }, [yScale, extent, logYFit, omitted, totalVisiblePoints, yPicosecondFactor]);
+
+  const heldLiveYDomain = useMemo((): YDomain | null => {
+    const active = !exportView && !isRadial && !isEye && !TableRenderer && !ResultsRenderer && hasLiveTrace;
+    const xZoom = zoomLeft === undefined || zoomRight === undefined ? null : { left: zoomLeft, right: zoomRight };
+    const key = buildLiveYRangeKey({
+      traceIds: paneTraces.map(trace => trace.id),
+      yUnit: yAxisUnit ?? '',
+      yScale,
+      phaseMode: configuredAxes.phase,
+      xZoom,
+      fitEpoch,
+    });
+    const next = nextLiveYRange(liveYRangeRef.current, {
+      active,
+      key,
+      current: currentAutoYDomain,
+      scale: yScale,
+    });
+    liveYRangeRef.current = next;
+    return next?.domain ?? null;
+  }, [
+    exportView,
+    isRadial,
+    isEye,
+    TableRenderer,
+    ResultsRenderer,
+    hasLiveTrace,
+    paneTraces,
+    yAxisUnit,
+    yScale,
+    configuredAxes.phase,
+    zoomLeft,
+    zoomRight,
+    fitEpoch,
+    currentAutoYDomain,
+  ]);
+
   const yDiv = useMemo(() => {
     const fullY = paneExtent(paneTraces, null)?.y;
     const lo = fullY?.min ?? Infinity, hi = fullY?.max ?? -Infinity;
     const defaultYDomain = Number.isFinite(lo) && Number.isFinite(hi) && hi > lo
       ? { min: lo - (hi - lo) * 0.05, max: hi + (hi - lo) * 0.05 }
       : null;
-    const dom = currentYZoom ?? defaultYDomain;
+    const dom = currentYZoom ?? heldLiveYDomain ?? defaultYDomain;
     const ticks = makeNiceTicks(dom, NICE_TICK_COUNT);
     if (!ticks || ticks.length < 2) return '—';
     const first = ticks[0], second = ticks[1];
     if (first === undefined || second === undefined) return '—';
     return formatPerDivision(second - first, paneTraces[0]?.units.y);
-  }, [paneTraces, currentYZoom]);
-
-  const hasRows = extent !== null;
-  const axisInfo = useMemo(() => deriveAxisInfo(gain.traces, paneVis, selectedPaneTraceName, null, hasRows),
-    [gain.traces, paneVis, selectedPaneTraceName, hasRows]);
+  }, [paneTraces, currentYZoom, heldLiveYDomain]);
 
   const paneMarkers = useMemo(() => {
     if (paneSourceMarkers.length === 0) return EMPTY_PANE_MARKERS;
@@ -589,12 +673,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     });
   }, [paneSourceMarkers, gainConverted, gain.traces]);
 
-  const yZoom = currentYZoom;
-  const yPicosecondFactor = jitterYAxisQuantity(activePaneTrace) ? 1e-12 : undefined;
   // Stable between renders: a hover re-renders this pane on every mouse move, and everything that depends on the Y domain would rerun.
   const yDomain = useMemo((): [number, number] | ['auto', 'auto'] => {
-    if (yScale === 'log') return [yZoom && yZoom.min > 0 ? yZoom.min : logYFit.min, yZoom && yZoom.min > 0 ? yZoom.max : logYFit.max];
+    if (yScale === 'log') {
+      if (yZoom && yZoom.min > 0) return [yZoom.min, yZoom.max];
+      if (heldLiveYDomain && heldLiveYDomain.min > 0) return [heldLiveYDomain.min, heldLiveYDomain.max];
+      return [logYFit.min, logYFit.max];
+    }
     if (yZoom) return [yZoom.min, yZoom.max];
+    if (heldLiveYDomain) return [heldLiveYDomain.min, heldLiveYDomain.max];
     // Recharts fits a flat zero trace in whole units, so use ps-sized padding here.
     const y = extent?.y;
     if (yPicosecondFactor && y && y.min === y.max) {
@@ -602,7 +689,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       if (fit) return [fit.min, fit.max];
     }
     return ['auto', 'auto'];
-  }, [yScale, yZoom, logYFit, extent?.y, yPicosecondFactor]);
+  }, [yScale, yZoom, heldLiveYDomain, logYFit, extent?.y, yPicosecondFactor]);
   const visibleXSpan = currentXZoom
     ? Math.max(currentXZoom.right - currentXZoom.left, 1e-12)
     : Math.max((extent?.xMax ?? 0) - (extent?.xMin ?? 0), 1e-12);
@@ -1298,6 +1385,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     if (armed || refMode || hoveredRefLineId !== null || draggingRefLineId !== null) return;
     paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } });
     paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } });
+    setFitEpoch(value => value + 1);
   };
 
   // Right-click on a chart: the browser menu never appears. A line (or its label) handles it itself and opens its own menu first;
@@ -1537,6 +1625,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       if (ev.button === 1 && middle && !middle.moved) {
         s.paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId: s.paneId, zoom: null } });
         s.paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId: s.paneId, zoom: null } });
+        setFitEpoch(value => value + 1);
       }
       if (s.zoomDragActive && s.dragStart !== null) {
         const endFreq = s.resolveClientFreq(ev.clientX) ?? s.dragCurrent ?? s.dragStart;
@@ -1581,10 +1670,9 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     };
   }, [zoomDragActive, panDragActive]);
 
-  const effectiveYDomain = yZoom ?? (yScale === 'log' ? logYFit : drawnYDomain ?? resolveBaseYDomain());
+  const effectiveYDomain = yZoom ?? (yScale === 'log' ? (heldLiveYDomain && heldLiveYDomain.min > 0 ? heldLiveYDomain : logYFit) : drawnYDomain ?? resolveBaseYDomain());
   const psFactor = xFormat.psFactor ?? 1;
   const xAxisUnit = xFormat.psFactor ? 'ps' : xFormat.unit ?? null;
-  const yAxisUnit = axisInfo.yUnit || activePaneTrace?.units.y || null;
 
   const axes: PaneAxes | null = !isRadial && !TableRenderer && paneTraces.length > 0 ? {
     x: xScale === 'log' ? 'Log' : xDiv, y: yScale === 'log' ? 'Log' : yDiv,
@@ -1602,11 +1690,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     onSetXRange: range => paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: { left: range.min * psFactor, right: range.max * psFactor } } }),
     onSetYRange: range => paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: range } }),
     onFitX: () => paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } }),
-    onFitY: () => paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } }),
+    onFitY: () => {
+      paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } });
+      setFitEpoch(value => value + 1);
+    },
     onChange: values => {
       paneDispatch({ type: 'SET_PANE_SETTINGS', payload: { paneId, patch: { axes: values } } });
       if (values.phase !== configuredAxes.phase || values.gain !== configuredAxes.gain) {
         paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } });
+        setFitEpoch(value => value + 1);
       }
     },
   } : null;
@@ -1809,6 +1901,12 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   }
 
   const closeLabel = `Close ${paneDisplayTitle}`;
+  const baseCountText = isEye
+    ? (eyeChrome?.count ?? null)
+    : !ResultsRenderer && shownCount > 0
+      ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}`
+      : null;
+  const headerCountText = baseCountText && hasLiveTrace ? `${baseCountText} · ${liveWord}` : baseCountText;
   const closeButton = (canClose || isEye) && (
     <button type="button" className="lp-icon-btn ph-close" aria-label={closeLabel} title={closeLabel}
       onClick={event => {
@@ -1851,7 +1949,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
           name={paneDisplayTitle} target={isActive} closeButton={closeButton}
           afterChip={ResultsRenderer ? <ResultsSourceChip paneId={paneId} sourceId={pane.resultsSource ?? null} /> : null}
           eyeSourceName={isEye ? eyeSourceName : undefined}
-          count={isEye ? eyeChrome?.count : !ResultsRenderer && shownCount > 0 ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}` : null}
+          count={headerCountText}
           legend={eyeChrome?.legend}
           overlayToggles={eyeChrome?.overlayToggles}
           scale={isEye ? eyeChrome?.scale ?? null : !ResultsRenderer && axes ? `X ${axes.x} · Y ${axes.y}` : null}
@@ -2072,6 +2170,9 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const paneDispatch = usePaneDispatch();
   const importFiles = useFileImport();
   const { allTraces, allKnownTraces, allDisplayTraces, vis } = useTraceState();
+  const { files, liveFileIds } = useFileState();
+  const device = useOptionalDevice();
+  const liveWord: 'live' | 'paused' = device?.status.phase === 'continuous' ? 'live' : 'paused';
   const rawTableView = useTableView(paneId);
   const { colors } = useTheme();
 
@@ -2257,12 +2358,26 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
     return rawTableView;
   }, [pane?.renderMode, rawTableView]);
 
+  const eyeOwner = pane?.renderMode === 'eye'
+    ? aggregate?.state.analysis.analyses.find(item => item.toolId === 'eye-diagram' && item.ownedPaneId === paneId)
+    : undefined;
+  const eyeSource = eyeOwner && allKnownTraces.find(trace => trace.id === eyeOwner.source.traceId);
+  const traceById = useMemo(() => new Map(allKnownTraces.map(trace => [trace.id, trace])), [allKnownTraces]);
+  const hasLiveTrace = useMemo(() => {
+    if (!pane || !liveFileIds || liveFileIds.length === 0) return false;
+    if (pane.renderMode === 'table' && tableView) {
+      return tableView.traces.some(trace => isTraceFromLiveFiles(trace, files, liveFileIds, traceById));
+    }
+    if (pane.renderMode === 'eye') {
+      return Boolean(eyeSource && isTraceFromLiveFiles(eyeSource, files, liveFileIds, traceById));
+    }
+    return sourceTraces.some(trace => isTraceFromLiveFiles(trace, files, liveFileIds, traceById));
+  }, [pane, tableView, eyeSource, sourceTraces, files, liveFileIds, traceById]);
+
   if (!pane) return null;
 
   const paneDisplayTitle = paneName(panes, paneId);
   const canClose = panes.length > 1;
-  const eyeOwner = pane.renderMode === 'eye' ? aggregate?.state.analysis.analyses.find(item => item.toolId === 'eye-diagram' && item.ownedPaneId === paneId) : undefined;
-  const eyeSource = eyeOwner && allKnownTraces.find(trace => trace.id === eyeOwner.source.traceId);
   const compactEmpty = panes.length > 2;
   const isActive = activePaneId === paneId;
   const hasAggregate = aggregate !== null;
@@ -2305,6 +2420,8 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       hoveredPaneRefLineType={hoveredPaneRefLineType}
       selectedPaneTraceName={selectedPaneTraceName}
       paneDropWarning={paneDropWarning}
+      hasLiveTrace={hasLiveTrace}
+      liveWord={liveWord}
       huePalette={huePalette}
       paneColorMap={paneColorMap}
       paneSymbolMap={paneSymbolMap}

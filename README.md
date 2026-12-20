@@ -99,6 +99,7 @@ Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, an
 - **Spectrum &amp; RF:** IP3 / TOI (with one-click role markers), Peak table, Bandwidth (N dB), Ripple, Range statistics, Noise PSD, Occupied bandwidth, Channel power, Threshold and Line crossings, Harmonics (THD, SFDR; plus THD+N, SNR, SINAD and ENOB on FFT traces created by the app).
 - **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
 - **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
+- **Live devices:** Connect from the top bar to stream sweeps in place, pause, and capture snapshots (turn on the built-in Simulated VNA in **App settings → Plugins**; see [Live devices](docs/guide/devices.md)).
 - **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
 Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).

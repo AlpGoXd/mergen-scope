@@ -1,29 +1,32 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ParsedFile } from '../types/file';
 import type {
+  DeviceDefinition,
   DeviceReading,
   DeviceTransport,
   FormValues,
-  MessageLink,
   PluginDefinition,
-  SerialLink,
 } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
 import { createDeviceRunner } from '../domain/device-runner';
-import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
+import type { DeviceRunner, DeviceStatus, OpenedLink } from '../domain/device-runner';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
-import { copyName } from '../domain/open-files-plan';
 import { defaultFormValues } from '../domain/plugin-form';
 import { metadataFromReading, networkFromReading } from '../domain/plugin-reading';
-import { BUILTIN_PLUGINS, findDevice } from '../plugins/registry';
+import { findDevice, listDevices } from '../plugins/registry';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
 import { usePaneLimit } from './pane-store';
+import { useOptionalPlugins } from './plugin-store';
 
 export interface DeviceContextValue {
   readonly status: DeviceStatus;
   readonly logs: readonly string[];
   readonly settings: FormValues;
+  readonly settingsErrors: Readonly<Record<string, string>>;
   readonly liveFileId: string | null;
+  readonly devices: readonly DeviceDefinition[];
+  readonly activeDevice: DeviceDefinition | null;
+  readonly panelFocusSeq: number;
   connect(deviceId: string): Promise<void>;
   readOnce(settings?: FormValues): Promise<void>;
   start(settings?: FormValues): void;
@@ -32,6 +35,7 @@ export interface DeviceContextValue {
   action(id: string): Promise<void>;
   capture(): void;
   disconnect(): Promise<void>;
+  requestFocusPanel(): void;
 }
 
 interface LiveFileTracker {
@@ -44,6 +48,7 @@ interface LiveFileTracker {
 }
 
 const MAX_LOG_LINES = 100;
+const EMPTY_PLUGINS: readonly PluginDefinition[] = [];
 
 const DeviceContext = createContext<DeviceContextValue | null>(null);
 
@@ -52,6 +57,13 @@ function formatLocalCaptureTime(now: Date): string {
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   return `${hh}-${mm}-${ss}`;
+}
+
+/** "name.s2p", or "name (2).s2p" when taken: the number goes before the extension, which names the file's format. */
+function freeFileName(stem: string, ports: number, used: ReadonlySet<string>): string {
+  let name = `${stem}.s${ports}p`;
+  for (let n = 2; used.has(name); n++) name = `${stem} (${n}).s${ports}p`;
+  return name;
 }
 
 function readingShapeKey(reading: DeviceReading): string {
@@ -66,7 +78,7 @@ function clearReadyError(prev: DeviceStatus): DeviceStatus {
 
 export function DeviceProvider({
   children,
-  plugins = BUILTIN_PLUGINS,
+  plugins,
 }: {
   children: React.ReactNode;
   plugins?: readonly PluginDefinition[];
@@ -79,15 +91,22 @@ export function DeviceProvider({
   const maxGridRef = useRef(maxGrid);
   maxGridRef.current = maxGrid;
 
-  const pluginsRef = useRef(plugins);
-  pluginsRef.current = plugins;
+  const pluginStore = useOptionalPlugins();
+  const effectivePlugins = plugins ?? pluginStore?.enabled ?? EMPTY_PLUGINS;
+  const pluginsRef = useRef(effectivePlugins);
+  pluginsRef.current = effectivePlugins;
+  const devices = useMemo(() => listDevices(effectivePlugins), [effectivePlugins]);
 
   const [status, setStatus] = useState<DeviceStatus>({ phase: 'idle' });
   const statusRef = useRef<DeviceStatus>(status);
   statusRef.current = status;
   const [logs, setLogs] = useState<readonly string[]>([]);
   const [settings, setSettingsState] = useState<FormValues>({});
+  const settingsRef = useRef<FormValues>(settings);
+  const [settingsErrors, setSettingsErrors] = useState<Readonly<Record<string, string>>>({});
   const [liveFileId, setLiveFileId] = useState<string | null>(null);
+  const [activeDevice, setActiveDevice] = useState<DeviceDefinition | null>(null);
+  const [panelFocusSeq, setPanelFocusSeq] = useState(0);
 
   const runnerRef = useRef<DeviceRunner | null>(null);
   const connectSeqRef = useRef(0);
@@ -188,6 +207,7 @@ export function DeviceProvider({
     const seq = ++connectSeqRef.current;
     pausedByMissingFileRef.current = false;
     pendingNoticeRef.current = null;
+    setSettingsErrors({});
 
     const prev = runnerRef.current;
     runnerRef.current = null;
@@ -200,19 +220,23 @@ export function DeviceProvider({
 
     const device = findDevice(pluginsRef.current, deviceId);
     if (!device) {
+      settingsRef.current = {};
       setSettingsState({});
+      setSettingsErrors({});
+      setActiveDevice(null);
       const errorStatus: DeviceStatus = { phase: 'error', error: `Unknown device '${deviceId}'.` };
       statusRef.current = errorStatus;
       setStatus(errorStatus);
       return;
     }
 
+    setActiveDevice(device);
     let initializedSettings = false;
     const runner: DeviceRunner = createDeviceRunner({
       device,
-      openLink: async (transport: DeviceTransport): Promise<null | SerialLink | MessageLink> => {
+      openLink: async (transport: DeviceTransport): Promise<OpenedLink> => {
         if (transport.kind === 'none') {
-          return null;
+          return { link: null, close: async () => undefined };
         }
         throw new Error('This connection type is not available yet.');
       },
@@ -223,18 +247,32 @@ export function DeviceProvider({
       onStatus: (nextStatus: DeviceStatus) => {
         if (runnerRef.current !== runner) return;
         if (nextStatus.phase === 'ready') {
+          let initialDefaults: FormValues | null = null;
           if (!initializedSettings) {
             initializedSettings = true;
-            setSettingsState(defaultFormValues(nextStatus.panel ?? {}));
+            initialDefaults = defaultFormValues(nextStatus.panel ?? {});
+            settingsRef.current = initialDefaults;
+            setSettingsState(initialDefaults);
           }
           if (pendingNoticeRef.current) {
             const noticedStatus: DeviceStatus = { ...nextStatus, error: pendingNoticeRef.current };
             statusRef.current = noticedStatus;
             setStatus(noticedStatus);
-            return;
+          } else {
+            statusRef.current = nextStatus;
+            setStatus(nextStatus);
           }
+          if (initialDefaults !== null) {
+            setSettingsErrors(runner.validateSettings(initialDefaults));
+          }
+          return;
         } else if (nextStatus.phase === 'idle') {
+          settingsRef.current = {};
           setSettingsState({});
+          setSettingsErrors({});
+          setActiveDevice(null);
+        } else if (nextStatus.phase === 'error') {
+          setSettingsErrors({});
         }
         statusRef.current = nextStatus;
         setStatus(nextStatus);
@@ -277,12 +315,11 @@ export function DeviceProvider({
         }
 
         const baseName = reading.network.name;
-        const desiredName = `${baseName}.s${reading.network.ports}p`;
         const usedNames = new Set([
           ...workspaceRef.current.state.files.files.map((file) => file.fileName),
           ...pendingNamesRef.current,
         ]);
-        const fileName = usedNames.has(desiredName) ? copyName(desiredName, usedNames) : desiredName;
+        const fileName = freeFileName(baseName, reading.network.ports, usedNames);
         pendingNamesRef.current.add(fileName);
         const newFileId = allocateFileId('device-live');
         const dataset = buildNetworkDatasetFromTouchstone(touchstoneNetwork, fileName, newFileId);
@@ -336,11 +373,13 @@ export function DeviceProvider({
       pausedByMissingFileRef.current = false;
       pendingNoticeRef.current = null;
       if (nextSettings !== undefined) {
+        settingsRef.current = nextSettings;
         setSettingsState(nextSettings);
+        setSettingsErrors(runnerRef.current?.validateSettings(nextSettings) ?? {});
       }
       setStatus(clearReadyError);
     }
-    await runnerRef.current?.readOnce(nextSettings);
+    await runnerRef.current?.readOnce(nextSettings ?? settingsRef.current);
   }, []);
 
   const start = useCallback((nextSettings?: FormValues): void => {
@@ -348,11 +387,13 @@ export function DeviceProvider({
       pausedByMissingFileRef.current = false;
       pendingNoticeRef.current = null;
       if (nextSettings !== undefined) {
+        settingsRef.current = nextSettings;
         setSettingsState(nextSettings);
+        setSettingsErrors(runnerRef.current?.validateSettings(nextSettings) ?? {});
       }
       setStatus(clearReadyError);
     }
-    runnerRef.current?.start(nextSettings);
+    runnerRef.current?.start(nextSettings ?? settingsRef.current);
   }, []);
 
   const pause = useCallback((): void => {
@@ -360,7 +401,10 @@ export function DeviceProvider({
   }, []);
 
   const setSettings = useCallback((nextSettings: FormValues): void => {
+    settingsRef.current = nextSettings;
     setSettingsState(nextSettings);
+    const errors = runnerRef.current?.validateSettings(nextSettings) ?? {};
+    setSettingsErrors(errors);
     runnerRef.current?.updateSettings(nextSettings);
   }, []);
 
@@ -379,12 +423,11 @@ export function DeviceProvider({
     if (!network) return;
 
     const timestamp = formatLocalCaptureTime(new Date());
-    const desiredName = `${tracker.baseName} captured ${timestamp}.s${network.portCount}p`;
     const usedNames = new Set([
       ...workspaceRef.current.state.files.files.map((file) => file.fileName),
       ...pendingNamesRef.current,
     ]);
-    const fileName = usedNames.has(desiredName) ? copyName(desiredName, usedNames) : desiredName;
+    const fileName = freeFileName(`${tracker.baseName} captured ${timestamp}`, network.portCount, usedNames);
     pendingNamesRef.current.add(fileName);
     const captureFileId = allocateFileId('device-capture');
 
@@ -424,19 +467,37 @@ export function DeviceProvider({
     const runner = runnerRef.current;
     runnerRef.current = null;
     unmarkCurrentLiveFile(true);
+    settingsRef.current = {};
     setSettingsState({});
+    setSettingsErrors({});
+    setActiveDevice(null);
     const idleStatus: DeviceStatus = { phase: 'idle' };
     statusRef.current = idleStatus;
     setStatus(idleStatus);
     await runner?.disconnect();
   }, [unmarkCurrentLiveFile]);
 
+  const requestFocusPanel = useCallback((): void => {
+    setPanelFocusSeq((seq) => seq + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!activeDevice) return;
+    if (!devices.some((item) => item.id === activeDevice.id)) {
+      void disconnect();
+    }
+  }, [activeDevice, devices, disconnect]);
+
   const value = useMemo<DeviceContextValue>(
     () => ({
       status,
       logs,
       settings,
+      settingsErrors,
       liveFileId,
+      devices,
+      activeDevice,
+      panelFocusSeq,
       connect,
       readOnce,
       start,
@@ -445,11 +506,34 @@ export function DeviceProvider({
       action,
       capture,
       disconnect,
+      requestFocusPanel,
     }),
-    [status, logs, settings, liveFileId, connect, readOnce, start, pause, setSettings, action, capture, disconnect],
+    [
+      status,
+      logs,
+      settings,
+      settingsErrors,
+      liveFileId,
+      devices,
+      activeDevice,
+      panelFocusSeq,
+      connect,
+      readOnce,
+      start,
+      pause,
+      setSettings,
+      action,
+      capture,
+      disconnect,
+      requestFocusPanel,
+    ],
   );
 
   return <DeviceContext.Provider value={value}>{children}</DeviceContext.Provider>;
+}
+
+export function useOptionalDevice(): DeviceContextValue | null {
+  return useContext(DeviceContext);
 }
 
 export function useDevice(): DeviceContextValue {

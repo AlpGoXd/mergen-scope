@@ -1,0 +1,17 @@
+/* Connect button status dot and menu tooltip alignment. Tokens only. */
+.connect-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--success-color);
+}
+
+.connect-status-dot--error {
+  background: var(--danger-color);
+}
+
+.xm > .ui-tooltip-anchor {
+  display: block;
+  width: 100%;
+}

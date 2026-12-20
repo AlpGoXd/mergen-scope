@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeviceRunner } from '../../src/domain/device-runner';
-import type { DeviceStatus } from '../../src/domain/device-runner';
+import type { DeviceStatus, OpenedLink } from '../../src/domain/device-runner';
 import type {
   DeviceContext,
   DeviceDefinition,
   DeviceIdentity,
   DeviceReading,
   DeviceSession,
+  DeviceTransport,
   FormSchema,
 } from '../../src/types/plugin';
 
@@ -53,21 +54,26 @@ function makeTestHarness(overrides?: {
   readonly sessionPanel?: FormSchema;
   readonly connect?: (ctx: DeviceContext<null>) => Promise<DeviceSession>;
   readonly identify?: () => Promise<DeviceIdentity>;
+  readonly check?: (settings: Record<string, number | string | boolean>) => string | null;
   readonly read?: (settings: Record<string, number | string | boolean>) => Promise<DeviceReading>;
   readonly action?: (id: string, settings: Record<string, number | string | boolean>) => Promise<void>;
   readonly close?: () => Promise<void>;
-  readonly openLink?: () => Promise<null>;
+  readonly linkClose?: () => Promise<void>;
+  readonly openLink?: (transport: DeviceTransport, onLost: (reason: string) => void) => Promise<OpenedLink>;
   readonly onReading?: (reading: DeviceReading) => Promise<void> | void;
 }) {
   const statuses: DeviceStatus[] = [];
   const readings: DeviceReading[] = [];
   const logs: string[] = [];
   let closeCalls = 0;
+  let linkCloseCalls = 0;
   let capturedSignal: AbortSignal | null = null;
+  let capturedOnLost: ((reason: string) => void) | null = null;
 
   const defaultSession: DeviceSession = {
     ...(overrides?.sessionPanel ? { panel: overrides.sessionPanel } : {}),
     identify: overrides?.identify ?? (async () => ({ model: 'Test Instrument', firmware: '1.0' })),
+    ...(overrides?.check ? { check: overrides.check } : {}),
     read: overrides?.read ?? (async () => makeReading()),
     ...(overrides?.action ? { action: overrides.action } : {}),
     close: async () => {
@@ -94,7 +100,19 @@ function makeTestHarness(overrides?: {
 
   const runner = createDeviceRunner({
     device,
-    openLink: overrides?.openLink ?? (async () => null),
+    openLink: async (transport, onLost) => {
+      capturedOnLost = onLost;
+      if (overrides?.openLink) {
+        return overrides.openLink(transport, onLost);
+      }
+      return {
+        link: null,
+        close: async () => {
+          linkCloseCalls += 1;
+          await overrides?.linkClose?.();
+        },
+      };
+    },
     onReading: async (reading) => {
       readings.push(reading);
       await overrides?.onReading?.(reading);
@@ -114,7 +132,11 @@ function makeTestHarness(overrides?: {
     readings,
     logs,
     getCloseCalls: () => closeCalls,
+    getLinkCloseCalls: () => linkCloseCalls,
     getSignal: () => capturedSignal,
+    triggerLost: (reason: string) => {
+      capturedOnLost?.(reason);
+    },
   };
 }
 
@@ -359,6 +381,7 @@ describe('createDeviceRunner', () => {
     await cFail.runner.connect();
     expect(cFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Port busy.' });
     expect(cFail.getCloseCalls()).toBe(0);
+    expect(cFail.getLinkCloseCalls()).toBe(1);
 
     // 2. identify throws (session already created -> closed once, even if close throws)
     const iFail = makeTestHarness({
@@ -372,6 +395,7 @@ describe('createDeviceRunner', () => {
     await iFail.runner.connect();
     expect(iFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Bad IDN.' });
     expect(iFail.getCloseCalls()).toBe(1);
+    expect(iFail.getLinkCloseCalls()).toBe(1);
 
     // 3. read throws
     const rFail = makeTestHarness({
@@ -383,6 +407,7 @@ describe('createDeviceRunner', () => {
     await rFail.runner.readOnce();
     expect(rFail.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Sweep failed.' });
     expect(rFail.getCloseCalls()).toBe(1);
+    expect(rFail.getLinkCloseCalls()).toBe(1);
 
     // 4. action throws
     const aFail = makeTestHarness({
@@ -394,6 +419,7 @@ describe('createDeviceRunner', () => {
     await aFail.runner.action('cal');
     expect(aFail.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Calibration failed.' });
     expect(aFail.getCloseCalls()).toBe(1);
+    expect(aFail.getLinkCloseCalls()).toBe(1);
 
     // 5. onReading throws
     const cbFail = makeTestHarness({
@@ -405,9 +431,10 @@ describe('createDeviceRunner', () => {
     await cbFail.runner.readOnce();
     expect(cbFail.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Sink error.' });
     expect(cbFail.getCloseCalls()).toBe(1);
+    expect(cbFail.getLinkCloseCalls()).toBe(1);
   });
 
-  it('stops with a readable error on invalid reading or invalid settings and closes session once', async () => {
+  it('stops with a readable error on invalid reading (closing once) while refused settings keep ready without closing', async () => {
     const badReadingRunner = makeTestHarness({
       read: async () => ({ kind: 'network', network: { name: '', ports: 1, z0: 50, freqHz: [1, 2], s: {} } }) as unknown as DeviceReading,
     });
@@ -416,14 +443,16 @@ describe('createDeviceRunner', () => {
     expect(badReadingRunner.statuses.at(-1)?.phase).toBe('error');
     expect(badReadingRunner.statuses.at(-1)?.error).toMatch(/Network name/i);
     expect(badReadingRunner.getCloseCalls()).toBe(1);
+    expect(badReadingRunner.getLinkCloseCalls()).toBe(1);
 
-    const badSettingsRunner = makeTestHarness();
-    await badSettingsRunner.runner.connect();
-    badSettingsRunner.runner.start({ averages: 999 });
+    const refusedSettingsRunner = makeTestHarness();
+    await refusedSettingsRunner.runner.connect();
+    refusedSettingsRunner.runner.start({ averages: 999 });
     await Promise.resolve();
-    expect(badSettingsRunner.statuses.at(-1)?.phase).toBe('error');
-    expect(badSettingsRunner.statuses.at(-1)?.error).toMatch(/Averages must be at most 16/i);
-    expect(badSettingsRunner.getCloseCalls()).toBe(1);
+    expect(refusedSettingsRunner.statuses.at(-1)?.phase).toBe('ready');
+    expect(refusedSettingsRunner.statuses.at(-1)?.error).toMatch(/Averages must be at most 16/i);
+    expect(refusedSettingsRunner.getCloseCalls()).toBe(0);
+    expect(refusedSettingsRunner.getLinkCloseCalls()).toBe(0);
   });
 
   it('serializes action(id) with readingInFlight and passes current settings', async () => {
@@ -607,5 +636,332 @@ describe('createDeviceRunner', () => {
     expect(s2ReadB).toBe(1);
     await hB.runner.disconnect();
     expect(s2CloseB).toBe(1);
+  });
+
+  it('refuses invalid settings and check() failures on readOnce and start while keeping session, link, and last accepted settings', async () => {
+    const seenAverages: number[] = [];
+    const readSpy = vi.fn(async (settings: Record<string, number | string | boolean>) => {
+      seenAverages.push(Number(settings['averages']));
+      return makeReading();
+    });
+    const h = makeTestHarness({
+      read: readSpy,
+      check: (settings) => {
+        if (Number(settings['averages']) === 7) {
+          return 'Lucky 7 is not allowed by hardware.';
+        }
+        return null;
+      },
+    });
+
+    await h.runner.connect();
+
+    // Accept valid settings first
+    await h.runner.readOnce({ averages: 4 });
+    expect(seenAverages).toEqual([4]);
+
+    // Field error on readOnce -> stays ready with error, no read, no close
+    await h.runner.readOnce({ averages: 99 });
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
+    expect(h.statuses.at(-1)?.error).toMatch(/Averages must be at most 16/i);
+    expect(readSpy).toHaveBeenCalledTimes(1);
+    expect(h.getCloseCalls()).toBe(0);
+    expect(h.getLinkCloseCalls()).toBe(0);
+
+    // Cross-field check() refusal on start -> stays ready with error, no read, no close
+    h.runner.start({ averages: 7 });
+    await Promise.resolve();
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
+    expect(h.statuses.at(-1)?.error).toBe('Lucky 7 is not allowed by hardware.');
+    expect(readSpy).toHaveBeenCalledTimes(1);
+    expect(h.getCloseCalls()).toBe(0);
+    expect(h.getLinkCloseCalls()).toBe(0);
+
+    // Subsequent readOnce without args uses last accepted settings (4), not refused (99 or 7)
+    await h.runner.readOnce();
+    expect(seenAverages).toEqual([4, 4]);
+    expect(h.statuses.at(-1)?.error).toBeUndefined();
+
+    await h.runner.disconnect();
+  });
+
+  it('ignores refused updateSettings during continuous run, preserves last accepted settings, and applies next valid update', async () => {
+    const seenAverages: number[] = [];
+    const h = makeTestHarness({
+      minIntervalMs: 50,
+      check: (settings) => (Number(settings['averages']) === 5 ? 'Cannot use 5 averages.' : null),
+      read: async (settings) => {
+        seenAverages.push(Number(settings['averages']));
+        return makeReading();
+      },
+    });
+
+    await h.runner.connect();
+    h.runner.start({ averages: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seenAverages).toEqual([2]);
+
+    // Invalid schema value and check() refusal during continuous run must not stop or error
+    h.runner.updateSettings({ averages: 999 });
+    h.runner.updateSettings({ averages: 5 });
+    expect(h.statuses.at(-1)?.phase).toBe('continuous');
+    expect(h.getCloseCalls()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(50);
+    expect(seenAverages).toEqual([2, 2]);
+    expect(h.statuses.at(-1)?.phase).toBe('continuous');
+
+    // Valid update applies on the next sweep
+    h.runner.updateSettings({ averages: 8 });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(seenAverages).toEqual([2, 2, 8]);
+
+    await h.runner.disconnect();
+  });
+
+  it('validateSettings is pure even when check() throws, while check() throws in readOnce/start/updateSettings transition to error and close once', async () => {
+    let shouldThrow = false;
+    const h1 = makeTestHarness({
+      check: (settings) => {
+        if (shouldThrow) throw new Error('Check exploded.');
+        return Number(settings['averages']) === 3 ? 'Bad value 3.' : null;
+      },
+    });
+
+    expect(h1.runner.validateSettings({ averages: 1 })).toEqual({});
+    await h1.runner.connect();
+    expect(h1.runner.validateSettings({ averages: 99 })).toHaveProperty('averages');
+    expect(h1.runner.validateSettings({ averages: 3 })).toEqual({ _form: 'Bad value 3.' });
+
+    // Pure validateSettings catches throw without changing phase or closing
+    shouldThrow = true;
+    expect(h1.runner.validateSettings({ averages: 1 })).toEqual({ _form: 'Check exploded.' });
+    expect(h1.statuses.at(-1)?.phase).toBe('ready');
+    expect(h1.getCloseCalls()).toBe(0);
+    expect(h1.getLinkCloseCalls()).toBe(0);
+
+    // readOnce with throwing check() transitions to error and closes once
+    await h1.runner.readOnce({ averages: 1 });
+    expect(h1.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Check exploded.' });
+    expect(h1.getCloseCalls()).toBe(1);
+    expect(h1.getLinkCloseCalls()).toBe(1);
+
+    // start with throwing check() transitions to error and closes once
+    const h2 = makeTestHarness({
+      check: () => {
+        throw new Error('Start check failed.');
+      },
+    });
+    await h2.runner.connect();
+    h2.runner.start({ averages: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h2.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Start check failed.' });
+    expect(h2.getCloseCalls()).toBe(1);
+    expect(h2.getLinkCloseCalls()).toBe(1);
+
+    // updateSettings with throwing check() transitions to error and closes once
+    const h3 = makeTestHarness({
+      check: () => {
+        throw new Error('Update check failed.');
+      },
+    });
+    await h3.runner.connect();
+    h3.runner.updateSettings({ averages: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h3.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Update check failed.' });
+    expect(h3.getCloseCalls()).toBe(1);
+    expect(h3.getLinkCloseCalls()).toBe(1);
+  });
+
+  it('closes link once after session.close() on every exit path and closes late openLink after disconnect', async () => {
+    const order: string[] = [];
+    const hDisc = makeTestHarness({
+      close: async () => {
+        order.push('session.close');
+      },
+      linkClose: async () => {
+        order.push('link.close');
+      },
+    });
+    await hDisc.runner.connect();
+    await hDisc.runner.disconnect();
+    expect(order).toEqual(['session.close', 'link.close']);
+    expect(hDisc.getCloseCalls()).toBe(1);
+    expect(hDisc.getLinkCloseCalls()).toBe(1);
+
+    // connect() throw: no session created, link still closed once
+    const hConnFail = makeTestHarness({
+      connect: async () => {
+        throw new Error('Connect failed.');
+      },
+    });
+    await hConnFail.runner.connect();
+    expect(hConnFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Connect failed.' });
+    expect(hConnFail.getCloseCalls()).toBe(0);
+    expect(hConnFail.getLinkCloseCalls()).toBe(1);
+
+    // identify() throw: session closed then link closed once
+    const idOrder: string[] = [];
+    const hIdFail = makeTestHarness({
+      identify: async () => {
+        throw new Error('ID failed.');
+      },
+      close: async () => {
+        idOrder.push('session');
+      },
+      linkClose: async () => {
+        idOrder.push('link');
+      },
+    });
+    await hIdFail.runner.connect();
+    expect(idOrder).toEqual(['session', 'link']);
+    expect(hIdFail.getCloseCalls()).toBe(1);
+    expect(hIdFail.getLinkCloseCalls()).toBe(1);
+
+    // read timeout: session closed then link closed once
+    const tOrder: string[] = [];
+    const neverRead = deferred<DeviceReading>();
+    const hTimeout = makeTestHarness({
+      readTimeoutMs: 100,
+      read: () => neverRead.promise,
+      close: async () => {
+        tOrder.push('session');
+      },
+      linkClose: async () => {
+        tOrder.push('link');
+      },
+    });
+    await hTimeout.runner.connect();
+    const readP = hTimeout.runner.readOnce();
+    await vi.advanceTimersByTimeAsync(100);
+    await readP;
+    expect(tOrder).toEqual(['session', 'link']);
+    expect(hTimeout.getCloseCalls()).toBe(1);
+    expect(hTimeout.getLinkCloseCalls()).toBe(1);
+
+    // openLink resolving after disconnect() closes the late link once and stays idle
+    const openGate = deferred<OpenedLink>();
+    let lateLinkClosed = 0;
+    const hLateOpen = makeTestHarness({
+      openLink: () => openGate.promise,
+    });
+    const cPromise = hLateOpen.runner.connect();
+    await hLateOpen.runner.disconnect();
+    expect(hLateOpen.statuses.at(-1)).toEqual({ phase: 'idle' });
+    openGate.resolve({
+      link: null,
+      close: async () => {
+        lateLinkClosed += 1;
+      },
+    });
+    await cPromise;
+    expect(lateLinkClosed).toBe(1);
+    expect(hLateOpen.statuses.at(-1)).toEqual({ phase: 'idle' });
+  });
+
+  it('handles onLost(reason) while ready and while reading/continuous, cleaning up session and link once', async () => {
+    // 1. onLost while ready
+    const hReady = makeTestHarness();
+    await hReady.runner.connect();
+    hReady.triggerLost('USB cable unplugged.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hReady.statuses.at(-1)).toMatchObject({
+      phase: 'error',
+      error: 'USB cable unplugged.',
+    });
+    expect(hReady.getCloseCalls()).toBe(1);
+    expect(hReady.getLinkCloseCalls()).toBe(1);
+
+    // Duplicate onLost after error does not double-close
+    hReady.triggerLost('Again');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hReady.getCloseCalls()).toBe(1);
+    expect(hReady.getLinkCloseCalls()).toBe(1);
+
+    // 2. onLost while reading (with empty reason fallback)
+    const pendingRead = deferred<DeviceReading>();
+    const hReading = makeTestHarness({ read: () => pendingRead.promise });
+    await hReading.runner.connect();
+    const signal = hReading.getSignal();
+    const readP = hReading.runner.readOnce();
+    hReading.triggerLost('   ');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signal?.aborted).toBe(true);
+    expect(hReading.statuses.at(-1)).toMatchObject({
+      phase: 'error',
+      error: 'Device connection was lost.',
+    });
+    expect(hReading.getCloseCalls()).toBe(1);
+    expect(hReading.getLinkCloseCalls()).toBe(1);
+    pendingRead.resolve(makeReading());
+    await readP;
+
+    // 3. onLost while continuous
+    const hCont = makeTestHarness({ minIntervalMs: 50 });
+    await hCont.runner.connect();
+    hCont.runner.start();
+    await vi.advanceTimersByTimeAsync(0);
+    hCont.triggerLost('Socket closed.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hCont.statuses.at(-1)).toMatchObject({
+      phase: 'error',
+      error: 'Socket closed.',
+    });
+    expect(hCont.getCloseCalls()).toBe(1);
+    expect(hCont.getLinkCloseCalls()).toBe(1);
+  });
+
+  it('times out hanging session.close() and link.close() after 1,500 ms without blocking the next connect()', async () => {
+    const hangingSessionClose = deferred<void>();
+    const hangingLinkClose = deferred<void>();
+    let attempt = 0;
+
+    const h = makeTestHarness({
+      connect: async () => {
+        attempt += 1;
+        const currentAttempt = attempt;
+        return {
+          identify: async () => ({ model: `Device ${currentAttempt}` }),
+          read: async () => makeReading(currentAttempt * 0.1),
+          close: () => (currentAttempt === 1 ? hangingSessionClose.promise : Promise.resolve()),
+        };
+      },
+      openLink: async () => {
+        const currentAttempt = attempt + 1;
+        return {
+          link: null,
+          close: () => (currentAttempt === 1 ? hangingLinkClose.promise : Promise.resolve()),
+        };
+      },
+    });
+
+    await h.runner.connect();
+    expect(h.statuses.at(-1)?.identity?.model).toBe('Device 1');
+
+    let disconnectDone = false;
+    const discPromise = h.runner.disconnect().then(() => {
+      disconnectDone = true;
+    });
+
+    // 1,500 ms for session.close() + 1,500 ms for link.close()
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(disconnectDone).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    // Now waiting on link.close() (another 1,500 ms)
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(disconnectDone).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await discPromise;
+    expect(disconnectDone).toBe(true);
+
+    // Next connect() succeeds cleanly without being blocked
+    await h.runner.connect();
+    expect(h.statuses.at(-1)).toMatchObject({
+      phase: 'ready',
+      identity: { model: 'Device 2' },
+    });
+    await h.runner.readOnce();
+    expect(h.readings).toHaveLength(1);
+    await h.runner.disconnect();
   });
 });

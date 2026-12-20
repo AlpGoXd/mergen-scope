@@ -105,6 +105,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
     const oldFile = result.current.workspace.state.files.files[0];
     const newLiveFile = result.current.workspace.state.files.files[1];
     expect(newLiveFile?.id).not.toBe(oldFile?.id);
+    expect(newLiveFile?.fileName).toBe('Simulated VNA (2).s2p');
     expect(newLiveFile?.meta['Not measured']).toBe('S12, S22');
     expect(result.current.workspace.state.files.liveFileIds).toEqual([String(newLiveFile?.id)]);
     expect(result.current.device.liveFileId).toBe(String(newLiveFile?.id));
@@ -401,7 +402,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
     const names = result.current.workspace.state.files.files.map((f) => f.fileName);
     expect(names[0]).toBe('Simulated VNA.s2p');
     expect(names[1]).toMatch(/^Simulated VNA captured \d{2}-\d{2}-\d{2}\.s2p$/);
-    expect(names[2]).toMatch(/^Simulated VNA captured \d{2}-\d{2}-\d{2}\.s2p(?: \(2\))?$/);
+    expect(names[2]).toMatch(/^Simulated VNA captured \d{2}-\d{2}-\d{2}(?: \(2\))?\.s2p$/);
     expect(new Set(names).size).toBe(3);
     expect(result.current.workspace.state.ui.paneAssignmentWarning).toBeNull();
     expect(result.current.workspace.state.files.liveFileIds).toEqual([

@@ -1,6 +1,6 @@
 # Top bar and tools
 
-One row: brand · Left · Open · Save · Export… | tool groups | Analysis.
+One row: brand · Left · Open · Save · Export… · Connect | tool groups | Analysis.
 
 ## Rules
 
@@ -13,9 +13,11 @@ One row: brand · Left · Open · Save · Export… | tool groups | Analysis.
 ## Behaviour
 
 - **Wrapping:** groups wrap as whole groups onto full-width lines below; Analysis stays at the right of the first line.
-- **Narrow window** (below 1280 px): Open, Save and Export drop their words.
+- **One row at 1920 px:** the four open groups fit beside the file buttons. While **Connect** is shown, Save, Export and the connected device's name show their words only from 2020 px up to make room for it; while Connect is not shown, Save and Export keep their words down to 1280 px.
+- **Narrow window** (below 1280 px): Open, Save, Export and Connect drop their words. Accessible names stay.
 - **Motion:** tools glide out and back in about 120 ms; closing tools are inert; none under reduced motion.
 - **Export** is disabled with no trace to export.
+- **Connect** is shown only while at least one enabled plugin brings a device (and never in embed mode). It shows `Connect`, `Connecting…`, or the active device name with a status dot, and opens a menu of available devices, `Cancel`, or `Show device panel` and `Disconnect` (other devices are disabled with `Disconnect <name> first`). If Connect disappears while the menu is open, the menu closes. See [Devices](../features/devices.md).
 - **Embed mode** (landing page frame): brand links back to the site, and only the tool groups remain.
 
 | Group | Tools |
@@ -31,8 +33,8 @@ Clear workspace is **not** here: it is in the Files menu, so it cannot be hit by
 
 ## Code
 
-`src/components/layout/` (`TopBar`, `ToolGroups`, `MarkerSplitButton`, `ExportMenu`, `tool-zones.css`), `src/hooks/use-interaction-mode.ts`, `src/domain/default-trace.ts`
+`src/components/layout/` (`TopBar`, `ToolGroups`, `MarkerSplitButton`, `ExportMenu`, `ConnectMenu`, `tool-zones.css`), `src/hooks/use-interaction-mode.ts`, `src/domain/default-trace.ts`
 
 ## Tests
 
-`tool-groups`, `armed-single` (unit) · `toolbar-one-row`, `armed-tools`, `marker-split-button`, `marker-toolbar-visual` (e2e)
+`tool-groups`, `armed-single`, `device-ui-mounted` (unit) · `toolbar-one-row`, `armed-tools`, `marker-split-button`, `marker-toolbar-visual`, `device-panel` (e2e)

@@ -1,6 +1,6 @@
 # Left panel
 
-What is loaded and what has been placed: **Files → Traces → Markers → Lines**, in one scroll with sticky section headers.
+What is loaded and what has been placed: **Device** (when active) → **Files → Traces → Markers → Lines**, in one scroll with sticky section headers.
 
 ## Rules
 
@@ -11,11 +11,11 @@ What is loaded and what has been placed: **Files → Traces → Markers → Line
 
 ## Files
 
-- Row: format badge · name (middle-shortened) · **Matrix** (network files) or **Columns** (multi-column tables) · ⋯ · remove.
+- Row: format badge · name (middle-shortened) · optional `Live`/`Paused` badge · **Matrix** (network files) or **Columns** (multi-column tables) · ⋯ · remove.
 - ⋯: Info · Import settings (where a wizard applies) · Rename · Show all / Hide all · Remove.
 - A single-trace file whose trace was removed turns dashed and offers Plot.
 - Section menu: Close all files · Try a demo · Clear workspace (danger, undoable). Close all also removes the cards and created traces that depend on the files; **frozen** copies stay.
-- Matrix and Info open under the row. See [Touchstone](../features/touchstone.md).
+- Matrix and Info open under the row. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
 
 ## Traces
 
@@ -34,8 +34,8 @@ See [markers and lines](../features/markers-and-lines.md).
 
 ## Code
 
-`src/components/left-panel/` (presentational), `src/components/sidebar/` (rows wired to stores), `src/components/layout/Sidebar.tsx`, `src/domain/trace-order.ts`
+`src/components/left-panel/` (presentational), `src/components/sidebar/` (rows wired to stores, `DeviceSection`), `src/components/shared/PluginForm.tsx`, `src/components/layout/Sidebar.tsx`, `src/domain/trace-order.ts`
 
 ## Tests
 
-`trace-list-rows`, `phase4-sidebar`, `middle-ellipsis` (unit) · `phase4-sidebar`, `sidebar-completion`, `selection-single`, `trace-order`, `trace-rename`, `file-rename`, `left-kit-rename`, `left-kit-interpolation` (e2e)
+`trace-list-rows`, `phase4-sidebar`, `middle-ellipsis`, `device-ui-mounted` (unit) · `phase4-sidebar`, `sidebar-completion`, `selection-single`, `trace-order`, `trace-rename`, `file-rename`, `left-kit-rename`, `left-kit-interpolation`, `device-panel` (e2e)

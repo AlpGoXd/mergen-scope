@@ -88,6 +88,7 @@ export interface TouchstoneContext {
   readonly network: TouchstoneNetwork | null;
   readonly source: NetworkSource | null;
   readonly traceLabel: string;
+  readonly notMeasured?: readonly string[];
 }
 
 /** Touchstone trace kind classification. */
