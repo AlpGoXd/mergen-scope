@@ -6,9 +6,10 @@ Mergen Scope can connect to live measurement devices, stream sweeps into a live 
 
 ## Connecting to a device
 
-1. Click **Connect** in the top bar and pick **Simulated VNA** (*Synthetic data, no hardware*).
-2. The **Device** section opens at the top of the left panel, and the top bar button shows the device name with a status dot.
-3. Only one device can be connected at a time; use **Disconnect** (from the Connect menu or the Device section's **⋯** menu) before switching devices.
+1. Open **App settings → Plugins** (from the **Settings** button in the footer) and switch **Simulated VNA** to **On**. The **Connect** button appears in the top bar while at least one enabled plugin provides a device (your choice is saved in this browser).
+2. Click **Connect** in the top bar and pick **Simulated VNA** (*Synthetic data, no hardware*).
+3. The **Device** section opens at the top of the left panel, and the top bar button shows the device name with a status dot.
+4. Only one device can be connected at a time; use **Disconnect** (from the Connect menu or the Device section's **⋯** menu) before switching devices. Turning a plugin off in **App settings → Plugins** also disconnects its active device and keeps the file.
 
 ## Taking readings
 

@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **core engine, Connect menu, Device panel, live indicators, and non-jumping live Y axis built (Simulated VNA only)**. The plugin contract (`src/types/plugin.ts`), reading and form validation (`src/domain/plugin-reading.ts`, `src/domain/plugin-form.ts`), live workspace engine (`updateNetworkFile`, `liveFileIds`), device runner (`src/domain/device-runner.ts`), plugin registry (`src/plugins/registry.ts`), `DeviceProvider` (`src/stores/device-store.tsx`), UI (`ConnectMenu`, `DeviceSection`, `PluginForm`), live badges/Y-range (`live-traces.ts`, `unmeasured.ts`, `live-y-range.ts`), and built-in **Simulated VNA** (`src/plugins/builtin/simulated-vna.ts`) exist. The NanoVNA-H plugin, Web Serial/WebSocket transports, and external/worker plugins remain planned.
+Status: **core engine, Settings → Plugins toggle, Connect menu, Device panel, live indicators, and non-jumping live Y axis built (Simulated VNA only, off by default)**. The plugin contract (`src/types/plugin.ts`), reading and form validation (`src/domain/plugin-reading.ts`, `src/domain/plugin-form.ts`), live workspace engine (`updateNetworkFile`, `liveFileIds`), device runner (`src/domain/device-runner.ts`), plugin registry (`src/plugins/registry.ts`), `PluginProvider` (`src/stores/plugin-store.tsx`), `DeviceProvider` (`src/stores/device-store.tsx`), UI (`SettingsSheet` Plugins section, `ConnectMenu`, `DeviceSection`, `PluginForm`), live badges/Y-range (`live-traces.ts`, `unmeasured.ts`, `live-y-range.ts`), and built-in **Simulated VNA** (`src/plugins/builtin/simulated-vna.ts`) exist. The NanoVNA-H plugin, Web Serial/WebSocket transports, external/worker plugins, installing from a file or list, and per-plugin settings remain planned.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -559,7 +559,7 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 
 ### Where in the UI
 
-**Settings → Plugins** is the one place to manage plugins:
+**Settings → Plugins** is the one place to manage plugins. Today it lists built-in plugins with **Off / On** (saved in browser storage; Simulated VNA starts off), while installing from a file, browsing a plugin list, and per-plugin settings remain planned:
 
 ```
 Settings → Plugins

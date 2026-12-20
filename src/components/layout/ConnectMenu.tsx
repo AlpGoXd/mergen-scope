@@ -20,29 +20,23 @@ export function ConnectMenu({ onClose }: { onClose: () => void }) {
   return (
     <div className="xm" role="menu" aria-label="Connect">
       {phase === 'idle' && (
-        devices.length > 0 ? (
-          devices.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              className="xm-item"
-              onClick={() => {
-                onClose();
-                void connect(item.id);
-              }}
-            >
-              <span className="xm-item__label t-label">
-                {item.name}
-                {item.note ? <span className="xm-item__note t-caption">{item.note}</span> : null}
-              </span>
-            </button>
-          ))
-        ) : (
-          <div className="xm-head" role="presentation">
-            <div className="t-caption">No devices available</div>
-          </div>
-        )
+        devices.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            className="xm-item"
+            onClick={() => {
+              onClose();
+              void connect(item.id);
+            }}
+          >
+            <span className="xm-item__label t-label">
+              {item.name}
+              {item.note ? <span className="xm-item__note t-caption">{item.note}</span> : null}
+            </span>
+          </button>
+        ))
       )}
 
       {phase === 'connecting' && (

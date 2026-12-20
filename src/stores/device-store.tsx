@@ -13,9 +13,10 @@ import type { DeviceRunner, DeviceStatus, OpenedLink } from '../domain/device-ru
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 import { defaultFormValues } from '../domain/plugin-form';
 import { metadataFromReading, networkFromReading } from '../domain/plugin-reading';
-import { BUILTIN_PLUGINS, findDevice, listDevices } from '../plugins/registry';
+import { findDevice, listDevices } from '../plugins/registry';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
 import { usePaneLimit } from './pane-store';
+import { useOptionalPlugins } from './plugin-store';
 
 export interface DeviceContextValue {
   readonly status: DeviceStatus;
@@ -47,6 +48,7 @@ interface LiveFileTracker {
 }
 
 const MAX_LOG_LINES = 100;
+const EMPTY_PLUGINS: readonly PluginDefinition[] = [];
 
 const DeviceContext = createContext<DeviceContextValue | null>(null);
 
@@ -76,7 +78,7 @@ function clearReadyError(prev: DeviceStatus): DeviceStatus {
 
 export function DeviceProvider({
   children,
-  plugins = BUILTIN_PLUGINS,
+  plugins,
 }: {
   children: React.ReactNode;
   plugins?: readonly PluginDefinition[];
@@ -89,9 +91,11 @@ export function DeviceProvider({
   const maxGridRef = useRef(maxGrid);
   maxGridRef.current = maxGrid;
 
-  const pluginsRef = useRef(plugins);
-  pluginsRef.current = plugins;
-  const devices = useMemo(() => listDevices(plugins), [plugins]);
+  const pluginStore = useOptionalPlugins();
+  const effectivePlugins = plugins ?? pluginStore?.enabled ?? EMPTY_PLUGINS;
+  const pluginsRef = useRef(effectivePlugins);
+  pluginsRef.current = effectivePlugins;
+  const devices = useMemo(() => listDevices(effectivePlugins), [effectivePlugins]);
 
   const [status, setStatus] = useState<DeviceStatus>({ phase: 'idle' });
   const statusRef = useRef<DeviceStatus>(status);
@@ -476,6 +480,13 @@ export function DeviceProvider({
   const requestFocusPanel = useCallback((): void => {
     setPanelFocusSeq((seq) => seq + 1);
   }, []);
+
+  useEffect(() => {
+    if (!activeDevice) return;
+    if (!devices.some((item) => item.id === activeDevice.id)) {
+      void disconnect();
+    }
+  }, [activeDevice, devices, disconnect]);
 
   const value = useMemo<DeviceContextValue>(
     () => ({

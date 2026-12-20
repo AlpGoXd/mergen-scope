@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { resolve } from 'node:path';
+import { enableSimulatedVnaPlugin } from './device-helpers';
 
 async function waitForToolGroups(page: Page) {
   await page.locator('.tool-groups').evaluate(async groups => {
@@ -170,7 +171,16 @@ test('all four open groups fit one row at 1920 px (normal and high contrast) and
   }
 });
 
+test('at 1920 px with no plugin on, Save and Export… show their words and the four open groups still fit one row', async ({ page }) => {
+  await openApp(page, 1920);
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save', exact: true }).locator('.topbar-action-label')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export', exact: true }).locator('.topbar-action-label')).toBeVisible();
+  await expect.poll(() => rows(page)).toBe(1);
+});
+
 test('the four open groups also fit one row at 1920 px and compact 1707 px while a device is connected', async ({ page }) => {
+  await enableSimulatedVnaPlugin(page);
   for (const [width, size] of [[1920, null], [1707, 'compact']] as const) {
     await openApp(page, width);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();

@@ -294,7 +294,7 @@ export function createSimulatedVnaPlugin(options?: SimulatedVnaOptions): PluginD
     version: '1.0.0',
     apiVersion: 1,
     author: 'Mergen Scope',
-    description: 'Built-in synthetic two-port Butterworth bandpass filter VNA for testing and demos.',
+    description: 'Synthetic two-port filter for demos and testing.',
     contributes: {
       devices: [createSimulatedVnaDevice(options)],
     },

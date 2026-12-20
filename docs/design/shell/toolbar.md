@@ -13,11 +13,11 @@ One row: brand · Left · Open · Save · Export… · Connect | tool groups | A
 ## Behaviour
 
 - **Wrapping:** groups wrap as whole groups onto full-width lines below; Analysis stays at the right of the first line.
-- **One row at 1920 px:** the four open groups fit beside the file buttons. To make room, Save, Export and the connected device's name show their words only from 2020 px up.
-- **Narrow window** (below 1280 px): Open and Connect drop their words too. Accessible names stay.
+- **One row at 1920 px:** the four open groups fit beside the file buttons. While **Connect** is shown, Save, Export and the connected device's name show their words only from 2020 px up to make room for it; while Connect is not shown, Save and Export keep their words down to 1280 px.
+- **Narrow window** (below 1280 px): Open, Save, Export and Connect drop their words. Accessible names stay.
 - **Motion:** tools glide out and back in about 120 ms; closing tools are inert; none under reduced motion.
 - **Export** is disabled with no trace to export.
-- **Connect** shows `Connect`, `Connecting…`, or the active device name with a status dot, and opens a menu of available devices, `Cancel`, or `Show device panel` and `Disconnect` (other devices are disabled with `Disconnect <name> first`). See [Devices](../features/devices.md).
+- **Connect** is shown only while at least one enabled plugin brings a device (and never in embed mode). It shows `Connect`, `Connecting…`, or the active device name with a status dot, and opens a menu of available devices, `Cancel`, or `Show device panel` and `Disconnect` (other devices are disabled with `Disconnect <name> first`). If Connect disappears while the menu is open, the menu closes. See [Devices](../features/devices.md).
 - **Embed mode** (landing page frame): brand links back to the site, and only the tool groups remain.
 
 | Group | Tools |

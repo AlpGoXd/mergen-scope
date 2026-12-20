@@ -7,7 +7,9 @@ import { useAppHighContrast } from '../../hooks/use-app-high-contrast';
 import { useTheme } from '../../hooks/use-theme';
 import { useSheetFocus } from '../../hooks/use-sheet-focus';
 import { usePaneLimit } from '../../stores/pane-store';
+import { useOptionalPlugins } from '../../stores/plugin-store';
 import { useThemePreference, useUiDispatch } from '../../stores/ui-store';
+import { pluginCaption } from '../../plugins/registry';
 import { FooterIcon } from '../layout/footer-icons';
 import { ChevronRightIcon, CloseIcon } from '../shared/Icons';
 import { applyAppSize } from './app-size';
@@ -109,6 +111,7 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
   const [prefs, setPrefs] = useState(readAppPreferences);
   const { preference, setPreference } = useThemePreference();
   const { maxGrid, setMaxGrid } = usePaneLimit();
+  const pluginStore = useOptionalPlugins();
   const uiDispatch = useUiDispatch();
 
   const update = (next: AppPreferences) => {
@@ -129,6 +132,7 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
     update(defaultAppPreferences);
     setPreference('system');
     setMaxGrid(4);
+    pluginStore?.reset();
   };
 
   return (
@@ -160,6 +164,21 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
           <SegmentRow label="Trace symbols" value={prefs.traceSymbols} options={[['off', 'Off'], ['repeat', 'Repeat'], ['always', 'Always']]}
             onChange={traceSymbols => update({ ...prefs, traceSymbols })} caption="Repeat shows symbols when colours repeat." />
         </section>
+        {pluginStore && pluginStore.plugins.length > 0 && (
+          <section className="ss-section">
+            <h3 className="t-section">Plugins</h3>
+            {pluginStore.plugins.map((plugin) => (
+              <SegmentRow
+                key={plugin.id}
+                label={plugin.name}
+                value={pluginStore.isEnabled(plugin.id) ? 'on' : 'off'}
+                options={[['off', 'Off'], ['on', 'On']]}
+                onChange={(value) => pluginStore.setEnabled(plugin.id, value === 'on')}
+                caption={pluginCaption(plugin)}
+              />
+            ))}
+          </section>
+        )}
         <section className="ss-section">
           <h3 className="t-section">Experimental</h3>
           <SegmentRow label="Larger grids" value={String(maxGrid)} options={largerGrids}

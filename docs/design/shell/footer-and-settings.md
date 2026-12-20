@@ -22,10 +22,11 @@ A side sheet over the right side, so charts stay visible and update live. Saved 
 |---|---|
 | Appearance | Theme · Size · Neutral tint · Contrast |
 | Colours | Palette · Trace symbols |
+| Plugins | Off / On per built-in plugin (Simulated VNA starts off; saved in `mergen-plugins`, omitted if no plugins exist) |
 | Experimental | Larger pane grids (up to 8 × 8) |
 | Links | Keyboard shortcuts · About |
 
-"Reset all to defaults" restores every setting. Per-pane options are not here; they are on each pane header.
+"Reset all to defaults" restores every setting, including plugin choices (turning off and disconnecting any active plugin). Per-pane options are not here; they are on each pane header.
 
 ## Help
 
@@ -37,4 +38,4 @@ Opens from the footer or Shift+/. Lists mouse gestures and keyboard shortcuts fr
 
 ## Tests
 
-`footer-state`, `app-preferences`, `app-version` (unit) · `footer`, `app-settings` (e2e)
+`footer-state`, `app-preferences`, `app-version`, `plugin-settings` (unit) · `footer`, `app-settings`, `device-panel` (e2e)

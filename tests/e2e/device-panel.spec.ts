@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { enableSimulatedVnaPlugin } from './device-helpers';
 import { answerAppDialog } from './workspace-helpers';
 
 async function connectSimulatedVna(page: Page): Promise<Locator> {
@@ -21,6 +22,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     page.on('dialog', (dialog) => {
       throw new Error(`Unexpected browser dialog: ${dialog.message()}`);
     });
+    await enableSimulatedVnaPlugin(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app.html');
   });
@@ -117,4 +119,49 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(connectButton.locator('svg')).toHaveCount(1);
     await expect(connectButton.locator('.topbar-action-label')).toBeHidden();
   });
+});
+
+test('turning Simulated VNA on in Settings → Plugins shows Connect across reload, reads a file, and turning it off disconnects keeping the file', async ({ page }) => {
+  page.on('dialog', (dialog) => {
+    throw new Error(`Unexpected browser dialog: ${dialog.message()}`);
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html');
+
+  // Off by default: Connect is not shown
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+
+  // Open App settings -> Plugins -> On
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'App settings' });
+  await expect(sheet).toBeVisible();
+  const simGroup = sheet.getByRole('group', { name: 'Simulated VNA', exact: true });
+  await simGroup.getByRole('button', { name: 'On', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Close settings', exact: true }).click();
+
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
+
+  // Reload: choice persists in browser storage
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
+
+  // Connect and Read
+  const deviceSection = await connectSimulatedVna(page);
+  await deviceSection.getByRole('button', { name: 'Read', exact: true }).click();
+  const files = page.locator('.lp-file');
+  await expect(files).toHaveCount(1);
+  await expect(files.first()).toContainText('Simulated VNA.s2p');
+
+  // Turn plugin off -> Device section and Connect are gone, file stays
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const sheet2 = page.getByRole('dialog', { name: 'App settings' });
+  await sheet2.getByRole('group', { name: 'Simulated VNA', exact: true }).getByRole('button', { name: 'Off', exact: true }).click();
+  await sheet2.getByRole('button', { name: 'Close settings', exact: true }).click();
+
+  await expect(deviceSection).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Simulated VNA', exact: true })).toHaveCount(0);
+  await expect(files).toHaveCount(1);
+  await expect(files.first()).toContainText('Simulated VNA.s2p');
+  await expect(files.first().locator('.lp-badge--live, .lp-badge--paused')).toHaveCount(0);
 });
