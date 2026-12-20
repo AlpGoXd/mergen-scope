@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import {
-  choosePlugin, connectButton, connectDevice, installExample,
-  pluginSettings, settingsButton, settingsSheet, test,
+  choosePlugin, choosePluginWithInput, connectButton, connectDevice, fixturePluginSource, installExample,
+  pluginSettings, settingsButton, settingsSheet, test, writePluginFile,
 } from '../support/plugin-fixtures';
 import { listenOnLoopback } from '../support/plugin-loopback';
 import { expectLoopingWorkerTermination, expectSandboxIsolation } from '../support/plugin-sandbox-checks';
@@ -85,6 +85,76 @@ test('shows a lost connection when the bridge stops during a pending read', asyn
   await expect(panel.getByRole('button', { name: 'Reconnect' })).toBeEnabled();
   await expect(page.locator('iframe[sandbox]')).toHaveCount(0);
   await expect(page.locator('.lp-file')).toHaveCount(0);
+});
+
+const reloadFile = 'reload.plugin.js';
+const reloadSource = (name: string, magnitude: number) => fixturePluginSource(`
+  return {
+    kind: 'network',
+    network: {
+      name: ${JSON.stringify(name)}, ports: 1, z0: 50, freqHz: [100e6, 200e6],
+      s: { S11: { re: [${magnitude}, ${magnitude}], im: [0, 0] } },
+    },
+  };
+`);
+
+test('reloads edited data from the remembered file before and after a page reload', async ({ page }) => {
+  await choosePlugin(page, reloadSource('First sweep', 0.1), reloadFile);
+  await answerAppDialog(page, 'Install');
+  const reload = pluginSettings(page).getByRole('button', { name: 'Reload Sandbox fixture', exact: true });
+  await expect(reload).toBeEnabled();
+  const closeSettings = settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true });
+  await closeSettings.click();
+
+  const rejectPicker = () => {
+    Object.defineProperty(window, 'showOpenFilePicker', {
+      configurable: true,
+      value: () => { throw new Error('The remembered file should avoid opening the picker.'); },
+    });
+  };
+  await page.evaluate(rejectPicker);
+  await page.addInitScript(rejectPicker);
+
+  const readSweep = async (name: string) => {
+    const panel = await connectDevice(page, 'Fixture device');
+    await panel.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(page.locator('.lp-file').filter({ hasText: `${name}.s1p` })).toBeVisible();
+  };
+  const reloadSweep = async (name: string, magnitude: number) => {
+    await writePluginFile(page, reloadSource(name, magnitude), reloadFile);
+    await settingsButton(page).click();
+    await reload.click();
+    await expect(pluginSettings(page).getByRole('status')).toHaveText('Reloaded Sandbox fixture version 1.0.0.');
+    await expect(appDialog(page)).toHaveCount(0);
+    await closeSettings.click();
+    await expect(page.getByRole('region', { name: 'Device', exact: true })).toHaveCount(0);
+    await readSweep(name);
+  };
+
+  await readSweep('First sweep');
+  await reloadSweep('Second sweep', 0.2);
+  await page.reload();
+  await expect(connectButton(page)).toBeVisible();
+  await reloadSweep('Third sweep', 0.3);
+});
+
+test('installs and reloads through the file input when the picker API is unavailable', async ({ page }) => {
+  await choosePluginWithInput(page, reloadSource('First input sweep', 0.1), reloadFile);
+  await answerAppDialog(page, 'Install');
+  const reload = pluginSettings(page).getByRole('button', { name: 'Reload Sandbox fixture', exact: true });
+  await expect(reload).toBeEnabled();
+  const chooser = page.waitForEvent('filechooser');
+  await reload.click();
+  await (await chooser).setFiles({
+    name: reloadFile,
+    mimeType: 'text/javascript',
+    buffer: Buffer.from(reloadSource('Second input sweep', 0.2)),
+  });
+  await expect(pluginSettings(page).getByRole('status')).toHaveText('Reloaded Sandbox fixture version 1.0.0.');
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  const panel = await connectDevice(page, 'Fixture device');
+  await panel.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(page.locator('.lp-file')).toContainText('Second input sweep.s1p');
 });
 
 for (const fixture of [

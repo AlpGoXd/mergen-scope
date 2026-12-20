@@ -10,7 +10,38 @@ export const pluginSettings = (page: Page) => settingsSheet(page).getByRole('reg
 export const connectButton = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
 export const devicePanel = (page: Page) => page.getByRole('region', { name: 'Device', exact: true });
 
+export async function writePluginFile(page: Page, source: string, name: string) {
+  await page.evaluate(async ({ name, source }) => {
+    const directory = await navigator.storage.getDirectory();
+    const handle = await directory.getFileHandle(name, { create: true });
+    const writer = await handle.createWritable();
+    await writer.write(source);
+    await writer.close();
+  }, { name, source });
+}
+
 export async function choosePlugin(page: Page, source: string, name = 'fixture.plugin.js') {
+  const localFile = new URL(page.url()).protocol === 'file:';
+  if (!localFile) await writePluginFile(page, source, name);
+  await page.evaluate(({ localFile, name, source }) => {
+    Object.defineProperty(window, 'showOpenFilePicker', {
+      configurable: true,
+      value: async () => {
+        // Chromium does not provide OPFS on file URLs. These tests only install from this picker.
+        if (localFile) return [{ kind: 'file', getFile: () => new File([source], name) }];
+        const directory = await navigator.storage.getDirectory();
+        return [await directory.getFileHandle(name)];
+      },
+    });
+  }, { localFile, name, source });
+  await settingsButton(page).click();
+  await pluginSettings(page).getByRole('button', { name: 'Install from file…' }).click();
+}
+
+export async function choosePluginWithInput(page: Page, source: string, name = 'fixture.plugin.js') {
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined });
+  });
   await settingsButton(page).click();
   const chooser = page.waitForEvent('filechooser');
   await pluginSettings(page).getByRole('button', { name: 'Install from file…' }).click();
@@ -27,15 +58,19 @@ async function installChosenPlugin(page: Page, name: string, reach: string) {
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
 }
 
-export async function installExample(page: Page, port: number) {
+export async function examplePluginSource(port: number) {
   const example = await readFile('examples/plugins/bridge-vna.plugin.js', 'utf8');
   expect(example).toContain('defaultPort: 8765');
-  await choosePlugin(page, example.replace('defaultPort: 8765', `defaultPort: ${port}`), 'bridge-vna.plugin.js');
+  return example.replace('defaultPort: 8765', `defaultPort: ${port}`);
+}
+
+export async function installExample(page: Page, port: number) {
+  await choosePlugin(page, await examplePluginSource(port), 'bridge-vna.plugin.js');
   await installChosenPlugin(page, 'Bench VNA Bridge', `Connects to a program on this computer, port ${port}`);
 }
 
-export async function installFixturePlugin(page: Page, readBody: string) {
-  await choosePlugin(page, `
+export function fixturePluginSource(readBody: string) {
+  return `
     definePlugin({
       id: 'test-plugin',
       name: 'Sandbox fixture',
@@ -58,7 +93,11 @@ export async function installFixturePlugin(page: Page, readBody: string) {
         },
       }] },
     });
-  `);
+  `;
+}
+
+export async function installFixturePlugin(page: Page, readBody: string) {
+  await choosePlugin(page, fixturePluginSource(readBody));
   await installChosenPlugin(page, 'Sandbox fixture', 'No connections');
 }
 

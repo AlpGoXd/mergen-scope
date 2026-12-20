@@ -1,15 +1,23 @@
 import { expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { connectDevice, installExample, test as pluginTest } from '../support/plugin-fixtures';
+import { promisify } from 'node:util';
+import {
+  connectDevice, examplePluginSource, fixturePluginSource, installExample,
+  pluginSettings, settingsButton, settingsSheet, test as pluginTest,
+} from '../support/plugin-fixtures';
 import { listenOnLoopback } from '../support/plugin-loopback';
 import { expectLoopingWorkerTermination, expectSandboxIsolation } from '../support/plugin-sandbox-checks';
 
 const appFile = resolve('dist/app.html');
+const mib = 1024 * 1024;
+const run = promisify(execFile);
 
 async function serveBuiltApp() {
-  const [app, headerSource] = await Promise.all([readFile(appFile), readFile('dist/_headers', 'utf8')]);
+  let app = await readFile(appFile);
+  const headerSource = await readFile('dist/_headers', 'utf8');
   // The app uses the root wildcard rule. Vite preview does not apply Pages headers.
   const rootRule = headerSource.replace(/^\uFEFF/, '').match(/^\/\*[^\S\r\n]*\r?\n((?:[ \t]+[^\r\n]+(?:\r?\n|$))+)/m)?.[1];
   const headers: Record<string, string> = { 'content-type': 'text/html; charset=utf-8' };
@@ -24,12 +32,31 @@ async function serveBuiltApp() {
     if (request.url?.split('?')[0] === '/app.html') response.writeHead(200, headers).end(app);
     else response.writeHead(404).end();
   });
-  return { ...server, policy };
+  return { ...server, policy, setApp: async (file: string) => { app = await readFile(file); } };
 }
 
-const test = pluginTest.extend<{ delivery: 'Pages CSP' | 'file URL'; builtApp: void }>({
+async function bundle(input: string, output: string, plugins: string[], env: NodeJS.ProcessEnv = process.env) {
+  return run(process.execPath, ['scripts/bundle-plugins.mjs', input, output, ...plugins], { env });
+}
+
+const test = pluginTest.extend<{
+  delivery: 'Pages CSP' | 'file URL';
+  openApp: (file: string) => Promise<void>;
+  scratch: string;
+}>({
   delivery: ['Pages CSP', { option: true }],
-  builtApp: [async ({ page, delivery }, use) => {
+  scratch: async ({}, use) => {
+    const parent = resolve('.scratch/device-plugins');
+    await mkdir(parent, { recursive: true });
+    const directory = await mkdtemp(join(parent, 'job-5-static-'));
+    try {
+      await use(directory);
+    } finally {
+      for (const name of await readdir(directory)) await unlink(join(directory, name));
+      await rmdir(directory);
+    }
+  },
+  openApp: async ({ page, delivery }, use) => {
     const violations: string[] = [];
     page.on('console', message => {
       if (message.text().startsWith('App CSP violation: ')) violations.push(message.text());
@@ -43,25 +70,28 @@ const test = pluginTest.extend<{ delivery: 'Pages CSP' | 'file URL'; builtApp: v
     });
     const server = delivery === 'Pages CSP' ? await serveBuiltApp() : undefined;
     try {
-      if (server) {
-        const response = await page.goto(`${server.origin}/app.html`);
-        expect(response?.status()).toBe(200);
-        expect(response?.headers()['content-security-policy']).toBe(server.policy);
-      } else {
-        await page.goto(pathToFileURL(appFile).href);
-      }
-      await expect(page.getByTestId('app-root')).toBeVisible();
-      await use();
+      await use(async file => {
+        if (server) {
+          if (file !== appFile) await server.setApp(file);
+          const response = await page.goto(`${server.origin}/app.html`);
+          expect(response?.status()).toBe(200);
+          expect(response?.headers()['content-security-policy']).toBe(server.policy);
+        } else {
+          await page.goto(pathToFileURL(file).href);
+        }
+        await expect(page.getByTestId('app-root')).toBeVisible();
+      });
       expect(violations).toEqual([]);
     } finally {
       await server?.close();
     }
-  }, { auto: true }],
+  },
 });
 
 for (const delivery of ['Pages CSP', 'file URL'] as const) {
   test.describe(`built app via ${delivery}`, () => {
     test.use({ delivery, bypassCSP: false });
+    test.beforeEach(async ({ openApp }) => { await openApp(appFile); });
 
     test('installs, connects to the real loopback bridge and reads', async ({ page, vna }) => {
       await installExample(page, vna.port);
@@ -80,5 +110,90 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
     test('kills an endless read on disconnect while the app stays responsive', async ({ page }) => {
       await expectLoopingWorkerTermination(page);
     });
+
+    test('includes the bridge and a plugin over 1 MiB, reads from both and isolates the bundled worker', async ({
+      page, vna, scratch, openApp,
+    }) => {
+      test.setTimeout(60_000);
+      const bridge = join(scratch, 'bridge-vna.plugin.js');
+      const large = join(scratch, 'large.plugin.js');
+      const output = join(scratch, 'included.html');
+      const original = await readFile(appFile);
+      await writeFile(bridge, await examplePluginSource(vna.port));
+      await expectSandboxIsolation(page, async readBody => {
+        await writeFile(large, `${fixturePluginSource(readBody)}\n/*${'x'.repeat(mib)}*/`);
+        expect((await stat(large)).size).toBeGreaterThan(mib);
+        const { stdout } = await bundle(appFile, output, [bridge, large]);
+        expect(stdout).toContain('Bench VNA Bridge v1.0.0');
+        expect(stdout).toContain('Sandbox fixture v1.0.0');
+        expect((await readFile(appFile)).equals(original)).toBe(true);
+        await openApp(output);
+        expect(vna.upgrades).toEqual([]);
+        await settingsButton(page).click();
+        const settings = pluginSettings(page);
+        await expect(settings.getByText(/· v1\.0\.0 · Included$/)).toHaveCount(2);
+        for (const name of ['Bench VNA Bridge', 'Sandbox fixture']) {
+          const row = settings.getByRole('group', { name, exact: true });
+          await expect(row.getByRole('button', { name: 'On', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        }
+        await expect(settings.getByRole('button', { name: /^(Reload|Remove) / })).toHaveCount(0);
+        await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+      });
+
+      await page.getByRole('button', { name: 'Device actions' }).click();
+      await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+      const panel = await connectDevice(page);
+      await expect(panel).toContainText('Fixture VNA');
+      await panel.getByRole('button', { name: 'Read', exact: true }).click();
+      await expect(page.locator('.lp-file').filter({ hasText: 'Bench VNA.s2p' })).toBeVisible();
+      expect(vna.upgrades).toEqual(['/']);
+      expect(vna.requests.map(request => request.op)).toEqual(['identify', 'read']);
+    });
+
+    test('kills a bundled worker running an endless read on disconnect', async ({ page, scratch, openApp }) => {
+      test.setTimeout(60_000);
+      await expectLoopingWorkerTermination(page, async readBody => {
+        const plugin = join(scratch, 'loop.plugin.js');
+        const output = join(scratch, 'included.html');
+        await writeFile(plugin, fixturePluginSource(readBody));
+        await bundle(appFile, output, [plugin]);
+        await openApp(output);
+      });
+    });
   });
 }
+
+test('bundle command refuses invalid inputs without changing the original or writing partial output', async ({ scratch }) => {
+  test.setTimeout(60_000);
+  const example = resolve('examples/plugins/bridge-vna.plugin.js');
+  const original = await readFile(appFile);
+  const output = join(scratch, 'included.html');
+  const invalid = join(scratch, 'invalid.plugin.js');
+  const builtIn = join(scratch, 'built-in.plugin.js');
+  const foreign = join(scratch, 'foreign.html');
+  const alreadyBundled = join(scratch, 'already-bundled.html');
+  await writeFile(invalid, 'const broken = ;');
+  await writeFile(builtIn, fixturePluginSource('return null;').replace('test-plugin', 'builtin-simulated-vna'));
+  await writeFile(foreign, '<!doctype html><html><body>Other app</body></html>');
+  await bundle(appFile, alreadyBundled, [example]);
+  const bundledBytes = await readFile(alreadyBundled);
+  const cases = [
+    { input: appFile, target: appFile, plugins: [example], error: /output path must differ from the input/ },
+    { input: alreadyBundled, target: output, plugins: [example], error: /input already contains bundled plugins/ },
+    { input: foreign, target: output, plugins: [example], error: /input must be a built Mergen Scope app\.html/ },
+    { input: appFile, target: output, plugins: [example, invalid], error: /invalid\.plugin\.js: .*Unexpected token/ },
+    { input: appFile, target: output, plugins: [example, example], error: /bridge-vna\.plugin\.js: Duplicate or built-in plugin ID/ },
+    { input: appFile, target: output, plugins: [builtIn], error: /built-in\.plugin\.js: Duplicate or built-in plugin ID "builtin-simulated-vna"/ },
+  ];
+  for (const { input, target, plugins, error } of cases) {
+    await expect(bundle(input, target, plugins)).rejects.toMatchObject({ code: 1, stderr: expect.stringMatching(error) });
+    await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  }
+  const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(scratch, 'no-chromium') };
+  await expect(bundle(appFile, output, [example], env)).rejects.toMatchObject({
+    code: 1, stderr: expect.stringContaining('Playwright Chromium is missing. Run npx playwright install chromium.'),
+  });
+  await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await readFile(appFile)).equals(original)).toBe(true);
+  expect((await readFile(alreadyBundled)).equals(bundledBytes)).toBe(true);
+});
