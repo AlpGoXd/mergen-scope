@@ -1,4 +1,7 @@
 import type { ComplexRootHz, CtleTransferFunction, ZeroPolesSpec } from './types';
+import { parseFrequencyToken } from '../../units';
+
+export { parseFrequencyToken };
 
 const TWO_PI = 2 * Math.PI;
 const MAX_ROOTS_PER_SIDE = 8;
@@ -93,30 +96,6 @@ export function rootCount(roots: readonly ComplexRootHz[]): number {
   let total = 0;
   for (const root of roots) total += root.im > 0 ? 2 : 1;
   return total;
-}
-
-const SI_SCALE: Readonly<Record<string, number>> = {
-  m: 1e-3,
-  k: 1e3,
-  K: 1e3,
-  M: 1e6,
-  G: 1e9,
-  T: 1e12,
-};
-
-/** Parse a single scalar frequency token with optional SI suffix (k/M/G/T) and optional Hz. */
-export function parseFrequencyToken(raw: string): number {
-  const cleaned = raw.trim().replace(/−/g, '-').replace(/\s+/g, '');
-  if (!cleaned) return NaN;
-  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([mkKMGT])?(?:hz)?$/i.exec(cleaned);
-  if (!match) return NaN;
-  const num = Number(match[1]);
-  if (!Number.isFinite(num)) return NaN;
-  const prefix = match[2];
-  if (!prefix) return num;
-  // Distinguish 'm' (milli) vs 'M' (mega); other prefixes case-insensitive.
-  const scale = SI_SCALE[prefix] ?? SI_SCALE[prefix.toUpperCase()];
-  return scale !== undefined ? num * scale : NaN;
 }
 
 /**

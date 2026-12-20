@@ -2,8 +2,8 @@ import React, { createContext, useContext, useReducer } from 'react';
 import type { RawFileRecord, WizardConfig, ParsedFile } from '../types/file';
 import type { OpenChoice } from '../types/open-files-plan';
 import type { WorkspaceSnapshotV5 } from '../types/workspace-v5';
-import type { MixedModeConfig, TouchstoneFamily, TouchstoneView, TouchstoneSelectionState } from '../types/touchstone';
-import { makeDefaultTouchstoneState, touchstoneStateFromFile, reconcileTouchstoneFileSelections, appendTouchstoneDisplayTrace, recomputeMixedModeFile } from '../domain/touchstone/selections';
+import type { MixedModeConfig, TouchstoneFamily, TouchstoneNetwork, TouchstoneView, TouchstoneSelectionState } from '../types/touchstone';
+import { makeDefaultTouchstoneState, touchstoneStateFromFile, reconcileTouchstoneFileSelections, appendTouchstoneDisplayTrace, recomputeMixedModeFile, updateNetworkFile } from '../domain/touchstone/selections';
 import type { InterpolationStrategy } from '../types/interpolation';
 import { parseMeasurementFile } from '../domain/parsers/parse-file';
 import { classify } from '../domain/parsers/classifier';
@@ -58,6 +58,8 @@ export interface FileState {
   rawBinaryData?: Record<string, ArrayBuffer>;
   /** Session-only last binary wizard settings per fileId. */
   binaryConfigByFileId?: Record<string, BinaryImportConfig>;
+  /** Session-only IDs of files currently receiving live sweeps (never saved to Workspace JSON). */
+  liveFileIds?: readonly string[];
   vis: Record<string, boolean>; // trace name -> visible boolean
   wizardQueue: WizardEntry[];
   importErrors: ImportError[];
@@ -90,7 +92,9 @@ export type FileAction =
   | { type: 'SET_VISIBILITY'; payload: { traceName: string; visible: boolean } }
   // importErrors are UI feedback, not file data: restores keep the current ones.
   | { type: 'RESTORE_FILES'; payload: Omit<FileState, 'importErrors'> }
-  | { type: 'ADD_PARSED_FILE'; payload: { id: string; fileName: string; parsed: ParsedFile; text: string } };
+  | { type: 'ADD_PARSED_FILE'; payload: { id: string; fileName: string; parsed: ParsedFile; text: string } }
+  | { type: 'SET_LIVE_FILE'; payload: { fileId: string; live: boolean } }
+  | { type: 'UPDATE_LIVE_NETWORK'; payload: { fileId: string; network: TouchstoneNetwork } };
 
 export const defaultFileState: FileState = {
   files: [],
@@ -376,10 +380,16 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
       const tracesToRemove = state.files.find(f => String(f.id) === String(fileId))?.traces ?? [];
       const newVis = { ...state.vis };
       tracesToRemove.forEach(tr => { delete newVis[tr.name]; });
+      const targetId = String(fileId);
+      const liveIds = state.liveFileIds;
+      const nextLiveIds = liveIds?.includes(targetId)
+        ? liveIds.filter(id => id !== targetId)
+        : liveIds;
 
       return {
         ...state,
         files: newFiles,
+        ...(nextLiveIds !== undefined ? { liveFileIds: nextLiveIds } : {}),
         rawFileData: newRawFileData,
         rawBinaryData: newRawBinaryData,
         binaryConfigByFileId: newBinaryConfigs,
@@ -577,6 +587,38 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
     }
     case 'RESTORE_FILES': {
       return { ...action.payload, importErrors: state.importErrors };
+    }
+    case 'SET_LIVE_FILE': {
+      const { fileId, live } = action.payload;
+      const current = state.liveFileIds ?? [];
+      if (live) {
+        if (!state.files.some(file => String(file.id) === fileId) || current.includes(fileId)) {
+          return state;
+        }
+        return { ...state, liveFileIds: [...current, fileId] };
+      }
+      if (!current.includes(fileId)) {
+        return state;
+      }
+      return { ...state, liveFileIds: current.filter(id => id !== fileId) };
+    }
+    case 'UPDATE_LIVE_NETWORK': {
+      const { fileId, network } = action.payload;
+      if (!(state.liveFileIds ?? []).includes(fileId)) {
+        return state;
+      }
+      const file = state.files.find(item => String(item.id) === fileId);
+      if (!file) {
+        return state;
+      }
+      const nextFile = updateNetworkFile(file, network);
+      if (nextFile === file) {
+        return state;
+      }
+      return {
+        ...state,
+        files: state.files.map(item => (item === file ? nextFile : item)),
+      };
     }
     default:
       return state;

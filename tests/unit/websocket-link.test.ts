@@ -1,0 +1,169 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openWebSocketLink } from '../../src/plugins/links/websocket-link';
+
+class FakeSocket extends EventTarget {
+  static readonly OPEN = 1;
+  static sockets: FakeSocket[] = [];
+  readyState = 0;
+  readonly send = vi.fn();
+  readonly close = vi.fn(() => {
+    this.readyState = 3;
+    this.dispatchEvent(new Event('close'));
+  });
+
+  constructor(readonly url: string) {
+    super();
+    FakeSocket.sockets.push(this);
+  }
+
+  open() {
+    this.readyState = FakeSocket.OPEN;
+    this.dispatchEvent(new Event('open'));
+  }
+
+  receive(data: unknown) {
+    this.dispatchEvent(new MessageEvent('message', { data }));
+  }
+}
+
+function begin() {
+  const controller = new AbortController();
+  const lost = vi.fn();
+  const opening = openWebSocketLink(8765, lost, controller.signal);
+  const socket = FakeSocket.sockets.at(-1);
+  if (!socket) throw new Error('Expected a socket');
+  return { controller, lost, opening, socket };
+}
+
+async function connected() {
+  const state = begin();
+  state.socket.open();
+  return { ...state, ...await state.opening };
+}
+
+describe('loopback WebSocket link', () => {
+  beforeEach(() => {
+    FakeSocket.sockets = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the fixed loopback URL, sends JSON, and delivers both queued and pending messages in order', async () => {
+    const { socket, link, lost, close } = await connected();
+    expect(socket.url).toBe('ws://127.0.0.1:8765/');
+    await link.send({ tune: 3 });
+    expect(socket.send).toHaveBeenCalledWith('{"tune":3}');
+    socket.receive('null');
+    socket.receive('[1,2]');
+    await expect(link.receive()).resolves.toBeNull();
+    await expect(link.receive()).resolves.toEqual([1, 2]);
+    const first = link.receive();
+    const second = link.receive();
+    socket.receive('true');
+    socket.receive('3');
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(3);
+    const pending = expect(link.receive()).rejects.toThrow('The WebSocket was closed.');
+    await close();
+    await close();
+    await pending;
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    expect(lost).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects invalid ports and pre-aborted signals before making a socket', async () => {
+    const controller = new AbortController();
+    await expect(openWebSocketLink(65_536, vi.fn(), controller.signal)).rejects.toThrow('Invalid loopback');
+    controller.abort();
+    await expect(openWebSocketLink(8765, vi.fn(), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(FakeSocket.sockets).toHaveLength(0);
+  });
+
+  it('cancels a connecting socket immediately without reporting a loss', async () => {
+    const { controller, opening, socket, lost } = begin();
+    const assertion = expect(opening).rejects.toThrow('Connection cancelled.');
+    controller.abort();
+    expect(socket.close).toHaveBeenCalledOnce();
+    await assertion;
+    expect(lost).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['timeout', 'error', 'close'])('reports the same connection failure on %s before opening', async (event) => {
+    const { opening, socket, lost } = begin();
+    const assertion = expect(opening).rejects.toThrow('Nothing answered on 127.0.0.1:8765. Start the program this plugin talks to, then connect again.');
+    if (event === 'timeout') {
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(socket.close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    } else socket.dispatchEvent(new Event(event));
+    await assertion;
+    expect(socket.close).toHaveBeenCalledOnce();
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it('times out receives independently and keeps the link open', async () => {
+    const { link, socket, close } = await connected();
+    const short = expect(link.receive({ timeoutMs: 5 })).rejects.toThrow('Timed out waiting');
+    const normal = expect(link.receive()).rejects.toThrow('Timed out waiting');
+    await vi.advanceTimersByTimeAsync(5);
+    await short;
+    await vi.advanceTimersByTimeAsync(29_994);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await normal;
+    const next = link.receive();
+    socket.receive('42');
+    await expect(next).resolves.toBe(42);
+    await close();
+  });
+
+  it.each(['close', 'error'])('fails pending receives and reports a single loss on %s after opening', async (event) => {
+    const { socket, controller, link, lost } = await connected();
+    const pending = expect(link.receive()).rejects.toThrow('The connection to 127.0.0.1:8765 was lost.');
+    controller.abort();
+    expect(socket.close).not.toHaveBeenCalled();
+    socket.dispatchEvent(new Event(event));
+    socket.dispatchEvent(new Event('close'));
+    await pending;
+    await expect(link.receive()).rejects.toThrow('was lost.');
+    expect(lost).toHaveBeenCalledExactlyOnceWith('The connection to 127.0.0.1:8765 was lost.');
+  });
+
+  it.each([
+    { data: () => new Uint8Array(1), reason: 'binary message' },
+    { data: () => '{', reason: 'invalid JSON' },
+    { data: () => '"' + 'é'.repeat(8 * 1024 * 1024) + '"', reason: 'exceeded 16 MiB' },
+  ])('closes on a frame with $reason', async ({ data, reason }) => {
+    const { socket, link, lost } = await connected();
+    const pending = expect(link.receive()).rejects.toThrow(reason);
+    socket.receive(data());
+    await pending;
+    expect(lost).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason));
+    expect(socket.close).toHaveBeenCalledOnce();
+  });
+
+  it('accepts 100 queued messages and closes on the next unconsumed message', async () => {
+    const { socket, link, lost } = await connected();
+    for (let index = 0; index < 100; index++) socket.receive(String(index));
+    expect(lost).not.toHaveBeenCalled();
+    await expect(link.receive()).resolves.toBe(0);
+    socket.receive('100');
+    socket.receive('101');
+    await expect(link.receive()).rejects.toThrow('More than 100 WebSocket messages were waiting.');
+    expect(lost).toHaveBeenCalledOnce();
+  });
+
+  it('refuses oversized outbound JSON before the socket sends it', async () => {
+    const { socket, link, lost } = await connected();
+    await expect(link.send('a'.repeat(16 * 1024 * 1024))).rejects.toThrow('exceeded 16 MiB');
+    expect(socket.send).not.toHaveBeenCalled();
+    expect(lost).toHaveBeenCalledOnce();
+  });
+});

@@ -13,6 +13,16 @@ import { defaultTraceForPane } from '../domain/default-trace';
 import { paneRangesOf } from '../domain/analysis/instances';
 import { useUiState } from '../stores/ui-store';
 
+function sameNotMeasured(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const aLen = a?.length ?? 0;
+  const bLen = b?.length ?? 0;
+  if (aLen !== bLen) return false;
+  for (let i = 0; i < aLen; i++) {
+    if (a?.[i] !== b?.[i]) return false;
+  }
+  return true;
+}
+
 function sameTouchstone(a: TouchstoneContext | null, b: TouchstoneContext | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -28,7 +38,8 @@ function sameTouchstone(a: TouchstoneContext | null, b: TouchstoneContext | null
     a.row === b.row &&
     a.col === b.col &&
     a.metric === b.metric &&
-    a.traceLabel === b.traceLabel
+    a.traceLabel === b.traceLabel &&
+    sameNotMeasured(a.notMeasured, b.notMeasured)
   );
 }
 

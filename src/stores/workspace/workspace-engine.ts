@@ -16,6 +16,7 @@ import { traceView } from '../../domain/workspace/workspace-trace-view';
 import { captureWorkspace, restoreWorkspaceMemento, sameValue } from './workspace-memento';
 import type { WorkspaceMemento } from './workspace-memento';
 import { workspaceReducer } from './workspace-reducer';
+import type { FileAction } from '../file-store';
 import { traceReducer } from '../trace-store';
 import { paneName } from '../../domain/line-view';
 
@@ -49,7 +50,60 @@ export function initialWorkspaceEngine(): WorkspaceEngine {
   return { present: initialWorkspaceState(), history: createTransactionHistory<WorkspaceMemento>(), gesture: null, paneSession: null, historyNotice: null };
 }
 
+function isLiveFileAction(action: FileAction): boolean {
+  return action.type === 'SET_LIVE_FILE' || action.type === 'UPDATE_LIVE_NETWORK';
+}
+
+function isLiveCommand(command: WorkspaceAction): boolean {
+  if (command.slice === 'files') return isLiveFileAction(command.action);
+  if (command.slice === 'transaction') {
+    return command.actions.every(item => item.slice === 'files' && isLiveFileAction(item.action));
+  }
+  return false;
+}
+
+function restoreKeepingLive(current: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
+  let restored = restoreWorkspaceMemento(current, memento);
+  const liveIds = current.files.liveFileIds ?? [];
+  if (!liveIds.length) return restored;
+  for (const fileId of liveIds) {
+    const beforeFile = current.files.files.find(file => String(file.id) === fileId);
+    const afterFile = restored.files.files.find(file => String(file.id) === fileId);
+    if (
+      beforeFile?.touchstoneNetwork
+      && afterFile
+      && afterFile.touchstoneNetwork !== beforeFile.touchstoneNetwork
+    ) {
+      restored = workspaceReducer(restored, {
+        slice: 'files',
+        action: {
+          type: 'UPDATE_LIVE_NETWORK',
+          payload: { fileId, network: beforeFile.touchstoneNetwork },
+        },
+      });
+    }
+  }
+  return restored;
+}
+
+function syncMementoWithLive(present: WorkspaceState, memento: WorkspaceMemento): WorkspaceMemento {
+  const liveIds = present.files.liveFileIds ?? [];
+  if (!liveIds.length) return memento;
+  const needsSync = liveIds.some(fileId => {
+    const presentFile = present.files.files.find(file => String(file.id) === fileId);
+    const mementoFile = memento.files.files.find(file => String(file.id) === fileId);
+    return Boolean(
+      presentFile?.touchstoneNetwork
+      && mementoFile
+      && mementoFile.touchstoneNetwork !== presentFile.touchstoneNetwork
+    );
+  });
+  if (!needsSync) return memento;
+  return captureWorkspace(restoreKeepingLive(present, memento));
+}
+
 function recordable(command: WorkspaceAction): boolean {
+  if (isLiveCommand(command)) return false;
   if (command.slice === 'layout') return true;
   if (command.slice === 'remove-pane'
     || command.slice === 'open-data'
@@ -121,11 +175,12 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   }
   if (action.type === 'begin-gesture') return engine.gesture ? engine : { ...engine, gesture: captureWorkspace(engine.present) };
   if (action.type === 'cancel-gesture') return engine.gesture
-    ? { ...engine, present: restoreWorkspaceMemento(engine.present, engine.gesture), gesture: null }
+    ? { ...engine, present: restoreKeepingLive(engine.present, engine.gesture), gesture: null }
     : engine;
   if (action.type === 'commit-gesture') {
     if (!engine.gesture) return engine;
-    const result = recordTransaction(engine.history, engine.gesture, captureWorkspace(engine.present), sameValue);
+    const before = syncMementoWithLive(engine.present, engine.gesture);
+    const result = recordTransaction(engine.history, before, captureWorkspace(engine.present), sameValue);
     // A new action normally clears redo; only past entries were evicted by the limit.
     return {
       ...engine,
@@ -137,13 +192,13 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     };
   }
   if (action.type === 'undo' || action.type === 'redo') {
-    const current = engine.gesture ? restoreWorkspaceMemento(engine.present, engine.gesture) : engine.present;
+    const current = engine.gesture ? restoreKeepingLive(engine.present, engine.gesture) : engine.present;
     const moved = action.type === 'undo'
       ? undoTransaction(engine.history, captureWorkspace(current))
       : redoTransaction(engine.history, captureWorkspace(current));
     return {
       ...engine,
-      present: moved.state ? restoreWorkspaceMemento(current, moved.state) : current,
+      present: moved.state ? restoreKeepingLive(current, moved.state) : current,
       history: moved.history,
       gesture: null,
       historyNotice: moved.outcome === 'moved-pruned' ? 'pruned' : null,
@@ -171,7 +226,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const created = namedCreation && next.traces.derivedTraces.length > engine.present.traces.derivedTraces.length
     ? next.traces.derivedTraces.at(-1) : undefined;
   if (namedCreation && !created && next.analysis === engine.present.analysis) return { ...engine, present: next };
-  if (engine.gesture || !(action.record ?? recordable(command))) return { ...engine, present: next };
+  if (engine.gesture || isLiveCommand(command) || !(action.record ?? recordable(command))) return { ...engine, present: next };
   // Keep imports and other workspace edits outside the session so Esc cannot roll them back.
   if (engine.paneSession) engine = finishPaneSession(engine);
   const result = recordTransaction(engine.history, captureWorkspace(engine.present), captureWorkspace(next), sameValue);
@@ -315,7 +370,8 @@ function finishPaneSession(engine: WorkspaceEngine): WorkspaceEngine {
   if (!session) return engine;
   const { before, snapshot, kind } = session;
   if (!paneSessionChanged(session, engine.present)) return { ...engine, paneSession: null };
-  const result = recordTransaction(engine.history, before, captureWorkspace(engine.present), sameValue);
+  const syncedBefore = syncMementoWithLive(engine.present, before);
+  const result = recordTransaction(engine.history, syncedBefore, captureWorkspace(engine.present), sameValue);
   const entry = result.outcome === 'recorded' ? result.history.past.at(-1) : undefined;
   return {
     ...engine, paneSession: null, history: result.history,

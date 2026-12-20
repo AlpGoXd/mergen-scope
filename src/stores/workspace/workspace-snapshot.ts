@@ -74,7 +74,8 @@ export function workspaceFromSnapshot(
   const rawFileData = Object.fromEntries(snapshot.files.flatMap(file => typeof file.rawText === 'string'
     ? [[String(file.id), file.rawText]]
     : []));
-  const fileState: FileState = { ...current.files, files, rawFileData, vis: { ...snapshot.vis }, wizardQueue: [] };
+  const { liveFileIds: _liveFileIds, ...restFiles } = current.files;
+  const fileState: FileState = { ...restFiles, files, rawFileData, vis: { ...snapshot.vis }, wizardQueue: [] };
   const traceState: TraceState = {
     derivedTraces: [...snapshot.derivedTraces],
     vis: { ...snapshot.vis },

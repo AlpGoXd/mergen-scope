@@ -17,6 +17,7 @@ import type {
 import type { Dataset, NetworkDataset } from "../../types/dataset.ts";
 import type { DisplayTrace } from "../../types/display.ts";
 import { getVisibleTraceData } from "../trace-math.ts";
+import { parseUnmeasuredCells } from "../touchstone/unmeasured.ts";
 import type { ZoomWindow } from "../../types/marker.ts";
 import type { RawFileRecord } from "../../types/file.ts";
 import type { Trace, RawTrace } from "../../types/trace.ts";
@@ -135,10 +136,16 @@ export function getTraceTouchstoneContext(
   const isRaw = trace.kind === 'raw';
   const fileId = isRaw ? (trace as RawTrace).fileId : null;
   const fileName = isRaw ? (trace as RawTrace).fileName : null;
-  const file = files?.find(f => f.id === fileId || f.fileName === fileName) || null;
-  
-  const network = (isRaw ? (trace as RawTrace).touchstoneNetwork : null) || file?.touchstoneNetwork || null;
   const source = (isRaw ? (trace as RawTrace).networkSource : null) || null;
+  const lookupFileId = source?.parentFileId ?? fileId;
+  const file = files?.find(f =>
+    (lookupFileId != null && String(f.id) === String(lookupFileId))
+    || f.id === fileId
+    || (fileName != null && f.fileName === fileName)
+  ) || null;
+
+  const network = (isRaw ? (trace as RawTrace).touchstoneNetwork : null) || file?.touchstoneNetwork || null;
+  const unmeasured = file?.meta ? [...parseUnmeasuredCells(file.meta)] : [];
   
   const isTouchstone = !!(network || source || file?.format === 'touchstone');
   if (!isTouchstone) return null;
@@ -170,13 +177,15 @@ export function getTraceTouchstoneContext(
     samples: network?.samples ?? null,
     network,
     source,
-    traceLabel: trace.dn || trace.name || ''
+    traceLabel: trace.dn || trace.name || '',
+    ...(unmeasured.length > 0 ? { notMeasured: unmeasured } : {}),
   };
 }
 
 function getTouchstoneContextFromDataset(
   dataset: Dataset | null | undefined,
   displayTrace: DisplayTrace | null | undefined,
+  files?: readonly RawFileRecord[],
 ): TouchstoneContext | null {
   if (!dataset || dataset.family !== 'network') {
     return null;
@@ -185,6 +194,11 @@ function getTouchstoneContextFromDataset(
   const networkDataset = dataset as NetworkDataset;
   const source = displayTrace?.source.sourceType === 'network-parameter' ? displayTrace.source : null;
   const fileName = dataset.fileName ?? null;
+  const file = files?.find(f =>
+    (dataset.fileId != null && String(f.id) === String(dataset.fileId))
+    || (fileName != null && f.fileName === fileName)
+  ) ?? null;
+  const unmeasured = file?.meta ? [...parseUnmeasuredCells(file.meta)] : [];
   const legacyParameterType = networkDataset.parameterFamily === 'Y' || networkDataset.parameterFamily === 'Z' || networkDataset.parameterFamily === 'H' || networkDataset.parameterFamily === 'G'
     ? networkDataset.parameterFamily
     : 'S';
@@ -231,6 +245,7 @@ function getTouchstoneContextFromDataset(
       dataFormat: 'RI',
     } : null,
     traceLabel: displayTrace?.label ?? '',
+    ...(unmeasured.length > 0 ? { notMeasured: unmeasured } : {}),
   };
 }
 
@@ -284,7 +299,7 @@ export function resolveAnalysisTarget(args: {
     rangeHz = zoom;
   }
 
-  const touchstone = getTouchstoneContextFromDataset(dataset, displayTrace) ?? getTraceTouchstoneContext(trace, files);
+  const touchstone = getTouchstoneContextFromDataset(dataset, displayTrace, files) ?? getTraceTouchstoneContext(trace, files);
   const traceLabel = trace ? (trace.dn || trace.name || '') : '';
   const datasetFamily = dataset?.family ?? (touchstone ? 'network' : trace?.domain === 'time' ? 'waveform' : trace ? 'spectrum' : null);
 

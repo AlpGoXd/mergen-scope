@@ -1,0 +1,423 @@
+// @vitest-environment jsdom
+import React, { useEffect } from 'react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { createSimulatedVnaPlugin } from '../../src/plugins/builtin/simulated-vna';
+import { StoreRoot } from '../../src/stores/StoreRoot';
+import { AggregateWorkspaceProvider, useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
+import { DeviceProvider, useDevice } from '../../src/stores/device-store';
+import type { DeviceReading, DeviceSession, PluginDefinition } from '../../src/types/plugin';
+
+function makeWrapper(plugins?: readonly PluginDefinition[]) {
+  return ({ children }: { children: React.ReactNode }) => (
+    <AggregateWorkspaceProvider>
+      <DeviceProvider {...(plugins ? { plugins } : {})}>{children}</DeviceProvider>
+    </AggregateWorkspaceProvider>
+  );
+}
+
+describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
+  it('mounts DeviceProvider inside StoreRoot and exposes idle device context', () => {
+    const { result } = renderHook(() => useDevice(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => <StoreRoot>{children}</StoreRoot>,
+    });
+
+    expect(result.current.status.phase).toBe('idle');
+    expect(result.current.liveFileId).toBeNull();
+    expect(result.current.logs).toEqual([]);
+  });
+
+  it('connects, streams multiple sweeps into one file, pauses, captures, undoes capture, and handles port/parameter change', async () => {
+    const testPlugin = createSimulatedVnaPlugin({ seed: 1, sweepMs: 0 });
+    const { result } = renderHook(
+      () => ({
+        device: useDevice(),
+        workspace: useAggregateWorkspace(),
+      }),
+      { wrapper: makeWrapper([testPlugin]) },
+    );
+
+    await act(async () => {
+      await result.current.device.connect('simulated-vna');
+    });
+
+    expect(result.current.device.status.phase).toBe('ready');
+    expect(result.current.device.status.identity?.model).toBe('Simulated VNA');
+    expect(result.current.device.settings['measure']).toBe('All');
+
+    // Start continuous sweeps: multiple sweeps update one file in place without adding undo entries
+    const seenNetworks = new Set<unknown>();
+    act(() => {
+      result.current.device.start();
+    });
+
+    await waitFor(
+      () => {
+        const net = result.current.workspace.state.files.files[0]?.touchstoneNetwork;
+        if (net) seenNetworks.add(net);
+        expect(seenNetworks.size).toBeGreaterThanOrEqual(3);
+      },
+      { timeout: 3000 },
+    );
+
+    expect(result.current.workspace.state.files.files).toHaveLength(1);
+    const liveFile = result.current.workspace.state.files.files[0];
+    expect(liveFile?.fileName).toBe('Simulated VNA.s2p');
+    expect(result.current.device.liveFileId).toBe(String(liveFile?.id));
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([String(liveFile?.id)]);
+    // Only the initial open-data step was recorded in undo history
+    expect(result.current.workspace.history.past).toHaveLength(1);
+
+    // Pause returns to ready
+    act(() => {
+      result.current.device.pause();
+    });
+    await waitFor(() => expect(result.current.device.status.phase).toBe('ready'));
+
+    // Capture creates a new ordinary non-live file as 1 undo step
+    act(() => {
+      result.current.device.capture();
+    });
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(2));
+
+    const captured = result.current.workspace.state.files.files[1];
+    expect(captured?.fileName).toMatch(/^Simulated VNA captured \d{2}-\d{2}-\d{2}(?: \(\d+\))?\.s2p$/);
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([String(liveFile?.id)]);
+    expect(result.current.workspace.history.past).toHaveLength(2);
+
+    // Undoing capture removes captured file while leaving the live file intact
+    act(() => {
+      result.current.workspace.historyDispatch({ type: 'undo' });
+    });
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(1));
+    expect(result.current.workspace.state.files.files[0]?.id).toBe(liveFile?.id);
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([String(liveFile?.id)]);
+
+    // Switching measured parameters unmarks old file and opens a new live file
+    await act(async () => {
+      await result.current.device.readOnce({
+        ...result.current.device.settings,
+        measure: 'S11 + S21',
+      });
+    });
+
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(2));
+    const oldFile = result.current.workspace.state.files.files[0];
+    const newLiveFile = result.current.workspace.state.files.files[1];
+    expect(newLiveFile?.id).not.toBe(oldFile?.id);
+    expect(newLiveFile?.fileName).toBe('Simulated VNA (2).s2p');
+    expect(newLiveFile?.meta['Not measured']).toBe('S12, S22');
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([String(newLiveFile?.id)]);
+    expect(result.current.device.liveFileId).toBe(String(newLiveFile?.id));
+
+    await act(async () => {
+      await result.current.device.disconnect();
+    });
+    expect(result.current.device.status.phase).toBe('idle');
+    expect(result.current.device.liveFileId).toBeNull();
+    expect(result.current.workspace.state.files.liveFileIds ?? []).toEqual([]);
+    expect(result.current.workspace.state.files.files).toHaveLength(2);
+  });
+
+  it('pauses and surfaces a status notice without recreating the file when the live file is removed', async () => {
+    const testPlugin = createSimulatedVnaPlugin({ seed: 1, sweepMs: 0 });
+    const { result } = renderHook(
+      () => ({
+        device: useDevice(),
+        workspace: useAggregateWorkspace(),
+      }),
+      { wrapper: makeWrapper([testPlugin]) },
+    );
+
+    await act(async () => {
+      await result.current.device.connect('simulated-vna');
+    });
+
+    act(() => {
+      result.current.device.start();
+    });
+
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(1));
+    const liveId = String(result.current.workspace.state.files.files[0]?.id);
+
+    act(() => {
+      result.current.workspace.historyDispatch({
+        type: 'change',
+        command: { slice: 'files', action: { type: 'REMOVE_FILE', payload: { fileId: liveId } } },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.device.status.phase).toBe('ready');
+      expect(result.current.device.status.error).toMatch(/removed/i);
+      expect(result.current.device.liveFileId).toBeNull();
+    });
+
+    // Wait briefly to confirm the live file is never automatically recreated
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(result.current.workspace.state.files.files).toHaveLength(0);
+
+    await act(async () => {
+      await result.current.device.disconnect();
+    });
+  });
+
+  it('disconnects cleanly on unmount and survives React.StrictMode double mount', async () => {
+    const closeSpy = vi.fn(async () => undefined);
+    const connectSpy = vi.fn(async (): Promise<DeviceSession> => ({
+      identify: async () => ({ model: 'StrictMode Device' }),
+      read: async () => ({
+        kind: 'network',
+        network: {
+          name: 'StrictMode',
+          ports: 1,
+          z0: 50,
+          freqHz: [1e6, 2e6],
+          s: { S11: { re: [0, 0], im: [0, 0] } },
+        },
+      }),
+      close: closeSpy,
+    }));
+
+    const spyPlugin: PluginDefinition = {
+      id: 'spy-plugin',
+      name: 'Spy',
+      version: '1.0.0',
+      apiVersion: 1,
+      author: 'Test',
+      description: 'Test',
+      contributes: {
+        devices: [
+          {
+            id: 'spy-dev',
+            name: 'Spy Device',
+            transport: { kind: 'none' },
+            connect: connectSpy,
+          },
+        ],
+      },
+    };
+
+    let latestStatus = 'idle';
+    function AutoConnectChild() {
+      const device = useDevice();
+      latestStatus = device.status.phase;
+      useEffect(() => {
+        void device.connect('spy-dev');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return null;
+    }
+
+    const { unmount } = render(
+      <React.StrictMode>
+        <AggregateWorkspaceProvider>
+          <DeviceProvider plugins={[spyPlugin]}>
+            <AutoConnectChild />
+          </DeviceProvider>
+        </AggregateWorkspaceProvider>
+      </React.StrictMode>,
+    );
+
+    await waitFor(() => expect(latestStatus).toBe('ready'));
+    // StrictMode cleanup cancelled mount 1 before it could leak a session; only mount 2 connected
+    expect(connectSpy).toHaveBeenCalledTimes(1);
+    expect(closeSpy).toHaveBeenCalledTimes(0);
+
+    unmount();
+    await waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps serial unavailable and reports a failed loopback WebSocket connection', async () => {
+    const hardwarePlugin: PluginDefinition = {
+      id: 'hw-plugin',
+      name: 'Hardware',
+      version: '1.0.0',
+      apiVersion: 1,
+      author: 'Test',
+      description: 'Test',
+      contributes: {
+        devices: [
+          {
+            id: 'serial-dev',
+            name: 'Serial',
+            transport: { kind: 'serial', match: [{ usbVendorId: 0x0483 }] },
+            connect: async () => {
+              throw new Error('Should not connect');
+            },
+          },
+          {
+            id: 'ws-dev',
+            name: 'WebSocket',
+            transport: { kind: 'websocket', defaultPort: 8765 },
+            connect: async () => {
+              throw new Error('Should not connect');
+            },
+          },
+        ],
+      },
+    };
+
+    const { result } = renderHook(() => useDevice(), {
+      wrapper: makeWrapper([hardwarePlugin]),
+    });
+
+    await act(async () => {
+      await result.current.connect('serial-dev');
+    });
+    expect(result.current.status).toEqual({
+      phase: 'error',
+      error: 'This connection type is not available yet.',
+    });
+
+    const createSocket = vi.fn(function () { throw new Error('Connection failed'); });
+    vi.stubGlobal('WebSocket', createSocket);
+    try {
+      await act(async () => {
+        await result.current.connect('ws-dev');
+      });
+      expect(createSocket).toHaveBeenCalledWith('ws://127.0.0.1:8765/');
+      expect(result.current.status).toEqual({
+        phase: 'error',
+        error: 'Nothing answered on 127.0.0.1:8765. Start the program this plugin talks to, then connect again.',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps continuous phase while in-flight sweep settles after live file removal, ignores start() before settle, and never resurrects the file', async () => {
+    let resolveSweep2!: (reading: DeviceReading) => void;
+    let readCalls = 0;
+
+    const makeSweep = (val: number): DeviceReading => ({
+      kind: 'network',
+      network: {
+        name: 'Slow VNA',
+        ports: 1,
+        z0: 50,
+        freqHz: [1e9, 2e9],
+        s: { S11: { re: [val, val], im: [0, 0] } },
+      },
+    });
+
+    const slowPlugin: PluginDefinition = {
+      id: 'slow-plugin',
+      name: 'Slow',
+      version: '1.0.0',
+      apiVersion: 1,
+      author: 'Test',
+      description: 'Test',
+      contributes: {
+        devices: [
+          {
+            id: 'slow-dev',
+            name: 'Slow Device',
+            transport: { kind: 'none' },
+            connect: async () => ({
+              identify: async () => ({ model: 'Slow VNA' }),
+              read: async () => {
+                readCalls += 1;
+                if (readCalls === 1) {
+                  return makeSweep(0.1);
+                }
+                return new Promise<DeviceReading>((resolve) => {
+                  resolveSweep2 = resolve;
+                });
+              },
+              close: async () => undefined,
+            }),
+          },
+        ],
+      },
+    };
+
+    const { result } = renderHook(
+      () => ({
+        device: useDevice(),
+        workspace: useAggregateWorkspace(),
+      }),
+      { wrapper: makeWrapper([slowPlugin]) },
+    );
+
+    await act(async () => {
+      await result.current.device.connect('slow-dev');
+    });
+
+    act(() => {
+      result.current.device.start();
+    });
+
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(1));
+    await waitFor(() => expect(readCalls).toBe(2));
+
+    const liveId = String(result.current.workspace.state.files.files[0]?.id);
+    act(() => {
+      result.current.workspace.historyDispatch({
+        type: 'change',
+        command: { slice: 'files', action: { type: 'REMOVE_FILE', payload: { fileId: liveId } } },
+      });
+    });
+
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(0));
+    expect(result.current.device.liveFileId).toBeNull();
+    // Sweep 2 is still in flight, so phase stays continuous rather than falsely emitting ready early
+    expect(result.current.device.status.phase).toBe('continuous');
+
+    // Calling start() while Sweep 2 is still settling must NOT re-arm onReading to resurrect the file
+    act(() => {
+      result.current.device.start();
+    });
+
+    await act(async () => {
+      resolveSweep2(makeSweep(0.9));
+    });
+
+    await waitFor(() => expect(result.current.device.status.phase).toBe('ready'));
+    expect(result.current.device.status.error).toMatch(/removed/i);
+    expect(result.current.workspace.state.files.files).toHaveLength(0);
+
+    await act(async () => {
+      await result.current.device.disconnect();
+    });
+  });
+
+  it('opens two distinct captured files when capture() is called twice in the same act() without refusal', async () => {
+    const testPlugin = createSimulatedVnaPlugin({ seed: 1, sweepMs: 0 });
+    const { result } = renderHook(
+      () => ({
+        device: useDevice(),
+        workspace: useAggregateWorkspace(),
+      }),
+      { wrapper: makeWrapper([testPlugin]) },
+    );
+
+    await act(async () => {
+      await result.current.device.connect('simulated-vna');
+    });
+    await act(async () => {
+      await result.current.device.readOnce();
+    });
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(1));
+
+    act(() => {
+      result.current.device.capture();
+      result.current.device.capture();
+    });
+
+    await waitFor(() => expect(result.current.workspace.state.files.files).toHaveLength(3));
+    const names = result.current.workspace.state.files.files.map((f) => f.fileName);
+    expect(names[0]).toBe('Simulated VNA.s2p');
+    expect(names[1]).toMatch(/^Simulated VNA captured \d{2}-\d{2}-\d{2}\.s2p$/);
+    expect(names[2]).toMatch(/^Simulated VNA captured \d{2}-\d{2}-\d{2}(?: \(2\))?\.s2p$/);
+    expect(new Set(names).size).toBe(3);
+    expect(result.current.workspace.state.ui.paneAssignmentWarning).toBeNull();
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([
+      String(result.current.workspace.state.files.files[0]?.id),
+    ]);
+
+    await act(async () => {
+      await result.current.device.disconnect();
+    });
+  });
+});

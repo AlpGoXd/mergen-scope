@@ -224,7 +224,7 @@ table {
 .ui-message--danger { --message-line: var(--danger-line); --message-ink: var(--danger-ink); } .ui-message--warning { --message-line: var(--warning-line); --message-ink: var(--warning-ink); } .ui-message--success { --message-line: var(--success-line); --message-ink: var(--success-ink); } .ui-message--info { --message-line: var(--info-line); --message-ink: var(--info-ink); }
 :root { --dialog-scrim: oklch(0 0 0 / .45); }
 .ui-dialog-backdrop { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; background: var(--dialog-scrim); }
-.ui-dialog { display: grid; gap: 16px; width: min(480px, calc(100vw - 32px)); padding: 16px; background: var(--raised); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-card); }
+.ui-dialog { display: grid; gap: 16px; width: min(480px, calc(100vw - 32px)); padding: 16px; background: var(--raised); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-card); overflow-wrap: anywhere; }
 dialog.ui-dialog { position: fixed; inset: 0; margin: auto; box-sizing: border-box; }
 dialog.ui-dialog:not([open]) { display: none; }
 dialog.ui-dialog::backdrop { background: var(--dialog-scrim); }

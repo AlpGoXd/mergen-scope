@@ -1,6 +1,6 @@
 import type { RawFileRecord } from '../../types/file.ts';
-import type { MixedModeConfig, MixedModePort, TouchstoneSelectionState, TouchstoneFamily, TouchstoneView } from '../../types/touchstone.ts';
-import type { Dataset, NetworkDataset } from '../../types/dataset.ts';
+import type { MixedModeConfig, MixedModePort, TouchstoneSelectionState, TouchstoneFamily, TouchstoneView, TouchstoneNetwork } from '../../types/touchstone.ts';
+import type { Dataset, DatasetBasis, NetworkDataset, NetworkParameterFamily } from '../../types/dataset.ts';
 import type { DisplayTrace } from '../../types/display.ts';
 import {
   buildNetworkDatasetFromTouchstone,
@@ -10,6 +10,7 @@ import {
   convertNetworkDataset,
   convertNetworkDatasetToMixedMode,
 } from '../dataset-builders.ts';
+import { resolveDatasetCapabilities } from '../dataset-capabilities.ts';
 import { adaptDisplayTracesToLegacyTraces } from '../display-trace-adapter.ts';
 import {
   defaultMixedModeConfig,
@@ -477,6 +478,204 @@ export function reconcileTouchstoneFileSelections(file: RawFileRecord, selection
     ...file,
     datasets,
     displayTraces: nextDisplayTraces,
+    traces,
+  };
+}
+
+function makeEmptyDerivedNetworkDataset(
+  sourceDataset: NetworkDataset,
+  file: RawFileRecord,
+  parameterFamily: NetworkParameterFamily,
+  basis: DatasetBasis,
+): NetworkDataset {
+  const suffix = `${parameterFamily.toLowerCase()}-${basis}-empty`;
+  return {
+    id: `network-${sourceDataset.id}-${suffix}`,
+    family: 'network',
+    kind: 'derived',
+    label: `${sourceDataset.label} ${parameterFamily}`,
+    fileId: file.id,
+    fileName: file.fileName,
+    isUniform: false,
+    provenance: {
+      rootDatasetIds: sourceDataset.provenance.rootDatasetIds,
+      transformSteps: [
+        {
+          id: `transform-${sourceDataset.id}-${suffix}`,
+          kind: basis === 'mixed-mode' ? 'mixed-mode-conversion' : 'network-conversion',
+          label: `Convert ${sourceDataset.parameterFamily} -> ${parameterFamily}`,
+          params: { from: sourceDataset.parameterFamily, to: parameterFamily },
+          inputDatasetIds: [sourceDataset.id],
+        },
+      ],
+    },
+    capabilities: resolveDatasetCapabilities('network', 'derived', { portCount: sourceDataset.portCount }),
+    xDomain: 'frequency',
+    parameterFamily,
+    basis,
+    portCount: sourceDataset.portCount,
+    referenceOhms: sourceDataset.referenceOhms,
+    samples: [],
+  };
+}
+
+/**
+ * Replace a network file's TouchstoneNetwork in place (e.g. for a live sweep),
+ * rebuilding fresh source/derived datasets and every existing display trace
+ * while preserving trace IDs, labels, hidden flags, order, and compat metadata.
+ */
+export function updateNetworkFile(file: RawFileRecord, network: TouchstoneNetwork): RawFileRecord {
+  if (!file.touchstoneNetwork || file.touchstoneNetwork.portCount !== network.portCount) {
+    return file;
+  }
+
+  const sourceDataset = buildNetworkDatasetFromTouchstone(network, file.fileName, file.id);
+  const freshStub: RawFileRecord = {
+    ...file,
+    touchstoneNetwork: network,
+    datasets: [sourceDataset],
+  };
+  const datasetCache = new Map<TouchstoneFamily, NetworkDataset>();
+  datasetCache.set(sourceDataset.basis === 'mixed-mode' ? 'MM' : 'S', sourceDataset);
+
+  const failedDatasets = new Map<string, NetworkDataset>();
+  const nextDisplayTraces: DisplayTrace[] = [];
+
+  for (const display of file.displayTraces ?? []) {
+    const source = display.source;
+    if (source.sourceType !== 'network-parameter') {
+      nextDisplayTraces.push(display);
+      continue;
+    }
+
+    const family: TouchstoneFamily | null =
+      source.parameterFamily === 'S' && source.basis === 'mixed-mode'
+        ? 'MM'
+        : source.parameterFamily === 'S'
+          || source.parameterFamily === 'Y'
+          || source.parameterFamily === 'Z'
+          || source.parameterFamily === 'ABCD'
+          ? source.parameterFamily
+          : null;
+
+    const dataset = family ? getOrCreateDataset(freshStub, family, datasetCache) : null;
+    const inBounds =
+      dataset !== null
+      && Number.isInteger(source.row)
+      && Number.isInteger(source.col)
+      && source.row >= 0
+      && source.col >= 0
+      && source.row < dataset.portCount
+      && source.col < dataset.portCount;
+
+    if (!dataset) {
+      const failKey = `${source.parameterFamily}:${source.basis}`;
+      let emptyDataset = failedDatasets.get(failKey);
+      if (!emptyDataset) {
+        emptyDataset = makeEmptyDerivedNetworkDataset(sourceDataset, file, source.parameterFamily, source.basis);
+        failedDatasets.set(failKey, emptyDataset);
+      }
+      nextDisplayTraces.push({
+        ...display,
+        datasetId: emptyDataset.id,
+        provenance: {
+          ...display.provenance,
+          parentDatasetId: emptyDataset.id,
+        },
+        points: [],
+      });
+      continue;
+    }
+
+    if (!inBounds) {
+      nextDisplayTraces.push({
+        ...display,
+        datasetId: dataset.id,
+        provenance: {
+          ...display.provenance,
+          parentDatasetId: dataset.id,
+        },
+        points: [],
+      });
+      continue;
+    }
+
+    const rebuilt = (
+      source.component === 'group-delay'
+      || source.component === 'stability-k'
+      || source.component === 'stability-mu1'
+      || source.component === 'stability-mu2'
+      || source.component === 'stability-muprime'
+    )
+      ? buildNetworkDerivedScalarTrace(dataset, {
+          row: source.row,
+          col: source.col,
+          metric: source.component,
+          label: display.label,
+          legacyTraceName: display.compat?.legacyTraceName,
+          legacyDisplayName: display.compat?.legacyDisplayName,
+        })
+      : buildNetworkProjectionDisplayTrace(dataset, {
+          row: source.row,
+          col: source.col,
+          component: source.component,
+          label: display.label,
+          legacyTraceName: display.compat?.legacyTraceName,
+          legacyDisplayName: display.compat?.legacyDisplayName,
+        });
+
+    if (!rebuilt) {
+      nextDisplayTraces.push({
+        ...display,
+        datasetId: dataset.id,
+        provenance: {
+          ...display.provenance,
+          parentDatasetId: dataset.id,
+        },
+        points: [],
+      });
+      continue;
+    }
+
+    nextDisplayTraces.push({
+      ...rebuilt,
+      id: display.id,
+      kind: display.kind,
+      label: display.label,
+      hidden: display.hidden,
+      interpolation: display.interpolation,
+      compat: display.compat,
+    });
+  }
+
+  const byId = new Map<string, Dataset>();
+  byId.set(sourceDataset.id, sourceDataset);
+  for (const dataset of datasetCache.values()) {
+    if (!byId.has(dataset.id)) {
+      byId.set(dataset.id, dataset);
+    }
+  }
+  for (const dataset of failedDatasets.values()) {
+    if (!byId.has(dataset.id)) {
+      byId.set(dataset.id, dataset);
+    }
+  }
+  const nextDatasets = Array.from(byId.values());
+
+  const updatedStub: RawFileRecord = {
+    ...file,
+    touchstoneNetwork: network,
+    datasets: nextDatasets,
+    displayTraces: nextDisplayTraces,
+  };
+  const traces = adaptDisplayTracesToLegacyTraces(
+    nextDatasets,
+    nextDisplayTraces.filter((display) => !display.hidden),
+    updatedStub,
+  );
+
+  return {
+    ...updatedStub,
     traces,
   };
 }

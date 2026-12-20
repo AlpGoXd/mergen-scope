@@ -1,0 +1,46 @@
+# Analysis tools
+
+Card behaviour is in the [analysis panel](../shell/analysis-panel.md).
+
+## Contract
+
+Each tool is one module plus one registry line: **kind** (measure or math) · **meta** (title, description, search aliases) · **appliesTo** (yes, or the reason) · **params** (a schema the form is built from) · **compute** (pure, may run in a worker) · **outputs** (numbers, table, overlay, traces).
+
+A new tool also needs a task group, or a test fails.
+
+## Tools
+
+| Group | Tools |
+|---|---|
+| Signal integrity | [Eye diagram](eye-diagram.md) · [Equalizer](equalizer.md) · Threshold crossings · Waveform |
+| Spectrum & RF | FFT · Harmonics · Noise PSD · Channel power · Occupied bandwidth · IP3 |
+| Network & antenna | Reciprocity / isolation · Two-port stability · Antenna far field |
+| Measure | Peak table · Range statistics · Bandwidth · Ripple |
+| Math | Trace math · Offset / scale · Resample · Smoothing |
+
+Line crossings is added from a line, not from the menu. VSWR, return loss and group delay are [matrix views](touchstone.md), not tools.
+
+## Rules for results
+
+- A value that cannot be measured is shown as "—" with the reason, never estimated silently.
+- Tools that integrate power need density units; others say what they need.
+- Min/max envelope data (decimated captures) is refused by tools that would give wrong answers on it.
+
+### Trace math
+
+- Same X points: computed point by point.
+- Different points: show the mismatch and make the user choose the points (A's, B's, both) and the fill method. No default.
+- Compute only where both exist. Hz against s, or no overlap, is refused.
+- Units combine by one table (`trace-math-units.ts`: for example dBm − dBm = dB); other pairs are allowed with a warning and no unit.
+
+## Outputs
+
+A math output is a created trace nested under its first source. It goes to a pane with matching units, else a new pane, else it is "not in a pane" with the reason. Renaming it keeps the name across setting changes.
+
+## Code
+
+`src/domain/analysis/` (`tools/`, `tool-registry.ts`, `instances.ts`, `trace-math-align.ts`, `output-placement.ts` in `domain/`), `src/stores/analysis-store.tsx`, `analysis-cache-store.tsx`
+
+## Tests
+
+`analysis-registry`, `analysis-tools`, `analysis-instances`, `analysis-math-lifecycle`, `trace-math-align`, `output-placement` (unit) · `analysis-*`, `ip3`, `fft-placement` (e2e)

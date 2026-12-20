@@ -11,11 +11,11 @@ The empty-pane picker already shows Spectrogram as a greyed tile ("later" or "ne
 - [ ] IQ spectrum view
 - [ ] IQ time view (magnitude over time)
 - [ ] IQ constellation view (covers the Constellation pane)
-- [x] Eye diagram: an Analysis tool that owns its Eye pane, so it never shows in the picker. Designed 24 Nov; the guide is [design/eye-diagram.md](design/eye-diagram.md). Built in three steps (merged into `dev` 6 Dec 2026):
+- [x] Eye diagram: an Analysis tool that owns its Eye pane, so it never shows in the picker. Designed 24 Nov; see [design/features/eye-diagram.md](design/features/eye-diagram.md). Built in three steps (merged into `dev` 6 Dec 2026):
   - [x] First version: card and Eye pane, Levels Auto / NRZ / PAM4, Auto and Manual bit timing with the bit lines in the source pane, Clock, UI shown, Range, Trace hue and Grey shading, Amplitude / Timing / ISI and equalization results, opening and crossing overlays, card messages, v5 workspace migration
   - [x] Next: all six shadings, PAM3 and PAM-N, masks (Custom, Import, sourced presets) with hits and margin, created traces (TIE, pulse response, jitter histogram and spectrum, level histogram), "UI" as an X unit, search shortcut
   - [x] Later: Statistics (RJ / DJ, TJ and width at BER), bathtub with a Log Y scale, BER contour
-- [x] Equalizer Math card: turns a raw capture into an equalized trace (`EQ · <source name>`) that gets its own Eye card, so after-equalizer masks give a real verdict and CTLE / FFE / DFE settings can be tuned live. Design in [design/eye-diagram.md](design/eye-diagram.md) section 9:
+- [x] Equalizer Math card: turns a raw capture into an equalized trace (`EQ · <source name>`) that gets its own Eye card, so after-equalizer masks give a real verdict and CTLE / FFE / DFE settings can be tuned live. See [design/features/equalizer.md](design/features/equalizer.md):
   - [x] E1: CTLE (Peaking, Zero and poles, Poles and zeros list, sourced USB 3.2 Gen 1/2 presets) and FFE (pre/post taps, 1 UI / ½ UI spacing, normalization, generic de-emphasis/preshoot shortcuts), analytical response plot, compact card, Add Eye card / Compare eyes
   - [x] E2: CTLE from a measured trace (Touchstone S21 or CSV response)
   - [x] E3: DFE (manual taps + Auto from the measured pulse response, including USB 3.2 Gen 2 one-tap reference DFE, d1 0–50 mV, §6.8.2.2.2 Eq. 15)
@@ -75,6 +75,14 @@ The empty-pane picker already shows Spectrogram as a greyed tile ("later" or "ne
 - [x] High-contrast theme
 - [x] Bench-keys neutral toolbar (retired per-group hues app-wide) and per-type colour-blind trace palettes (Universal, Protan, Deutan, Tritan) with forced hollow symbols for created traces
 - [x] Icon pass: replace the × ▾ ‹ › ✓ text characters with drawn icons
+
+## Cleanup left over from the redesign
+
+- [ ] Replace the remaining `var(--dim)` uses, then remove the alias
+- [ ] Marker glyph outlines in `ChartPanePlot.tsx` use fixed colours, not tokens
+- [ ] Remove the legacy `glass` theme strings once old workspaces no longer need them, and the legacy `active` / `soft` props of `Btn`
+- [ ] Screen-by-screen text contrast audit at 4.5:1 (the neutral tints are already covered by a unit test)
+- [ ] The e2e test `long menus stay visible and track their anchor` was intermittent in November; check whether it still is
 
 ## Known limits that may become work
 

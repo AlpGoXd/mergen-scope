@@ -25,6 +25,7 @@ import {
 import type { MaxGrid, PaneChange } from '../../domain/pane-grid';
 import type { WorkspaceState, WorkspaceAction, LayoutAction } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
+import { placeMarker } from '../../domain/markers';
 import { workspaceFromSnapshot } from './workspace-snapshot';
 import { eyePaneSourceCapability, planGridPaneChange, planMerge, planNewEyePane, planShowEyeInPane } from '../../domain/workspace/workspace-pane-removal';
 import { sameValue } from './workspace-memento';
@@ -737,6 +738,10 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
     && next.lines === state.lines
     && next.analysis === state.analysis
     && next.ui === state.ui) return state;
+  const liveFileId = command.slice === 'files' && command.action.type === 'UPDATE_LIVE_NETWORK'
+    ? command.action.payload.fileId
+    : null;
+  const isLiveUpdate = liveFileId !== null;
   if (command.slice === 'analysis' && command.action.type === 'REMOVE_ANALYSIS') {
     const removedId = command.action.payload.id;
     const removed = state.analysis.analyses.find(item => item.id === removedId);
@@ -893,5 +898,29 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       lines: refLineReducer(next.lines, { type: 'CLEANUP_ORPHANED_LINES', payload: { paneIds: panes.map(p => p.id) } }),
     };
   }
-  return { ...next, revision: state.revision + 1 };
+  if (liveFileId !== null && next.markers.markers.length > 0) {
+    const prevById = new Map(traceView(state.files, state.traces).allKnownTraces.map(trace => [trace.id, trace]));
+    const updatedByName = new Map(
+      traceView(next.files, next.traces).allKnownTraces
+        .filter(trace => trace.data.length > 0 && (
+          (trace.kind === 'raw' && String(trace.fileId) === liveFileId)
+          || (trace.kind === 'derived' && prevById.get(trace.id)?.data !== trace.data)
+        ))
+        .map(trace => [trace.name, trace])
+    );
+    if (updatedByName.size > 0) {
+      let markersChanged = false;
+      const nextMarkers = next.markers.markers.map(marker => {
+        const trace = updatedByName.get(marker.trace);
+        if (!trace) return marker;
+        const placement = placeMarker(trace, marker.requestedFreq ?? marker.freq);
+        markersChanged = true;
+        return { ...marker, ...placement };
+      });
+      if (markersChanged) {
+        next = { ...next, markers: { ...next.markers, markers: nextMarkers } };
+      }
+    }
+  }
+  return isLiveUpdate ? next : { ...next, revision: state.revision + 1 };
 }

@@ -99,6 +99,7 @@ Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, an
 - **Spectrum &amp; RF:** IP3 / TOI (with one-click role markers), Peak table, Bandwidth (N dB), Ripple, Range statistics, Noise PSD, Occupied bandwidth, Channel power, Threshold and Line crossings, Harmonics (THD, SFDR; plus THD+N, SNR, SINAD and ENOB on FFT traces created by the app).
 - **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
 - **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
+- **Live devices:** Connect from the top bar to stream sweeps in place, pause, and capture snapshots. Turn on the built-in Simulated VNA or install a device plugin in **App settings → Plugins** to connect supported instruments through a local bridge (see [Live devices](docs/guide/devices.md)).
 - **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
 Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).
@@ -118,9 +119,13 @@ Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.
 - **Local browser storage only:** No cookies, trackers or accounts. Your preferences and saved presets (theme, palettes, export options, custom eye masks) stay in browser storage.
 - **Themes &amp; colour-blind palettes:** Light and dark themes, 8 neutral tints, High Contrast mode, and four colour-blind trace palettes (**Universal, Protan, Deutan, Tritan**) paired with distinct trace symbols. Full undo/redo history across the whole workspace.
 
+## Write a plugin with your AI assistant
+
+Describe your instrument and its commands to your AI assistant, and share the [device plugin reference](docs/guide/plugin-reference-for-ai.md). The plugin runs in a sandbox, cannot reach the network except through the local program you choose to connect, and cannot read your files. The install screen explains what it can connect to and says that plugins are not reviewed.
+
 ## Design
 
-The full UI specification lives in [docs/design/design-review.html](docs/design/design-review.html) (download Raw and open locally in any browser), with notes in [docs/design/README.md](docs/design/README.md) and exact OKLCH colour values in [docs/design/colour-values.md](docs/design/colour-values.md).
+How the app looks and behaves is written up in [docs/design/](docs/design/README.md), one short module per area. To read it as one page, download [docs/design/design.html](docs/design/design.html) (Raw) and open it in any browser.
 
 ## Feedback
 
@@ -160,11 +165,14 @@ Open `http://localhost:5173/app.html` for the app, or `http://localhost:5173/` f
 | `npm run test:e2e` | Run Playwright browser tests against the dev server |
 | `npm run test:e2e:fast` | Run Playwright browser tests excluding `@slow` |
 | `npm run build` | Typecheck and build the production site into `dist/` |
+| `npm run bundle:plugins -- <input.html> <output.html> <plugin.js>` | Include device plugins in a copy of a built app |
 | `npm run test:static` | Verify the built `dist/` site with Playwright |
 | `npm run capture:landing` | Regenerate landing posters, export samples and README demo screenshots |
 | `npm run preview` | Serve the production build locally |
 
 The production build inlines scripts and styles into `dist/app.html`, alongside the static landing page, fonts, demo files and lazy PDF chunks. Nothing is loaded from a CDN.
+
+Bundle device plugins after building, or test an installed plugin with **Reload** in **App settings → Plugins**. The [device plugin guide](docs/guide/writing-a-device-plugin.md) shows both workflows.
 
 ### Codebase
 
@@ -203,6 +211,7 @@ src/
     workspace-migrate-*     Workspace migrations (v1-v4 -> v5)
     transaction-history.ts  Undo/redo transaction history
   hooks/                    UI and domain integration hooks
+  plugins/                  Built-in device plugins and plugin registry
   stores/                   React context + reducer stores, analysis cache, Eye worker
     workspace/              Aggregate workspace reducer, undo engine, snapshots, open-data
   types/                    Shared React-free TypeScript contracts
@@ -219,11 +228,11 @@ tests/
 - Raw I/Q files open as separate I and Q traces; a native complex I/Q data type (for constellation and I/Q spectrum views) is planned.
 - Binary files with separate header files (two-file import) are not supported yet.
 - FFT, Waveform and Harmonics run on the main thread, so very large captures can be slow.
-- Live instrument connections and PWA installation are not implemented.
+- Live devices work through plugins; USB serial (Web Serial) and PWA installation are not implemented yet.
 
 ### Contributing
 
-Issues and pull requests are welcome. Follow [AGENTS.md](AGENTS.md); design guidelines are in [design decisions](docs/design/design-decisions-2026-11-10.md) and planned work is in [docs/plan.md](docs/plan.md).
+Issues and pull requests, including ones written with AI assistants, are welcome. Follow [AGENTS.md](AGENTS.md); AI assistants can start with [llms.txt](llms.txt) and the [device plugin reference](docs/guide/plugin-reference-for-ai.md). Design guidelines are in the [design docs](docs/design/README.md) and planned work is in [docs/plan.md](docs/plan.md).
 
 ## License and contact
 
