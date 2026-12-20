@@ -123,3 +123,7 @@ One core engineering principle applies across all tools: **when a measurement ca
 - Demo workspaces: `https://mergenscope.com/app.html?demo=1` (`vna`, `eye`, `s-matrix`, `spectrum`, `scope`, `antenna`)
 - Concise LLM summary: `https://mergenscope.com/llms.txt`
 - Full LLM reference: `https://mergenscope.com/llms-full.txt`
+
+## Device plugins
+
+Live devices can be added with JavaScript plugins and an optional local WebSocket bridge. The [device plugin reference for AI assistants](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md) contains the contract, limits, and working templates.

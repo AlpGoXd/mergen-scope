@@ -13,6 +13,7 @@ The guide describes what the app does and why it refuses or warns when it does. 
 | [Analysis tools](analysis-tools.md) | Every tool in **+ Add analysis**: what it needs, what it reports, and the reason it gives when it cannot run. |
 | [Live devices and the Simulated VNA](devices.md) | Installing device plugins, connecting to devices, streaming sweeps, capturing snapshots, and using the Simulated VNA demo device. |
 | [Writing a device plugin](writing-a-device-plugin.md) | The plugin file, panel and session contract, and the local WebSocket bridge example. |
+| [Device plugin reference for AI assistants](plugin-reference-for-ai.md) | Complete contract, limits, templates, and workflow for AI-assisted plugin writing. |
 
 More pages (markers and lines, panes and layout, export, shortcuts, workspaces) are still to be written.
 

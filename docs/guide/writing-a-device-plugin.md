@@ -1,5 +1,7 @@
 # Writing a device plugin
 
+For AI-assisted plugin work, start with the [complete reference for AI assistants](plugin-reference-for-ai.md).
+
 A device plugin is one JavaScript `.js` file. It is a classic script with no `import` or `export`. Call the global `definePlugin(definition)` once, synchronously. Set `apiVersion` to `1` and give the plugin its own `x.y.z` version. Keep the plugin ID stable so a later file can replace it. The supported types are in [`src/types/plugin.ts`](../../src/types/plugin.ts).
 
 ## Smallest working example
