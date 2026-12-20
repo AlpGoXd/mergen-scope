@@ -17,6 +17,7 @@ import { sourceVisibleRange } from '../domain/analysis/tools/shared';
 import { useAnalysisContext } from '../hooks/use-analysis-context';
 import { eyeResultOf, useCachedAnalysisResult } from '../hooks/use-analysis-cache';
 import type { AnalysisInstance } from '../types/analysis-instance';
+import type { PluginSource } from '../types/plugin';
 
 function EyeOutputSync({ instance }: { instance: AnalysisInstance }) {
   const { state, dispatch } = useAggregateWorkspace();
@@ -73,7 +74,7 @@ function PaneViewOutputSync() {
   return null;
 }
 
-export function StoreRoot({ children }: { children: React.ReactNode }) {
+export function StoreRoot({ children, bundled }: { children: React.ReactNode; bundled?: readonly PluginSource[] }) {
   return (
     <ToastProvider>
       <DialogProvider>
@@ -82,7 +83,7 @@ export function StoreRoot({ children }: { children: React.ReactNode }) {
             <PointerReadoutProvider>
               <PaneViewProvider>
                 <AggregateWorkspaceProvider>
-                  <PluginProvider>
+                  <PluginProvider bundled={bundled}>
                     <DeviceProvider>
                       <AnalysisCacheProvider>
                         <PaneViewOutputSync />

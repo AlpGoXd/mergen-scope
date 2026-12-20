@@ -8,7 +8,12 @@ const probeNames = [
   'dynamic import', 'IndexedDB', 'nested worker fetch',
 ] as const;
 
-export async function expectSandboxIsolation(page: Page) {
+type LoadFixture = (readBody: string) => Promise<void>;
+
+export async function expectSandboxIsolation(
+  page: Page,
+  loadFixture: LoadFixture = readBody => installFixturePlugin(page, readBody),
+) {
   const hits: string[] = [];
   const peer = await startLoopbackWebSocket({
     onUpgrade: path => hits.push(`upgrade ${path}`),
@@ -52,7 +57,7 @@ export async function expectSandboxIsolation(page: Page) {
       if (request.url() === urls.app) appRequests.push(request.url());
     });
 
-    await installFixturePlugin(page, `
+    await loadFixture(`
       const urls = ${JSON.stringify(urls)};
       const check = async (name, expectedError, operation) => {
         try {
@@ -121,8 +126,11 @@ export async function expectSandboxIsolation(page: Page) {
   }
 }
 
-export async function expectLoopingWorkerTermination(page: Page) {
-  await installFixturePlugin(page, "log('Entering endless read'); while (true) {}");
+export async function expectLoopingWorkerTermination(
+  page: Page,
+  loadFixture: LoadFixture = readBody => installFixturePlugin(page, readBody),
+) {
+  await loadFixture("log('Entering endless read'); while (true) {}");
   const spawned = page.waitForEvent('worker', worker => worker.url().startsWith('blob:null/'));
   const panel = await connectDevice(page, 'Fixture device');
   const worker = await spawned;

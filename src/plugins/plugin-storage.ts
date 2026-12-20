@@ -1,25 +1,26 @@
 import { isPlainRecord, validatePluginManifest } from '../domain/plugin-manifest';
 import type { InstalledPluginRecord } from '../types/plugin';
-import { MAX_SOURCE_BYTES } from './sandbox/protocol';
+import { isPluginFileHandle } from './plugin-file';
+import { MAX_INSTALLED_SOURCE_BYTES, pluginSourceError } from './plugin-source';
 
 export const MAX_INSTALLED_PLUGINS = 20;
 const STORE = 'plugins';
 
 export interface PluginStorage {
   readonly records: readonly InstalledPluginRecord[];
-  write(previous: InstalledPluginRecord | undefined, next: InstalledPluginRecord | undefined): Promise<void>;
+  write(previous: InstalledPluginRecord | undefined, next: InstalledPluginRecord | undefined): Promise<'without-file-handle' | void>;
   close(): void;
 }
 
 function readRecord(value: unknown): InstalledPluginRecord | undefined {
   if (!isPlainRecord(value)) return undefined;
-  const { id, source, installedAt } = value;
-  if (typeof source !== 'string' || source.length > MAX_SOURCE_BYTES || !source.trim()
-    || new TextEncoder().encode(source).byteLength > MAX_SOURCE_BYTES
+  const { id, source, installedAt, fileHandle } = value;
+  if (typeof source !== 'string' || pluginSourceError(source, MAX_INSTALLED_SOURCE_BYTES) || !/\S/.test(source)
     || typeof installedAt !== 'number' || !Number.isSafeInteger(installedAt) || installedAt < 0) return undefined;
   const checked = validatePluginManifest(value.manifest);
   if (!checked.ok || id !== checked.manifest.id) return undefined;
-  return { id, source, installedAt, manifest: checked.manifest };
+  return { id, source, installedAt, manifest: checked.manifest,
+    ...(isPluginFileHandle(fileHandle) ? { fileHandle } : {}) };
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -86,24 +87,39 @@ export async function openPluginStorage(
     return {
       records,
       write(previous, next) {
-        return new Promise<void>((resolve, reject) => {
+        return new Promise<'without-file-handle' | void>((resolve, reject) => {
           if (signal.aborted) throw signal.reason;
-          const id = (next ?? previous)?.id;
+          const id = (previous ?? next)?.id;
           if (id === undefined) return resolve();
           const tx = database.transaction(STORE, 'readwrite');
           const store = tx.objectStore(STORE);
           let reason = 'Could not save installed plugins.';
+          let handleOmitted = false;
           const abort = () => {
             try { tx.abort(); } catch { /* Already committed or aborted. */ }
           };
           signal.addEventListener('abort', abort, { once: true });
           tx.oncomplete = () => {
             signal.removeEventListener('abort', abort);
-            resolve();
+            resolve(handleOmitted ? 'without-file-handle' : undefined);
           };
           tx.onabort = () => {
             signal.removeEventListener('abort', abort);
             reject(new Error(reason));
+          };
+
+          const put = (record: InstalledPluginRecord) => {
+            try {
+              store.put(record);
+            } catch (error) {
+              if (!record.fileHandle || !(error instanceof DOMException) || error.name !== 'DataCloneError') {
+                abort();
+                return;
+              }
+              const { fileHandle: _fileHandle, ...withoutHandle } = record;
+              handleOmitted = true;
+              try { store.put(withoutHandle); } catch { abort(); }
+            }
           };
 
           const request = store.get(id);
@@ -115,10 +131,22 @@ export async function openPluginStorage(
             } else if (!next) {
               store.delete(id);
             } else if (previous) {
-              store.put(next);
+              if (id === next.id) put(next);
+              else {
+                const target = store.get(next.id);
+                target.onsuccess = () => {
+                  if (target.result !== undefined) {
+                    reason = 'The new plugin ID is already installed. Choose a file with a different ID.';
+                    abort();
+                    return;
+                  }
+                  store.delete(id);
+                  put(next);
+                };
+              }
             } else {
               scanRecords(store, excludedIds, (installed) => {
-                if (installed.length < MAX_INSTALLED_PLUGINS) store.put(next);
+                if (installed.length < MAX_INSTALLED_PLUGINS) put(next);
                 else {
                   reason = 'At most 20 plugins can be installed.';
                   abort();

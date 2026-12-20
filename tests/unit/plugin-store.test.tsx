@@ -28,8 +28,8 @@ function stored(id: string, version = '1.0.0'): InstalledPluginRecord {
 function installStorage(records: readonly InstalledPluginRecord[] = []) {
   const data = new Map(records.map((record) => [record.id, record]));
   const write = vi.fn(async (previous?: InstalledPluginRecord, next?: InstalledPluginRecord) => {
+    if (previous && previous.id !== next?.id) data.delete(previous.id);
     if (next) data.set(next.id, next);
-    else if (previous) data.delete(previous.id);
   });
   vi.spyOn(storageModule, 'openPluginStorage').mockImplementation(async () => ({
     records: [...data.values()], write, close: vi.fn(),
@@ -74,6 +74,33 @@ describe('installed plugins', () => {
     act(() => result.current.plugins.reset());
     expect(result.current.device.devices).toEqual([]);
     expect(result.current.plugins.installed.map(({ id }) => id)).toEqual(['bridge', 'other']);
+  });
+
+  it('uses included source on by default and keeps installed choices and records for other copies', async () => {
+    const installed = stored('bridge');
+    const bundled = [stored('bridge', '2.0.0')];
+    const { data, write } = installStorage([installed]);
+    localStorage.setItem(PLUGIN_STORAGE_KEY, JSON.stringify({ bridge: false }));
+    const wrapper = ({ children }: { children: React.ReactNode }) => <PluginProvider bundled={bundled}>{children}</PluginProvider>;
+    const included = renderHook(usePlugins, { wrapper });
+    await waitFor(() => expect(included.result.current.persistence).toBe('persistent'));
+    expect(included.result.current.installed).toEqual([]);
+    expect(included.result.current.enabled.map(({ version }) => version)).toEqual(['2.0.0']);
+    expect(sandbox.readPluginManifest).not.toHaveBeenCalled();
+    const otherCopy = renderHook(usePlugins, { wrapper: PluginProvider });
+    await waitFor(() => expect(otherCopy.result.current.installed).toEqual([installed]));
+    act(() => included.result.current.setEnabled('bridge', false));
+    act(() => otherCopy.result.current.setEnabled('bridge', true));
+    included.unmount();
+    const reopened = renderHook(usePlugins, { wrapper });
+    await waitFor(() => expect(reopened.result.current.persistence).toBe('persistent'));
+    expect(reopened.result.current.enabled).toEqual([]);
+    act(() => reopened.result.current.reset());
+    expect(reopened.result.current.enabled.map(({ version }) => version)).toEqual(['2.0.0']);
+    expect(JSON.parse(localStorage.getItem(PLUGIN_STORAGE_KEY) ?? '{}')).toEqual({ bridge: true });
+    await expect(reopened.result.current.prepareInstall('bridge')).rejects.toThrow('included in this copy');
+    expect(data.get('bridge')).toBe(installed);
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('previews before persisting, turns an install on, and reloads the saved version', async () => {
@@ -122,7 +149,35 @@ describe('installed plugins', () => {
     expect(write).toHaveBeenCalledOnce();
   });
 
-  it('waits for active cleanup, blocks reconnect during a same-ID replacement, and rejects stale queued mutations', async () => {
+  it.each(['reload', 'remove', 'rename'] as const)('keeps the local plugin connected after a cross-tab conflict on %s', async (operation) => {
+    const original = stored('bridge');
+    const { write } = installStorage([original]);
+    localStorage.setItem(PLUGIN_STORAGE_KEY, JSON.stringify({ bridge: true }));
+    const { result } = renderHook(usePlugins, { wrapper: PluginProvider });
+    await waitFor(() => expect(result.current.installed).toEqual([original]));
+    const disconnect = vi.fn(async () => {});
+    const unsubscribe = result.current.onPluginDisconnect(disconnect);
+    const targetId = operation === 'rename' ? 'renamed' : 'bridge';
+    const candidate = await result.current.prepareReload(original, `${targetId}:2.0.0`);
+    const conflict = operation === 'rename'
+      ? 'The new plugin ID is already installed. Choose a file with a different ID.'
+      : 'Installed plugins changed in another tab. Reload and try again.';
+    write.mockRejectedValueOnce(new Error(conflict));
+
+    const mutation = operation === 'remove' ? result.current.remove(original) : result.current.install(candidate);
+    await expect(mutation).rejects.toThrow(conflict);
+
+    expect(write).toHaveBeenCalledExactlyOnceWith(original,
+      operation === 'remove' ? undefined : expect.objectContaining({ id: targetId }));
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(result.current.installed).toEqual([original]);
+    expect(result.current.isEnabled('bridge')).toBe(true);
+    expect(result.current.connectablePlugins().map(({ id }) => id)).toEqual(['bridge']);
+    expect(result.current.isDeviceConnectionBlocked('renamed/meter')).toBe(false);
+    unsubscribe();
+  });
+
+  it('keeps a refused reload connected, then waits for cleanup and blocks reconnect during an accepted reload', async () => {
     const original = stored('bridge');
     const { data, write } = installStorage([original]);
     localStorage.setItem(PLUGIN_STORAGE_KEY, JSON.stringify({ bridge: true }));
@@ -140,13 +195,20 @@ describe('installed plugins', () => {
     await waitFor(() => expect(result.current.device.devices).toHaveLength(1));
     await act(async () => { await result.current.device.connect('bridge/meter'); });
     expect(result.current.device.status.phase).toBe('ready');
-    const replacement = await result.current.plugins.prepareInstall('bridge:2.0.0');
+    await expect(result.current.plugins.prepareReload(original, '!')).rejects.toThrow('Invalid plugin ID');
+    expect(result.current.device.status.phase).toBe('ready');
+    expect(close).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    const replacement = await result.current.plugins.prepareReload(original, 'bridge:2.0.0');
+    expect(replacement.requiresConfirmation).toBe(false);
     const stalePreview = await result.current.plugins.prepareInstall('bridge:3.0.0');
     const installing = result.current.plugins.install(replacement);
     const staleReplace = expect(result.current.plugins.install(stalePreview)).rejects.toThrow('installation changed');
     const staleRemove = expect(result.current.plugins.remove(original)).rejects.toThrow('installation changed');
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
-    expect(write).not.toHaveBeenCalled();
+    expect(write).toHaveBeenCalledOnce();
+    expect(data.get('bridge')?.manifest.version).toBe('2.0.0');
+    expect(result.current.plugins.installed).toEqual([original]);
     await act(async () => { await result.current.device.connect('bridge/meter'); });
     expect(connect).toHaveBeenCalledOnce();
     await act(async () => {
@@ -160,6 +222,126 @@ describe('installed plugins', () => {
     expect(write).toHaveBeenCalledOnce();
     await act(async () => { await result.current.device.connect('bridge/meter'); });
     expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('reserves both IDs while a renamed reload is queued, saving, and disconnecting', async () => {
+    const original = stored('bridge');
+    const { data, write } = installStorage([original]);
+    const persistOther = deferred();
+    const persistRename = deferred();
+    const closing = deferred();
+    const close = vi.fn(() => closing.promise);
+    const connect = vi.fn(async () => ({
+      identify: async () => ({ model: 'test' }),
+      read: async () => { throw new Error('No reading expected'); },
+      close,
+    }));
+    vi.spyOn(sandbox, 'externalDevice').mockImplementation((record, device) => ({
+      id: `${record.id}/${device.id}`, name: device.name, transport: { kind: 'none' }, connect,
+    }));
+    write.mockImplementationOnce(() => persistOther.promise).mockImplementationOnce(async (previous, next) => {
+      await persistRename.promise;
+      if (previous && next) {
+        data.delete(previous.id);
+        data.set(next.id, next);
+      }
+    });
+    localStorage.setItem(PLUGIN_STORAGE_KEY, JSON.stringify({ bridge: true }));
+    const { result } = renderHook(useStores, { wrapper: StoreRoot });
+    await waitFor(() => expect(result.current.device.devices).toHaveLength(1));
+    await act(async () => { await result.current.device.connect('bridge/meter'); });
+    const other = await result.current.plugins.prepareInstall('other');
+    const rename = await result.current.plugins.prepareReload(original, 'renamed:2.0.0');
+    const installing = result.current.plugins.install(other);
+    const renaming = result.current.plugins.install(rename);
+
+    async function tryConnectToBothIds() {
+      expect(result.current.plugins.isDeviceConnectionBlocked('bridge/meter')).toBe(true);
+      expect(result.current.plugins.isDeviceConnectionBlocked('renamed/meter')).toBe(true);
+      await act(async () => {
+        await result.current.device.connect('bridge/meter');
+        await result.current.device.connect('renamed/meter');
+      });
+      expect(connect).toHaveBeenCalledOnce();
+    }
+
+    await tryConnectToBothIds();
+    expect(write).toHaveBeenCalledOnce();
+    expect(result.current.device.status.phase).toBe('ready');
+    await act(async () => { persistOther.resolve(); await installing; });
+    await tryConnectToBothIds();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(close).not.toHaveBeenCalled();
+    expect(result.current.device.status.phase).toBe('ready');
+
+    await act(async () => { persistRename.resolve(); });
+    expect(close).toHaveBeenCalledOnce();
+    expect(data.get('renamed')?.manifest.version).toBe('2.0.0');
+    expect(result.current.plugins.installed.map(({ id }) => id)).toEqual(['bridge', 'other']);
+    act(() => result.current.plugins.setEnabled('bridge', false));
+    await tryConnectToBothIds();
+    await act(async () => { closing.resolve(); await renaming; });
+    expect(result.current.plugins.installed.map(({ id }) => id)).toEqual(['renamed', 'other']);
+    expect(result.current.plugins.isEnabled('renamed')).toBe(false);
+    expect(result.current.plugins.isDeviceConnectionBlocked('bridge/meter')).toBe(false);
+    expect(result.current.plugins.isDeviceConnectionBlocked('renamed/meter')).toBe(false);
+    expect(result.current.device.status.phase).toBe('idle');
+    expect(connect).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it.each(['id', 'transport', 'port', 'added device'] as const)('requires confirmation for a changed %s', async (change) => {
+    const checked = declaration('bridge', '1.0.0', true);
+    if (!checked.ok) throw new Error(checked.reason);
+    const original = { ...stored('bridge'), manifest: checked.manifest };
+    const device = original.manifest.contributes.devices[0];
+    if (!device) throw new Error('Expected a device');
+    const { data, write } = installStorage([original]);
+    const manifest = {
+      ...original.manifest,
+      id: change === 'id' ? 'renamed' : 'bridge',
+      contributes: {
+        devices: [
+          change === 'transport' ? { ...device, transport: { kind: 'none' } as const }
+            : change === 'port' ? { ...device, transport: { kind: 'websocket', defaultPort: 9876 } as const } : device,
+          ...(change === 'added device' ? [{ ...device, id: 'another' }] : []),
+        ],
+      },
+    };
+    vi.mocked(sandbox.readPluginManifest).mockResolvedValueOnce({ ok: true, manifest });
+    const { result } = renderHook(usePlugins, { wrapper: PluginProvider });
+    await waitFor(() => expect(result.current.installed).toEqual([original]));
+    act(() => result.current.setEnabled('bridge', false));
+    const candidate = await result.current.prepareReload(original, 'edited source');
+    expect(candidate.requiresConfirmation).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    await act(async () => { await result.current.install(candidate); });
+    expect(result.current.installed.map(({ id }) => id)).toEqual([manifest.id]);
+    expect(result.current.isEnabled(manifest.id)).toBe(false);
+    expect(data.get(manifest.id)?.source).toBe('edited source');
+    expect(data.size).toBe(1);
+  });
+
+  it('preserves Off chosen while Reload is writing and rejects a stale reload after Remove', async () => {
+    const original = stored('bridge');
+    const { write } = installStorage([original]);
+    localStorage.setItem(PLUGIN_STORAGE_KEY, JSON.stringify({ bridge: true }));
+    const gate = deferred();
+    write.mockImplementationOnce(() => gate.promise);
+    const { result } = renderHook(usePlugins, { wrapper: PluginProvider });
+    await waitFor(() => expect(result.current.installed).toEqual([original]));
+    const candidate = await result.current.prepareReload(original, 'bridge:2.0.0');
+    const writing = result.current.install(candidate);
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    act(() => result.current.setEnabled('bridge', false));
+    await act(async () => { gate.resolve(); await writing; });
+    expect(result.current.isEnabled('bridge')).toBe(false);
+    const current = result.current.installed[0];
+    if (!current) throw new Error('Expected an installed plugin');
+    const stale = await result.current.prepareReload(current, 'bridge:3.0.0');
+    await act(async () => { await result.current.remove(current); });
+    await expect(result.current.install(stale)).rejects.toThrow('installation changed');
+    expect(result.current.installed).toEqual([]);
   });
 
   it('closes a socket still connecting before removing its plugin and ignores a late open event', async () => {
@@ -178,13 +360,14 @@ describe('installed plugins', () => {
     await act(async () => { connecting = result.current.device.connect('bridge/meter'); });
     expect(createSocket).toHaveBeenCalledWith('ws://127.0.0.1:8765/');
     expect(result.current.device.status.phase).toBe('connecting');
-    write.mockImplementationOnce(async () => { expect(close).toHaveBeenCalledOnce(); });
+    write.mockImplementationOnce(async () => { expect(close).not.toHaveBeenCalled(); });
     await act(async () => {
       await result.current.plugins.remove(record);
       socket.dispatchEvent(new Event('open'));
       await connecting;
     });
     expect(write).toHaveBeenCalledExactlyOnceWith(record, undefined);
+    expect(close).toHaveBeenCalledOnce();
     expect(result.current.device.status.phase).toBe('idle');
     expect(result.current.device.devices).toEqual([]);
   });

@@ -114,6 +114,50 @@ describe('IndexedDB plugin storage', () => {
     await deleting;
   });
 
+  it('rejects a reload after another tab changes the record and protects a renamed reload target', async () => {
+    const { data, write, remove, database } = fakeDatabase({ bridge: record('bridge') });
+    const storage = await openPluginStorage(new Set(), new AbortController().signal);
+    const original = storage?.records[0];
+    if (!storage || !original) throw new Error('Expected a record');
+    data.set('bridge', { ...original, installedAt: 13 });
+    await expect(storage.write(original, { ...original, source: 'edited' })).rejects.toThrow('changed in another tab');
+    expect(write).not.toHaveBeenCalled();
+    data.set('bridge', original);
+    data.set('other', record('other'));
+    const renamed = {
+      ...original, id: 'other', manifest: { ...original.manifest, id: 'other' }, source: 'edited', installedAt: 14,
+    };
+    await expect(storage.write(original, renamed)).rejects.toThrow('new plugin ID is already installed');
+    expect(write).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    data.delete('other');
+    const moving = storage.write(original, renamed);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(remove).toHaveBeenCalledExactlyOnceWith('bridge');
+    expect(write).toHaveBeenCalledExactlyOnceWith(renamed);
+    expect(database.transaction).toHaveBeenLastCalledWith('plugins', 'readwrite');
+    database.transaction.mock.results.at(-1)?.value.oncomplete();
+    await moving;
+  });
+
+  it('loads a remembered file handle and retries an uncloneable handle without losing the record', async () => {
+    const fileHandle = { kind: 'file', name: 'bridge.js', getFile: vi.fn(), isSameEntry: vi.fn() } as const;
+    const { write, database } = fakeDatabase({ bridge: { ...record('bridge'), fileHandle } });
+    const storage = await openPluginStorage(new Set(), new AbortController().signal);
+    const original = storage?.records[0];
+    if (!storage || !original) throw new Error('Expected a record');
+    expect(original.fileHandle).toBe(fileHandle);
+    write.mockImplementationOnce(() => { throw new DOMException('', 'DataCloneError'); });
+    const next = { ...original, source: 'edited', installedAt: 13 };
+    const saving = storage.write(original, next);
+    await Promise.resolve();
+    const { fileHandle: _handle, ...withoutHandle } = next;
+    expect(write.mock.calls).toEqual([[next], [withoutHandle]]);
+    database.transaction.mock.results.at(-1)?.value.oncomplete();
+    await expect(saving).resolves.toBe('without-file-handle');
+  });
+
   it('falls back to session storage when opening IndexedDB throws', async () => {
     vi.stubGlobal('indexedDB', { open: () => { throw new Error('SecurityError'); } });
     await expect(openPluginStorage(new Set(), new AbortController().signal)).resolves.toBeNull();

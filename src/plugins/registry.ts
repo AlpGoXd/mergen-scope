@@ -4,32 +4,39 @@
 // React-free, no mutable module-level state.
 // ============================================================================
 
-import type { DeviceDefinition, InstalledPluginRecord, PluginDefinition } from '../types/plugin';
+import type { DeviceDefinition, PluginDefinition, PluginSource } from '../types/plugin';
 import { simulatedVnaPlugin } from './builtin/simulated-vna';
 import { externalDevice } from './sandbox';
 
 export const BUILTIN_PLUGINS: readonly PluginDefinition[] = [simulatedVnaPlugin];
 
 export const DEFAULT_ENABLED_PLUGIN_IDS: readonly string[] = [];
+const NO_INCLUDED_IDS: ReadonlySet<string> = new Set();
 
-export function installedPluginDefinition(record: InstalledPluginRecord): PluginDefinition {
+export function externalPluginDefinition(record: PluginSource, maxBytes: number): PluginDefinition {
   const { manifest } = record;
   return {
     ...manifest,
-    contributes: { devices: manifest.contributes.devices.map((device) => externalDevice(record, device)) },
+    contributes: { devices: manifest.contributes.devices.map((device) => externalDevice(record, device, maxBytes)) },
   };
 }
 
 export function enabledPlugins(
   plugins: readonly PluginDefinition[],
   choices: Readonly<Record<string, boolean>>,
+  included: ReadonlySet<string> = NO_INCLUDED_IDS,
 ): readonly PluginDefinition[] {
-  return plugins.filter((plugin) => {
-    if (Object.prototype.hasOwnProperty.call(choices, plugin.id)) {
-      return choices[plugin.id] === true;
-    }
-    return DEFAULT_ENABLED_PLUGIN_IDS.includes(plugin.id);
-  });
+  return plugins.filter(({ id }) => pluginIsEnabled(id, choices, included));
+}
+
+export function pluginChoiceKey(id: string, included: ReadonlySet<string>): string {
+  return included.has(id) ? `included:${id}` : id;
+}
+
+export function pluginIsEnabled(id: string, choices: Readonly<Record<string, boolean>>, included: ReadonlySet<string>): boolean {
+  const key = pluginChoiceKey(id, included);
+  if (Object.hasOwn(choices, key)) return choices[key] === true;
+  return included.has(id) || DEFAULT_ENABLED_PLUGIN_IDS.includes(id);
 }
 
 export function pluginContributionLabel(plugin: PluginDefinition): string {

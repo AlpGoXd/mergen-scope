@@ -1,6 +1,6 @@
 # Writing a device plugin
 
-A device plugin is one JavaScript `.js` file, up to 1 MiB. It is a classic script with no `import` or `export`. Call the global `definePlugin(definition)` once, synchronously. Set `apiVersion` to `1` and give the plugin its own `x.y.z` version. Keep the plugin ID stable so a later file can replace it. The supported types are in [`src/types/plugin.ts`](../../src/types/plugin.ts).
+A device plugin is one JavaScript `.js` file. It is a classic script with no `import` or `export`. Call the global `definePlugin(definition)` once, synchronously. Set `apiVersion` to `1` and give the plugin its own `x.y.z` version. Keep the plugin ID stable so a later file can replace it. The supported types are in [`src/types/plugin.ts`](../../src/types/plugin.ts).
 
 ## Smallest working example
 
@@ -65,4 +65,22 @@ For the companion program, bind the listening socket to `127.0.0.1` only. Any we
 - The host allows ports 1024–65535. The socket has 5 seconds to open, accepts JSON text messages up to 16 MiB, and holds at most 100 waiting messages.
 - A reading can contain 2–20,001 strictly increasing, non-negative frequencies and 1–4 ports. Every measured component array must match the frequency count.
 - For external plugins, `connect()` and `identify()` have 30 seconds each. `read()` and `action()` share the `readTimeoutMs` setting, which defaults to 30 seconds and accepts 1,000–600,000 ms. `check()` has 2 seconds and `close()` has 1 second.
-- Store up to 20 installed plugins in a browser. If the browser blocks plugin storage, an installation lasts until that page closes.
+- Store up to 20 installed plugins of up to 1 MiB each in a browser. If the browser blocks plugin storage, an installation lasts until that page closes.
+
+## Editing and reloading
+
+Save your changes, then click **Reload** next to your installed plugin in **App settings → Plugins**. Browsers that support the file picker can remember the original file across page reloads. If the app asks you to choose a file, pick the edited `.js` file. If the original file is missing or access was refused, click **Reload** again to choose it.
+
+The app validates the file and asks you to confirm changes to the plugin ID or to its devices' transports or ports. If it accepts the file, it shows the version and keeps your **Off / On** choice. An active device disconnects. Connect again to try the new code. If validation fails or you cancel, the current plugin and connection stay in place.
+
+## Bundling plugins into app.html
+
+Build Mergen Scope with `npm run build` and make sure Playwright Chromium is installed. To include the Bench VNA Bridge in a copy of the built app, run this from the repository root.
+
+```sh
+node scripts/bundle-plugins.mjs dist/app.html dist/bench-scope.html examples/plugins/bridge-vna.plugin.js
+```
+
+Add more plugin paths at the end of the command. Bundled plugins can use up to 20 MiB of UTF-8 source in total. The command validates each file and writes a new HTML file. The Plugins section shows these plugins as **Included**, and they start on. To update one, run the command again with the original built app as input.
+
+PDF export loads files from the `lazy/` folder next to `app.html`. Keep the output HTML beside the input if you need PDF export.

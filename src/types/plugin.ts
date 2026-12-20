@@ -221,10 +221,21 @@ export interface PluginManifest extends Omit<PluginDefinition, 'contributes'> {
   readonly contributes: { readonly devices: readonly PluginManifestDevice[] };
 }
 
-/** Installed source and its validated declarations. The plugin store owns these records. */
-export interface InstalledPluginRecord {
-  readonly id: string;
+/** External source and its validated declarations. */
+export interface PluginSource {
   readonly source: string;
   readonly manifest: PluginManifest;
+}
+
+/** Read-only portion of the native picker API, including Chromium's permission methods. */
+export interface PluginFileHandle extends FileSystemFileHandle {
+  queryPermission?(descriptor: { mode: 'read' }): Promise<PermissionState>;
+  requestPermission?(descriptor: { mode: 'read' }): Promise<PermissionState>;
+}
+
+/** Installed sources have a storage key and may remember the file they came from. */
+export interface InstalledPluginRecord extends PluginSource {
+  readonly id: string;
   readonly installedAt: number;
+  readonly fileHandle?: PluginFileHandle;
 }

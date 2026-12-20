@@ -32,7 +32,6 @@ export const MAX_ERROR_LENGTH = 300;
 export const MAX_LOG_LENGTH = 500;
 export const MAX_LINK_REQUESTS = 16;
 export const MAX_LINK_TIMEOUT_MS = 600_000;
-export const MAX_SOURCE_BYTES = 1024 * 1024;
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 export const STARTUP_TIMEOUT_MS = 5_000;
 

@@ -7,7 +7,7 @@ import { SettingsSheet } from '../../src/components/settings/SettingsSheet';
 import { DeviceSection } from '../../src/components/sidebar/DeviceSection';
 import * as pluginStorage from '../../src/plugins/plugin-storage';
 import * as sandbox from '../../src/plugins/sandbox';
-import { MAX_SOURCE_BYTES } from '../../src/plugins/sandbox/protocol';
+import { MAX_INSTALLED_SOURCE_BYTES } from '../../src/plugins/plugin-source';
 import {
   BUILTIN_PLUGINS,
   DEFAULT_ENABLED_PLUGIN_IDS,
@@ -615,7 +615,7 @@ describe('Installed plugins in Settings', () => {
     await section.findByText(/Plugin storage is unavailable/);
     const select = (file: File) => fireEvent.change(picker, { target: { files: [file] } });
 
-    const tooLarge = pluginFile('large.js', MAX_SOURCE_BYTES + 1);
+    const tooLarge = pluginFile('large.js', MAX_INSTALLED_SOURCE_BYTES + 1);
     select(tooLarge.file);
     expect(await section.findByRole('alert')).toHaveTextContent('Plugin file must be at most 1 MiB.');
     expect(tooLarge.read).not.toHaveBeenCalled();
@@ -632,5 +632,91 @@ describe('Installed plugins in Settings', () => {
     expect(await section.findByRole('alert')).toHaveTextContent('Plugin did not call definePlugin.');
     expect(section.getAllByRole('group')).toHaveLength(1);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('reloads a record with no handle, remembers the picked file and announces an unchanged version twice', async () => {
+    const preview = vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', false));
+    const { section, picker } = showSettings();
+    await section.findByText(/Plugin storage is unavailable/);
+    const { file } = pluginFile();
+    fireEvent.change(picker, { target: { files: [file] } });
+    const prompt = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
+    fireEvent.click(prompt.getByRole('button', { name: 'Install' }));
+    const reload = await section.findByRole('button', { name: 'Reload Bench Bridge' });
+    const getFile = vi.fn().mockResolvedValue(file);
+    const queryPermission = vi.fn().mockResolvedValueOnce('prompt').mockResolvedValue('granted');
+    const requestPermission = vi.fn().mockResolvedValue('granted');
+    const native = vi.fn().mockResolvedValue([{ kind: 'file', getFile, queryPermission, requestPermission }]);
+    vi.stubGlobal('showOpenFilePicker', native);
+
+    fireEvent.click(reload);
+    const first = await section.findByText('Reloaded Bench Bridge version 1.0.0.');
+    expect(first.closest('[role="status"]')).not.toBeNull();
+    expect(queryPermission).not.toHaveBeenCalled();
+    fireEvent.click(reload);
+    await waitFor(() => {
+      const next = section.getByText('Reloaded Bench Bridge version 1.0.0.');
+      expect(next).not.toBe(first);
+    });
+    expect(preview).toHaveBeenCalledTimes(3);
+    expect(native).toHaveBeenCalledOnce();
+    expect(queryPermission).toHaveBeenCalledExactlyOnceWith({ mode: 'read' });
+    expect(requestPermission).toHaveBeenCalledExactlyOnceWith({ mode: 'read' });
+    expect(getFile).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it.each(['missing file', 'refused permission'] as const)('offers a picker after %s and treats its cancellation quietly', async (failure) => {
+    const preview = vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', false));
+    const { file } = pluginFile();
+    const getFile = vi.fn().mockResolvedValueOnce(file).mockRejectedValue(new DOMException('', 'NotFoundError'));
+    const queryPermission = vi.fn().mockResolvedValue(failure === 'missing file' ? 'granted' : 'prompt');
+    const requestPermission = vi.fn().mockResolvedValue('denied');
+    const native = vi.fn().mockResolvedValueOnce([{ kind: 'file', getFile, queryPermission, requestPermission }])
+      .mockRejectedValueOnce(new DOMException('', 'AbortError'));
+    vi.stubGlobal('showOpenFilePicker', native);
+    const { section } = showSettings();
+    await section.findByText(/Plugin storage is unavailable/);
+    fireEvent.click(section.getByRole('button', { name: 'Install from file…' }));
+    const prompt = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
+    fireEvent.click(prompt.getByRole('button', { name: 'Install' }));
+    const reload = await section.findByRole('button', { name: 'Reload Bench Bridge' });
+    await waitFor(() => expect(reload).toHaveAttribute('aria-disabled', 'false'));
+    fireEvent.click(reload);
+    const alert = await section.findByRole('alert');
+    expect(alert).toHaveTextContent(failure === 'missing file' ? 'The plugin file is missing' : 'Permission to read the plugin file was refused');
+    expect(alert).toHaveTextContent('Click Reload again to choose a file.');
+    expect(preview).toHaveBeenCalledOnce();
+    expect(requestPermission).toHaveBeenCalledTimes(failure === 'missing file' ? 0 : 1);
+    fireEvent.click(reload);
+    await waitFor(() => expect(reload).toHaveAttribute('aria-disabled', 'false'));
+    expect(native).toHaveBeenCalledTimes(2);
+    expect(section.queryByRole('alert')).toBeNull();
+    expect(section.queryByText(/Reloaded Bench Bridge/)).toBeNull();
+  });
+
+  it('uses the file input when the native picker is refused and confirms changed device access', async () => {
+    const preview = vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', false));
+    vi.stubGlobal('showOpenFilePicker', vi.fn().mockRejectedValue(new DOMException('', 'SecurityError')));
+    const { section, picker } = showSettings();
+    const fallback = vi.spyOn(picker, 'click');
+    await section.findByText(/Plugin storage is unavailable/);
+    fireEvent.click(section.getByRole('button', { name: 'Install from file…' }));
+    await waitFor(() => expect(fallback).toHaveBeenCalledOnce());
+    const { file } = pluginFile();
+    fireEvent.change(picker, { target: { files: [file] } });
+    const install = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
+    fireEvent.click(install.getByRole('button', { name: 'Install' }));
+    const reload = await section.findByRole('button', { name: 'Reload Bench Bridge' });
+    await waitFor(() => expect(reload).toHaveAttribute('aria-disabled', 'false'));
+
+    preview.mockResolvedValue(mockManifest('2.0.0', true));
+    fireEvent.click(reload);
+    await waitFor(() => expect(fallback).toHaveBeenCalledTimes(2));
+    fireEvent.change(picker, { target: { files: [file] } });
+    const confirm = within(await screen.findByRole('dialog', { name: 'Reload Bench Bridge?' }));
+    expect(confirm.getByText('Connects to a program on this computer, port 8765')).toBeInTheDocument();
+    fireEvent.click(confirm.getByRole('button', { name: 'Reload' }));
+    expect(await section.findByText('Reloaded Bench Bridge version 2.0.0.')).toBeInTheDocument();
   });
 });
