@@ -48,12 +48,29 @@ const SIMULATED_VNA_PANEL: FormSchema = {
     options: ['S11 + S21', 'All'],
     defaultValue: 'All',
   },
+  noise: {
+    kind: 'number',
+    title: 'Noise floor',
+    unit: 'dB',
+    defaultValue: -70,
+    min: -120,
+    max: -40,
+    integer: true,
+  },
+  drift: {
+    kind: 'boolean',
+    title: 'Drift',
+    defaultValue: true,
+  },
+  restart: {
+    kind: 'action',
+    title: 'Restart drift',
+  },
 };
 
 const LOADED_Q = 10;
 const PASSBAND_SCALE = 0.97;
 const LINE_DELAY_SECONDS = 1.5e-9;
-const NOISE_SIGMA = 3e-4;
 const CENTER_FREQ_HZ = 1e9;
 const DRIFT_FRACTION = 0.01;
 const DRIFT_PERIOD_SWEEPS = 50;
@@ -105,10 +122,12 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
   return {
     id: 'simulated-vna',
     name: 'Simulated VNA',
+    note: 'Synthetic data, no hardware',
     transport: { kind: 'none' },
     panel: SIMULATED_VNA_PANEL,
     async connect(ctx: DeviceContext<null>): Promise<DeviceSession> {
-      let sweepCount = 0;
+      let driftStep = 0;
+      let currentF0 = CENTER_FREQ_HZ;
       const rand = mulberry32(seed);
       ctx.log('Connected to Simulated VNA.');
 
@@ -121,6 +140,25 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
           };
         },
 
+        check(settings: FormValues): string | null {
+          const start = Number(settings['start']);
+          const stop = Number(settings['stop']);
+          if (!Number.isFinite(start) || start <= 0) {
+            return 'Start frequency must be positive.';
+          }
+          if (!Number.isFinite(stop) || stop <= start) {
+            return 'Stop frequency must be greater than start frequency.';
+          }
+          return null;
+        },
+
+        async action(id: string): Promise<void> {
+          if (id === 'restart') {
+            driftStep = 0;
+            currentF0 = CENTER_FREQ_HZ;
+          }
+        },
+
         async read(settings: FormValues): Promise<DeviceReading> {
           if (ctx.signal.aborted) {
             throw new Error('Sweep aborted.');
@@ -130,19 +168,23 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
           const rawStop = settings['stop'] ?? 1200e6;
           const rawPoints = settings['points'] ?? '201';
           const rawMeasure = settings['measure'] ?? 'All';
+          const rawNoise = settings['noise'];
+          const driftEnabled = settings['drift'] !== false;
 
           const start = typeof rawStart === 'number' ? rawStart : Number(rawStart);
           const stop = typeof rawStop === 'number' ? rawStop : Number(rawStop);
-          if (!Number.isFinite(start) || !Number.isFinite(stop) || start <= 0) {
-            throw new Error('Start frequency must be positive and stop frequency must be greater than start frequency.');
+          if (!Number.isFinite(start) || start <= 0) {
+            throw new Error('Start frequency must be positive.');
           }
-          if (stop <= start) {
+          if (!Number.isFinite(stop) || stop <= start) {
             throw new Error('Stop frequency must be greater than start frequency.');
           }
 
           const parsedPoints = Number.parseInt(String(rawPoints), 10);
           const pointCount = Number.isInteger(parsedPoints) && parsedPoints >= 2 ? parsedPoints : 201;
           const measure = rawMeasure === 'S11 + S21' ? 'S11 + S21' : 'All';
+          const noiseDb = typeof rawNoise === 'number' && Number.isFinite(rawNoise) ? rawNoise : -70;
+          const noiseSigma = Math.pow(10, noiseDb / 20);
 
           if (sweepMs > 0) {
             await waitSweepDuration(sweepMs, ctx.signal);
@@ -151,9 +193,11 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
             throw new Error('Sweep aborted.');
           }
 
-          const f0 = CENTER_FREQ_HZ * (1 + DRIFT_FRACTION * Math.sin((2 * Math.PI * sweepCount) / DRIFT_PERIOD_SWEEPS));
-          sweepCount += 1;
-          const sweepNumber = sweepCount;
+          if (driftEnabled) {
+            currentF0 = CENTER_FREQ_HZ * (1 + DRIFT_FRACTION * Math.sin((2 * Math.PI * driftStep) / DRIFT_PERIOD_SWEEPS));
+            driftStep += 1;
+          }
+          const f0 = currentF0;
 
           const freqHz: number[] = [];
           const s11Re: number[] = [];
@@ -193,16 +237,16 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
             const baseS11Re = PASSBAND_SCALE * (s3DivBRe * cosT - s3DivBIm * sinT);
             const baseS11Im = PASSBAND_SCALE * (s3DivBRe * sinT + s3DivBIm * cosT);
 
-            s11Re.push(baseS11Re + NOISE_SIGMA * nextGaussian(rand));
-            s11Im.push(baseS11Im + NOISE_SIGMA * nextGaussian(rand));
-            s21Re.push(baseS21Re + NOISE_SIGMA * nextGaussian(rand));
-            s21Im.push(baseS21Im + NOISE_SIGMA * nextGaussian(rand));
+            s11Re.push(baseS11Re + noiseSigma * nextGaussian(rand));
+            s11Im.push(baseS11Im + noiseSigma * nextGaussian(rand));
+            s21Re.push(baseS21Re + noiseSigma * nextGaussian(rand));
+            s21Im.push(baseS21Im + noiseSigma * nextGaussian(rand));
 
             if (measure === 'All') {
-              s12Re.push(baseS21Re + NOISE_SIGMA * nextGaussian(rand));
-              s12Im.push(baseS21Im + NOISE_SIGMA * nextGaussian(rand));
-              s22Re.push(baseS11Re + NOISE_SIGMA * nextGaussian(rand));
-              s22Im.push(baseS11Im + NOISE_SIGMA * nextGaussian(rand));
+              s12Re.push(baseS21Re + noiseSigma * nextGaussian(rand));
+              s12Im.push(baseS21Im + noiseSigma * nextGaussian(rand));
+              s22Re.push(baseS11Re + noiseSigma * nextGaussian(rand));
+              s22Im.push(baseS11Im + noiseSigma * nextGaussian(rand));
             }
           }
 
@@ -229,7 +273,6 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
               meta: {
                 Source: 'Simulated VNA (synthetic filter model)',
                 Simulated: 'true',
-                Sweep: sweepNumber,
               },
             },
           };

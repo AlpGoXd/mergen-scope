@@ -10,7 +10,7 @@
 // re-export as a convenient public surface for formatting callers.
 import { angleAxisUnit, isLogUnit, isUnitlessAxisUnit, normalizeUnitName } from "./units";
 import type { Trace } from '../types/trace';
-export { formatEng, parseEngInput } from "./units";
+export { formatEng, parseEngInput, parseFrequencyToken } from "./units";
 export type {
   ParseEngInputFailureReason,
   ParseEngInputOptions,
@@ -243,6 +243,46 @@ export function formatScalarWithUnit(
   const base = n.toFixed(digits);
   if (options.valueOnly) return base;
   return unitText ? `${base} ${unitText}` : base;
+}
+
+const FREQUENCY_UNIT_SCALE: Readonly<Record<string, number>> = {
+  hz: 1,
+  khz: 1e3,
+  mhz: 1e6,
+  ghz: 1e9,
+  thz: 1e12,
+};
+
+const TIME_UNIT_SCALE: Readonly<Record<string, number>> = {
+  s: 1,
+  sec: 1,
+  secs: 1,
+  second: 1,
+  seconds: 1,
+  ms: 1e-3,
+  us: 1e-6,
+  ns: 1e-9,
+  ps: 1e-12,
+};
+
+/** Format a scalar value with automatic unit scaling for frequency and time units. */
+export function formatWithUnit(value: number, unit: string | null | undefined): string {
+  if (!Number.isFinite(value)) {
+    return "--";
+  }
+
+  const normalized = String(unit ?? "").trim().toLowerCase();
+  const freqScale = FREQUENCY_UNIT_SCALE[normalized];
+  if (freqScale !== undefined) {
+    return formatEngineeringValue(value * freqScale, "Hz", 3);
+  }
+
+  const timeScale = TIME_UNIT_SCALE[normalized];
+  if (timeScale !== undefined) {
+    return formatScalarWithUnit(value * timeScale, "s", { digits: 3 });
+  }
+
+  return formatScalarWithUnit(value, unit, { digits: 3 });
 }
 
 function isHzUnit(unit: string | null | undefined): boolean {

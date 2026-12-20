@@ -27,6 +27,7 @@ import { getInterpolationOptionDisabledReason, getResolvedInterpolationStrategy 
 import { placeMarker } from '../../domain/markers';
 import { appendTouchstoneDisplayTrace, effectiveMixedModeConfig, makeDefaultTouchstoneState, recomputeMixedModeFile, resolveMixedModePorts } from '../../domain/touchstone/selections';
 import { canInvertMixedModeOrder } from '../../domain/touchstone/mixed-mode';
+import { hasUnmeasuredCells, isCellUnmeasured, unmeasuredCellLabel } from '../../domain/touchstone/unmeasured';
 import { adaptDisplayTracesToLegacyTraces } from '../../domain/display-trace-adapter';
 import { useTouchstoneState } from '../../hooks/use-touchstone-state';
 import { useTraceActions } from '../../hooks/use-trace-actions';
@@ -39,6 +40,7 @@ import { useRefLineDispatch, useRefLineState, type RefLineAction } from '../../s
 import { usePaneViews } from '../../stores/pane-view-store';
 import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useAnalysisState } from '../../stores/analysis-store';
+import { useOptionalDevice } from '../../stores/device-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import type { FileMetadata, MetadataEntry } from '../../types/file';
 import type { MixedModeConfig, TouchstoneView } from '../../types/touchstone';
@@ -51,6 +53,7 @@ import { EyeViewRow } from '../sidebar/EyeViewRow';
 import { MarkerItem } from '../sidebar/LiveMarkerItem';
 import { CaretDownIcon } from '../shared/Icons';
 import { LiveLineRow } from '../sidebar/LiveLineRow';
+import { DeviceSection } from '../sidebar/DeviceSection';
 import { formatWithUnit } from '../sidebar/live-row-helpers';
 
 export interface SidebarProps {
@@ -66,7 +69,8 @@ export interface SidebarProps {
   onThresholdCrossings?: (lineId: number) => void;
 }
 export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles, onLoadDemo, onReplaceFile, onEditColumns, onThresholdCrossings }: SidebarProps) {
-  const { files, rawFileData, rawBinaryData } = useFileState();
+  const { files, liveFileIds, rawFileData, rawBinaryData } = useFileState();
+  const device = useOptionalDevice();
   const { allTraces, allKnownTraces, allDisplayTraces, derivedTraces, vis, listOrder, foldedTraceIds } = useTraceState();
   const { analyses } = useAnalysisState();
   const { markers, selectedMkrIdx } = useMarkerState();
@@ -265,6 +269,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
 
   return (
     <LeftPanel width={effectiveWidth}>
+        <DeviceSection />
         <PanelSection title="Files" count={files.length} actions={[{ label: 'Close all files…', disabled: !files.length, reason: 'No files open', run: () => {
           const closedTraceIds = new Set(allKnownTraces.filter(trace => trace.kind !== 'derived').map(trace => trace.id));
           const childIds = new Set<string>();
@@ -313,6 +318,11 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
             const mixedModeConfig = file.touchstoneNetwork ? effectiveMixedModeConfig(file) : null;
             const mmAllowed = (file.touchstoneNetwork?.portCount ?? 0) >= 2;
             const seAllowed = !file.touchstoneNetwork?.mixedModeOrder || canInvertMixedModeOrder(file.touchstoneNetwork.mixedModeOrder);
+            const allSMeasured = !hasUnmeasuredCells(file.meta);
+            const isLiveFile = (liveFileIds ?? []).includes(fileId);
+            const liveStatus: 'live' | 'paused' | undefined = isLiveFile
+              ? (device?.status.phase === 'continuous' ? 'live' : 'paused')
+              : undefined;
             const expectedParameterFamily = activeFamily === 'MM' ? 'S' : activeFamily;
             const expectedBasis = activeFamily === 'MM' ? 'mixed-mode' : 'single-ended';
             const componentViews: Record<string, TouchstoneView> = {
@@ -466,6 +476,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
               >
                 <FileTitleRow
                   fileName={file.fileName}
+                  liveStatus={liveStatus}
                   error={file.error}
                   summary={file.touchstoneNetwork
                     ? `${file.touchstoneNetwork.portCount} ports \u00b7 ${file.touchstoneNetwork.samples.length} pts${file.touchstoneNetwork.samples.length
@@ -524,6 +535,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                       view={(activeView === 'Real' ? 'Re' : activeView === 'Imag' ? 'Im' : activeView) as MatrixView}
                       mmAllowed={mmAllowed}
                       seAllowed={seAllowed}
+                      allSMeasured={allSMeasured}
                       abcdAllowed={file.touchstoneNetwork.portCount === 2 && seAllowed} cells={[]} moreViews={[]}
                       onFamily={family => setActiveFamily(fileId, family)}
                       onView={view => setActiveView(fileId, activeFamily, view === 'Re' ? 'Real' : view === 'Im' ? 'Imag' : view)}
@@ -658,18 +670,36 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                           : pick === 'All Sij'
                             ? `All ${activeFamily}ij`
                             : 'Lower \u25e3';
-                        const disabled = !aggregate || ((smithTarget || reflectionOnly) && pick !== 'All Sii');
-                        const title = smithTarget && pick !== 'All Sii'
-                          ? 'Smith shows reflections (S11, S22 …)'
-                          : reflectionOnly && pick !== 'All Sii'
-                            ? 'Reflection parameters only'
-                            : !aggregate
-                              ? 'Batch actions require workspace history'
-                              : pick === 'All Sii'
-                                ? `Add all diagonal (${activeFamily}ii) parameters`
-                                : pick === 'All Sij'
-                                  ? `Add all off-diagonal (${activeFamily}ij) parameters`
-                                  : `Add lower-triangle (${activeFamily}ij, i > j) parameters`;
+                        const portCount = file.touchstoneNetwork?.portCount ?? 0;
+                        let hasMeasuredQuickCell = true;
+                        if (activeFamily === 'S' && !allSMeasured) {
+                          hasMeasuredQuickCell = false;
+                          for (let r = 0; r < portCount && !hasMeasuredQuickCell; r++) {
+                            for (let c = 0; c < portCount; c++) {
+                              const matchesPick = pick === 'All Sii' ? r === c : pick === 'All Sij' ? r !== c : r > c;
+                              if (!matchesPick) continue;
+                              if (reflectionOnly && r !== c) continue;
+                              if (!isCellUnmeasured(file.meta, r, c)) {
+                                hasMeasuredQuickCell = true;
+                                break;
+                              }
+                            }
+                          }
+                        }
+                        const disabled = !aggregate || ((smithTarget || reflectionOnly) && pick !== 'All Sii') || !hasMeasuredQuickCell;
+                        const title = !hasMeasuredQuickCell
+                          ? 'Needs all S-parameters'
+                          : smithTarget && pick !== 'All Sii'
+                            ? 'Smith shows reflections (S11, S22 …)'
+                            : reflectionOnly && pick !== 'All Sii'
+                              ? 'Reflection parameters only'
+                              : !aggregate
+                                ? 'Batch actions require workspace history'
+                                : pick === 'All Sii'
+                                  ? `Add all diagonal (${activeFamily}ii) parameters`
+                                  : pick === 'All Sij'
+                                    ? `Add all off-diagonal (${activeFamily}ij) parameters`
+                                    : `Add lower-triangle (${activeFamily}ij, i > j) parameters`;
                         return <button type="button" key={pick} className="lp-chip" onClick={() => {
                         const n = file.touchstoneNetwork?.portCount ?? 0;
                         if (!aggregate) return;
@@ -703,6 +733,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                               ).kind === 'refused'
                           ) continue;
                           if ((matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col) continue;
+                          if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) continue;
                           const matches = pick === 'All Sii' ? row === col : pick === 'All Sij' ? row !== col : pick === 'Lower' ? row > col : true;
                           if (!matches) continue;
                           const currentFile = candidate.files.files.find(item => String(item.id) === fileId);
@@ -767,20 +798,31 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                       targetPaneType={targetPane?.renderMode ?? 'cartesian'}
                       targetPaneTitle={targetPane ? paneName(panes, targetPane.id) : 'Pane 1'}
                       paneTitle={id => paneName(panes, id)}
-                      disabledReason={(row, col) => smithTarget
-                        && planMatrixAdd(
-                          {
-                            family: activeFamily,
-                            row,
-                            col,
-                            view: matrixView,
-                            targetPaneId: activePaneId ?? 'pane-1',
-                            targetPaneType: targetPane?.renderMode ?? 'cartesian',
-                            traces: []
-                          }
-                        ).kind === 'refused'
-                        ? 'Smith shows reflections (S11, S22 …)'
-                        : (matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col ? 'Reflection parameters only' : undefined}
+                      disabledReason={(row, col) => {
+                        if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) {
+                          return `${unmeasuredCellLabel(row, col, file.touchstoneNetwork?.portCount)} was not measured`;
+                        }
+                        if (
+                          smithTarget
+                          && planMatrixAdd(
+                            {
+                              family: activeFamily,
+                              row,
+                              col,
+                              view: matrixView,
+                              targetPaneId: activePaneId ?? 'pane-1',
+                              targetPaneType: targetPane?.renderMode ?? 'cartesian',
+                              traces: []
+                            }
+                          ).kind === 'refused'
+                        ) {
+                          return 'Smith shows reflections (S11, S22 …)';
+                        }
+                        if ((matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col) {
+                          return 'Reflection parameters only';
+                        }
+                        return undefined;
+                      }}
                       onToggle={toggleMatrix}
                     /></div>} />
                   </div>
@@ -1245,10 +1287,11 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
 }
 
 function FileTitleRow({
-  fileName, error, summary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
+  fileName, liveStatus, error, summary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
   columnsOpen, onColumns, onPlot, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
 }: {
   fileName: string;
+  liveStatus?: 'live' | 'paused';
   error?: string;
   summary: string;
   matrixOpen?: boolean;
@@ -1296,6 +1339,7 @@ function FileTitleRow({
     headerOnly
     format={format}
     name={fileName}
+    liveStatus={liveStatus}
     title={`${fileName} \u00b7 ${summary}`}
     state={error ? 'error' : onPlot ? 'traceRemoved' : 'ready'}
     errorReason={error}

@@ -1,0 +1,37 @@
+/* Declarative plugin form layout. Tokens and text-role classes only. */
+.plugin-form-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.plugin-form {
+  display: grid;
+  grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+}
+
+.plugin-form__label {
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plugin-form__control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 2px;
+}
+
+.plugin-form__control .ui-select {
+  min-height: var(--control-sm-height);
+  max-width: 100%;
+}
+
+.plugin-form__field-error {
+  color: var(--danger-ink);
+}

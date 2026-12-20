@@ -367,6 +367,30 @@ export function parseEngInput(
   return { ok: false, reason: "unknown-unit" };
 }
 
+/** Parse a single scalar frequency token with optional SI suffix (m/k/M/G/T) and optional Hz. */
+const FREQUENCY_TOKEN_SI_SCALE: Readonly<Record<string, number>> = {
+  m: 1e-3,
+  k: 1e3,
+  K: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+};
+
+export function parseFrequencyToken(raw: string): number {
+  const cleaned = raw.trim().replace(/−/g, "-").replace(/\s+/g, "");
+  if (!cleaned) return NaN;
+  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([mkKMGT])?(?:hz)?$/i.exec(cleaned);
+  if (!match) return NaN;
+  const num = Number(match[1]);
+  if (!Number.isFinite(num)) return NaN;
+  const prefix = match[2];
+  if (!prefix) return num;
+  // Distinguish 'm' (milli) vs 'M' (mega); other prefixes case-insensitive.
+  const scale = FREQUENCY_TOKEN_SI_SCALE[prefix] ?? FREQUENCY_TOKEN_SI_SCALE[prefix.toUpperCase()];
+  return scale !== undefined ? num * scale : NaN;
+}
+
 // ---------------------------------------------------------------------------
 // Logarithmic unit classification
 // ---------------------------------------------------------------------------

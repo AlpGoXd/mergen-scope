@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **core engine built (no visible UI yet)**. The plugin contract (`src/types/plugin.ts`), reading and form validation (`src/domain/plugin-reading.ts`, `src/domain/plugin-form.ts`), live workspace engine (`updateNetworkFile`, `liveFileIds`), device runner (`src/domain/device-runner.ts`), plugin registry (`src/plugins/registry.ts`), `DeviceProvider` (`src/stores/device-store.tsx`), and built-in **Simulated VNA** (`src/plugins/builtin/simulated-vna.ts`) exist. Visible UI (Connect button, device panel, LIVE/PAUSED badges), the NanoVNA-H plugin, Web Serial/WebSocket transports, and external/worker plugins are planned.
+Status: **core engine, Connect menu, Device panel, live indicators, and non-jumping live Y axis built (Simulated VNA only)**. The plugin contract (`src/types/plugin.ts`), reading and form validation (`src/domain/plugin-reading.ts`, `src/domain/plugin-form.ts`), live workspace engine (`updateNetworkFile`, `liveFileIds`), device runner (`src/domain/device-runner.ts`), plugin registry (`src/plugins/registry.ts`), `DeviceProvider` (`src/stores/device-store.tsx`), UI (`ConnectMenu`, `DeviceSection`, `PluginForm`), live badges/Y-range (`live-traces.ts`, `unmeasured.ts`, `live-y-range.ts`), and built-in **Simulated VNA** (`src/plugins/builtin/simulated-vna.ts`) exist. The NanoVNA-H plugin, Web Serial/WebSocket transports, and external/worker plugins remain planned.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -161,9 +161,16 @@ interface MessageLink {
   send(message: unknown): Promise<void>;
   receive(options?: { readonly timeoutMs?: number }): Promise<unknown>;
 }
+
+type DeviceLink = null | SerialLink | MessageLink;
+
+interface OpenedLink {
+  readonly link: DeviceLink;
+  close(): Promise<void>;
+}
 ```
 
-The host enforces hard limits whatever the plugin asks for (reply size, line length, ASCII-only for text commands, total time), using the careful checks from the PR #21 reader.
+The runner opens each transport via `openLink(transport, onLost)` returning an `OpenedLink`. On disconnect, error, failed `connect`/`identify`, or `onLost(reason)` in any active phase (including `ready`), the runner closes `session.close()` then `openedLink.close()` at most once each with a 1.5 s timeout per step. The host enforces hard limits whatever the plugin asks for (reply size, line length, ASCII-only for text commands, total time), using the careful checks from the PR #21 reader.
 
 ### 5.2 Later transports
 
@@ -250,6 +257,8 @@ interface DeviceSession {
   identify(): Promise<DeviceIdentity>;
   /** Optional dynamic panel replacing the definition's panel once connected. */
   readonly panel?: FormSchema;
+  /** Optional synchronous cross-field check called after validateFormValues; returns null if valid or an error string. */
+  check?(settings: FormValues): string | null;
   /** Take one reading using validated panel settings. */
   read(settings: FormValues): Promise<DeviceReading>;
   /** Run a panel action button. Optional. */
@@ -257,37 +266,34 @@ interface DeviceSession {
   close(): Promise<void>;
 }
 
+interface DeviceDefinitionBase {
+  readonly id: string;
+  readonly name: string;
+  readonly note?: string;
+  readonly panel?: FormSchema;            // section 6
+  readonly readTimeoutMs?: number;
+}
+
 type DeviceDefinition =
-  | {
-      readonly id: string;
-      readonly name: string;
-      readonly panel?: FormSchema;            // section 6
-      readonly readTimeoutMs?: number;
+  | (DeviceDefinitionBase & {
       readonly transport: { readonly kind: 'none' };
       connect(ctx: DeviceContext<null>): Promise<DeviceSession>;
-    }
-  | {
-      readonly id: string;
-      readonly name: string;
-      readonly panel?: FormSchema;
-      readonly readTimeoutMs?: number;
+    })
+  | (DeviceDefinitionBase & {
       readonly transport: { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] };
       connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
-    }
-  | {
-      readonly id: string;
-      readonly name: string;
-      readonly panel?: FormSchema;
-      readonly readTimeoutMs?: number;
+    })
+  | (DeviceDefinitionBase & {
       readonly transport: { readonly kind: 'websocket'; readonly defaultPort: number };
       connect(ctx: DeviceContext<MessageLink>): Promise<DeviceSession>;
-    };
+    });
 ```
 
 What the user gets for free from the host:
 
 - **Read** (single) and **Continuous** buttons. In Continuous, the host calls `read()` again and again and **updates the same traces in place** (section 8). The plugin never writes a loop.
-- Pause, Capture, disconnect handling, error messages, a busy state, and the LIVE badge.
+- Pause, Capture, disconnect handling, error messages, a busy state, and `Live`/`Paused` badges.
+- Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings (`readOnce`/`start` stay in `ready` with the reason; `updateSettings` ignores refused updates during a continuous run). Exceptions from `check`, `read`, `action`, or timeouts transition to `error` and close the session and link.
 - Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work.
 
 The plugin's job: identify the instrument, translate panel settings into commands, parse replies into `DeviceReading`, and validate everything it receives (point counts, number formats, frequency lists unchanged during a read).

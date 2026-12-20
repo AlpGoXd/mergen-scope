@@ -30,9 +30,19 @@ export interface DeviceStatus {
   readonly error?: string;
 }
 
+export type DeviceLink = null | SerialLink | MessageLink;
+
+export interface OpenedLink {
+  readonly link: DeviceLink;
+  close(): Promise<void>;
+}
+
 export interface DeviceRunnerOptions {
   readonly device: DeviceDefinition;
-  readonly openLink: (transport: DeviceTransport) => Promise<null | SerialLink | MessageLink>;
+  readonly openLink: (
+    transport: DeviceTransport,
+    onLost: (reason: string) => void,
+  ) => Promise<OpenedLink>;
   readonly onReading: (reading: DeviceReading) => Promise<void> | void;
   readonly onStatus: (status: DeviceStatus) => void;
   readonly onLog?: (message: string) => void;
@@ -45,12 +55,15 @@ export interface DeviceRunner {
   start(settings?: FormValues): void;
   pause(): void;
   updateSettings(settings: FormValues): void;
+  /** Validate against the active panel schema and session.check; returns field errors (and '_form' if check fails). */
+  validateSettings(settings: FormValues): Readonly<Record<string, string>>;
   action(id: string): Promise<void>;
   disconnect(): Promise<void>;
 }
 
 const DEFAULT_READ_TIMEOUT_MS = 30_000;
 const DEFAULT_MIN_INTERVAL_MS = 100;
+const CLOSE_TIMEOUT_MS = 1_500;
 
 type NoneDevice = Extract<DeviceDefinition, { readonly transport: { readonly kind: 'none' } }>;
 type SerialDevice = Extract<DeviceDefinition, { readonly transport: { readonly kind: 'serial' } }>;
@@ -85,9 +98,27 @@ function firstFormError(errors: Readonly<Record<string, string>>): string {
   return first ?? 'Invalid device settings.';
 }
 
+function withCloseTimeout(closeFn: () => Promise<void>): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, CLOSE_TIMEOUT_MS);
+    try {
+      Promise.resolve(closeFn()).then(finish, finish);
+    } catch {
+      finish();
+    }
+  });
+}
+
 async function connectDeviceSession(
   device: DeviceDefinition,
-  link: null | SerialLink | MessageLink,
+  link: DeviceLink,
   signal: AbortSignal,
   log: (message: string) => void,
 ): Promise<DeviceSession> {
@@ -120,7 +151,9 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let runSeq = 0;
   let phase: DeviceRunnerPhase = 'idle';
   let session: DeviceSession | null = null;
+  let openedLink: OpenedLink | null = null;
   const closePromises = new WeakMap<DeviceSession, Promise<void>>();
+  const linkClosePromises = new WeakMap<OpenedLink, Promise<void>>();
   let controller: AbortController | null = null;
   let identity: DeviceIdentity | undefined = undefined;
   let panel: FormSchema | undefined = undefined;
@@ -167,19 +200,48 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     if (existing) {
       return existing;
     }
-    const promise = (async () => {
-      try {
-        await target.close();
-      } catch {
-        // Never reject while closing a session.
-      }
-    })();
+    const promise = withCloseTimeout(() => target.close());
     closePromises.set(target, promise);
     return promise;
   }
 
-  function closeSessionOnce(): Promise<void> {
-    return closeSessionTargetOnce(session);
+  function closeLinkTargetOnce(target: OpenedLink | null): Promise<void> {
+    if (!target) {
+      return Promise.resolve();
+    }
+    const existing = linkClosePromises.get(target);
+    if (existing) {
+      return existing;
+    }
+    const promise = withCloseTimeout(() => target.close());
+    linkClosePromises.set(target, promise);
+    return promise;
+  }
+
+  async function closeTargetOnce(
+    targetSession: DeviceSession | null,
+    targetLink: OpenedLink | null,
+  ): Promise<void> {
+    await closeSessionTargetOnce(targetSession);
+    await closeLinkTargetOnce(targetLink);
+  }
+
+  function validateCandidate(
+    candidate: FormValues,
+  ):
+    | { readonly ok: true; readonly values: FormValues }
+    | { readonly ok: false; readonly reason: string; readonly errors: Readonly<Record<string, string>> } {
+    const validated = validateFormValues(panel ?? {}, candidate);
+    if (!validated.ok) {
+      return { ok: false, reason: firstFormError(validated.errors), errors: validated.errors };
+    }
+    if (session?.check) {
+      const checkError = session.check(validated.values);
+      if (checkError !== null && checkError.trim() !== '') {
+        return { ok: false, reason: checkError, errors: { _form: checkError } };
+      }
+    }
+    return { ok: true, values: validated.values };
   }
 
   async function transitionToError(myEpoch: number, message: string): Promise<void> {
@@ -193,7 +255,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       ...(panel !== undefined ? { panel } : {}),
       error: message,
     });
-    await closeSessionOnce();
+    await closeTargetOnce(session, openedLink);
   }
 
   async function executeRead(
@@ -201,9 +263,17 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     myEpoch: number,
     signal: AbortSignal,
   ): Promise<boolean> {
-    const validated = validateFormValues(panel ?? {}, settingsSnapshot);
-    if (!validated.ok) {
-      await transitionToError(myEpoch, firstFormError(validated.errors));
+    let validation: ReturnType<typeof validateCandidate>;
+    try {
+      validation = validateCandidate(settingsSnapshot);
+    } catch (error) {
+      await transitionToError(myEpoch, errorMessage(error));
+      return false;
+    }
+    if (!validation.ok) {
+      if (myEpoch === epoch && !signal.aborted && getPhase() !== 'error') {
+        emitStatus({ ...readyStatus(), error: validation.reason });
+      }
       return false;
     }
     if (!session || myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
@@ -215,7 +285,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     let timedOut = false;
 
     try {
-      const readPromise = session.read(validated.values);
+      const readPromise = session.read(validation.values);
       // Avoid unhandled rejection if the underlying read rejects after timeout wins the race.
       readPromise.catch(() => undefined);
 
@@ -320,6 +390,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       const signal = nextController.signal;
 
       session = null;
+      openedLink = null;
       identity = undefined;
       panel = undefined;
       currentSettings = {};
@@ -328,16 +399,26 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
 
       emitStatus({ phase: 'connecting' });
 
+      let localLink: OpenedLink | null = null;
       let localSession: DeviceSession | null = null;
+      const onLost = (reason: string) => {
+        if (myEpoch !== epoch || phase === 'error' || phase === 'idle') return;
+        const msg = reason.trim() || 'Device connection was lost.';
+        void transitionToError(myEpoch, msg);
+      };
+
       try {
-        const link = await options.openLink(options.device.transport);
-        if (myEpoch !== epoch || signal.aborted) {
+        const opened = await options.openLink(options.device.transport, onLost);
+        localLink = opened;
+        if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
+          await closeLinkTargetOnce(opened);
           return;
         }
+        openedLink = opened;
 
         const connectedSession = await connectDeviceSession(
           options.device,
-          link,
+          opened.link,
           signal,
           (message) => {
             if (myEpoch === epoch && !signal.aborted) {
@@ -347,12 +428,12 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         );
 
         if (myEpoch !== epoch) {
-          await closeSessionTargetOnce(connectedSession);
+          await closeTargetOnce(connectedSession, opened);
           return;
         }
-        if (signal.aborted) {
+        if (signal.aborted || getPhase() === 'error') {
           session = connectedSession;
-          await closeSessionOnce();
+          await closeTargetOnce(connectedSession, opened);
           return;
         }
 
@@ -361,11 +442,11 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
 
         const nextIdentity = await localSession.identify();
         if (myEpoch !== epoch) {
-          await closeSessionTargetOnce(localSession);
+          await closeTargetOnce(localSession, opened);
           return;
         }
-        if (signal.aborted) {
-          await closeSessionOnce();
+        if (signal.aborted || getPhase() === 'error') {
+          await closeTargetOnce(localSession, opened);
           return;
         }
 
@@ -375,11 +456,11 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         emitStatus(readyStatus());
       } catch (error) {
         if (myEpoch !== epoch) {
-          await closeSessionTargetOnce(localSession);
+          await closeTargetOnce(localSession, localLink);
           return;
         }
-        if (signal.aborted) {
-          await closeSessionOnce();
+        if (signal.aborted || getPhase() === 'error') {
+          await closeTargetOnce(localSession ?? session, localLink ?? openedLink);
           return;
         }
         await transitionToError(myEpoch, errorMessage(error));
@@ -393,13 +474,19 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       const myEpoch = epoch;
       const signal = controller.signal;
       const candidate = settings ?? currentSettings;
-      const validated = validateFormValues(panel ?? {}, candidate);
-      if (!validated.ok) {
-        await transitionToError(myEpoch, firstFormError(validated.errors));
+      let validation: ReturnType<typeof validateCandidate>;
+      try {
+        validation = validateCandidate(candidate);
+      } catch (error) {
+        await transitionToError(myEpoch, errorMessage(error));
+        return;
+      }
+      if (!validation.ok) {
+        emitStatus({ ...readyStatus(), error: validation.reason });
         return;
       }
 
-      currentSettings = validated.values;
+      currentSettings = validation.values;
       readingInFlight = true;
       emitStatus({
         phase: 'reading',
@@ -427,13 +514,19 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       const myEpoch = epoch;
       const signal = controller.signal;
       const candidate = settings ?? currentSettings;
-      const validated = validateFormValues(panel ?? {}, candidate);
-      if (!validated.ok) {
-        void transitionToError(myEpoch, firstFormError(validated.errors));
+      let validation: ReturnType<typeof validateCandidate>;
+      try {
+        validation = validateCandidate(candidate);
+      } catch (error) {
+        void transitionToError(myEpoch, errorMessage(error));
+        return;
+      }
+      if (!validation.ok) {
+        emitStatus({ ...readyStatus(), error: validation.reason });
         return;
       }
 
-      currentSettings = validated.values;
+      currentSettings = validation.values;
       pauseRequested = false;
       const myRunSeq = ++runSeq;
       emitStatus({
@@ -460,12 +553,29 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       if (phase === 'idle' || phase === 'error') {
         return;
       }
-      const validated = validateFormValues(panel ?? {}, settings);
-      if (!validated.ok) {
-        void transitionToError(epoch, firstFormError(validated.errors));
+      let validation: ReturnType<typeof validateCandidate>;
+      try {
+        validation = validateCandidate(settings);
+      } catch (error) {
+        void transitionToError(epoch, errorMessage(error));
         return;
       }
-      currentSettings = validated.values;
+      if (!validation.ok) {
+        return;
+      }
+      currentSettings = validation.values;
+    },
+
+    validateSettings(settings: FormValues): Readonly<Record<string, string>> {
+      if (!session && !panel) {
+        return {};
+      }
+      try {
+        const validation = validateCandidate(settings);
+        return validation.ok ? {} : validation.errors;
+      } catch (error) {
+        return { _form: errorMessage(error) };
+      }
     },
 
     async action(id: string): Promise<void> {
@@ -500,12 +610,15 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       identity = undefined;
       panel = undefined;
       currentSettings = {};
+      const closingSession = session;
+      const closingLink = openedLink;
       if (phase !== 'idle') {
         emitStatus({ phase: 'idle' });
       }
-      await closeSessionOnce();
+      await closeTargetOnce(closingSession, closingLink);
       if (disconnectEpoch === epoch) {
         session = null;
+        openedLink = null;
       }
     },
   };

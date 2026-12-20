@@ -1,6 +1,7 @@
 // File card (C03) with the Touchstone matrix (C04) and Info (C05) opening under the row.
 import type { ReactElement } from 'react';
 import type { FileRowProps, InfoProps, MatrixFamily, MatrixProps, MatrixView } from './types';
+import { Tooltip } from '../shared/Controls';
 import { CaretDownIcon, CaretUpIcon, CloseIcon } from '../shared/Icons';
 
 const BASE_VIEWS: Record<MatrixFamily, MatrixView[]> = {
@@ -25,17 +26,22 @@ export function Matrix(p: MatrixProps): ReactElement {
         <span className="lp-matrix__label">Family</span>
         <span className="lp-seg" role="group" aria-label="Parameter family">
           {FAMILIES.filter((f) => (f !== 'ABCD' || p.abcdAllowed) && (f !== 'MM' || p.mmAllowed !== false)).map((f) => {
-            const disabled = f !== 'MM' && p.seAllowed === false;
-            const title = f !== 'MM' && p.seAllowed === false
-              ? 'Single-ended conversion unavailable for this mixed-mode order'
-              : f === 'MM'
-                ? 'Mixed-mode S-parameters (SDD, SDC, SCD, SCC)'
-                : undefined;
-            return (
+            const notAllS = f !== 'S' && p.allSMeasured === false;
+            const seBlocked = f !== 'MM' && p.seAllowed === false;
+            const disabled = seBlocked || notAllS;
+            const title = notAllS
+              ? 'Needs all S-parameters'
+              : seBlocked
+                ? 'Single-ended conversion unavailable for this mixed-mode order'
+                : f === 'MM'
+                  ? 'Mixed-mode S-parameters (SDD, SDC, SCD, SCC)'
+                  : undefined;
+            const button = (
               <button key={f} type="button" className="lp-seg__item" aria-pressed={p.family === f}
                 disabled={disabled} title={title}
                 onClick={() => p.onFamily(f)}>{f === 'MM' ? 'Mixed' : f}</button>
             );
+            return notAllS ? <Tooltip key={f} text="Needs all S-parameters">{button}</Tooltip> : button;
           })}
         </span>
       </div>
@@ -140,6 +146,7 @@ export function FileRow(p: FileRowProps): ReactElement {
       <div className="lp-row" title={p.state === 'error' ? p.errorReason : p.title}>
         <span className="lp-badge">{p.format}</span>
         {p.editingName ? <input className="lp-name" aria-label="File name" defaultValue={p.name} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : <span title={p.title} className={`lp-name${open ? ' is-strong' : ''}`} style={p.state === 'traceRemoved' ? { color: 'var(--text-muted)' } : undefined}>{p.name}</span>}
+        {p.liveStatus === 'live' ? <span className="lp-badge lp-badge--live">Live</span> : p.liveStatus === 'paused' ? <span className="lp-badge lp-badge--paused">Paused</span> : null}
         {p.state === 'parsing' ? <span className="lp-file__pct">{p.progressPct ?? 0}%</span> : null}
         {p.state === 'error' && p.onFix ? <button type="button" className="lp-file__fix" onClick={p.onFix}>Fix…</button> : null}
         {p.state === 'traceRemoved' && p.onPlot ? <button type="button" className="lp-toggle" style={{ fontWeight: 'var(--fw-semibold)', borderColor: 'var(--border-strong)' }} onClick={p.onPlot}>Plot</button> : null}

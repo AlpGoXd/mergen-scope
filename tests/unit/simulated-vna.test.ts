@@ -150,11 +150,13 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     }
   });
 
-  it('rejects stop <= start and non-positive start with clear messages', async () => {
+  it('checks stop <= start and non-positive start in session.check() with clear messages', async () => {
     const { session } = await connectSimulated({ seed: 1, sweepMs: 0 });
-    await expect(session.read({ start: 1e9, stop: 1e9, points: '201', measure: 'All' })).rejects.toThrow(/greater than start/i);
-    await expect(session.read({ start: 1.2e9, stop: 0.8e9, points: '201', measure: 'All' })).rejects.toThrow(/greater than start/i);
-    await expect(session.read({ start: 0, stop: 1e9, points: '201', measure: 'All' })).rejects.toThrow(/positive/i);
+    expect(session.check?.({ start: 800e6, stop: 1200e6, points: '201', measure: 'All', noise: -70, drift: true })).toBeNull();
+    expect(session.check?.({ start: 1e9, stop: 1e9, points: '201', measure: 'All' })).toMatch(/greater than start/i);
+    expect(session.check?.({ start: 1.2e9, stop: 0.8e9, points: '201', measure: 'All' })).toMatch(/greater than start/i);
+    expect(session.check?.({ start: 0, stop: 1e9, points: '201', measure: 'All' })).toMatch(/positive/i);
+    expect(session.check?.({ start: -100, stop: 1e9, points: '201', measure: 'All' })).toMatch(/positive/i);
     await session.close();
   });
 
@@ -186,6 +188,115 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     const fourParam = await session.read({ start: 800e6, stop: 1200e6, points: '401', measure: 'All' });
     expect(Object.keys(fourParam.network.s).sort()).toEqual(['S11', 'S12', 'S21', 'S22']);
     expect(fourParam.network.freqHz).toHaveLength(401);
+
+    await session.close();
+  });
+
+  it('exposes note, noise/drift/restart panel fields, and omits Sweep from metadata', async () => {
+    const { device, session } = await connectSimulated({ seed: 5, sweepMs: 0 });
+    expect(device.note).toBe('Synthetic data, no hardware');
+    expect(device.panel?.['noise']).toEqual({
+      kind: 'number',
+      title: 'Noise floor',
+      unit: 'dB',
+      defaultValue: -70,
+      min: -120,
+      max: -40,
+      integer: true,
+    });
+    expect(device.panel?.['drift']).toEqual({
+      kind: 'boolean',
+      title: 'Drift',
+      defaultValue: true,
+    });
+    expect(device.panel?.['restart']).toEqual({
+      kind: 'action',
+      title: 'Restart drift',
+    });
+
+    const r1 = await session.read(defaultFormValues(device.panel ?? {}));
+    const r2 = await session.read(defaultFormValues(device.panel ?? {}));
+    expect(r1.network.meta?.['Sweep']).toBeUndefined();
+    expect(r2.network.meta?.['Sweep']).toBeUndefined();
+    expect(r1.network.meta).toEqual({
+      Source: 'Simulated VNA (synthetic filter model)',
+      Simulated: 'true',
+    });
+
+    await session.close();
+  });
+
+  it('scales noise standard deviation as 10^(noise / 20) and stays deterministic for same seed and settings', async () => {
+    const { device, session: sLowA } = await connectSimulated({ seed: 99, sweepMs: 0 });
+    const { session: sLowB } = await connectSimulated({ seed: 99, sweepMs: 0 });
+    const { session: sHigh } = await connectSimulated({ seed: 99, sweepMs: 0 });
+
+    const base = defaultFormValues(device.panel ?? {});
+    const lowSettings = { ...base, points: '1001', noise: -120, drift: false };
+    const highSettings = { ...base, points: '1001', noise: -40, drift: false };
+
+    const lowA = await sLowA.read(lowSettings);
+    const lowB = await sLowB.read(lowSettings);
+    const high = await sHigh.read(highSettings);
+
+    expect(lowA).toEqual(lowB);
+
+    const s21Low = lowA.network.s['S21'];
+    const s21High = high.network.s['S21'];
+    if (!s21Low || !s21High) throw new Error('Expected S21');
+
+    // Difference at each point equals (10^(-40/20) - 10^(-120/20)) * gaussian
+    let sumSq = 0;
+    const count = s21Low.re.length * 2;
+    for (let i = 0; i < s21Low.re.length; i++) {
+      const dRe = (s21High.re[i] ?? 0) - (s21Low.re[i] ?? 0);
+      const dIm = (s21High.im[i] ?? 0) - (s21Low.im[i] ?? 0);
+      sumSq += dRe * dRe + dIm * dIm;
+    }
+    const rmsDiff = Math.sqrt(sumSq / count);
+    const expectedSigma = Math.pow(10, -40 / 20) - Math.pow(10, -120 / 20);
+    expect(rmsDiff).toBeGreaterThan(expectedSigma * 0.85);
+    expect(rmsDiff).toBeLessThan(expectedSigma * 1.15);
+
+    await sLowA.close();
+    await sLowB.close();
+    await sHigh.close();
+  });
+
+  it('holds center frequency when drift is off and resets to 1 GHz on restart action', async () => {
+    const estimateCenterHz = (reading: Awaited<ReturnType<DeviceSession['read']>>): number => {
+      const s21 = reading.network.s['S21'];
+      if (!s21) throw new Error('Expected S21');
+      const halfPowerMag = 0.97 / Math.SQRT2;
+      const freqs = reading.network.freqHz;
+      const mags = s21.re.map((re, i) => Math.hypot(re, s21.im[i] ?? 0));
+      const inBand = freqs.filter((_, i) => (mags[i] ?? 0) >= halfPowerMag);
+      return ((inBand[0] ?? 0) + (inBand[inBand.length - 1] ?? 0)) / 2;
+    };
+
+    const { session } = await connectSimulated({ seed: 1, sweepMs: 0 });
+    const baseSettings = { start: 900e6, stop: 1100e6, points: '1001', measure: 'S11 + S21', noise: -90 };
+
+    // Advance 13 sweeps with drift on (index 12 is peak +1% at ~1.010 GHz)
+    let driftedCenter = 0;
+    for (let k = 0; k <= 12; k++) {
+      driftedCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: true }));
+    }
+    expect(driftedCenter).toBeGreaterThan(1008e6);
+    expect(driftedCenter).toBeLessThan(1012e6);
+
+    // Turning drift off holds center frequency at ~1.010 GHz across multiple sweeps
+    for (let k = 0; k < 5; k++) {
+      const heldCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: false }));
+      expect(heldCenter).toBeGreaterThan(1008e6);
+      expect(heldCenter).toBeLessThan(1012e6);
+    }
+
+    // Restart action resets center frequency back to 1.000 GHz even while drift remains off
+    await session.action?.('restart', { ...baseSettings, drift: false });
+    const resetCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: false }));
+    expect(resetCenter).toBeGreaterThan(998e6);
+    expect(resetCenter).toBeLessThan(1002e6);
 
     await session.close();
   });

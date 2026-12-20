@@ -159,6 +159,8 @@ export interface DeviceSession {
   identify(): Promise<DeviceIdentity>;
   /** Optional dynamic panel replacing the definition's panel once connected. */
   readonly panel?: FormSchema;
+  /** Synchronous cross-field check called after validateFormValues. Returns null if valid, or an error string. */
+  check?(settings: FormValues): string | null;
   /** Take a single reading using the validated panel settings. */
   read(settings: FormValues): Promise<DeviceReading>;
   /** Optional handler for `action` buttons defined in the panel. */
@@ -170,6 +172,7 @@ export interface DeviceSession {
 interface DeviceDefinitionBase {
   readonly id: string;
   readonly name: string;
+  readonly note?: string;
   readonly panel?: FormSchema;
   readonly readTimeoutMs?: number;
 }

@@ -33,6 +33,8 @@ export interface MatrixProps {
   mmAllowed?: boolean;
   /** False when a native mixed-mode file cannot be inverted back to single-ended S/Y/Z. */
   seAllowed?: boolean;
+  /** False when the file has unmeasured S-parameters; disables MM/Y/Z/ABCD. */
+  readonly allSMeasured?: boolean;
   /** 2-port only; otherwise ABCD is disabled with "2-port only". */
   abcdAllowed: boolean;
   cells: MatrixCell[];
@@ -62,6 +64,7 @@ export type FileState = 'ready' | 'parsing' | 'error' | 'traceRemoved';
 export interface FileRowProps {
   format: FileFormat;
   name: string;
+  readonly liveStatus?: 'live' | 'paused';
   /** Hover text: full name + summary. */
   title: string;
   state: FileState;

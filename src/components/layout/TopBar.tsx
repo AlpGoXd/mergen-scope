@@ -7,11 +7,14 @@ import { useTraceState } from '../../stores/trace-store';
 import { tracesToCSV } from '../../domain/export';
 import { BrandMark } from './BrandMark';
 import { PopoverAt } from '../shared/Controls';
+import { ConnectMenu } from './ConnectMenu';
 import { ExportMenu } from './ExportMenu';
 import { ToolGroups } from './ToolGroups';
+import { useOptionalDevice } from '../../stores/device-store';
 import { useShortcut } from '../../stores/shortcut-store';
 import { shortcutText } from '../../domain/shortcuts';
 import { usePaneImageExport } from '../chart/export/export-context';
+import './connect-menu.css';
 
 function downloadTextFile(fileName: string, text: string, mimeType: string) {
   const url = URL.createObjectURL(new Blob([text], { type: mimeType }));
@@ -38,6 +41,16 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
   // The menu is the fallback for callers outside the export provider.
   const [exportMenu, setExportMenu] = React.useState<HTMLElement | null>(null);
   const exportButton = React.useRef<HTMLButtonElement | null>(null);
+  const [connectMenu, setConnectMenu] = React.useState<HTMLElement | null>(null);
+  const connectButton = React.useRef<HTMLButtonElement | null>(null);
+  const device = useOptionalDevice();
+  const devicePhase = device?.status.phase ?? 'idle';
+  const connectLabel = devicePhase === 'idle'
+    ? 'Connect'
+    : devicePhase === 'connecting'
+      ? 'Connecting…'
+      : (device?.activeDevice?.name ?? 'Device');
+  const showConnectDot = devicePhase !== 'idle' && devicePhase !== 'connecting';
   const imageExport = usePaneImageExport();
   const hasTraces = imageExport ? allTraces.length > 0 : visibleTraces.length > 0;
   const openExport = onExport ?? imageExport?.openDialog;
@@ -57,13 +70,14 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
   // buttons, divider) floats left and a hidden copy of Analysis floats right, both one row tall; the tool groups are
   // inline boxes that fill the first line between them and wrap onto lines below that use the whole bar width
   // (under the brand and under Analysis). The real Analysis button sits over its hidden copy (absolutely placed), so
-  // it stays last in the DOM and in tab order. (Clear workspace… lives in the Files ⋯ menu.)
+  // it stays last in the DOM and in tab order. Words marked is-wide-only show from 2020 px up, so that the four open
+  // groups still fit one row at 1920 px. (Clear workspace… lives in the Files ⋯ menu.)
   const brandStyle = { display: 'inline-flex', alignItems: 'center', gap: '0.4em', whiteSpace: 'nowrap', fontSize: 'var(--font-title)', fontWeight: 'var(--fw-semibold)', marginRight: 8, color: 'var(--text)', textDecoration: 'none' } as const;
   const brand = <><BrandMark /><span>Mergen <span className="topbar-brand-scope">Scope</span></span></>;
   const cluster = { display: 'flex', alignItems: 'center', gap: 4, height: 'var(--top-row-height)' } as const;
   const analysisIcon = panelIcon('M3 4h18v16H3zM15 4v16');
   return <div className="topbar" style={{ minHeight: 'var(--top-row-height)', display: 'flow-root', position: 'relative', padding: '0 8px', background: 'var(--panel)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
-    <style>{'@media (max-width: 1279px) { .topbar-action-label { display: none; } } .ui-btn.topbar-panel-toggle { height: var(--control-height); min-height: 0; gap: 5px; }'}</style>
+    <style>{'@media (max-width: 1279px) { .topbar-action-label { display: none; } } @media (max-width: 2019px) { .topbar-action-label.is-wide-only { display: none; } } .ui-btn.topbar-panel-toggle { height: var(--control-height); min-height: 0; gap: 5px; }'}</style>
     <div className="topbar-left" style={{ ...cluster, float: 'left' }}>
     {embed ? <a className="topbar-brand" href="/" target="_top" data-testid="topbar-brand-link" style={brandStyle}>{brand}</a> : <span className="topbar-brand" style={brandStyle}>{brand}</span>}
     {/* Embed mode keeps the brand and the tool groups only: the panels and file actions do nothing in the landing frame. */}
@@ -72,10 +86,34 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
     <span aria-hidden="true" style={{ height: 20, borderLeft: '1px solid var(--border)', margin: '0 4px' }} />
     <input data-testid="topbar-workspace-input" type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".json" onChange={e => { if (e.target.files?.[0]) loadFromFile(e.target.files[0]); e.target.value = ''; }} />
     <Btn title={onOpen ? 'Open… (Ctrl+O)' : 'Load Workspace JSON'} aria-label="Open" onClick={onOpen ?? (() => fileInputRef.current?.click())}>{icon(<path d="M3 19V5h7l2 3h9v11z" />)}<span className="topbar-action-label">Open</span></Btn>
-    <Btn title="Save Workspace JSON" aria-label="Save" onClick={() => downloadWorkspace()}>{icon(<><path d="M4 3h14l3 3v15H4z"/><path d="M8 3v6h9V3M8 21v-8h9v8"/></>)}<span className="topbar-action-label">Save</span></Btn>
+    <Btn title="Save Workspace JSON" aria-label="Save" onClick={() => downloadWorkspace()}>{icon(<><path d="M4 3h14l3 3v15H4z"/><path d="M8 3v6h9V3M8 21v-8h9v8"/></>)}<span className="topbar-action-label is-wide-only">Save</span></Btn>
     <Btn ref={exportButton} title={hasTraces || onExport ? `Export… (${shortcutText('export')})` : 'Load a trace to export'} aria-label="Export" aria-haspopup={openExport ? 'dialog' : 'menu'} aria-expanded={openExport ? undefined : exportMenu !== null} active={exportMenu !== null} disabled={!onExport && !hasTraces}
-      onClick={event => { if (openExport) openExport(); else setExportMenu(exportMenu ? null : event.currentTarget); }}>{icon(<><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M4 17v4h16v-4"/></>)}<span className="topbar-action-label">Export…</span></Btn>
+      onClick={event => { if (openExport) openExport(); else setExportMenu(exportMenu ? null : event.currentTarget); }}>{icon(<><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M4 17v4h16v-4"/></>)}<span className="topbar-action-label is-wide-only">Export…</span></Btn>
     {exportMenu && <PopoverAt label="Export" at={exportMenu} onClose={() => setExportMenu(null)}><ExportMenu onClose={() => setExportMenu(null)} onExportCsv={exportVisibleCsv} csvReason={visibleTraces.length ? null : 'Load a trace to export'} /></PopoverAt>}
+    <Btn
+      ref={connectButton}
+      title={connectLabel}
+      aria-label={connectLabel}
+      aria-haspopup="menu"
+      aria-expanded={connectMenu !== null}
+      active={connectMenu !== null}
+      disabled={!device}
+      onClick={(event) => setConnectMenu(connectMenu ? null : event.currentTarget)}
+    >
+      {icon(<><path d="M9 7H6a5 5 0 0 0 0 10h3" /><path d="M15 7h3a5 5 0 0 1 0 10h-3" /><path d="M8 12h8" /></>)}
+      {showConnectDot && (
+        <span
+          className={`connect-status-dot${devicePhase === 'error' ? ' connect-status-dot--error' : ''}`}
+          aria-hidden="true"
+        />
+      )}
+      <span className={`topbar-action-label${devicePhase === 'idle' ? '' : ' is-wide-only'}`}>{connectLabel}</span>
+    </Btn>
+    {connectMenu && device && (
+      <PopoverAt label="Connect" at={connectMenu} onClose={() => setConnectMenu(null)}>
+        <ConnectMenu onClose={() => setConnectMenu(null)} />
+      </PopoverAt>
+    )}
     </>}
     <span data-testid="topbar-groups-divider" aria-hidden="true" style={{ flex: 'none', height: 20, borderLeft: '1px solid var(--border)', margin: '0 8px 0 4px' }} />
     </div>

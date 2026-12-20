@@ -1,29 +1,11 @@
 import type { CSSProperties } from 'react';
-import { formatAdaptiveXAxisValue, formatEngineeringValue, formatScalarWithUnit, traceXAxisFormat } from '../../domain/format';
+import { formatAdaptiveXAxisValue, formatEngineeringValue, formatWithUnit, traceXAxisFormat } from '../../domain/format';
 import { parseAxisValue } from '../../domain/chart/axis-range';
 import { parseEngInput } from '../../domain/units';
 import type { RefLine } from '../../types/ref-line';
 import type { Trace } from '../../types/trace';
 
-const FREQUENCY_UNIT_SCALE: Record<string, number> = {
-  hz: 1,
-  khz: 1e3,
-  mhz: 1e6,
-  ghz: 1e9,
-  thz: 1e12,
-};
-
-const TIME_UNIT_SCALE: Record<string, number> = {
-  s: 1,
-  sec: 1,
-  secs: 1,
-  second: 1,
-  seconds: 1,
-  ms: 1e-3,
-  us: 1e-6,
-  ns: 1e-9,
-  ps: 1e-12,
-};
+export { formatWithUnit };
 
 export const badgeStyle: CSSProperties = {
   fontSize: 'var(--font-caption)',
@@ -57,29 +39,6 @@ export function sidebarButtonStyle(color: string, active = false, compact = fals
     padding: compact ? '0.18rem 0.5rem' : '0.24rem 0.58rem',
     fontSize: 'var(--font-label)',
   };
-}
-
-function normalizeUnit(unit: string | null | undefined): string {
-  return String(unit ?? '').trim().toLowerCase();
-}
-
-export function formatWithUnit(value: number, unit: string | null | undefined): string {
-  if (!Number.isFinite(value)) {
-    return '--';
-  }
-
-  const normalized = normalizeUnit(unit);
-  if (normalized in FREQUENCY_UNIT_SCALE) {
-    const hz = value * FREQUENCY_UNIT_SCALE[normalized as keyof typeof FREQUENCY_UNIT_SCALE]!;
-    return formatEngineeringValue(hz, 'Hz', 3);
-  }
-
-  if (normalized in TIME_UNIT_SCALE) {
-    const seconds = value * TIME_UNIT_SCALE[normalized as keyof typeof TIME_UNIT_SCALE]!;
-    return formatScalarWithUnit(seconds, 's', { digits: 3 });
-  }
-
-  return formatScalarWithUnit(value, unit, { digits: 3 });
 }
 
 export function formatTraceXValue(value: number, trace: Trace | null, visibleSpan?: number, uiPsFactor?: number): string {

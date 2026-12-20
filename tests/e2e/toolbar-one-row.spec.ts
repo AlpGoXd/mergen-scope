@@ -170,6 +170,17 @@ test('all four open groups fit one row at 1920 px (normal and high contrast) and
   }
 });
 
+test('the four open groups also fit one row at 1920 px and compact 1707 px while a device is connected', async ({ page }) => {
+  for (const [width, size] of [[1920, null], [1707, 'compact']] as const) {
+    await openApp(page, width);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Simulated VNA/ }).click();
+    await expect(page.getByRole('button', { name: 'Simulated VNA', exact: true })).toBeVisible();
+    await page.evaluate(s => { if (s) document.documentElement.dataset['size'] = s; }, size);
+    await expect.poll(() => rows(page), `${width} px, size ${size ?? 'comfortable'}`).toBe(1);
+  }
+});
+
 test('Trace is one control with its label inside it, and a group label cell keeps the same box closed and open', async ({ page }) => {
   await openApp(page, 2048);
   const trace = page.getByRole('combobox', { name: 'Trace', exact: true });
