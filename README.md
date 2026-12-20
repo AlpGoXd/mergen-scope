@@ -161,11 +161,14 @@ Open `http://localhost:5173/app.html` for the app, or `http://localhost:5173/` f
 | `npm run test:e2e` | Run Playwright browser tests against the dev server |
 | `npm run test:e2e:fast` | Run Playwright browser tests excluding `@slow` |
 | `npm run build` | Typecheck and build the production site into `dist/` |
+| `npm run bundle:plugins -- <input.html> <output.html> <plugin.js>` | Include device plugins in a copy of a built app |
 | `npm run test:static` | Verify the built `dist/` site with Playwright |
 | `npm run capture:landing` | Regenerate landing posters, export samples and README demo screenshots |
 | `npm run preview` | Serve the production build locally |
 
 The production build inlines scripts and styles into `dist/app.html`, alongside the static landing page, fonts, demo files and lazy PDF chunks. Nothing is loaded from a CDN.
+
+Bundle device plugins after building, or test an installed plugin with **Reload** in **App settings → Plugins**. The [device plugin guide](docs/guide/writing-a-device-plugin.md) shows both workflows.
 
 ### Codebase
 

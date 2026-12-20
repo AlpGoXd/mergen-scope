@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **device plugins are implemented**. The Simulated VNA ships built in and starts off. External device plugins can be installed from a file and run in a sandbox, with a host-managed loopback WebSocket when needed. Both use the same Device panel and live sweeps. Web Serial, other contribution kinds, a reviewed plugin list and per-plugin settings remain planned. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
+Status: **device plugins are implemented**. The Simulated VNA ships built in and starts off. External device plugins can be installed from a file or bundled into a copy of the app. They run in a sandbox, with a host-managed loopback WebSocket when needed. All use the same Device panel and live sweeps. Web Serial, other contribution kinds, a reviewed plugin list and per-plugin settings remain planned. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -12,7 +12,7 @@ This document explains what a plugin can do, how it plugs in, what it can't do, 
 - Other planned contributions include **file parsers**, **analyses**, **exporters**, **presets**, **commands** (scripts), **modes** and **themes**.
 - Install from a file in **App settings → Plugins**. Drag-and-drop and a reviewed list are future installation routes.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
-- **Built-in plugins** ship inside `app.html`. **External plugins** are installed from a local file and run in a sandboxed Web Worker. Both are available offline.
+- **Built-in plugins** ship with the app. **External plugins** run in a sandboxed Web Worker and can come from a local file or from a bundle inside `app.html`. All are available offline.
 - The app (the **host**) provides the device connection and user interface. Plugins provide the instrument protocol and logic.
 - Work split: **Alp builds the host and the API**; **Dale and Quip build plugins** on it, starting with the NanoVNA.
 
@@ -50,7 +50,7 @@ These limits keep the app stable, private and easy to change:
 
 ## 3. How a plugin file looks
 
-A plugin is one classic `.js` script, at most 1 MiB, which calls the global `definePlugin` once and synchronously. TypeScript authors can use the [contract types](../../src/types/plugin.ts) and emit a single classic script without `import` or `export`.
+A plugin is one classic `.js` script which calls the global `definePlugin` once and synchronously. TypeScript authors can use the [contract types](../../src/types/plugin.ts) and emit a single classic script without `import` or `export`.
 
 ```js
 // bridge-vna.plugin.js (outline)
@@ -557,14 +557,19 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 
 ### Where in the UI
 
-**App settings → Plugins** lists built-in and installed plugins together with **Off / On** controls. Installed rows also show author and version and offer confirmation before **Remove**. **Install from file…** validates a `.js` file in a temporary sandbox and asks before saving or enabling it. The question shows the plugin's name, author, version, description, what devices it adds, any local ports it can connect to, and **Not reviewed by Mergen Scope**.
+**App settings → Plugins** lists built-in, included and installed plugins together with **Off / On** controls. Included and installed rows show author and version. Installed rows offer **Reload** and ask for confirmation before **Remove**. **Install from file…** validates a `.js` file in a temporary sandbox and asks before saving or enabling it. The question shows the plugin's name, author, version, description, what devices it adds, any local ports it can connect to, and **Not reviewed by Mergen Scope**.
 
-After confirmation, installed devices appear in **Connect**. A built-in ID cannot be installed. Reinstalling an existing ID asks to replace it and shows both versions. Removing or replacing an active plugin disconnects its device before the change. Reset turns plugins off and keeps their installed files.
+After confirmation, installed devices appear in **Connect**. Built-in and included IDs are reserved. Reinstalling an existing ID asks to replace it and shows both versions. Removing or replacing an active plugin disconnects its device before the change.
+
+**Reload** uses a remembered file handle when it can and opens a picker otherwise. It validates the file before replacing the stored record. Changes to the ID or to a device's transport or ports, including added devices, require confirmation. A successful reload shows the version, keeps the enabled choice and disconnects the active device. The user can then connect again.
+
+Included plugins start on and remember the user's choice. Reset turns them on again, turns built-in and installed plugins off, and keeps installed files.
 
 ### Sources
 
 - **Built-in:** listed in Settings → Plugins; can be hidden there.
-- **Local file:** IndexedDB (`mergen-plugins`) holds up to 20 installed plugins, with their source, validated manifest and install time. The app revalidates stored records and skips invalid ones on load. If IndexedDB is unavailable, the current page can still install plugins and Settings identifies the session-only storage. The enable choice is stored separately in local storage. Plugin installations and choices do not go into workspace files or undo history.
+- **Local file.** IndexedDB (`mergen-plugins`) holds up to 20 installed plugins of up to 1 MiB each, with their source, validated manifest, install time and optional file handle. The app revalidates stored records and skips invalid ones on load. If IndexedDB is unavailable, the current page can still install plugins and Settings identifies the session-only storage. The enable choice is stored separately in local storage. Plugin installations and choices do not go into workspace files or undo history.
+- **Bundle.** `npm run bundle:plugins` validates plugins and writes their manifests and source as inert JSON into a new copy of a built `app.html`. The total UTF-8 source limit is 20 MiB, separate from the installed file limits. At startup the app validates the entries and skips invalid ones without running plugin code. Devices use the same sandbox as installed plugins. An included ID takes precedence over an installed copy in shared storage and leaves the installed record and its choice intact.
 - **Planned reviewed list:** a separate repository with an `index.json` of id, name, version, apiVersion, permissions, file URL and a SHA-256 hash. Contributions would include the plugin file, documentation and tests.
 
 ### Promoting a plugin into the app

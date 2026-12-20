@@ -96,6 +96,7 @@ export function DeviceProvider({
   const pluginsRef = useRef(effectivePlugins);
   pluginsRef.current = effectivePlugins;
   const connectablePlugins = plugins === undefined ? pluginStore?.connectablePlugins : undefined;
+  const isDeviceConnectionBlocked = plugins === undefined ? pluginStore?.isDeviceConnectionBlocked : undefined;
   const onPluginDisconnect = plugins === undefined ? pluginStore?.onPluginDisconnect : undefined;
   const devices = useMemo(() => listDevices(effectivePlugins), [effectivePlugins]);
 
@@ -239,6 +240,7 @@ export function DeviceProvider({
   }, [closeRunner, unmarkCurrentLiveFile]);
 
   const connect = useCallback(async (deviceId: string): Promise<void> => {
+    if (isDeviceConnectionBlocked?.(deviceId)) return;
     const available = () => connectablePlugins?.() ?? pluginsRef.current;
     const offered = available();
     const device = findDevice(offered, deviceId);
@@ -407,7 +409,7 @@ export function DeviceProvider({
     runnerPluginId.current = offered.find((plugin) => plugin.contributes.devices?.includes(device))?.id ?? null;
     runnerRef.current = runner;
     await runner.connect();
-  }, [allocateFileId, closeRunner, connectablePlugins, disconnect, unmarkCurrentLiveFile]);
+  }, [allocateFileId, closeRunner, connectablePlugins, disconnect, isDeviceConnectionBlocked, unmarkCurrentLiveFile]);
 
   const readOnce = useCallback(async (nextSettings?: FormValues): Promise<void> => {
     if (statusRef.current.phase === 'ready') {

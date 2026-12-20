@@ -12,8 +12,8 @@ import { useOptionalPlugins } from '../../stores/plugin-store';
 import type { PluginContextValue } from '../../stores/plugin-store';
 import { useThemePreference, useUiDispatch } from '../../stores/ui-store';
 import { pluginCaption } from '../../plugins/registry';
-import { MAX_SOURCE_BYTES } from '../../plugins/sandbox/protocol';
-import type { InstalledPluginRecord, PluginManifest } from '../../types/plugin';
+import { pickPluginFile, readPluginFile } from '../../plugins/plugin-file';
+import type { InstalledPluginRecord, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { FooterIcon } from '../layout/footer-icons';
 import { Btn } from '../shared/Btn';
 import { MessageBar } from '../shared/Controls';
@@ -81,51 +81,81 @@ function installDetails(manifest: PluginManifest): string[] {
 function PluginsSection({ store }: { store: PluginContextValue }) {
   const ask = useAsk();
   const picker = useRef<HTMLInputElement>(null);
+  const reloadTarget = useRef<InstalledPluginRecord | undefined>(undefined);
+  const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [status, setStatus] = useState<{ message: string; sequence: number }>();
+  const reloadSequence = useRef(0);
   const loading = store.persistence === 'loading';
 
   const run = async (operation: () => Promise<void>, fallback: string) => {
-    if (busy || loading) return;
+    if (running.current || loading) return;
+    running.current = true;
     setBusy(true);
     setError(undefined);
+    setStatus(undefined);
     try {
       await operation();
     } catch (failure) {
       setError(failure instanceof Error && failure.message ? failure.message : fallback);
     } finally {
+      running.current = false;
       setBusy(false);
     }
+  };
+
+  const applyFile = async (file: File, target?: InstalledPluginRecord, handle?: PluginFileHandle) => {
+    const source = await readPluginFile(file);
+    if (!picker.current) return;
+    const candidate = target ? await store.prepareReload(target, source, handle) : await store.prepareInstall(source, handle);
+    if (!picker.current) return;
+    const { manifest, replaces, requiresConfirmation } = candidate;
+    if (requiresConfirmation) {
+      const answer = await ask({
+        title: target ? `Reload ${target.manifest.name}?` : replaces ? `Replace ${replaces.name}?` : `Install ${manifest.name}?`,
+        message: replaces
+          ? `Replace version ${replaces.version} with ${manifest.name} version ${manifest.version}? Any connected device from this plugin will disconnect. ${manifest.description}`
+          : manifest.description,
+        details: [
+          ...(replaces && replaces.id !== manifest.id ? [`Plugin ID changes from ${replaces.id} to ${manifest.id}.`] : []),
+          ...installDetails(manifest),
+        ],
+        confirmLabel: target ? 'Reload' : 'Install',
+      });
+      if (answer !== 'confirm' || !picker.current) return;
+    }
+    await store.install(candidate);
+    if (target) setStatus({ message: `Reloaded ${manifest.name} version ${manifest.version}.`, sequence: ++reloadSequence.current });
+  };
+
+  const selectFile = (target?: InstalledPluginRecord) => {
+    void run(async () => {
+      if (target) {
+        const remembered = await store.readReloadFile(target);
+        if (remembered) {
+          await applyFile(remembered.file, target, remembered.handle);
+          return;
+        }
+      }
+      if (!picker.current) return;
+      const picked = await pickPluginFile(window);
+      if (picked === 'fallback') {
+        reloadTarget.current = target;
+        picker.current?.click();
+      } else if (picked && picker.current) {
+        await applyFile(await picked.getFile(), target, picked);
+      }
+    }, target ? 'Could not reload the plugin.' : 'Could not install the plugin.');
   };
 
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
     const file = input.files?.[0];
     input.value = ''; // Let the user retry the same file after an error or cancellation.
-    if (!file) return;
-    void run(async () => {
-      if (!/\.js$/i.test(file.name)) throw new Error('Choose a .js plugin file.');
-      if (file.size > MAX_SOURCE_BYTES) throw new Error('Plugin file must be at most 1 MiB.');
-      let source: string;
-      try {
-        source = await file.text();
-      } catch {
-        throw new Error('Could not read the plugin file.');
-      }
-      if (!picker.current) return;
-      const candidate = await store.prepareInstall(source);
-      if (!picker.current) return;
-      const { manifest, replaces } = candidate;
-      const answer = await ask({
-        title: replaces ? `Replace ${replaces.name}?` : `Install ${manifest.name}?`,
-        message: replaces
-          ? `Replace version ${replaces.version} with ${manifest.name} version ${manifest.version}? Any connected device from this plugin will disconnect. ${manifest.description}`
-          : manifest.description,
-        details: installDetails(manifest),
-        confirmLabel: 'Install',
-      });
-      if (answer === 'confirm' && picker.current) await store.install(candidate);
-    }, 'Could not install the plugin.');
+    const target = reloadTarget.current;
+    reloadTarget.current = undefined;
+    if (file) void run(() => applyFile(file, target), target ? 'Could not reload the plugin.' : 'Could not install the plugin.');
   };
 
   const remove = (record: InstalledPluginRecord) => {
@@ -146,6 +176,7 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
       <h3 className="t-section" id="ss-plugins-heading">Plugins</h3>
       {store.plugins.map(plugin => {
         const record = installedById.get(plugin.id);
+        const included = store.included.has(plugin.id);
         return (
           <SegmentRow
             key={plugin.id}
@@ -153,19 +184,24 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
             value={store.isEnabled(plugin.id) ? 'on' : 'off'}
             options={[['off', 'Off'], ['on', 'On']]}
             onChange={value => store.setEnabled(plugin.id, value === 'on')}
-            caption={record ? `${pluginCaption(plugin)} · ${plugin.author} · v${plugin.version}` : pluginCaption(plugin)}
+            caption={record || included
+              ? `${pluginCaption(plugin)} · ${plugin.author} · v${plugin.version}${included ? ' · Included' : ''}`
+              : pluginCaption(plugin)}
             action={record && (
-              <Btn small aria-label={`Remove ${plugin.name}`} aria-disabled={busy} onClick={() => remove(record)}>
-                Remove
-              </Btn>
+              <div className="ss-plugin-actions">
+                <Btn small aria-label={`Reload ${plugin.name}`} aria-disabled={busy} onClick={() => selectFile(record)}>
+                  Reload
+                </Btn>
+                <Btn small aria-label={`Remove ${plugin.name}`} aria-disabled={busy} onClick={() => remove(record)}>
+                  Remove
+                </Btn>
+              </div>
             )}
           />
         );
       })}
       <input ref={picker} type="file" accept=".js" aria-label="Plugin file" hidden onChange={chooseFile} />
-      <Btn small aria-disabled={busy || loading} onClick={() => {
-        if (!busy && !loading) picker.current?.click();
-      }}>
+      <Btn small aria-disabled={busy || loading} onClick={() => selectFile()}>
         Install from file…
       </Btn>
       {loading && <p className="ss-caption t-caption" role="status">Loading installed plugins…</p>}
@@ -173,6 +209,9 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
         <MessageBar status="info">Plugin storage is unavailable. Installations last until this page closes.</MessageBar>
       )}
       {error && <MessageBar status="danger">{error}</MessageBar>}
+      <div className={status ? 'ss-caption t-caption' : undefined} role="status">
+        {status && <span key={status.sequence}>{status.message}</span>}
+      </div>
     </section>
   );
 }

@@ -5,26 +5,21 @@ import type { PluginManifestResult } from '../../domain/plugin-manifest';
 import { validateDeviceReading } from '../../domain/plugin-reading';
 import type {
   DeviceContext, DeviceDefinition, DeviceIdentity, DeviceReading, FormSchema, FormValues,
-  InstalledPluginRecord, MessageLink, PluginManifestDevice,
+  MessageLink, PluginManifestDevice, PluginSource,
 } from '../../types/plugin';
+import { pluginSourceError } from '../plugin-source';
 import { openSandbox } from './frame';
-import { MAX_ERROR_LENGTH, MAX_SOURCE_BYTES, errorText } from './protocol';
+import { MAX_ERROR_LENGTH, errorText } from './protocol';
 
 const DEVICE_SETUP_TIMEOUT_MS = 30_000;
 const CLOSE_TIMEOUT_MS = 1_000;
 const HEARTBEAT_INTERVAL_MS = 5_000;
 const HEARTBEAT_TIMEOUT_MS = 10_000;
 
-function sourceError(source: string): string | undefined {
-  if (source.length > MAX_SOURCE_BYTES || new TextEncoder().encode(source).length > MAX_SOURCE_BYTES) {
-    return 'Plugin file must be at most 1 MiB.';
-  }
-}
-
 const empty = (value: unknown) => value === undefined ? { value } : undefined;
 
-export async function readPluginManifest(source: string): Promise<PluginManifestResult> {
-  const invalid = sourceError(source);
+export async function readPluginManifest(source: string, maxBytes: number): Promise<PluginManifestResult> {
+  const invalid = pluginSourceError(source, maxBytes);
   if (invalid) return { ok: false, reason: invalid };
   try {
     const sandbox = openSandbox(source, { link: null, log() {}, onFailure() {} });
@@ -79,10 +74,11 @@ function decodeReading(value: unknown): { value: DeviceReading } {
 
 async function connectExternal(
   source: string,
+  maxBytes: number,
   device: PluginManifestDevice,
   ctx: DeviceContext<null | MessageLink>,
 ): Promise<HostDeviceSession> {
-  const invalid = sourceError(source);
+  const invalid = pluginSourceError(source, maxBytes);
   if (invalid) throw new Error(invalid);
   if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
   let connected = false;
@@ -153,15 +149,15 @@ async function connectExternal(
   }
 }
 
-/** Adapt an installed record without running its source. The runner owns each connected session. */
-export function externalDevice(record: InstalledPluginRecord, manifestDevice: PluginManifestDevice): DeviceDefinition {
+/** Adapt external source without running it. The runner owns each connected session. */
+export function externalDevice(record: PluginSource, manifestDevice: PluginManifestDevice, maxBytes: number): DeviceDefinition {
   const stored = record.manifest.contributes.devices.find((device) => device.id === manifestDevice.id);
   if (!stored) throw new Error('Device is missing from the installed plugin manifest.');
   const { id, transport, ...declaration } = stored;
   const deviceId = `${record.manifest.id}/${id}`;
   const source = record.source;
   if (transport.kind === 'none') {
-    return { ...declaration, id: deviceId, transport, connect: (ctx: DeviceContext<null>) => connectExternal(source, stored, ctx) };
+    return { ...declaration, id: deviceId, transport, connect: (ctx: DeviceContext<null>) => connectExternal(source, maxBytes, stored, ctx) };
   }
-  return { ...declaration, id: deviceId, transport, connect: (ctx: DeviceContext<MessageLink>) => connectExternal(source, stored, ctx) };
+  return { ...declaration, id: deviceId, transport, connect: (ctx: DeviceContext<MessageLink>) => connectExternal(source, maxBytes, stored, ctx) };
 }

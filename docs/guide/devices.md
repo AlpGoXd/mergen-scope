@@ -17,7 +17,9 @@ Mergen Scope can connect to live measurement devices, stream sweeps into a live 
 2. Review its author, version, devices and any connection ports, then choose **Install**. Files you install yourself are marked **Not reviewed by Mergen Scope**. The plugin starts on and its devices appear in **Connect**.
 3. If the plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port shown in the install question and connect again.
 
-Installations are saved in this browser and available offline. If browser storage is unavailable, the Plugins section tells you they will last until the page closes. Use **Remove** to uninstall a plugin, or install a new file with the same plugin ID to replace it after confirmation. Both actions disconnect its device and keep any live file as a normal workspace file. **Reset all to defaults** turns installed plugins off and keeps them installed.
+Installations are saved in this browser and available offline. If browser storage is unavailable, the Plugins section tells you they will last until the page closes. Use **Remove** to uninstall a plugin, or use **Reload** to read an updated file and keep your **Off / On** choice. Your browser may ask you to choose the file again. Removing or successfully reloading a plugin disconnects its active device and keeps any live file as a normal workspace file.
+
+Plugins marked **Included** ship with this copy of the app. They start on and can be switched off. **Reset all to defaults** turns included plugins on and turns installed plugins and Simulated VNA off. It keeps installed files.
 
 ## Taking readings
 

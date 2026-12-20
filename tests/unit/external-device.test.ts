@@ -4,6 +4,7 @@ import type { DeviceStatus } from '../../src/domain/device-runner';
 import { externalDevice, readPluginManifest } from '../../src/plugins/sandbox';
 import { openSandbox } from '../../src/plugins/sandbox/frame';
 import { createSandboxPeer } from '../../src/plugins/sandbox/peer';
+import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES } from '../../src/plugins/plugin-source';
 import type { HostMessage, Operation, Reply } from '../../src/plugins/sandbox/protocol';
 import type { InstalledPluginRecord } from '../../src/types/plugin';
 
@@ -20,16 +21,24 @@ describe('external device adapter', () => {
   };
 
   it('uses the stored device declaration and qualifies its id without running source', () => {
-    const adapter = externalDevice(record, { ...device, transport: { kind: 'none' } });
+    const adapter = externalDevice(record, { ...device, transport: { kind: 'none' } }, MAX_INSTALLED_SOURCE_BYTES);
     expect(adapter).toMatchObject({ id: 'bridge/bench', name: 'Bench VNA', transport: device.transport });
-    expect(() => externalDevice(record, { ...device, id: 'other' })).toThrow('missing from the installed plugin manifest');
+    expect(() => externalDevice(record, { ...device, id: 'other' }, MAX_INSTALLED_SOURCE_BYTES))
+      .toThrow('missing from the installed plugin manifest');
   });
 
-  it('checks the UTF-8 file size before creating a sandbox', async () => {
-    const tooLarge = 'é'.repeat((1024 * 1024) / 2 + 1);
-    await expect(readPluginManifest(tooLarge)).resolves.toEqual({
+  it('checks UTF-8 limits by origin before creating a sandbox', async () => {
+    const atLimit = '\u00e9'.repeat(MAX_INSTALLED_SOURCE_BYTES / 2);
+    const tooLarge = `${atLimit}x`;
+    const start = vi.mocked(openSandbox).mockImplementation(() => { throw new Error('Sandbox reached'); });
+    await expect(readPluginManifest(tooLarge, MAX_INSTALLED_SOURCE_BYTES)).resolves.toEqual({
       ok: false, reason: 'Plugin file must be at most 1 MiB.',
     });
+    expect(start).not.toHaveBeenCalled();
+    await expect(readPluginManifest(atLimit, MAX_INSTALLED_SOURCE_BYTES)).resolves.toMatchObject({ reason: 'Sandbox reached' });
+    await expect(readPluginManifest(tooLarge, MAX_BUNDLED_SOURCE_BYTES)).resolves.toMatchObject({ reason: 'Sandbox reached' });
+    expect(start).toHaveBeenCalledTimes(2);
+    start.mockReset();
   });
 
   describe('operation deadlines and invalid replies', () => {
@@ -64,7 +73,7 @@ describe('external device adapter', () => {
       const runner = createDeviceRunner({
         device: externalDevice({
           ...record, manifest: { ...record.manifest, contributes: { devices: [withTimeout] } },
-        }, withTimeout),
+        }, withTimeout, MAX_INSTALLED_SOURCE_BYTES),
         openLink: async () => ({
           link: { send: async () => {}, receive: async () => null },
           close: async () => {},
@@ -198,7 +207,7 @@ describe('external device adapter', () => {
     const runner = createDeviceRunner({
       device: externalDevice({
         ...record, manifest: { ...record.manifest, contributes: { devices: [withPanel] } },
-      }, withPanel),
+      }, withPanel, MAX_INSTALLED_SOURCE_BYTES),
       openLink: async () => ({
         link: { send: async () => {}, receive: async () => null },
         close: async () => {},
