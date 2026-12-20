@@ -228,7 +228,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
     await waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
   });
 
-  it('rejects serial and websocket transports with "This connection type is not available yet."', async () => {
+  it('keeps serial unavailable and reports a failed loopback WebSocket connection', async () => {
     const hardwarePlugin: PluginDefinition = {
       id: 'hw-plugin',
       name: 'Hardware',
@@ -270,13 +270,20 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
       error: 'This connection type is not available yet.',
     });
 
-    await act(async () => {
-      await result.current.connect('ws-dev');
-    });
-    expect(result.current.status).toEqual({
-      phase: 'error',
-      error: 'This connection type is not available yet.',
-    });
+    const createSocket = vi.fn(function () { throw new Error('Connection failed'); });
+    vi.stubGlobal('WebSocket', createSocket);
+    try {
+      await act(async () => {
+        await result.current.connect('ws-dev');
+      });
+      expect(createSocket).toHaveBeenCalledWith('ws://127.0.0.1:8765/');
+      expect(result.current.status).toEqual({
+        phase: 'error',
+        error: 'Nothing answered on 127.0.0.1:8765. Start the program this plugin talks to, then connect again.',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('keeps continuous phase while in-flight sweep settles after live file removal, ignores start() before settle, and never resurrects the file', async () => {

@@ -4,10 +4,11 @@ Connecting to live instruments, streaming sweeps in place, and the built-in Simu
 
 ## Rules
 
-- Plugins are switched **Off / On** in **App settings → Plugins** (saved in browser storage under `mergen-plugins`, never in a workspace or undo history). The built-in **Simulated VNA** starts **off** by default.
-- Turning a plugin off while its device is connecting, connected, or in error disconnects it immediately (same as Disconnect: closes the session once, keeps the live file as a normal file, removes the Device section).
+- Built-in and installed device plugins use the same Connect menu and Device panel. A WebSocket plugin gets a message link only when the user connects its device. The host opens it on `127.0.0.1` at the port declared at install time. See [plugin formats and runtime](../plugin-system.md).
+- Turning a plugin off while its device is connecting, connected, or in error disconnects it immediately (same as Disconnect: closes the session once, keeps the live file as a normal file, removes the Device section). Removing or replacing a plugin disconnects its device before changing the installation.
 - Plugins declare **schemas** (`FormSchema`) and optional cross-field checks (`session.check`); the host draws all UI (`PluginForm`) and keeps plugins React- and DOM-free.
 - **Refused settings keep the connection:** values rejected by `validateFormValues` or `session.check` never start a read and never overwrite the last accepted settings. `Read` and `Continuous` stay in `ready` with the reason; live updates during a continuous run do not stop the run.
+- `session.check` may return a promise. Only the latest check counts, and Continuous uses the last accepted settings while it waits. A thrown error or a check taking more than 2 s transitions the device to `error` and closes the connection.
 - Only **one device** connects at a time; other devices in Connect are disabled with `Disconnect <name> first`.
 - Closing runs `session.close()` then `link.close()`, at most once each, with a 1.5 s timeout per step so a hanging plugin cannot block the next Connect. `onLost(reason)` transitions any active phase (including `ready`) to `error` and cleans up.
 - Live readings update one live file in place without adding undo steps; **Capture** copies it to a normal undoable file.

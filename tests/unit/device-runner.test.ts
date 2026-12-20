@@ -9,6 +9,7 @@ import type {
   DeviceSession,
   DeviceTransport,
   FormSchema,
+  FormValues,
 } from '../../src/types/plugin';
 
 const TEST_PANEL: FormSchema = {
@@ -54,7 +55,7 @@ function makeTestHarness(overrides?: {
   readonly sessionPanel?: FormSchema;
   readonly connect?: (ctx: DeviceContext<null>) => Promise<DeviceSession>;
   readonly identify?: () => Promise<DeviceIdentity>;
-  readonly check?: (settings: Record<string, number | string | boolean>) => string | null;
+  readonly check?: DeviceSession['check'];
   readonly read?: (settings: Record<string, number | string | boolean>) => Promise<DeviceReading>;
   readonly action?: (id: string, settings: Record<string, number | string | boolean>) => Promise<void>;
   readonly close?: () => Promise<void>;
@@ -68,6 +69,7 @@ function makeTestHarness(overrides?: {
   let closeCalls = 0;
   let linkCloseCalls = 0;
   let capturedSignal: AbortSignal | null = null;
+  let capturedOnFailure: DeviceContext<null>['onFailure'];
   let capturedOnLost: ((reason: string) => void) | null = null;
 
   const defaultSession: DeviceSession = {
@@ -90,6 +92,7 @@ function makeTestHarness(overrides?: {
     ...(overrides?.readTimeoutMs !== undefined ? { readTimeoutMs: overrides.readTimeoutMs } : {}),
     connect: async (ctx) => {
       capturedSignal = ctx.signal;
+      capturedOnFailure = ctx.onFailure;
       ctx.log('connecting-log');
       if (overrides?.connect) {
         return overrides.connect(ctx);
@@ -134,6 +137,7 @@ function makeTestHarness(overrides?: {
     getCloseCalls: () => closeCalls,
     getLinkCloseCalls: () => linkCloseCalls,
     getSignal: () => capturedSignal,
+    triggerFailure: (reason: string) => capturedOnFailure?.(reason),
     triggerLost: (reason: string) => {
       capturedOnLost?.(reason);
     },
@@ -963,5 +967,111 @@ describe('createDeviceRunner', () => {
     await h.runner.readOnce();
     expect(h.readings).toHaveLength(1);
     await h.runner.disconnect();
+  });
+});
+
+describe('asynchronous device settings checks', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('never starts a requested read until the check accepts the candidate', async () => {
+    const check = deferred<string | null>();
+    const read = vi.fn(async () => makeReading());
+    const h = makeTestHarness({ check: () => check.promise, read });
+    await h.runner.connect();
+    const reading = h.runner.readOnce({ averages: 2 });
+    expect(read).not.toHaveBeenCalled();
+    check.resolve('These settings were refused.');
+    await reading;
+    expect(read).not.toHaveBeenCalled();
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'ready', error: 'These settings were refused.' });
+    expect(h.getCloseCalls()).toBe(0);
+  });
+
+  it('keeps sweeping with accepted values and ignores overtaken check results and errors', async () => {
+    const old = deferred<string | null>();
+    const newer = deferred<string | null>();
+    const staleFailure = deferred<string | null>();
+    const read = vi.fn(async (_settings: FormValues) => makeReading());
+    const h = makeTestHarness({
+      minIntervalMs: 50,
+      check: ({ averages }) => averages === 2 ? old.promise : averages === 3 ? newer.promise
+        : averages === 4 ? staleFailure.promise : null,
+      read,
+    });
+    await h.runner.connect();
+    h.runner.start({ averages: 1 });
+    h.runner.updateSettings({ averages: 4 });
+    h.runner.updateSettings({ averages: 2 });
+    h.runner.updateSettings({ averages: 3 });
+    await vi.advanceTimersByTimeAsync(110);
+    expect(read.mock.calls.map(([settings]) => settings.averages)).toEqual([1, 1, 1]);
+    newer.resolve(null);
+    await vi.advanceTimersByTimeAsync(50);
+    old.resolve(null);
+    staleFailure.reject(new Error('Older check failed.'));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(read.mock.calls.map(([settings]) => settings.averages)).toEqual([1, 1, 1, 3, 3]);
+    expect(h.statuses.at(-1)?.phase).toBe('continuous');
+    await h.runner.disconnect();
+  });
+
+  it('cancels a gated read as soon as a settings edit overtakes it', async () => {
+    const pending = deferred<string | null>();
+    const read = vi.fn(async () => makeReading());
+    const h = makeTestHarness({ check: ({ averages }) => averages === 2 ? pending.promise : null, read });
+    await h.runner.connect();
+    const reading = h.runner.readOnce({ averages: 2 });
+    h.runner.updateSettings({ averages: 3 });
+    await reading;
+    pending.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).not.toHaveBeenCalled();
+    await h.runner.readOnce();
+    expect(read).toHaveBeenCalledWith({ averages: 3 });
+  });
+
+  it.each([
+    ['rejects', 'Async check failed.'],
+    ['times out', 'Device settings check timed out after 2000 ms.'],
+  ])('closes once when the current check %s', async (result, error) => {
+    const check = deferred<string | null>();
+    const h = makeTestHarness({ check: () => check.promise });
+    await h.runner.connect();
+    const reading = h.runner.readOnce();
+    if (result === 'rejects') check.reject(new Error(error));
+    await vi.advanceTimersByTimeAsync(2_000);
+    await reading;
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'error', error });
+    expect(h.getCloseCalls()).toBe(1);
+    expect(h.getLinkCloseCalls()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clears pending checks when disconnecting and ignores their eventual results', async () => {
+    const check = deferred<string | null>();
+    const h = makeTestHarness({ check: () => check.promise });
+    await h.runner.connect();
+    const reading = h.runner.readOnce();
+    await h.runner.disconnect();
+    await reading;
+    expect(vi.getTimerCount()).toBe(0);
+    check.reject(new Error('Old session check failed.'));
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(h.statuses.at(-1)).toEqual({ phase: 'idle' });
+    expect(h.getCloseCalls()).toBe(1);
+    expect(h.readings).toHaveLength(0);
+  });
+
+  it('routes idle-session failures through normal cleanup and permits reconnect', async () => {
+    const h = makeTestHarness();
+    await h.runner.connect();
+    h.triggerFailure('Worker stopped.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Worker stopped.' });
+    expect(h.getCloseCalls()).toBe(1);
+    expect(h.getLinkCloseCalls()).toBe(1);
+    await h.runner.connect();
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
   });
 });

@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TopBar } from '../../src/components/layout/TopBar';
 import { SettingsSheet } from '../../src/components/settings/SettingsSheet';
 import { DeviceSection } from '../../src/components/sidebar/DeviceSection';
+import * as pluginStorage from '../../src/plugins/plugin-storage';
+import * as sandbox from '../../src/plugins/sandbox';
+import { MAX_SOURCE_BYTES } from '../../src/plugins/sandbox/protocol';
 import {
   BUILTIN_PLUGINS,
   DEFAULT_ENABLED_PLUGIN_IDS,
@@ -460,7 +463,7 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
     expect(within(simGroup).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
   }, 15_000);
 
-  it('closes an open Connect menu if the button disappears and leaves Plugins section out when there are no plugins', () => {
+  it('closes an open Connect menu if the button disappears and offers installation with an empty list', async () => {
     const simPlugin = createSimulatedVnaPlugin({ seed: 1, sweepMs: 0 });
 
     const { unmount } = render(
@@ -470,6 +473,7 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
       </AppShell>,
     );
 
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
     const simGroup = screen.getByRole('group', { name: 'Simulated VNA' });
     fireEvent.click(within(simGroup).getByRole('button', { name: 'On' }));
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
@@ -482,12 +486,151 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
     expect(screen.queryByRole('menu', { name: 'Connect' })).toBeNull();
     unmount();
 
-    // Empty plugin list omits the Plugins section entirely
+    // An empty list still needs the installation entry point.
     render(
       <AppShell plugins={[]}>
         <SettingsSheet onClose={() => undefined} />
       </AppShell>,
     );
-    expect(screen.queryByRole('heading', { name: 'Plugins' })).toBeNull();
+    const section = within(screen.getByRole('region', { name: 'Plugins' }));
+    await waitFor(() => expect(section.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
+    expect(section.queryByRole('group')).toBeNull();
+  });
+});
+
+describe('Installed plugins in Settings', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', makeMemoryStorage());
+    vi.spyOn(pluginStorage, 'openPluginStorage').mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function showSettings() {
+    const view = render(<AppShell><SettingsSheet onClose={() => undefined} /></AppShell>);
+    const section = within(screen.getByRole('region', { name: 'Plugins' }));
+    return { ...view, section, picker: section.getByLabelText('Plugin file') };
+  }
+
+  function pluginFile(name = 'bench.plugin.js', size = 0) {
+    const file = new File([new Uint8Array(size)], name);
+    const read = vi.fn().mockResolvedValue('plugin source');
+    Object.defineProperty(file, 'text', { value: read });
+    return { file, read };
+  }
+
+  function mockManifest(version: string, withBridge: boolean) {
+    return {
+      ok: true,
+      manifest: {
+        id: 'bench-bridge',
+        name: 'Bench Bridge',
+        version,
+        apiVersion: 1,
+        author: 'Example Lab',
+        description: 'Reads a bench instrument.',
+        contributes: {
+          devices: [{
+            id: 'vna',
+            name: 'Bench VNA',
+            transport: withBridge ? { kind: 'websocket', defaultPort: 8765 } : { kind: 'none' },
+          }],
+        },
+      },
+    } as const;
+  }
+
+  it('shows capabilities before install, supports cancelling and retrying the same file, and resets to Off', async () => {
+    const preview = vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', true));
+    const { section, picker } = showSettings();
+    const install = section.getByRole('button', { name: 'Install from file…' });
+    expect(install).toHaveAttribute('aria-disabled', 'true');
+    expect(section.getByText('Loading installed plugins…')).toBeInTheDocument();
+    expect(picker).toHaveAttribute('accept', '.js');
+    await section.findByText(/Plugin storage is unavailable/);
+    expect(install).toHaveAttribute('aria-disabled', 'false');
+
+    const { file } = pluginFile();
+    const select = () => fireEvent.change(picker, { target: { files: [file] } });
+    select();
+    const prompt = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
+    for (const detail of [
+      'Reads a bench instrument.', 'Version 1.0.0 · Example Lab', '1 device: Bench VNA',
+      'Connects to a program on this computer, port 8765', 'Not reviewed by Mergen Scope',
+    ]) expect(prompt.getByText(detail)).toBeInTheDocument();
+    expect(section.queryByRole('group', { name: 'Bench Bridge' })).toBeNull();
+    fireEvent.keyDown(prompt.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+    await waitFor(() => expect(install).toHaveAttribute('aria-disabled', 'false'));
+    expect(section.queryByRole('group', { name: 'Bench Bridge' })).toBeNull();
+
+    select();
+    const retry = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
+    fireEvent.click(retry.getByRole('button', { name: 'Install' }));
+    const group = within(await section.findByRole('group', { name: 'Bench Bridge' }));
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(section.getByText('Device · Reads a bench instrument. · Example Lab · v1.0.0')).toBeInTheDocument();
+    expect(group.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset all to defaults' }));
+    expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(section.getByRole('button', { name: 'Remove Bench Bridge' })).toBeInTheDocument();
+  });
+
+  it('names both replacement versions and asks before removal', async () => {
+    const preview = vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', false));
+    const { section, picker } = showSettings();
+    await section.findByText(/Plugin storage is unavailable/);
+    const { file } = pluginFile();
+    const select = () => fireEvent.change(picker, { target: { files: [file] } });
+    select();
+    const first = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
+    expect(first.getByText('No connections')).toBeInTheDocument();
+    fireEvent.click(first.getByRole('button', { name: 'Install' }));
+    const remove = await section.findByRole('button', { name: 'Remove Bench Bridge' });
+
+    preview.mockResolvedValue(mockManifest('2.1.0', false));
+    select();
+    const replacement = within(await screen.findByRole('dialog', { name: 'Replace Bench Bridge?' }));
+    expect(replacement.getByText(/Replace version 1\.0\.0 with Bench Bridge version 2\.1\.0/)).toBeInTheDocument();
+    fireEvent.click(replacement.getByRole('button', { name: 'Install' }));
+    await section.findByText(/Example Lab · v2\.1\.0/);
+
+    fireEvent.click(remove);
+    const confirmation = within(await screen.findByRole('dialog', { name: 'Remove Bench Bridge?' }));
+    fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(remove).toHaveAttribute('aria-disabled', 'false'));
+    expect(section.getByRole('group', { name: 'Bench Bridge' })).toBeInTheDocument();
+
+    fireEvent.click(remove);
+    const second = within(await screen.findByRole('dialog', { name: 'Remove Bench Bridge?' }));
+    fireEvent.click(second.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(section.queryByRole('group', { name: 'Bench Bridge' })).toBeNull());
+  });
+
+  it('reports byte limits, file read failures and refused manifests in the section', async () => {
+    const preview = vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue({ ok: false, reason: 'Plugin did not call definePlugin.' });
+    const { section, picker } = showSettings();
+    await section.findByText(/Plugin storage is unavailable/);
+    const select = (file: File) => fireEvent.change(picker, { target: { files: [file] } });
+
+    const tooLarge = pluginFile('large.js', MAX_SOURCE_BYTES + 1);
+    select(tooLarge.file);
+    expect(await section.findByRole('alert')).toHaveTextContent('Plugin file must be at most 1 MiB.');
+    expect(tooLarge.read).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+
+    const unreadable = pluginFile();
+    unreadable.read.mockRejectedValue(new Error('File disappeared'));
+    select(unreadable.file);
+    expect(await section.findByRole('alert')).toHaveTextContent('Could not read the plugin file.');
+    expect(preview).not.toHaveBeenCalled();
+
+    const refused = pluginFile();
+    select(refused.file);
+    expect(await section.findByRole('alert')).toHaveTextContent('Plugin did not call definePlugin.');
+    expect(section.getAllByRole('group')).toHaveLength(1);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 });

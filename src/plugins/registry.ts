@@ -4,12 +4,21 @@
 // React-free, no mutable module-level state.
 // ============================================================================
 
-import type { DeviceDefinition, PluginDefinition } from '../types/plugin';
+import type { DeviceDefinition, InstalledPluginRecord, PluginDefinition } from '../types/plugin';
 import { simulatedVnaPlugin } from './builtin/simulated-vna';
+import { externalDevice } from './sandbox';
 
 export const BUILTIN_PLUGINS: readonly PluginDefinition[] = [simulatedVnaPlugin];
 
 export const DEFAULT_ENABLED_PLUGIN_IDS: readonly string[] = [];
+
+export function installedPluginDefinition(record: InstalledPluginRecord): PluginDefinition {
+  const { manifest } = record;
+  return {
+    ...manifest,
+    contributes: { devices: manifest.contributes.devices.map((device) => externalDevice(record, device)) },
+  };
+}
 
 export function enabledPlugins(
   plugins: readonly PluginDefinition[],

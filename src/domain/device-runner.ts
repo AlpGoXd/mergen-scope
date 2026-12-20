@@ -37,14 +37,23 @@ export interface OpenedLink {
   close(): Promise<void>;
 }
 
+// Host adapters can abandon an overtaken check without changing the plugin API.
+export const checkWithSignal = Symbol('checkWithSignal');
+
+export interface HostDeviceSession extends DeviceSession {
+  [checkWithSignal]?(settings: FormValues, signal: AbortSignal): ReturnType<NonNullable<DeviceSession['check']>>;
+}
+
 export interface DeviceRunnerOptions {
   readonly device: DeviceDefinition;
   readonly openLink: (
     transport: DeviceTransport,
     onLost: (reason: string) => void,
+    signal: AbortSignal,
   ) => Promise<OpenedLink>;
   readonly onReading: (reading: DeviceReading) => Promise<void> | void;
   readonly onStatus: (status: DeviceStatus) => void;
+  readonly onSettingsErrors?: (errors: Readonly<Record<string, string>>) => void;
   readonly onLog?: (message: string) => void;
   readonly minIntervalMs?: number;
 }
@@ -56,7 +65,7 @@ export interface DeviceRunner {
   pause(): void;
   updateSettings(settings: FormValues): void;
   /** Validate against the active panel schema and session.check; returns field errors (and '_form' if check fails). */
-  validateSettings(settings: FormValues): Readonly<Record<string, string>>;
+  validateSettings(settings: FormValues): SettingsErrors | Promise<SettingsErrors>;
   action(id: string): Promise<void>;
   disconnect(): Promise<void>;
 }
@@ -64,6 +73,43 @@ export interface DeviceRunner {
 const DEFAULT_READ_TIMEOUT_MS = 30_000;
 const DEFAULT_MIN_INTERVAL_MS = 100;
 const CLOSE_TIMEOUT_MS = 1_500;
+const CHECK_TIMEOUT_MS = 2_000;
+
+type SettingsErrors = Readonly<Record<string, string>>;
+
+function checkErrors(error: string | null): SettingsErrors {
+  return error !== null && error.trim() !== '' ? { _form: error } : {};
+}
+
+function withCheckTimeout(check: Promise<string | null>, signal: AbortSignal): Promise<SettingsErrors> {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+    };
+    const cancel = () => {
+      cleanup();
+      resolve({});
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('Device settings check timed out after 2000 ms.'));
+    }, CHECK_TIMEOUT_MS);
+    signal.addEventListener('abort', cancel, { once: true });
+    check.then((error) => {
+      cleanup();
+      try {
+        resolve(checkErrors(error));
+      } catch (invalid) {
+        reject(invalid);
+      }
+    }, (error: unknown) => {
+      cleanup();
+      reject(error);
+    });
+    if (signal.aborted) cancel();
+  });
+}
 
 type NoneDevice = Extract<DeviceDefinition, { readonly transport: { readonly kind: 'none' } }>;
 type SerialDevice = Extract<DeviceDefinition, { readonly transport: { readonly kind: 'serial' } }>;
@@ -121,23 +167,24 @@ async function connectDeviceSession(
   link: DeviceLink,
   signal: AbortSignal,
   log: (message: string) => void,
+  onFailure: (reason: string) => void,
 ): Promise<DeviceSession> {
   if (isNoneDevice(device)) {
-    const ctx: DeviceContext<null> = { link: null, signal, log };
+    const ctx: DeviceContext<null> = { link: null, signal, log, onFailure };
     return device.connect(ctx);
   }
   if (isSerialDevice(device)) {
     if (!isSerialLink(link)) {
       throw new Error('Serial transport did not provide a serial link.');
     }
-    const ctx: DeviceContext<SerialLink> = { link, signal, log };
+    const ctx: DeviceContext<SerialLink> = { link, signal, log, onFailure };
     return device.connect(ctx);
   }
   if (isWebSocketDevice(device)) {
     if (!isMessageLink(link)) {
       throw new Error('WebSocket transport did not provide a message link.');
     }
-    const ctx: DeviceContext<MessageLink> = { link, signal, log };
+    const ctx: DeviceContext<MessageLink> = { link, signal, log, onFailure };
     return device.connect(ctx);
   }
   throw new Error('Unsupported device transport.');
@@ -150,7 +197,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let epoch = 0;
   let runSeq = 0;
   let phase: DeviceRunnerPhase = 'idle';
-  let session: DeviceSession | null = null;
+  let session: HostDeviceSession | null = null;
   let openedLink: OpenedLink | null = null;
   const closePromises = new WeakMap<DeviceSession, Promise<void>>();
   const linkClosePromises = new WeakMap<OpenedLink, Promise<void>>();
@@ -158,6 +205,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let identity: DeviceIdentity | undefined = undefined;
   let panel: FormSchema | undefined = undefined;
   let currentSettings: FormValues = {};
+  let checkController: AbortController | null = null;
   let pauseRequested = false;
   let readingInFlight = false;
   let intervalTimer: ReturnType<typeof setTimeout> | null = null;
@@ -226,28 +274,70 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     await closeLinkTargetOnce(targetLink);
   }
 
-  function validateCandidate(
+  function checkValues(values: FormValues, signal: AbortSignal): SettingsErrors | Promise<SettingsErrors> {
+    const result = session?.[checkWithSignal]
+      ? session[checkWithSignal](values, signal)
+      : session?.check?.(values) ?? null;
+    return result === null || typeof result === 'string'
+      ? checkErrors(result)
+      : withCheckTimeout(Promise.resolve(result), signal);
+  }
+
+  function cancelCheck(): void {
+    checkController?.abort();
+    checkController = null;
+  }
+
+  // Keep synchronous devices synchronous and leave the last accepted snapshot available during async checks.
+  function gateSettings(
     candidate: FormValues,
-  ):
-    | { readonly ok: true; readonly values: FormValues }
-    | { readonly ok: false; readonly reason: string; readonly errors: Readonly<Record<string, string>> } {
-    const validated = validateFormValues(panel ?? {}, candidate);
-    if (!validated.ok) {
-      return { ok: false, reason: firstFormError(validated.errors), errors: validated.errors };
-    }
-    if (session?.check) {
-      const checkError = session.check(validated.values);
-      if (checkError !== null && checkError.trim() !== '') {
-        return { ok: false, reason: checkError, errors: { _form: checkError } };
+    onAccepted?: () => void,
+  ): Promise<void> | void {
+    if (!session || !controller || controller.signal.aborted) return;
+    cancelCheck();
+    const check = new AbortController();
+    checkController = check;
+    const myEpoch = epoch;
+    const isCurrent = () => myEpoch === epoch && !check.signal.aborted && checkController === check;
+    const fail = (error: unknown) => {
+      if (isCurrent()) return transitionToError(myEpoch, errorMessage(error));
+    };
+    const finish = (errors: SettingsErrors, values?: FormValues) => {
+      if (!isCurrent()) return;
+      checkController = null;
+      if (Object.keys(errors).length > 0) {
+        options.onSettingsErrors?.(errors);
+        if (onAccepted) emitStatus({ ...readyStatus(), error: firstFormError(errors) });
+      } else if (values !== undefined) {
+        currentSettings = values;
+        options.onSettingsErrors?.({});
+        onAccepted?.();
       }
+    };
+
+    try {
+      const validation = validateFormValues(panel ?? {}, candidate);
+      if (!validation.ok) {
+        finish(validation.errors);
+        return;
+      }
+      const errors = checkValues(validation.values, check.signal);
+      if (errors instanceof Promise) {
+        return errors.then((result) => finish(result, validation.values), fail);
+      }
+      finish(errors, validation.values);
+    } catch (error) {
+      return fail(error);
     }
-    return { ok: true, values: validated.values };
   }
 
   async function transitionToError(myEpoch: number, message: string): Promise<void> {
     if (myEpoch !== epoch || phase === 'error' || phase === 'idle') return;
+    const failedSession = session;
+    const failedLink = openedLink;
     runSeq += 1;
     clearIntervalWait();
+    cancelCheck();
     controller?.abort();
     emitStatus({
       phase: 'error',
@@ -255,7 +345,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       ...(panel !== undefined ? { panel } : {}),
       error: message,
     });
-    await closeTargetOnce(session, openedLink);
+    await closeTargetOnce(failedSession, failedLink);
   }
 
   async function executeRead(
@@ -263,19 +353,6 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     myEpoch: number,
     signal: AbortSignal,
   ): Promise<boolean> {
-    let validation: ReturnType<typeof validateCandidate>;
-    try {
-      validation = validateCandidate(settingsSnapshot);
-    } catch (error) {
-      await transitionToError(myEpoch, errorMessage(error));
-      return false;
-    }
-    if (!validation.ok) {
-      if (myEpoch === epoch && !signal.aborted && getPhase() !== 'error') {
-        emitStatus({ ...readyStatus(), error: validation.reason });
-      }
-      return false;
-    }
     if (!session || myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
       return false;
     }
@@ -283,9 +360,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     const timeoutMs = options.device.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     let timedOut = false;
+    let onAbort: (() => void) | undefined;
 
     try {
-      const readPromise = session.read(validation.values);
+      const readPromise = session.read(settingsSnapshot);
       // Avoid unhandled rejection if the underlying read rejects after timeout wins the race.
       readPromise.catch(() => undefined);
 
@@ -296,7 +374,12 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         }, timeoutMs);
       });
 
-      const rawReading = await Promise.race([readPromise, timeoutPromise]);
+      const abortPromise = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(new Error('Device read cancelled.'));
+        signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) onAbort();
+      });
+      const rawReading = await Promise.race([readPromise, timeoutPromise, abortPromise]);
       if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
         return false;
       }
@@ -323,6 +406,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       await transitionToError(myEpoch, errorMessage(error));
       return false;
     } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
         timeoutId = null;
@@ -383,6 +467,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       runSeq += 1;
       const myEpoch = epoch;
       clearIntervalWait();
+      cancelCheck();
       controller?.abort();
 
       const nextController = new AbortController();
@@ -408,7 +493,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       };
 
       try {
-        const opened = await options.openLink(options.device.transport, onLost);
+        const opened = await options.openLink(options.device.transport, onLost, signal);
         localLink = opened;
         if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
           await closeLinkTargetOnce(opened);
@@ -425,6 +510,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
               options.onLog?.(message);
             }
           },
+          onLost,
         );
 
         if (myEpoch !== epoch) {
@@ -468,73 +554,44 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     },
 
     async readOnce(settings?: FormValues): Promise<void> {
-      if (phase !== 'ready' || readingInFlight || !session || !controller) {
-        return;
-      }
+      if (phase !== 'ready' || readingInFlight || !session || !controller) return;
       const myEpoch = epoch;
       const signal = controller.signal;
-      const candidate = settings ?? currentSettings;
-      let validation: ReturnType<typeof validateCandidate>;
-      try {
-        validation = validateCandidate(candidate);
-      } catch (error) {
-        await transitionToError(myEpoch, errorMessage(error));
-        return;
-      }
-      if (!validation.ok) {
-        emitStatus({ ...readyStatus(), error: validation.reason });
-        return;
-      }
-
-      currentSettings = validation.values;
-      readingInFlight = true;
-      emitStatus({
-        phase: 'reading',
-        ...(identity !== undefined ? { identity } : {}),
-        ...(panel !== undefined ? { panel } : {}),
+      let reading: Promise<boolean> | undefined;
+      await gateSettings(settings ?? currentSettings, () => {
+        if (readingInFlight || getPhase() !== 'ready') return;
+        readingInFlight = true;
+        emitStatus({
+          phase: 'reading',
+          ...(identity !== undefined ? { identity } : {}),
+          ...(panel !== undefined ? { panel } : {}),
+        });
+        reading = executeRead(currentSettings, myEpoch, signal);
       });
-
+      if (!reading) return;
       try {
-        await executeRead(currentSettings, myEpoch, signal);
+        await reading;
       } finally {
-        if (myEpoch === epoch) {
-          readingInFlight = false;
-        }
+        if (myEpoch === epoch) readingInFlight = false;
       }
-
-      if (myEpoch === epoch && !signal.aborted && getPhase() === 'reading') {
-        emitStatus(readyStatus());
-      }
+      if (myEpoch === epoch && !signal.aborted && getPhase() === 'reading') emitStatus(readyStatus());
     },
 
     start(settings?: FormValues): void {
-      if (phase !== 'ready' || readingInFlight || !session || !controller) {
-        return;
-      }
+      if (phase !== 'ready' || readingInFlight || !session || !controller) return;
       const myEpoch = epoch;
       const signal = controller.signal;
-      const candidate = settings ?? currentSettings;
-      let validation: ReturnType<typeof validateCandidate>;
-      try {
-        validation = validateCandidate(candidate);
-      } catch (error) {
-        void transitionToError(myEpoch, errorMessage(error));
-        return;
-      }
-      if (!validation.ok) {
-        emitStatus({ ...readyStatus(), error: validation.reason });
-        return;
-      }
-
-      currentSettings = validation.values;
-      pauseRequested = false;
-      const myRunSeq = ++runSeq;
-      emitStatus({
-        phase: 'continuous',
-        ...(identity !== undefined ? { identity } : {}),
-        ...(panel !== undefined ? { panel } : {}),
+      void gateSettings(settings ?? currentSettings, () => {
+        if (readingInFlight || getPhase() !== 'ready') return;
+        pauseRequested = false;
+        const myRunSeq = ++runSeq;
+        emitStatus({
+          phase: 'continuous',
+          ...(identity !== undefined ? { identity } : {}),
+          ...(panel !== undefined ? { panel } : {}),
+        });
+        void runContinuous(myEpoch, myRunSeq, signal);
       });
-      void runContinuous(myEpoch, myRunSeq, signal);
     },
 
     pause(): void {
@@ -550,31 +607,19 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     },
 
     updateSettings(settings: FormValues): void {
-      if (phase === 'idle' || phase === 'error') {
-        return;
-      }
-      let validation: ReturnType<typeof validateCandidate>;
-      try {
-        validation = validateCandidate(settings);
-      } catch (error) {
-        void transitionToError(epoch, errorMessage(error));
-        return;
-      }
-      if (!validation.ok) {
-        return;
-      }
-      currentSettings = validation.values;
+      if (phase === 'ready' || phase === 'reading' || phase === 'continuous') void gateSettings(settings);
     },
 
-    validateSettings(settings: FormValues): Readonly<Record<string, string>> {
-      if (!session && !panel) {
-        return {};
-      }
+    validateSettings(settings: FormValues): SettingsErrors | Promise<SettingsErrors> {
+      if (!session || !controller) return {};
+      const validation = validateFormValues(panel ?? {}, settings);
+      if (!validation.ok) return validation.errors;
+      const toError = (error: unknown) => ({ _form: errorMessage(error) });
       try {
-        const validation = validateCandidate(settings);
-        return validation.ok ? {} : validation.errors;
+        const errors = checkValues(validation.values, controller.signal);
+        return errors instanceof Promise ? errors.catch(toError) : errors;
       } catch (error) {
-        return { _form: errorMessage(error) };
+        return toError(error);
       }
     },
 
@@ -603,6 +648,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       const disconnectEpoch = epoch;
       runSeq += 1;
       clearIntervalWait();
+      cancelCheck();
       controller?.abort();
       controller = null;
       readingInFlight = false;
