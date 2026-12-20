@@ -246,12 +246,12 @@ export interface PluginDefinition {
 | Text | Plugin/device name 1–60 chars; author 1–80; description 1–200; version `x.y.z` (digits only, at most 64 chars); device note at most 80. Panel title 1–60, help at most 200, number/readout unit at most 40; choice option 1–120. Required text is nonblank. |
 | Panels | At most 40 fields. Choice has 1–100 distinct options and its default must be one of them. Numeric values must be finite; min/max must contain the default; step must be positive; frequency default/min cannot be negative; integer default must be an integer. |
 | Transport | `none` or `websocket`. WebSocket port is an integer from 1024 through 65535. External `serial` is rejected as unsupported. |
-| Deadlines | Manifest evaluation: 2 s. `connect()`: 30 s. `identify()`: 30 s. `check()`: 2 s. `read()`: `readTimeoutMs`, default 30 s, allowed 1,000–600,000 ms. `action()`: same configured read timeout. `close()`: 1 s. WebSocket link connect: 5 s. WebSocket `receive()`: default 30 s, caller may set timeout. |
+| Deadlines | Manifest evaluation: 5 s. `connect()`: 30 s. `identify()`: 30 s. `check()`: 2 s. `read()`: `readTimeoutMs`, default 30 s, allowed 1,000–600,000 ms. `action()`: same configured read timeout. `close()`: 1 s. WebSocket link connect: 5 s. WebSocket `receive()`: default 30 s, caller may set timeout. |
 | WebSocket | JSON text messages, at most 16 MiB each; at most 100 queued messages. Host connects only to `ws://127.0.0.1:<port>/`. |
 | Reading | `kind: 'network'`; name is nonblank and at most 120 chars; ports integer 1–4; `z0` positive finite; frequencies 2–20,001 finite, non-negative and strictly increasing. |
 | S-parameters | At least one key; keys must be `S11` through `S44` and both indices must not exceed `ports`. Each `re` and `im` is a finite-number array exactly as long as `freqHz`. |
 | Metadata | Optional plain object with at most 50 entries; each value must be a string or finite number. |
-| Traffic | At most 10 messages per second from the plugin to the host; at most 32 pending link requests. |
+| Traffic | At most 2,000 messages per second from the plugin to the host; exceeding this ends the plugin. At most 16 pending link requests and 128 pending host calls. |
 
 ## Templates
 
@@ -268,7 +268,7 @@ definePlugin({
     panel: {
       start: { kind: 'frequency', title: 'Start', defaultValue: 100e6, min: 0 },
       stop: { kind: 'frequency', title: 'Stop', defaultValue: 200e6, min: 0 },
-      points: { kind: 'number', title: 'Points', defaultValue: 2, min: 2, max: 20001, integer: true },
+      points: { kind: 'number', title: 'Points', defaultValue: 101, min: 2, max: 20001, integer: true },
       parameter: { kind: 'choice', title: 'Parameter', defaultValue: 'S11', options: ['S11', 'S21'] },
     },
     async connect() {
@@ -352,6 +352,7 @@ ALLOWED_ORIGINS = {
 
 async def handle(websocket):
     async for raw in websocket:
+        request = None
         try:
             request = json.loads(raw)
             op = request.get('op')
@@ -392,9 +393,15 @@ The WebSocket server binds only to loopback and rejects handshakes whose `Origin
 | `USB serial devices are not supported yet.` | Use `none` for simulation or a WebSocket bridge. |
 | `WebSocket port must be an integer from 1024 to 65535.` | Choose a valid local bridge port. |
 | `Plugin returned an invalid identify result.` | Return an object with a non-empty `model` string; optional identity fields must be strings. |
-| `Nothing answered on 127.0.0.1:<port>. Start the local bridge and check its port.` | Start the bridge on loopback at the configured port; check firewall, port, and Origin allowlist. |
-| `WebSocket connection timed out.` | Start the bridge before connecting and confirm the port is reachable. |
+| `Nothing answered on 127.0.0.1:<port>. Start the program this plugin talks to, then connect again.` | Start the local program before connecting and check the configured port and Origin allowlist; this also covers the 5 s connection timeout. |
+| `The connection to 127.0.0.1:<port> was lost.` | Restart the local program and connect again; investigate why it closed the socket. |
+| `The WebSocket sent invalid JSON.` | Fix the bridge to send one valid JSON value per response. |
+| `Plugin <operation> timed out after <ms> ms.` | Keep the operation within its host deadline; shorten work or return control promptly. |
+| `Device settings check timed out after 2000 ms.` | Make `check(settings)` finish within two seconds; keep it local and inexpensive. |
 | `Device read timed out after <ms> ms.` | Shorten the sweep or set an appropriate `readTimeoutMs` within 1,000–600,000 ms. |
+| `Port count must be an integer from 1 to 4.` | Set `network.ports` to the actual integer port count and use only those port indices. |
+| `S-parameter key '<key>' is not valid for a <n>-port network.` | Use a key such as `S11` whose row and column are within the declared port count. |
+| `Plugin sent more than 2000 messages in one second.` | Reduce logging and link traffic; send only needed messages. |
 | `Device reading must be an object.` / `Reading kind must be 'network'.` | Return the required reading envelope. |
 | `Frequencies must be finite, non-negative, and strictly increasing.` | Return actual measured finite Hz values in strictly increasing order. |
 | `Network reading must include at least one S-parameter entry.` | Include at least one measured valid key such as `S11`. |

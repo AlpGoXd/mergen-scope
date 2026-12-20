@@ -8,10 +8,6 @@
 
 ## Supported files
 
-## Device plugins
-
-- Live devices can be added with JavaScript plugins and, for instruments, a local WebSocket bridge. See the [device plugin reference for AI assistants](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md).
-
 - Spectrum analyzer exports: Rohde & Schwarz (R&S) ASCII `.dat` traces with span, RBW and detector metadata (tested with FSVA3044 exports; amplitude-only exports rebuild the X axis from Start/Stop), plus tabular `.dat`, `.csv`, `.txt` and `.tsv` spectrum sweeps (including packed multi-band sweeps from handheld analyzers such as the tinySA, with sweep gaps preserved).
 - VNA Touchstone `.sNp` (any port count, `.s1p`, `.s2p` and up; Touchstone 1.x, 2.0 and 2.1, including `[Mixed-Mode Order]`): S-parameter networks from any VNA, benchtop or handheld (NanoVNA exports included), in RI, MA or dB/angle form, and Y, Z, H or G parameter files, which are converted to S. Supports single-ended and mixed-mode (`Sdd`, `Sdc`, `Scd`, `Scc`) conversion with an S-matrix picker; views include S, Y, Z and, for two-port networks, ABCD; VSWR, return loss, group delay and an interactive Z/Y/Z+Y Smith chart.
 - `.csv`, `.txt` and `.tsv`: oscilloscope waveforms, serial-link captures and any other time or frequency column data, using comma, semicolon, tab or mixed delimiters via the built-in import wizard, which scores its own detection. Columns can also be mapped to S-parameters (RI, MA or dB) and opened as a Touchstone network.
@@ -58,3 +54,7 @@ Files are read and processed locally in the browser and are never uploaded (0 by
 - [Source on GitHub](https://github.com/AlpGoXd/mergen-scope)
 - [License: Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)
 - [Feedback & Issues](https://github.com/AlpGoXd/mergen-scope/issues/new/choose)
+
+## Device plugins
+
+- Live devices can be added with JavaScript plugins and, for instruments, a local WebSocket bridge. See the [device plugin reference for AI assistants](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md).
