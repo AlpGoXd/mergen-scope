@@ -22,11 +22,13 @@ A side sheet over the right side, so charts stay visible and update live. Saved 
 |---|---|
 | Appearance | Theme · Size · Neutral tint · Contrast |
 | Colours | Palette · Trace symbols |
-| Plugins | Off / On per built-in plugin (Simulated VNA starts off; saved in `mergen-plugins`, omitted if no plugins exist) |
+| Plugins | Off / On for built-in and installed plugins · Install from file… · Remove installed plugins |
 | Experimental | Larger pane grids (up to 8 × 8) |
 | Links | Keyboard shortcuts · About |
 
-"Reset all to defaults" restores every setting, including plugin choices (turning off and disconnecting any active plugin). Per-pane options are not here; they are on each pane header.
+- Simulated VNA starts off. Installing a plugin turns it on. The install question shows its name, version, author, description, devices, connection ports and review status. On replacement it names both versions. Removal also asks first.
+- Read, validation and storage errors appear in the Plugins section. If installed plugins can only be kept for the current page, the section says so.
+- **Reset all to defaults** turns plugins off and disconnects the active device while keeping installations. Per-pane options are on each pane header.
 
 ## Help
 

@@ -3,17 +3,17 @@ import type { ParsedFile } from '../types/file';
 import type {
   DeviceDefinition,
   DeviceReading,
-  DeviceTransport,
   FormValues,
   PluginDefinition,
 } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
 import { createDeviceRunner } from '../domain/device-runner';
-import type { DeviceRunner, DeviceStatus, OpenedLink } from '../domain/device-runner';
+import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 import { defaultFormValues } from '../domain/plugin-form';
 import { metadataFromReading, networkFromReading } from '../domain/plugin-reading';
 import { findDevice, listDevices } from '../plugins/registry';
+import { openLink } from '../plugins/links/open-link';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
 import { usePaneLimit } from './pane-store';
 import { useOptionalPlugins } from './plugin-store';
@@ -95,6 +95,8 @@ export function DeviceProvider({
   const effectivePlugins = plugins ?? pluginStore?.enabled ?? EMPTY_PLUGINS;
   const pluginsRef = useRef(effectivePlugins);
   pluginsRef.current = effectivePlugins;
+  const connectablePlugins = plugins === undefined ? pluginStore?.connectablePlugins : undefined;
+  const onPluginDisconnect = plugins === undefined ? pluginStore?.onPluginDisconnect : undefined;
   const devices = useMemo(() => listDevices(effectivePlugins), [effectivePlugins]);
 
   const [status, setStatus] = useState<DeviceStatus>({ phase: 'idle' });
@@ -109,6 +111,8 @@ export function DeviceProvider({
   const [panelFocusSeq, setPanelFocusSeq] = useState(0);
 
   const runnerRef = useRef<DeviceRunner | null>(null);
+  const runnerPluginId = useRef<string | null>(null);
+  const closingRunner = useRef<{ pluginId: string | null; done: Promise<void> } | null>(null);
   const connectSeqRef = useRef(0);
   const fileCounterRef = useRef(0);
   const liveFileRef = useRef<LiveFileTracker | null>(null);
@@ -140,6 +144,39 @@ export function DeviceProvider({
       },
     });
   }, []);
+
+  const closeRunner = useCallback((): Promise<void> | undefined => {
+    const runner = runnerRef.current;
+    if (!runner) return closingRunner.current?.done;
+    runnerRef.current = null;
+    const close = { pluginId: runnerPluginId.current, done: runner.disconnect() };
+    runnerPluginId.current = null;
+    closingRunner.current = close;
+    void close.done.finally(() => {
+      if (closingRunner.current === close) closingRunner.current = null;
+    });
+    return close.done;
+  }, []);
+
+  const disconnect = useCallback(async (): Promise<void> => {
+    connectSeqRef.current += 1;
+    pausedByMissingFileRef.current = false;
+    pendingNoticeRef.current = null;
+    unmarkCurrentLiveFile(true);
+    settingsRef.current = {};
+    setSettingsState({});
+    setSettingsErrors({});
+    setActiveDevice(null);
+    const idleStatus: DeviceStatus = { phase: 'idle' };
+    statusRef.current = idleStatus;
+    setStatus(idleStatus);
+    await closeRunner();
+  }, [closeRunner, unmarkCurrentLiveFile]);
+
+  useEffect(() => onPluginDisconnect?.(async (id) => {
+    if (runnerPluginId.current === id) await disconnect();
+    else if (closingRunner.current?.pluginId === id) await closingRunner.current.done;
+  }), [onPluginDisconnect, disconnect]);
 
   useEffect(() => {
     pendingNamesRef.current.clear();
@@ -196,29 +233,34 @@ export function DeviceProvider({
     return () => {
       connectSeqRef.current += 1;
       pendingNamesRef.current.clear();
-      const runner = runnerRef.current;
-      runnerRef.current = null;
       unmarkCurrentLiveFile(false);
-      void runner?.disconnect();
+      void closeRunner();
     };
-  }, [unmarkCurrentLiveFile]);
+  }, [closeRunner, unmarkCurrentLiveFile]);
 
   const connect = useCallback(async (deviceId: string): Promise<void> => {
+    const available = () => connectablePlugins?.() ?? pluginsRef.current;
+    const offered = available();
+    const device = findDevice(offered, deviceId);
+    const shown = findDevice(pluginsRef.current, deviceId);
+    if (shown && shown !== device) return;
+
     const seq = ++connectSeqRef.current;
     pausedByMissingFileRef.current = false;
     pendingNoticeRef.current = null;
     setSettingsErrors({});
 
-    const prev = runnerRef.current;
-    runnerRef.current = null;
     unmarkCurrentLiveFile(true);
-    await prev?.disconnect();
+    await closeRunner();
 
     if (seq !== connectSeqRef.current) {
       return;
     }
 
-    const device = findDevice(pluginsRef.current, deviceId);
+    if (device !== findDevice(available(), deviceId)) {
+      await disconnect();
+      return;
+    }
     if (!device) {
       settingsRef.current = {};
       setSettingsState({});
@@ -234,15 +276,13 @@ export function DeviceProvider({
     let initializedSettings = false;
     const runner: DeviceRunner = createDeviceRunner({
       device,
-      openLink: async (transport: DeviceTransport): Promise<OpenedLink> => {
-        if (transport.kind === 'none') {
-          return { link: null, close: async () => undefined };
-        }
-        throw new Error('This connection type is not available yet.');
-      },
+      openLink,
       onLog: (message: string) => {
         if (runnerRef.current !== runner) return;
         setLogs((prevLogs) => [...prevLogs, message].slice(-MAX_LOG_LINES));
+      },
+      onSettingsErrors: (errors) => {
+        if (runnerRef.current === runner) setSettingsErrors(errors);
       },
       onStatus: (nextStatus: DeviceStatus) => {
         if (runnerRef.current !== runner) return;
@@ -263,7 +303,7 @@ export function DeviceProvider({
             setStatus(nextStatus);
           }
           if (initialDefaults !== null) {
-            setSettingsErrors(runner.validateSettings(initialDefaults));
+            runner.updateSettings(initialDefaults);
           }
           return;
         } else if (nextStatus.phase === 'idle') {
@@ -364,9 +404,10 @@ export function DeviceProvider({
       },
     });
 
+    runnerPluginId.current = offered.find((plugin) => plugin.contributes.devices?.includes(device))?.id ?? null;
     runnerRef.current = runner;
     await runner.connect();
-  }, [allocateFileId, unmarkCurrentLiveFile]);
+  }, [allocateFileId, closeRunner, connectablePlugins, disconnect, unmarkCurrentLiveFile]);
 
   const readOnce = useCallback(async (nextSettings?: FormValues): Promise<void> => {
     if (statusRef.current.phase === 'ready') {
@@ -375,7 +416,7 @@ export function DeviceProvider({
       if (nextSettings !== undefined) {
         settingsRef.current = nextSettings;
         setSettingsState(nextSettings);
-        setSettingsErrors(runnerRef.current?.validateSettings(nextSettings) ?? {});
+        setSettingsErrors({});
       }
       setStatus(clearReadyError);
     }
@@ -389,7 +430,7 @@ export function DeviceProvider({
       if (nextSettings !== undefined) {
         settingsRef.current = nextSettings;
         setSettingsState(nextSettings);
-        setSettingsErrors(runnerRef.current?.validateSettings(nextSettings) ?? {});
+        setSettingsErrors({});
       }
       setStatus(clearReadyError);
     }
@@ -403,8 +444,7 @@ export function DeviceProvider({
   const setSettings = useCallback((nextSettings: FormValues): void => {
     settingsRef.current = nextSettings;
     setSettingsState(nextSettings);
-    const errors = runnerRef.current?.validateSettings(nextSettings) ?? {};
-    setSettingsErrors(errors);
+    setSettingsErrors({});
     runnerRef.current?.updateSettings(nextSettings);
   }, []);
 
@@ -460,30 +500,13 @@ export function DeviceProvider({
     });
   }, [allocateFileId]);
 
-  const disconnect = useCallback(async (): Promise<void> => {
-    connectSeqRef.current += 1;
-    pausedByMissingFileRef.current = false;
-    pendingNoticeRef.current = null;
-    const runner = runnerRef.current;
-    runnerRef.current = null;
-    unmarkCurrentLiveFile(true);
-    settingsRef.current = {};
-    setSettingsState({});
-    setSettingsErrors({});
-    setActiveDevice(null);
-    const idleStatus: DeviceStatus = { phase: 'idle' };
-    statusRef.current = idleStatus;
-    setStatus(idleStatus);
-    await runner?.disconnect();
-  }, [unmarkCurrentLiveFile]);
-
   const requestFocusPanel = useCallback((): void => {
     setPanelFocusSeq((seq) => seq + 1);
   }, []);
 
   useEffect(() => {
     if (!activeDevice) return;
-    if (!devices.some((item) => item.id === activeDevice.id)) {
+    if (!devices.includes(activeDevice)) {
       void disconnect();
     }
   }, [activeDevice, devices, disconnect]);

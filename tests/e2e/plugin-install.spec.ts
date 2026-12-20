@@ -1,0 +1,110 @@
+import { expect } from '@playwright/test';
+import {
+  choosePlugin, connectButton, connectDevice, installExample,
+  pluginSettings, settingsButton, settingsSheet, test,
+} from '../support/plugin-fixtures';
+import { listenOnLoopback } from '../support/plugin-loopback';
+import { expectLoopingWorkerTermination, expectSandboxIsolation } from '../support/plugin-sandbox-checks';
+import { answerAppDialog, appDialog } from './workspace-helpers';
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/app.html');
+});
+
+test('installs the example, restores it after reload, reads, streams, captures and removes it', async ({ page, vna }) => {
+  await installExample(page, vna.port);
+  await page.reload();
+  await expect(connectButton(page)).toBeVisible();
+  expect(vna.upgrades).toEqual([]);
+
+  const panel = await connectDevice(page);
+  await expect(panel).toContainText('Fixture VNA');
+  expect(vna.upgrades).toEqual(['/']);
+  const read = panel.getByRole('button', { name: 'Read', exact: true });
+  await read.click();
+  const files = page.locator('.lp-file');
+  await expect(files).toHaveCount(1);
+  await expect(files.first()).toContainText('Bench VNA.s2p');
+  await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
+  expect(vna.requests.slice(0, 2)).toEqual([
+    { id: 1, op: 'identify' },
+    { id: 2, op: 'read', startHz: 800e6, stopHz: 1200e6, points: 101, measure: 'S11 + S21' },
+  ]);
+
+  await panel.getByRole('button', { name: 'Continuous', exact: true }).click();
+  await expect(files.first().locator('.lp-badge--live')).toHaveText('Live');
+  await expect.poll(() => vna.requests.filter(request => request.op === 'read').length).toBeGreaterThanOrEqual(3);
+  await expect(files).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
+  await panel.getByRole('button', { name: 'Capture', exact: true }).click();
+  const capture = files.filter({ hasText: 'Bench VNA captured' });
+  await expect(files).toHaveCount(2);
+  await expect(capture).toBeVisible();
+
+  await settingsButton(page).click();
+  const remove = pluginSettings(page).getByRole('button', { name: 'Remove Bench VNA Bridge', exact: true });
+  await remove.click();
+  await answerAppDialog(page, 'Remove');
+  await expect(remove).toHaveCount(0);
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(connectButton(page)).toHaveCount(0);
+  await expect.poll(vna.connectionCount).toBe(0);
+  await expect(files).toHaveCount(2);
+  await expect(files.filter({ hasText: 'Bench VNA.s2p' })).toBeVisible();
+  await expect(capture).toBeVisible();
+  await expect(files.locator('.lp-badge--live, .lp-badge--paused')).toHaveCount(0);
+});
+
+test('shows a useful error when the bridge is not running', async ({ page }) => {
+  const portReservation = await listenOnLoopback();
+  try {
+    await installExample(page, portReservation.port);
+  } finally {
+    await portReservation.close();
+  }
+  const panel = await connectDevice(page);
+  await expect(panel.getByRole('alert')).toHaveText(
+    `Nothing answered on 127.0.0.1:${portReservation.port}. Start the program this plugin talks to, then connect again.`,
+  );
+  await expect(panel.getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+  await expect(page.locator('.lp-file')).toHaveCount(0);
+});
+
+test('shows a lost connection when the bridge stops during a pending read', async ({ page, vna }) => {
+  await installExample(page, vna.port);
+  const panel = await connectDevice(page);
+  await expect(panel).toContainText('Fixture VNA');
+  vna.holdRead();
+  await panel.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect.poll(() => vna.requests.at(-1)?.op).toBe('read');
+  await expect(panel.getByRole('status')).toHaveText('Reading…');
+  await vna.close();
+  await expect(panel.getByRole('alert')).toHaveText(`The connection to 127.0.0.1:${vna.port} was lost.`);
+  await expect(panel.getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+  await expect(page.locator('iframe[sandbox]')).toHaveCount(0);
+  await expect(page.locator('.lp-file')).toHaveCount(0);
+});
+
+for (const fixture of [
+  { name: 'a syntax error', source: 'const broken = ;', error: /Unexpected token|SyntaxError|Plugin script failed\./ },
+  { name: 'no definePlugin call', source: 'const harmless = 1;', error: /Plugin must call definePlugin exactly once, synchronously\./ },
+]) {
+  test(`refuses a plugin with ${fixture.name}`, async ({ page }) => {
+    await choosePlugin(page, fixture.source);
+    await expect(pluginSettings(page).getByRole('alert')).toHaveText(fixture.error);
+    await expect(appDialog(page)).toHaveCount(0);
+    await expect(pluginSettings(page).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+    await expect(connectButton(page)).toHaveCount(0);
+    await expect(page.locator('iframe[sandbox]')).toHaveCount(0);
+  });
+}
+
+test('a sandboxed plugin can answer but cannot access network or IndexedDB', async ({ page }) => {
+  await expectSandboxIsolation(page);
+});
+
+test('disconnect kills an endless read while the app stays responsive', async ({ page }) => {
+  await expectLoopingWorkerTermination(page);
+});

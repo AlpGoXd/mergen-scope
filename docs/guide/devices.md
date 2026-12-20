@@ -1,6 +1,6 @@
 # Live devices and the Simulated VNA
 
-Mergen Scope can connect to live measurement devices, stream sweeps into a live workspace file, and capture snapshots for comparison.
+Mergen Scope can connect to live measurement devices, stream sweeps into a live workspace file, and capture snapshots for comparison. Use the built-in Simulated VNA to try the workflow, or install a plugin for your device.
 
 > **Note:** The only built-in device right now is the **Simulated VNA**. It generates synthetic data from an analytical filter model for testing and demos and is **not a real hardware measurement**.
 
@@ -11,6 +11,14 @@ Mergen Scope can connect to live measurement devices, stream sweeps into a live 
 3. The **Device** section opens at the top of the left panel, and the top bar button shows the device name with a status dot.
 4. Only one device can be connected at a time; use **Disconnect** (from the Connect menu or the Device section's **⋯** menu) before switching devices. Turning a plugin off in **App settings → Plugins** also disconnects its active device and keeps the file.
 
+## Installing a device plugin
+
+1. Open **App settings → Plugins → Install from file…** and choose the plugin's `.js` file.
+2. Review its author, version, devices and any connection ports, then choose **Install**. Files you install yourself are marked **Not reviewed by Mergen Scope**. The plugin starts on and its devices appear in **Connect**.
+3. If the plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port shown in the install question and connect again.
+
+Installations are saved in this browser and available offline. If browser storage is unavailable, the Plugins section tells you they will last until the page closes. Use **Remove** to uninstall a plugin, or install a new file with the same plugin ID to replace it after confirmation. Both actions disconnect its device and keep any live file as a normal workspace file. **Reset all to defaults** turns installed plugins off and keeps them installed.
+
 ## Taking readings
 
 - **Read:** runs a single sweep with the current panel settings and opens a live file (`Simulated VNA.s2p`).
@@ -19,12 +27,13 @@ Mergen Scope can connect to live measurement devices, stream sweeps into a live 
 
 ## Settings and partial measurements
 
-- You can edit frequencies, points, measured parameters (`S11 + S21` or `All`), noise floor, and drift even during a continuous run.
+- You can edit device settings during a continuous run. For the Simulated VNA these include frequencies, points, measured parameters (`S11 + S21` or `All`), noise floor, and drift.
 - If a setting is invalid (for example **Stop** below **Start**), the field or form shows the reason and **Read** / **Continuous** stay disabled until fixed, while keeping the device connected and the last valid settings active.
 - When measuring `S11 + S21` only, unmeasured cells (`S12`, `S22`), derived families (`Mixed`, `Y`, `Z`, `ABCD`), and two-port network tools (**Stability**, **Reciprocity / Isolation**) are disabled with the reason instead of plotting invented zeros.
 
 ## Related
 
 - [User guide](README.md)
+- [Writing a device plugin](writing-a-device-plugin.md)
 - [Touchstone files and the Smith chart](touchstone-and-smith-chart.md)
 - [Analysis tools](analysis-tools.md)

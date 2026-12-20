@@ -1,0 +1,124 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test as base } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { appDialog } from '../e2e/workspace-helpers';
+import { startLoopbackWebSocket } from './plugin-loopback';
+
+export const settingsButton = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true });
+export const settingsSheet = (page: Page) => page.getByRole('dialog', { name: 'App settings' });
+export const pluginSettings = (page: Page) => settingsSheet(page).getByRole('region', { name: 'Plugins' });
+export const connectButton = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
+export const devicePanel = (page: Page) => page.getByRole('region', { name: 'Device', exact: true });
+
+export async function choosePlugin(page: Page, source: string, name = 'fixture.plugin.js') {
+  await settingsButton(page).click();
+  const chooser = page.waitForEvent('filechooser');
+  await pluginSettings(page).getByRole('button', { name: 'Install from file…' }).click();
+  await (await chooser).setFiles({ name, mimeType: 'text/javascript', buffer: Buffer.from(source) });
+}
+
+async function installChosenPlugin(page: Page, name: string, reach: string) {
+  const dialog = appDialog(page);
+  await expect(dialog).toContainText(`Install ${name}?`);
+  await expect(dialog).toContainText(reach);
+  await expect(dialog).toContainText('Not reviewed by Mergen Scope');
+  await dialog.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(pluginSettings(page).getByRole('button', { name: `Remove ${name}`, exact: true })).toBeEnabled();
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+}
+
+export async function installExample(page: Page, port: number) {
+  const example = await readFile('examples/plugins/bridge-vna.plugin.js', 'utf8');
+  expect(example).toContain('defaultPort: 8765');
+  await choosePlugin(page, example.replace('defaultPort: 8765', `defaultPort: ${port}`), 'bridge-vna.plugin.js');
+  await installChosenPlugin(page, 'Bench VNA Bridge', `Connects to a program on this computer, port ${port}`);
+}
+
+export async function installFixturePlugin(page: Page, readBody: string) {
+  await choosePlugin(page, `
+    definePlugin({
+      id: 'test-plugin',
+      name: 'Sandbox fixture',
+      version: '1.0.0',
+      apiVersion: 1,
+      author: 'Browser tests',
+      description: 'Exercises the sandbox with synthetic data.',
+      contributes: { devices: [{
+        id: 'test-device',
+        name: 'Fixture device',
+        transport: { kind: 'none' },
+        async connect({ log }) {
+          return {
+            async identify() { return { model: 'Fixture worker ' + self.origin }; },
+            async read() {
+              ${readBody}
+            },
+            async close() {},
+          };
+        },
+      }] },
+    });
+  `);
+  await installChosenPlugin(page, 'Sandbox fixture', 'No connections');
+}
+
+export async function connectDevice(page: Page, name = 'Bench VNA') {
+  await connectButton(page).click();
+  await page.getByRole('menu', { name: 'Connect' }).getByRole('menuitem', { name }).click();
+  return devicePanel(page);
+}
+
+interface BridgeRead {
+  id: number;
+  op: 'read';
+  startHz: number;
+  stopHz: number;
+  points: number;
+  measure: 'S11' | 'S11 + S21';
+}
+
+type BridgeRequest = BridgeRead | { id: number; op: 'identify' | 'close' };
+
+async function startVna() {
+  const requests: BridgeRequest[] = [];
+  const upgrades: (string | undefined)[] = [];
+  let holdRead = false;
+  const server = await startLoopbackWebSocket({
+    onUpgrade: path => upgrades.push(path),
+    onText(text, peer) {
+      const message = JSON.parse(text) as BridgeRequest;
+      requests.push(message);
+      const { id, op } = message;
+      if (op === 'identify') peer.reply({ id, result: { model: 'Fixture VNA', firmware: '1.0' } });
+      else if (op === 'close') peer.reply({ id, result: null });
+      else if (op === 'read' && !holdRead) {
+        const { startHz, stopHz, points, measure } = message;
+        const freqHz = Array.from({ length: points }, (_, i) => startHz + i * (stopHz - startHz) / (points - 1));
+        const s11 = { re: freqHz.map(() => 0.1), im: freqHz.map(() => 0) };
+        const s21 = { re: freqHz.map(() => 0.8), im: freqHz.map(() => 0) };
+        const s = measure === 'S11' ? { S11: s11 } : { S11: s11, S21: s21 };
+        peer.reply({ id, result: { z0: 50, freqHz, s } });
+      }
+    },
+  });
+  let closing: Promise<void> | undefined;
+  return {
+    ...server,
+    requests,
+    upgrades,
+    holdRead: () => { holdRead = true; },
+    close: () => closing ??= server.close(),
+  };
+}
+
+export const test = base.extend<{ vna: Awaited<ReturnType<typeof startVna>> }>({
+  vna: async ({}, use) => {
+    const vna = await startVna();
+    try {
+      await use(vna);
+    } finally {
+      await vna.close();
+      expect(vna.errors).toEqual([]);
+    }
+  },
+});

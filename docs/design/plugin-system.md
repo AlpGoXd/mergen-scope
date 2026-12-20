@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **core engine, Settings → Plugins toggle, Connect menu, Device panel, live indicators, and non-jumping live Y axis built (Simulated VNA only, off by default)**. The plugin contract (`src/types/plugin.ts`), reading and form validation (`src/domain/plugin-reading.ts`, `src/domain/plugin-form.ts`), live workspace engine (`updateNetworkFile`, `liveFileIds`), device runner (`src/domain/device-runner.ts`), plugin registry (`src/plugins/registry.ts`), `PluginProvider` (`src/stores/plugin-store.tsx`), `DeviceProvider` (`src/stores/device-store.tsx`), UI (`SettingsSheet` Plugins section, `ConnectMenu`, `DeviceSection`, `PluginForm`), live badges/Y-range (`live-traces.ts`, `unmeasured.ts`, `live-y-range.ts`), and built-in **Simulated VNA** (`src/plugins/builtin/simulated-vna.ts`) exist. The NanoVNA-H plugin, Web Serial/WebSocket transports, external/worker plugins, installing from a file or list, and per-plugin settings remain planned.
+Status: **device plugins are implemented**. The Simulated VNA ships built in and starts off. External device plugins can be installed from a file and run in a sandbox, with a host-managed loopback WebSocket when needed. Both use the same Device panel and live sweeps. Web Serial, other contribution kinds, a reviewed plugin list and per-plugin settings remain planned. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -8,12 +8,12 @@ This document explains what a plugin can do, how it plugs in, what it can't do, 
 
 ## 1. Summary
 
-- A **plugin** is a single JavaScript file (or a JSON file, for presets) that adds things to Mergen Scope.
-- It can add eight kinds of things: **devices**, **file parsers**, **analyses**, **exporters**, **presets**, **commands** (scripts), **modes** (simpler or specialised versions of the app) and **themes**. One plugin can add any mix of them.
-- Plugins can be installed from Settings → Plugins, by dragging the file onto the app, or from a reviewed list. A good plugin can later be promoted into the app itself.
+- An external **device plugin** is a single JavaScript file that adds one or more devices to Mergen Scope.
+- Other planned contributions include **file parsers**, **analyses**, **exporters**, **presets**, **commands** (scripts), **modes** and **themes**.
+- Install from a file in **App settings → Plugins**. Drag-and-drop and a reviewed list are future installation routes.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
-- **Built-in plugins** ship inside `app.html` and work offline (the NanoVNA first). **External plugins** are installed from a file or from a reviewed plugin list, and run sandboxed in a Web Worker.
-- The app (the **host**) provides access to hardware (USB serial, audio, …) and the user interface. Plugins provide the **protocol** and the **logic**.
+- **Built-in plugins** ship inside `app.html`. **External plugins** are installed from a local file and run in a sandboxed Web Worker. Both are available offline.
+- The app (the **host**) provides the device connection and user interface. Plugins provide the instrument protocol and logic.
 - Work split: **Alp builds the host and the API**; **Dale and Quip build plugins** on it, starting with the NanoVNA.
 
 ---
@@ -31,7 +31,7 @@ This document explains what a plugin can do, how it plugs in, what it can't do, 
 | **Mode** | A simpler (or specialised) version of the app: which parts are shown, which tools, which preset, a guide form | Mode switch in the top bar | "Antenna (simple)" for beginners |
 | **Theme** | Colours: neutral tint, accent, plot background, trace palette, for light and dark | Settings → Appearance | A lab's colour scheme, an e-ink friendly theme |
 
-A plugin may also have **settings** (a small form in Settings → Plugins) and **small private storage** (for example a remembered reference value).
+Only Device is implemented. Plugin-specific **settings** and **private storage** are planned.
 
 ### What a plugin cannot do
 
@@ -42,7 +42,7 @@ These limits keep the app stable, private and easy to change:
 - Themes change colours through the app's design tokens only, not arbitrary CSS (section 7.8).
 - No direct access to the app's internal state, React components, the page (DOM), or other plugins.
 - No access to files the user didn't open, and no reading or writing the user's disk.
-- No network access (planned rule, see open questions). Measurement data never leaves the browser, as today.
+- External workers have no direct network access. A device can exchange JSON with a program on `127.0.0.1` over the host-managed link opened by the user (section 5).
 - No changes to data it didn't create, unless the user gives it a trace as input.
 - External plugins can't open USB, serial or audio themselves; they ask the host (section 5).
 
@@ -50,28 +50,24 @@ These limits keep the app stable, private and easy to change:
 
 ## 3. How a plugin file looks
 
-A plugin is one ES module whose default export is a plugin definition:
+A plugin is one classic `.js` script, at most 1 MiB, which calls the global `definePlugin` once and synchronously. TypeScript authors can use the [contract types](../../src/types/plugin.ts) and emit a single classic script without `import` or `export`.
 
 ```js
-// nanovna.plugin.js
-export default definePlugin({
-  id: 'nanovna',                     // unique, kebab-case, never changes
-  name: 'NanoVNA-H / H4',
-  version: '1.0.0',                  // the plugin's own version (semver)
-  apiVersion: 1,                     // the plugin API it was written for
-  minAppVersion: '0.7.0',
-  author: 'Dale and Quip',
-  description: 'Read and control NanoVNA-H and H4 sweeps over USB.',
-  license: 'Apache-2.0',
-  permissions: ['serial'],           // shown to the user on install
+// bridge-vna.plugin.js (outline)
+definePlugin({
+  id: 'bridge-vna',
+  name: 'Bench VNA Bridge',
+  version: '1.0.0',
+  apiVersion: 1,
+  author: 'Mergen Scope',
+  description: 'Measure S-parameters with a VNA through a local WebSocket bridge.',
   contributes: {
-    devices: [ /* section 7.1 */ ],
-    presets: [ /* section 7.5 */ ],
+    devices: [ /* one to eight device definitions; see section 7.1 */ ],
   },
 });
 ```
 
-TypeScript authors write against `mergen-plugin.d.ts` and compile to a single `.js` file. Presets can also be standalone `.json` files (section 7.5).
+Only `contributes.devices` is accepted. The host validates a function-free manifest before it can be saved. It includes identity, version and author details, and each device's ID, name, optional note, transport, optional panel and optional read timeout. A device ID is unique inside the file and becomes `<plugin id>/<device id>` in the app.
 
 ---
 
@@ -118,7 +114,7 @@ Browsers only let the page itself open hardware, and only after the user picks t
 2. The user connects from the host. The host shows any browser device chooser, opens the link, and handles timeouts, size limits, disconnects and clean closing.
 3. The plugin gets a ready-made **link** (`null`, `SerialLink`, or `MessageLink`) and only implements the instrument's protocol.
 
-Currently only `transport: { kind: 'none' }` is active; `'serial'` and `'websocket'` reject until their browser/bridge transports are wired.
+`none` and `websocket` are active. Web Serial is planned. The stored manifest fixes the WebSocket address to `ws://127.0.0.1:<defaultPort>/`, with a port from 1024 to 65535. The host opens it only when the user connects the device.
 
 ### 5.1 Transports and links (`src/types/plugin.ts`)
 
@@ -170,7 +166,9 @@ interface OpenedLink {
 }
 ```
 
-The runner opens each transport via `openLink(transport, onLost)` returning an `OpenedLink`. On disconnect, error, failed `connect`/`identify`, or `onLost(reason)` in any active phase (including `ready`), the runner closes `session.close()` then `openedLink.close()` at most once each with a 1.5 s timeout per step. The host enforces hard limits whatever the plugin asks for (reply size, line length, ASCII-only for text commands, total time), using the careful checks from the PR #21 reader.
+The host opens each transport via `openLink` and gives the runner an `OpenedLink`. On disconnect, error, failed `connect`/`identify`, or `onLost(reason)` in any active phase (including `ready`), the runner calls `session.close()` then `openedLink.close()`, at most once each with a 1.5 s timeout per step.
+
+The WebSocket link sends and receives JSON text in order. It has a 5 s connection timeout and a 30 s default receive timeout. Invalid JSON, binary frames, a message over 16 MiB or more than 100 waiting messages close the link with an error. The host reports link loss even when the device is idle.
 
 ### 5.2 Later transports
 
@@ -179,9 +177,8 @@ The runner opens each transport via `openLink(transport, onLost)` returning an `
 | `SerialLink` | NanoVNA, TinySA, Arduino-style loggers | Phase 1 (next) |
 | `ctx.audio` | Microphone / line-in as a signal source | With live audio |
 | `ctx.usb`, `ctx.hid` | USB devices without a serial port | When a plugin needs one |
-| `MessageLink` (`websocket`) | LAN / VISA / SCPI bench instruments through a small helper app on the PC (`ws://localhost`, loopback only) | Contract defined; bridge planned |
 
-Web Serial, WebUSB and WebHID work in desktop Chrome and Edge. In other browsers the Connect menu explains that and offers file import instead.
+Web Serial, WebUSB and WebHID availability will depend on browser support when those transports are implemented.
 
 ---
 
@@ -257,8 +254,8 @@ interface DeviceSession {
   identify(): Promise<DeviceIdentity>;
   /** Optional dynamic panel replacing the definition's panel once connected. */
   readonly panel?: FormSchema;
-  /** Optional synchronous cross-field check called after validateFormValues; returns null if valid or an error string. */
-  check?(settings: FormValues): string | null;
+  /** Cross-field check after validateFormValues; returns null if valid or an error string. */
+  check?(settings: FormValues): string | null | Promise<string | null>;
   /** Take one reading using validated panel settings. */
   read(settings: FormValues): Promise<DeviceReading>;
   /** Run a panel action button. Optional. */
@@ -293,7 +290,7 @@ What the user gets for free from the host:
 
 - **Read** (single) and **Continuous** buttons. In Continuous, the host calls `read()` again and again and **updates the same traces in place** (section 8). The plugin never writes a loop.
 - Pause, Capture, disconnect handling, error messages, a busy state, and `Live`/`Paused` badges.
-- Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings (`readOnce`/`start` stay in `ready` with the reason; `updateSettings` ignores refused updates during a continuous run). Exceptions from `check`, `read`, `action`, or timeouts transition to `error` and close the session and link.
+- Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings. While an async check runs, Continuous still uses the last accepted settings, and only the latest validation result can update them. A check that throws or takes more than 2 s transitions to `error` and closes the session and link. Disconnect cancels in-flight checks.
 - Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work.
 
 The plugin's job: identify the instrument, translate panel settings into commands, parse replies into `DeviceReading`, and validate everything it receives (point counts, number formats, frequency lists unchanged during a read).
@@ -544,12 +541,13 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 | Plugin type | Runs where | Trust |
 |---|---|---|
 | Built-in | Main thread, inside `app.html` | Our code, reviewed and tested with the app |
-| Preset (JSON) | Nowhere: the app reads it like a workspace file | Data only, checked against a schema |
-| External | Its own Web Worker | Sandboxed: no page access, talks only through the API and its permissions |
+| Preset (planned) | Nowhere: the app reads it like a workspace file | Data only, checked against a schema |
+| External device | Classic Blob Worker created inside a hidden, sandboxed iframe | Opaque origin, no direct network, app storage, page or workspace access |
 
-- **Permissions** are shown before install and can be reviewed in Settings → Plugins.
-- **Timeouts and limits:** a plugin call that hangs or crashes is stopped; the plugin is disabled with a message, and the rest of the app keeps working. Output sizes follow the app's existing point limits.
-- **Ownership:** a plugin can change or remove only traces, markers and panes it created.
+- The frame uses `sandbox="allow-scripts"` and a separate CSP of `default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:`. The worker inherits that policy. The app's host policy permits the loopback WebSocket.
+- A private `MessagePort` carries typed requests with IDs and validates replies and link requests. Setup and manifest reading have bounded timeouts. Errors cross as text up to 300 characters, logs up to 500 characters, and the sandbox stops after more than 2,000 messages in a second.
+- The install preview starts a temporary sandbox to read the manifest and then removes it. The saved manifest is enough to render Settings and Connect after reload. When the user connects, the host starts a new sandbox and takes transport and the initial panel from the stored manifest. Any session-supplied panel is validated separately.
+- Disconnect, cancellation or failure removes the sandbox and closes the link. Plugin failure puts the device in `error` with a reason. The next Connect starts a fresh sandbox.
 - **Dangerous device actions** (`danger: true`) always ask the user first.
 - Built-in plugins use the **same API** as external ones, so they are the reference implementation and the API gets tested every day.
 
@@ -559,39 +557,19 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 
 ### Where in the UI
 
-**Settings → Plugins** is the one place to manage plugins. Today it lists built-in plugins with **Off / On** (saved in browser storage; Simulated VNA starts off), while installing from a file, browsing a plugin list, and per-plugin settings remain planned:
+**App settings → Plugins** lists built-in and installed plugins together with **Off / On** controls. Installed rows also show author and version and offer confirmation before **Remove**. **Install from file…** validates a `.js` file in a temporary sandbox and asks before saving or enabling it. The question shows the plugin's name, author, version, description, what devices it adds, any local ports it can connect to, and **Not reviewed by Mergen Scope**.
 
-```
-Settings → Plugins
-  Built-in
-    [on ] NanoVNA-H / H4        Device                         ⚙
-    [off] TinySA                Device                         ⚙
-  Installed
-    [on ] Antenna check         Preset + Mode · Dale · v1.0    ⚙  ⋯ (update, remove)
-    [on ] Lab green             Theme · v1.0                   ⋯
-  [ Browse plugins… ]  [ Install from file… ]
-```
-
-Three ways to install, all ending in the same **install dialog**:
-
-1. **Install from file…** in Settings → Plugins.
-2. **Drag a plugin file onto the app.** The app recognises a plugin (`.js` with a plugin definition, or a `.json` preset/mode/theme) and opens the install dialog instead of importing it as data.
-3. **Browse plugins…**: the reviewed list (below).
-
-The install dialog shows name, author, version, what it adds ("1 device, 1 preset"), the permissions in plain words ("Talk to USB serial devices", "Create panes and markers"), and whether it is **reviewed** or **not reviewed**. Nothing runs before the user clicks Install.
-
-After install, the plugin's parts appear where they belong (section 2): devices in Connect, themes in Appearance, modes in the mode switch, analyses in the card list, and so on. Each plugin's ⚙ opens its settings form.
+After confirmation, installed devices appear in **Connect**. A built-in ID cannot be installed. Reinstalling an existing ID asks to replace it and shows both versions. Removing or replacing an active plugin disconnects its device before the change. Reset turns plugins off and keeps their installed files.
 
 ### Sources
 
 - **Built-in:** listed in Settings → Plugins; can be hidden there.
-- **Browse plugins:** a list of **reviewed** plugins from a separate repository (`mergen-scope-plugins`), with an `index.json` of id, name, version, apiVersion, permissions, file URL and a SHA-256 hash. A file that changed after review won't install.
-- Installed plugins are stored in the browser and **work offline** from then on.
-- Contributions to the list come as pull requests to the plugins repository, one folder per plugin: `plugin.js`, `README.md`, `CHANGELOG.md`, tests.
+- **Local file:** IndexedDB (`mergen-plugins`) holds up to 20 installed plugins, with their source, validated manifest and install time. The app revalidates stored records and skips invalid ones on load. If IndexedDB is unavailable, the current page can still install plugins and Settings identifies the session-only storage. The enable choice is stored separately in local storage. Plugin installations and choices do not go into workspace files or undo history.
+- **Planned reviewed list:** a separate repository with an `index.json` of id, name, version, apiVersion, permissions, file URL and a SHA-256 hash. Contributions would include the plugin file, documentation and tests.
 
 ### Promoting a plugin into the app
 
-Because built-in and external plugins use the same contract, a good external plugin can become built-in:
+Because built-in and external plugins use the same contract, an external plugin can become built-in. Planned promotion process:
 
 1. Its folder is copied into `src/plugins/builtin/<id>/` and its tests join the app's test suite.
 2. It is reviewed like any app code (it now runs on the main thread, trusted).
@@ -603,7 +581,7 @@ Because built-in and external plugins use the same contract, a good external plu
 
 1. Permissions are the minimum it needs.
 2. All device and file input is validated (lengths, counts, number formats, timeouts).
-3. No network access, no obfuscated code.
+3. No direct network access or obfuscated code. Any host-managed bridge must be declared.
 4. Tests run against the fake device or sample files.
 5. README explains what it does and which devices or files it supports.
 6. A license that allows redistribution (Apache-2.0, like the app, or MIT/BSD).
@@ -612,19 +590,15 @@ Because built-in and external plugins use the same contract, a good external plu
 
 ## 12. Workspaces and plugins
 
-- Saved workspaces store **results and data**, plus a note "made with plugin X v1.2". A workspace always opens, even without the plugin.
-- When the plugin is installed, its analysis cards recompute and its device traces can go live again.
-- Without the plugin, the data shows as ordinary traces and the card shows "needs plugin X".
+- Device readings save as ordinary workspace data. Opening that workspace does not need the plugin or reconnect a device.
+- Plugin provenance and restoring plugin analysis cards are planned.
 
 ---
 
 ## 13. Versions and compatibility
 
-- `apiVersion: 1` is frozen when Phase 3 starts. Before that, the API can still change based on feedback.
-- **Within v1, changes are additive only**: new calls, new optional fields, new field kinds. A v1 plugin keeps working.
-- Plugins check for newer features with `app.has('panes.arrange')` instead of comparing version numbers.
-- Breaking changes mean `apiVersion: 2`; v1 plugins stay supported for a while.
-- An older app refuses a plugin it can't run, with "needs Mergen Scope ≥ x.y".
+- The external device format accepts `apiVersion: 1`. A different API version is refused with **This plugin needs a newer Mergen Scope.** The plugin's separate `version` uses `x.y.z` and is shown during replacement.
+- Within v1, the intended compatibility rule is additive changes only. Feature detection through `app.has` belongs to the planned command API.
 
 ---
 
@@ -650,8 +624,8 @@ The plugin docs are designed so an AI assistant can write a working plugin on th
 | **1. Contract + NanoVNA** | Plugin types (draft shared for review first), registry, Settings → Plugins, **Connect** button with device panel, forms, `ctx.serial` with host-side limits, fake serial port, Continuous with live traces in chart panes | NanoVNA-H/H4 device plugin from the PR #21 reader: S11 and S21, panel controls (start, stop, points), silent cancel, endpoint rounding fix; tests against the fake port; bench test of the prerelease | A prerelease build (`app.html` + commit) reads and controls a real NanoVNA-H on Dale's bench |
 | **2. Parsers, presets, modes, themes** | Plugin parsers, preset format with inputs, snapped markers with measured-frequency readout, modes (mode switch, hidden regions, guide panel), configured panes with large readouts, theme tokens | **Antenna check** preset and **Antenna (simple)** mode; TinySA device plugin (needs hardware) | The preset answers "SWR at my frequency" and "best match" in one step |
 | **3. Scripts + AI reference** | Worker runtime, full app API, Scripts menu, `mergen-plugin.d.ts`, guide, test kit; freeze `apiVersion: 1` | Quip writes plugins from the guide alone and reports what was missing | An assistant writes a working plugin from the docs only |
-| **4. Install + browse** | Install from file, plugins repository with `index.json`, hash check, permission prompt | First plugins in the plugins repository | A reviewed plugin installs from the list and works offline |
-| **Later** | Audio transport and fast live views (waterfall, scrolling time), USB/HID, local bridge, AI automation | Plugins for the instruments they use | — |
+| **4. Browse** | Plugins repository with `index.json`, hash check, review status | First plugins in the plugins repository | A reviewed plugin installs from the list and works offline |
+| **Later** | Audio transport and fast live views (waterfall, scrolling time), USB/HID, AI automation | Plugins for the instruments they use | — |
 
 Each prerelease is shared as a build + commit for hardware testing.
 
@@ -683,8 +657,5 @@ Concrete feedback on these would shape Phase 1–2 directly:
 
 ## 18. Open questions (host side)
 
-1. Single-file build: confirm module Workers from Blob URLs run in `app.html` opened from disk (`file://`). The eye worker already uses `?worker&inline`, which suggests yes.
-2. Network blocking for plugin workers: a Content Security Policy, or a `network` permission the user must grant.
-3. Do presets also add analysis cards, or only panes, traces and markers?
-4. Connect default: visible in the top bar whenever the browser supports Web Serial (proposal), or hidden until a device plugin is enabled.
-5. Prerelease channel for testers: a GitHub prerelease with `app.html` attached, or a preview deploy.
+1. Do presets also add analysis cards, or only panes, traces and markers?
+2. Prerelease channel for testers: a GitHub prerelease with `app.html` attached, or a preview deploy.

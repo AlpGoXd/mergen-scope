@@ -1,7 +1,7 @@
 // ============================================================================
 // Mergen Scope — Device Plugin Contract Types
 // ============================================================================
-// Public contract implemented by built-in and future external device plugins.
+// Public contract implemented by built-in and external device plugins.
 // Keep this file React-free and types-only.
 // ============================================================================
 
@@ -144,6 +144,8 @@ export interface DeviceContext<Link = null | SerialLink | MessageLink> {
   readonly signal: AbortSignal;
   /** Append a diagnostic line to the device panel log. */
   log(message: string): void;
+  /** Report a fatal background failure to the host, even when no session call is pending. */
+  onFailure?(reason: string): void;
 }
 
 /** Identity information reported by a connected device. */
@@ -159,8 +161,8 @@ export interface DeviceSession {
   identify(): Promise<DeviceIdentity>;
   /** Optional dynamic panel replacing the definition's panel once connected. */
   readonly panel?: FormSchema;
-  /** Synchronous cross-field check called after validateFormValues. Returns null if valid, or an error string. */
-  check?(settings: FormValues): string | null;
+  /** Cross-field check called after validateFormValues. Returns null if valid, or an error string. */
+  check?(settings: FormValues): string | null | Promise<string | null>;
   /** Take a single reading using the validated panel settings. */
   read(settings: FormValues): Promise<DeviceReading>;
   /** Optional handler for `action` buttons defined in the panel. */
@@ -174,6 +176,7 @@ interface DeviceDefinitionBase {
   readonly name: string;
   readonly note?: string;
   readonly panel?: FormSchema;
+  /** Deadline in milliseconds for reads and external plugin actions. Defaults to 30 seconds. */
   readonly readTimeoutMs?: number;
 }
 
@@ -206,4 +209,22 @@ export interface PluginDefinition {
   readonly author: string;
   readonly description: string;
   readonly contributes: PluginContributions;
+}
+
+/** Declarative subset of an external device, validated before installation. */
+export interface PluginManifestDevice extends DeviceDefinitionBase {
+  readonly transport: Extract<DeviceTransport, { readonly kind: 'none' | 'websocket' }>;
+}
+
+/** Data-only copy of the supported external plugin declaration. */
+export interface PluginManifest extends Omit<PluginDefinition, 'contributes'> {
+  readonly contributes: { readonly devices: readonly PluginManifestDevice[] };
+}
+
+/** Installed source and its validated declarations. The plugin store owns these records. */
+export interface InstalledPluginRecord {
+  readonly id: string;
+  readonly source: string;
+  readonly manifest: PluginManifest;
+  readonly installedAt: number;
 }

@@ -5,7 +5,7 @@ Rules every screen follows. If a module disagrees with this page, this page wins
 ## The product
 
 - A browser tool for reading and analysing RF and signal files. One window, panes of charts, a left panel of what is loaded, a right panel of analysis.
-- **Files stay in the browser.** Nothing is uploaded. No cookies, bundled fonts, no network calls except same-site files (demos, lazy-loaded modules). Feedback only opens a link.
+- **Files stay in the browser.** The app does not upload files or use cookies. Fonts are bundled. Network calls are limited to same-site files (demos, lazy-loaded modules) and the host-managed WebSocket for a device bridge on `127.0.0.1` that the user explicitly connects. Feedback only opens a link.
 
 ## Data
 
@@ -18,7 +18,7 @@ Rules every screen follows. If a module disagrees with this page, this page wins
 
 - **Colour is data and status only.** Traces, marker tags and X-link chips carry colour; messages carry status colour. Controls, bars and panels are neutral plus the theme tint.
 - **One thing at a time.** One armed tool, one selected item in the left panel, one target pane, one toast.
-- **Undo before confirm.** Do the action and offer Undo. Ask only when user-made work would be lost.
+- **Undo before confirm.** Do the action and offer Undo. Ask when user-made work would be lost. Plugin installation also asks for consent and shows what the plugin can connect to before it is enabled.
 - **Nothing happens unasked.** A line goes only into the pane you click; adding a Math card creates no trace; tools do not add markers by themselves.
 - **No animation on charts.** Interface motion is short and stops under reduced motion.
 - **Every theme, tint, contrast, palette and size works.** Use tokens; never type a colour, font size or weight in a component.
