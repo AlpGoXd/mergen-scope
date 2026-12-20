@@ -176,6 +176,7 @@ interface DeviceDefinitionBase {
   readonly name: string;
   readonly note?: string;
   readonly panel?: FormSchema;
+  /** Deadline in milliseconds for reads and external plugin actions. Defaults to 30 seconds. */
   readonly readTimeoutMs?: number;
 }
 

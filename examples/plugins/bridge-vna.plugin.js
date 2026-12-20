@@ -111,7 +111,7 @@
           return {
             async identify() {
               signal.throwIfAborted();
-              return readIdentity(await request('identify', {}, 4_000));
+              return readIdentity(await request('identify', {}, 25_000));
             },
             check: checkSweep,
             async read(settings) {

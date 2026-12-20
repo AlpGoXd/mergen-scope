@@ -94,13 +94,17 @@ export function createSandboxPeer(port: MessagePort, options: PeerOptions) {
             pending.reject(new Error(reply.error));
             return;
           }
+          const invalidResult = `Plugin returned an invalid ${request.op} result.`;
           try {
             const checked = decode(reply.value);
-            if (!checked) return;
+            if (!checked) {
+              pending.reject(new Error(invalidResult));
+              return;
+            }
             finish();
             resolve(checked.value);
           } catch (error) {
-            pending.reject(new Error(errorText(error)));
+            pending.reject(new Error(errorText(`${invalidResult} ${errorText(error)}`)));
           }
         },
         reject(error) {

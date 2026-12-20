@@ -34,7 +34,7 @@ describe('plugin sandbox private port protocol', () => {
     const other = h.sandbox.call({ op: 'identify' }, decodeNumber);
     h.deliver({ type: 'result', id: 86, ok: true, value: 0 });
     h.deliver({ type: 'other', id: 1, ok: true, value: 0 });
-    h.deliver({ type: 'result', id: 1, ok: true, value: 'bad' });
+    h.deliver({ type: 'result', id: 1, ok: true }); // Missing value makes the envelope malformed.
     h.deliver({ type: 'result', id: 1, ok: false, error: 'x'.repeat(301) });
     h.deliver({ type: 'result', id: 2, ok: true, value: 2 });
     h.deliver({ type: 'result', id: 1, ok: true, value: 1 });
@@ -43,6 +43,28 @@ describe('plugin sandbox private port protocol', () => {
     await expect(other).resolves.toBe(2);
     expect(h.messages.map((msg) => msg.type === 'call' && msg.id)).toEqual([1, 2]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects an invalid result for a pending call and ignores any second answer', async () => {
+    const h = harness();
+    const call = h.sandbox.call({ op: 'identify' }, decodeNumber);
+    h.deliver({ type: 'result', id: 1, ok: true, value: 'bad' });
+    h.deliver({ type: 'result', id: 1, ok: true, value: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(call).rejects.toThrow('Plugin returned an invalid identify result.');
+    expect(h.onFailure).not.toHaveBeenCalled();
+    h.sandbox.dispose();
+  });
+
+  it('retains the validation detail when a decoder rejects a result', async () => {
+    const h = harness();
+    const call = h.sandbox.call({ op: 'read', settings: {} }, () => {
+      throw new Error('Invalid sweep data.');
+    });
+    h.deliver({ type: 'result', id: 1, ok: true, value: null });
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(call).rejects.toThrow('Plugin returned an invalid read result. Invalid sweep data.');
+    h.sandbox.dispose();
   });
 
   it('reports bounded worker failures and removes the sandbox exactly once', async () => {

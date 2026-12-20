@@ -10,6 +10,7 @@ import type {
 import { openSandbox } from './frame';
 import { MAX_ERROR_LENGTH, MAX_SOURCE_BYTES, errorText } from './protocol';
 
+const DEVICE_SETUP_TIMEOUT_MS = 30_000;
 const CLOSE_TIMEOUT_MS = 1_000;
 const HEARTBEAT_INTERVAL_MS = 5_000;
 const HEARTBEAT_TIMEOUT_MS = 10_000;
@@ -110,7 +111,9 @@ async function connectExternal(
 
   ctx.signal.addEventListener('abort', cancel, { once: true });
   try {
-    const info = await sandbox.call({ op: 'connect', deviceId: device.id, withLink: ctx.link !== null }, decodeSession);
+    const info = await sandbox.call(
+      { op: 'connect', deviceId: device.id, withLink: ctx.link !== null }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
+    );
     if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
     connected = true;
     heartbeat = setInterval(() => {
@@ -125,13 +128,17 @@ async function connectExternal(
         if (value === null) return { value };
         return typeof value === 'string' ? { value: value.slice(0, MAX_ERROR_LENGTH) } : undefined;
       }, 2_100, signal);
+    const readTimeoutMs = device.readTimeoutMs ?? 30_000;
 
     return {
       ...(info.panel !== undefined ? { panel: info.panel } : {}),
-      identify: () => sandbox.call({ op: 'identify' }, decodeIdentity),
+      identify: () => sandbox.call({ op: 'identify' }, decodeIdentity, DEVICE_SETUP_TIMEOUT_MS),
       ...(info.check ? { check, [checkWithSignal]: check } : {}),
-      read: (settings) => sandbox.call({ op: 'read', settings }, decodeReading, (device.readTimeoutMs ?? 30_000) + 100),
-      ...(info.action ? { action: (actionId, settings) => sandbox.call({ op: 'action', actionId, settings }, empty) } : {}),
+      // Leave the runner's read timer in charge of reporting a read timeout.
+      read: (settings) => sandbox.call({ op: 'read', settings }, decodeReading, readTimeoutMs + 100),
+      ...(info.action ? {
+        action: (actionId, settings) => sandbox.call({ op: 'action', actionId, settings }, empty, readTimeoutMs),
+      } : {}),
       async close() {
         try {
           await sandbox.call({ op: 'close' }, empty, CLOSE_TIMEOUT_MS);

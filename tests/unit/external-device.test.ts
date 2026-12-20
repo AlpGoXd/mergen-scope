@@ -1,10 +1,10 @@
-﻿import { describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeviceRunner } from '../../src/domain/device-runner';
 import type { DeviceStatus } from '../../src/domain/device-runner';
 import { externalDevice, readPluginManifest } from '../../src/plugins/sandbox';
 import { openSandbox } from '../../src/plugins/sandbox/frame';
 import { createSandboxPeer } from '../../src/plugins/sandbox/peer';
-import type { HostMessage, Reply } from '../../src/plugins/sandbox/protocol';
+import type { HostMessage, Operation, Reply } from '../../src/plugins/sandbox/protocol';
 import type { InstalledPluginRecord } from '../../src/types/plugin';
 
 vi.mock('../../src/plugins/sandbox/frame', () => ({ openSandbox: vi.fn() }));
@@ -29,6 +29,128 @@ describe('external device adapter', () => {
     const tooLarge = 'é'.repeat((1024 * 1024) / 2 + 1);
     await expect(readPluginManifest(tooLarge)).resolves.toEqual({
       ok: false, reason: 'Plugin file must be at most 1 MiB.',
+    });
+  });
+
+  describe('operation deadlines and invalid replies', () => {
+    type Responder = (reply: (value: unknown) => void) => void;
+
+    function instrument(responders: Partial<Record<Operation, Responder>>, readTimeoutMs?: number) {
+      const defaults: Partial<Record<Operation, unknown>> = {
+        connect: { check: true, action: true }, identify: { model: 'Bench' }, check: null,
+      };
+      const requests: Operation[] = [];
+      const remove = vi.fn();
+      const onStatus = vi.fn<(status: DeviceStatus) => void>();
+      const port = {
+        onmessage: null as ((event: { data: Reply }) => void) | null,
+        start() {},
+        close() {},
+        postMessage(request: HostMessage) {
+          if (request.type !== 'call') return;
+          requests.push(request.op);
+          const reply = (value: unknown) => port.onmessage?.({
+            data: { type: 'result', id: request.id, ok: true, value },
+          });
+          const respond = responders[request.op];
+          if (respond) respond(reply);
+          else reply(defaults[request.op]);
+        },
+      };
+      vi.mocked(openSandbox).mockImplementation((_source, options) =>
+        createSandboxPeer(port as unknown as MessagePort, { ...options, remove }),
+      );
+      const withTimeout = { ...device, ...(readTimeoutMs === undefined ? {} : { readTimeoutMs }) };
+      const runner = createDeviceRunner({
+        device: externalDevice({
+          ...record, manifest: { ...record.manifest, contributes: { devices: [withTimeout] } },
+        }, withTimeout),
+        openLink: async () => ({
+          link: { send: async () => {}, receive: async () => null },
+          close: async () => {},
+        }),
+        onStatus,
+        onReading() {},
+      });
+      return { runner, requests, remove, status: () => onStatus.mock.lastCall?.[0] };
+    }
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      vi.mocked(openSandbox).mockReset();
+      vi.useRealTimers();
+    });
+
+    it('allows a seven-second connect, identify and action', async () => {
+      const h = instrument({
+        connect: (reply) => { setTimeout(() => reply({ check: true, action: true }), 7_000); },
+        identify: (reply) => { setTimeout(() => reply({ model: 'Slow bench' }), 7_000); },
+        action: (reply) => { setTimeout(() => reply(undefined), 7_000); },
+      }, 8_000);
+      const connecting = h.runner.connect();
+      await vi.advanceTimersByTimeAsync(14_000);
+      await connecting;
+      expect(h.status()).toMatchObject({ phase: 'ready', identity: { model: 'Slow bench' } });
+
+      const action = h.runner.action('calibrate');
+      await vi.advanceTimersByTimeAsync(7_000);
+      await action;
+      expect(h.requests).toContain('action');
+      expect(h.status()).toMatchObject({ phase: 'ready' });
+      await h.runner.disconnect();
+    });
+
+    it.each([
+      { op: 'connect', limit: 30_000 },
+      { op: 'identify', limit: 30_000 },
+      { op: 'action', limit: 30_000 },
+      { op: 'action', limit: 8_000, readTimeoutMs: 8_000 },
+    ] as const)('times out an unanswered $op after $limit ms', async (testCase) => {
+      const { op, limit } = testCase;
+      const h = instrument({ [op]: () => {} }, 'readTimeoutMs' in testCase ? testCase.readTimeoutMs : undefined);
+      let pending = h.runner.connect();
+      if (op === 'action') {
+        await pending;
+        pending = h.runner.action('calibrate');
+      }
+      await vi.advanceTimersByTimeAsync(limit - 1);
+      expect(h.requests).toContain(op);
+      expect(h.status()?.phase).toBe(op === 'action' ? 'ready' : 'connecting');
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(h.status()).toMatchObject({ phase: 'error', error: `Plugin ${op} timed out after ${limit} ms.` });
+      expect(h.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['connect', 'identify'] as const)('disconnects without waiting for the pending %s deadline', async (op) => {
+      const h = instrument({ [op]: () => {} });
+      const connecting = h.runner.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.requests.at(-1)).toBe(op);
+      await h.runner.disconnect();
+      await connecting;
+      expect(h.status()).toEqual({ phase: 'idle' });
+      expect(h.remove).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([
+      { op: 'identify', value: {} },
+      { op: 'identify', value: { model: 5 } },
+      { op: 'check', value: true },
+    ] as const)('reports an invalid $op result without advancing the clock', async ({ op, value }) => {
+      const respond: Responder = (reply) => reply(value);
+      const h = instrument({ [op]: respond });
+      const connecting = h.runner.connect();
+      if (op === 'check') {
+        await connecting;
+        h.runner.updateSettings({});
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.status()).toMatchObject({ phase: 'error', error: `Plugin returned an invalid ${op} result.` });
+      await connecting;
+      expect(h.remove).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 

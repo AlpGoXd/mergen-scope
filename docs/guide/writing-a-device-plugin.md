@@ -48,7 +48,7 @@ Put a `panel` schema on the device, keyed by field ID. The app draws the control
 
 - Use `frequency` for Hz, `number` for numeric values (with `integer: true` for a point count), `choice` for string options, and `boolean` for toggles. Supply a `title`, a valid `defaultValue`, and any relevant bounds.
 - Use `action` for a button handled by `session.action(id, settings)`. Set `danger: true` if the app should ask first.
-- Use `session.check(settings)` for cross-field rules. Return `null` to accept settings or a reason such as `Stop must be above Start.` to refuse them while keeping the connection. It can return a promise and must finish within 2 seconds. Continuous uses the last accepted settings while a new check runs.
+- Use `session.check(settings)` for cross-field rules. Return `null` to accept settings or a reason such as `Stop must be above Start.` to refuse them while keeping the connection. It can return a promise. Continuous uses the last accepted settings while a new check runs.
 - Return one sweep per `read(settings)`. The app calls it again in Continuous and updates the same file. Return only measured S-parameters and use the instrument's actual sample frequencies.
 - Throw an `Error` with a readable reason when a call cannot complete, for example when a bridge returns the wrong number of samples. Use `ctx.log(message)` for diagnostics and `ctx.signal` to observe cancellation. Keep `close()` short and safe to call after cancellation.
 
@@ -63,5 +63,6 @@ For the companion program, bind the listening socket to `127.0.0.1` only. Any we
 - An external plugin runs in an isolated worker. It has no direct network, app storage, page, or workspace access. Use `none` for a device without a connection. USB serial is planned.
 - A file may declare 1–8 devices and each panel up to 40 fields. Plugin and device IDs use lower-case letters, digits and hyphens, start with a letter or digit, and are at most 64 characters. See the type definitions for other bounds.
 - The host allows ports 1024–65535. The socket has 5 seconds to open, accepts JSON text messages up to 16 MiB, and holds at most 100 waiting messages.
-- A reading can contain 2–20,001 strictly increasing, non-negative frequencies and 1–4 ports. Every measured component array must match the frequency count. `readTimeoutMs` can be 1,000–600,000 ms and defaults to 30,000 ms.
+- A reading can contain 2–20,001 strictly increasing, non-negative frequencies and 1–4 ports. Every measured component array must match the frequency count.
+- For external plugins, `connect()` and `identify()` have 30 seconds each. `read()` and `action()` share the `readTimeoutMs` setting, which defaults to 30 seconds and accepts 1,000–600,000 ms. `check()` has 2 seconds and `close()` has 1 second.
 - Store up to 20 installed plugins in a browser. If the browser blocks plugin storage, an installation lasts until that page closes.
