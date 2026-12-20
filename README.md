@@ -100,9 +100,14 @@ Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, an
 - **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
 - **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
 - **Live devices:** Connect from the top bar to stream sweeps in place, pause, and capture snapshots (turn on the built-in Simulated VNA in **App settings → Plugins**; see [Live devices](docs/guide/devices.md)).
+- **Install device plugins** in **App settings → Plugins** to connect supported instruments through a local bridge.
 - **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
 Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).
+
+### Write a plugin with your AI assistant
+
+Describe your instrument and its commands to your AI assistant, and share the [device plugin reference](docs/guide/plugin-reference-for-ai.md). The plugin runs in a sandbox, cannot reach the network except through the local program you choose to connect, and cannot read your files. The install screen explains what it can connect to and says that plugins are not reviewed.
 
 ### Unit-aware trace math, markers and lines
 
@@ -224,11 +229,11 @@ tests/
 - Raw I/Q files open as separate I and Q traces; a native complex I/Q data type (for constellation and I/Q spectrum views) is planned.
 - Binary files with separate header files (two-file import) are not supported yet.
 - FFT, Waveform and Harmonics run on the main thread, so very large captures can be slow.
-- Live instrument connections and PWA installation are not implemented.
+- Live devices work through plugins; USB serial (Web Serial) and PWA installation are not implemented yet.
 
 ### Contributing
 
-Issues and pull requests are welcome. Follow [AGENTS.md](AGENTS.md); design guidelines are in the [design docs](docs/design/README.md) and planned work is in [docs/plan.md](docs/plan.md).
+Issues and pull requests, including ones written with AI assistants, are welcome. Follow [AGENTS.md](AGENTS.md); AI assistants can start with [llms.txt](llms.txt) and the [device plugin reference](docs/guide/plugin-reference-for-ai.md). Design guidelines are in the [design docs](docs/design/README.md) and planned work is in [docs/plan.md](docs/plan.md).
 
 ## License and contact
 
