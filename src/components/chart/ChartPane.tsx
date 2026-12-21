@@ -41,6 +41,9 @@ import { useTableView } from '../../hooks/use-table-view';
 import type { TableView } from '../../hooks/use-table-view';
 import { useTraceColors } from '../../hooks/use-trace-colors';
 import { useFileImport } from '../../hooks/use-file-import';
+import { captureDropTransfer } from '../../hooks/drop-transfer';
+import type { WebkitDirectoryEntry } from '../../hooks/drop-transfer';
+import { useOptionalSpectreImportActions } from '../../stores/spectre-import-store';
 import { deriveAxisInfo } from '../../domain/units';
 import { polarRadius } from '../../domain/polar';
 import { defaultTraceForPane } from '../../domain/default-trace';
@@ -367,6 +370,7 @@ interface ChartPaneInnerProps {
   colors: ThemeColors | null;
   ask: Ask;
   importFiles: ReturnType<typeof useFileImport>;
+  onDropDirectories?: (directories: readonly WebkitDirectoryEntry[], targetPaneId?: string, drop?: boolean) => Promise<void>;
   publishPaneView: (paneId: string, view: { x: readonly [number, number] | null; y: readonly [number, number] | null } | null) => void;
   paneDispatch: React.Dispatch<PaneAction>;
   markerDispatch: React.Dispatch<MarkerAction>;
@@ -383,7 +387,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   traceNamesInPane, sourceTraces, eyeCards, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
   hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, hasLiveTrace, liveWord, huePalette,
-  paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', eyeChrome, eyePlot, colors, ask, importFiles,
+  paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', eyeChrome, eyePlot, colors, ask, importFiles, onDropDirectories,
   publishPaneView, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
   getDropHintInput, latestRef,
 }: ChartPaneInnerProps) {
@@ -1505,9 +1509,15 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       }
       return;
     }
-    if (e.dataTransfer.files.length > 0) {
+    const captured = captureDropTransfer(e.dataTransfer);
+    if (captured.files.length > 0 || captured.directories.length > 0) {
       if (isEye) { drag.showRefusal(eyeDropReason(panes.findIndex(item => item.id === paneId) + 1)); return; }
-      void importFiles(e.dataTransfer.files, paneId, false, true);
+      if (captured.files.length > 0) {
+        void importFiles(captured.files, paneId, false, true);
+      }
+      if (captured.directories.length > 0 && onDropDirectories) {
+        void onDropDirectories(captured.directories, paneId, true);
+      }
     }
   };
 
@@ -2169,6 +2179,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const uiDispatch = useUiDispatch();
   const paneDispatch = usePaneDispatch();
   const importFiles = useFileImport();
+  const spectreActions = useOptionalSpectreImportActions();
   const { allTraces, allKnownTraces, allDisplayTraces, vis } = useTraceState();
   const { files, liveFileIds } = useFileState();
   const device = useOptionalDevice();
@@ -2434,6 +2445,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       colors={colors}
       ask={ask}
       importFiles={importFiles}
+      onDropDirectories={spectreActions?.openSpectreDirectoryEntries}
       publishPaneView={publishPaneView}
       paneDispatch={stablePaneDispatch}
       markerDispatch={stableMarkerDispatch}

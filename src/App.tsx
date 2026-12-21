@@ -7,11 +7,14 @@ import { useAnalysisDispatch, useAnalysisState } from './stores/analysis-store';
 import { RightPanelStack } from './components/layout/RightPanelStack';
 import { FooterBar } from './components/layout/FooterBar';
 import { ImportWizardModal } from './components/wizard/ImportWizardModal';
+import { SpectreImportModal } from './components/spectre/SpectreImportDialog';
 import { useKeyboard } from './hooks/use-keyboard';
 import { useTheme } from './hooks/use-theme';
 import { useUiState } from './stores/ui-store';
 import { useUiDispatch } from './stores/ui-store';
 import { DATA_FILE_ACCEPT, useFileImport } from './hooks/use-file-import';
+import { captureDropTransfer } from './hooks/drop-transfer';
+import { useOptionalSpectreImportActions } from './stores/spectre-import-store';
 import { usePaneState } from './stores/pane-store';
 import { useAggregateWorkspace } from './stores/aggregate-workspace-store';
 import { loadDemoRecipeJson } from './demo/demo-loader';
@@ -50,6 +53,7 @@ export function App() {
   const analysisDispatch = useAnalysisDispatch();
   const { analyses } = useAnalysisState();
   const importFiles = useFileImport();
+  const spectreActions = useOptionalSpectreImportActions();
   const { state: workspaceState, dispatch: workspaceDispatch } = useAggregateWorkspace();
   const workspaceStateRef = useRef(workspaceState);
   workspaceStateRef.current = workspaceState;
@@ -131,6 +135,14 @@ export function App() {
   }, [embed, loadDemo]);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const sidebarFileInput = useRef<HTMLInputElement>(null);
+  const folderFileInput = useRef<HTMLInputElement>(null);
+  const setFolderInputRef = useCallback((el: HTMLInputElement | null) => {
+    folderFileInput.current = el;
+    if (el) {
+      el.setAttribute('webkitdirectory', '');
+      (el as HTMLInputElement & { webkitdirectory?: boolean }).webkitdirectory = true;
+    }
+  }, []);
   const { downloadWorkspace } = useWorkspace();
   // In embed mode these actions have no button; the handler still takes the key so the browser does not act on it.
   useShortcut('open', () => { if (!embed) sidebarFileInput.current?.click(); });
@@ -239,10 +251,14 @@ export function App() {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     resetDragOverlay();
-    if (e.dataTransfer.files.length > 0) {
-      void importFiles(e.dataTransfer.files);
+    const captured = captureDropTransfer(e.dataTransfer);
+    if (captured.files.length > 0) {
+      void importFiles(captured.files);
     }
-  }, [importFiles, resetDragOverlay]);
+    if (captured.directories.length > 0 && spectreActions) {
+      void spectreActions.openSpectreDirectoryEntries(captured.directories, undefined, true);
+    }
+  }, [importFiles, spectreActions, resetDragOverlay]);
 
   const handleDropCapture = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -305,7 +321,8 @@ export function App() {
       <div ref={workspaceRef} style={{ position: 'relative', flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
         {/* Always mounted (renders nothing when hidden): it owns the Touchstone trace reconciliation. */}
         <input data-testid="app-open-input" ref={sidebarFileInput} type="file" accept={DATA_FILE_ACCEPT} multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = ''; }} />
-        <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => { setDemoLoadError(null); setShowDemoChooser(true); }} onOpenFiles={() => sidebarFileInput.current?.click()} onThresholdCrossings={listCrossings} />
+        <input data-testid="app-open-folder-input" ref={setFolderInputRef} type="file" multiple hidden onChange={event => { if (event.target.files?.length && spectreActions) void spectreActions.openSpectreFolderInput(event.target.files); event.target.value = ''; }} />
+        <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => { setDemoLoadError(null); setShowDemoChooser(true); }} onOpenFiles={() => sidebarFileInput.current?.click()} onOpenFolder={() => folderFileInput.current?.click()} onThresholdCrossings={listCrossings} />
         {showSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
         <div style={{ position: 'relative', flex: 1, display: 'flex', minWidth: 0, overflow: 'hidden' }}>
           <ChartWorkspace />
@@ -336,6 +353,7 @@ export function App() {
       </ExportImageProvider>
 
       <ImportWizardModal />
+      <SpectreImportModal />
     </div>
   );
 }

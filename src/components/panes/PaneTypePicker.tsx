@@ -38,10 +38,11 @@ export const PICKER_TILES: readonly PickerTile[] = [
 const ICON_SIZE = { L: 24, M: 22, S: 16, I: 16 } as const;
 const CAPTION: Record<PickerTileState, string> = { available: '', later: 'later', 'needs-data': 'needs data' };
 
-export function PaneTypePicker({ tiles = PICKER_TILES, onPick, onOpenFile, measureCards = [], onPickResultsCard, children }: {
+export function PaneTypePicker({ tiles = PICKER_TILES, onPick, onOpenFile, onOpenFolder, measureCards = [], onPickResultsCard, children }: {
   tiles?: readonly PickerTile[];
   onPick: (id: PickerTileId) => void;
   onOpenFile: () => void;
+  onOpenFolder?: () => void;
   measureCards?: readonly MeasureCardChoice[];
   onPickResultsCard?: (instanceId: string) => void;
   children?: ReactNode;
@@ -149,6 +150,11 @@ export function PaneTypePicker({ tiles = PICKER_TILES, onPick, onOpenFile, measu
         {size !== 'I' && (
           <div className="ptp-open">
             <button type="button" className="ptp-open-btn" onClick={onOpenFile}><PaneTypeIcon name="open" size={14} /><span>Open file{'…'}</span></button>
+            {onOpenFolder && (
+              <button type="button" className="ptp-open-btn" data-testid="empty-open-folder" onClick={onOpenFolder}>
+                <span>Open results folder{'…'}</span>
+              </button>
+            )}
           </div>
         )}
         {children}
