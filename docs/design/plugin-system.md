@@ -1,6 +1,6 @@
-# Mergen Scope plugin system — plan (draft, 2026-12-10)
+# Mergen Scope plugin system — design and plan
 
-Status: **device plugins are implemented**; the rest of the first public API is agreed (2026-12-22) and in development. The table in "Scope of the first public release" is the source of truth for what works today. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
+Status (2026-12-22): **devices, parsers, analyses and exporters are implemented**, with the authoring types and test kit. The table in "Scope of the first public release" is the source of truth for what works today. See the [plugin guide](../guide/writing-a-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -8,20 +8,20 @@ This document explains what a plugin can do, how it plugs in, what it can't do, 
 
 ## Scope of the first public release
 
-The plugin API has not been published yet, so its shapes can still change. It is published once, as a general API, when every row marked *First release* works.
+The plugin API has not been published yet, so its shapes can still change. It is published once, as a general API. Every part of that first release now works; none of it has been tried with a physical instrument yet.
 
 | Part | Status |
 |---|---|
 | Devices: Read, Continuous, Pause, Capture, readouts, actions, sandbox, install, Reload, bundling | Done |
 | Data: S-parameter networks | Done |
-| Data: frequency and time traces, several per reading (section 4) | First release |
-| Form fields `text` and `section`, `shownWhen`, `step` (section 6) | First release |
-| `ctx.has`, `ctx.appVersion`, `minAppVersion` (section 13) | First release |
-| Settings, panel and progress updates from a device plugin (section 7.1) | First release |
-| Binary WebSocket messages (section 5.1) | First release |
-| File parsers, analyses, exporters (sections 7.2 to 7.4) | First release |
-| `mergen-plugin.d.ts`, test kit, one example of each kind (section 14) | First release |
-| Web Serial and the NanoVNA plugin; average, max hold and min hold; presets | Soon after |
+| Data: frequency and time traces, several per reading (section 4) | Done |
+| Form fields `text` and `section`, `shownWhen`, `step` (section 6) | Done |
+| `ctx.has`, `ctx.appVersion`, `minAppVersion` (section 13) | Done |
+| Settings, panel and progress updates from a device plugin (section 7.1) | Done |
+| Binary WebSocket messages (section 5.1) | Done |
+| File parsers, analyses, exporters (sections 7.2 to 7.4) | Done |
+| `mergen-plugin.d.ts`, test kit, one example of each kind (section 14) | Done |
+| As plugins: NanoVNA, average / max hold / min hold, presets. The app adds only what a plugin can't do itself: opening the serial port and reading preset files | Soon after |
 | Commands and the app API, modes, themes, reviewed list, several devices at once, audio, USB and HID | Later |
 
 Everything under *Soon after* and *Later* can be added without breaking a plugin written for the first release. Sections 7.5 to 7.8 and 9 describe those later designs, not available API.
@@ -30,8 +30,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 
 ## 1. Summary
 
-- An external **device plugin** is a single JavaScript file that adds one or more devices to Mergen Scope.
-- The first release adds **file parsers**, **analyses** and **exporters**. **Presets**, **commands** (scripts), **modes** and **themes** come later.
+- An external **plugin** is a single JavaScript file that adds any mix of **devices**, **file parsers**, **analyses** and **exporters** to Mergen Scope. **Presets**, **commands** (scripts), **modes** and **themes** come later.
 - Install from a file in **App settings → Plugins**. Drag-and-drop and a reviewed list are future installation routes.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
 - **Built-in plugins** ship with the app. **External plugins** run in a sandboxed Web Worker and can come from a local file or from a bundle inside `app.html`. All are available offline.
@@ -53,7 +52,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 | **Mode** | A simpler (or specialised) version of the app: which parts are shown, which tools, which preset, a guide form | Mode switch in the top bar | "Antenna (simple)" for beginners |
 | **Theme** | Colours: neutral tint, accent, plot background, trace palette, for light and dark | Settings → Appearance | A lab's colour scheme, an e-ink friendly theme |
 
-Device works today; Parser, Analysis and Exporter are part of the first release. Plugin-specific **settings** and **private storage** are planned for later.
+Device, Parser, Analysis and Exporter work today. Plugin-specific **settings** and **private storage** are planned for later.
 
 ### What a plugin cannot do
 
@@ -89,7 +88,7 @@ definePlugin({
 });
 ```
 
-Today only `contributes.devices` is accepted. In the first release `contributes` may hold any of these lists, and at least one entry in total:
+`contributes` may hold any of these lists, and at least one entry in total:
 
 | List | Most entries |
 |---|---|
@@ -283,7 +282,7 @@ Plugins describe fields; the app draws them consistently with the rest of the ap
 
 Every field can have `help` (a one-line explanation, shown as a tooltip). The manifest validator refuses unknown kinds and names the field. The host validates values before the plugin sees them. Sections, readouts and actions are never part of the settings.
 
-**Fields that depend on others (first release).** `shownWhen: { field: 'mode', values: ['Pulse'] }` shows a field only while a `choice` or `boolean` field of the same form has one of those values. A field may not depend on itself or on a field that has its own `shownWhen`. A hidden field keeps its value, is still validated and is still sent, so a plugin always gets the complete settings. If a hidden value is refused, the field is shown with its error so the user can fix it.
+**Fields that depend on others.** `shownWhen: { field: 'mode', values: ['Pulse'] }` shows a field only while a `choice` or `boolean` field of the same form has one of those values. A field may not depend on itself or on a field that has its own `shownWhen`. A hidden field keeps its value, is still validated and is still sent, so a plugin always gets the complete settings. If a hidden value is refused, the field is shown with its error so the user can fix it.
 
 **Readouts.** `ctx.setReadouts({ id: value })` sets values for the panel's `readout` fields: text up to 120 characters, a finite number, or `true`/`false`; `null` clears a value and keys left out keep theirs. One call may set up to 40 values, and every key must be a readout field of the active panel; anything else is ignored with a line in the device log. Values sent during `connect` or `identify` are kept until the panel is known. The host shows a value only when it changes, keeps readouts out of settings, validation and reads, and clears them on disconnect, error or a new connection. Readouts can change at any time, so they suit temperature, battery, calibration status, link quality or the instrument's mode.
 
@@ -403,7 +402,7 @@ What the user gets for free from the host:
 
 The plugin's job: identify the instrument, translate panel settings into commands, parse replies into `DeviceReading`, and validate everything it receives (point counts, number formats, frequency lists unchanged during a read).
 
-Sections 7.2 to 7.4 are in the first release. Their functions run in the same sandbox as an external device, without any link. The host starts a sandbox when it needs one, stops it on a timeout, on cancel and when the plugin is removed, replaced or turned off, and never lets a plugin error reach the rest of the app.
+The functions of sections 7.2 to 7.4 run in the same sandbox as an external device, without any link. The host starts a sandbox when it needs one, stops it on a timeout, on cancel and when the plugin is removed, replaced or turned off, and never lets a plugin error reach the rest of the app.
 
 ### 7.2 Parsers
 
@@ -626,7 +625,7 @@ A theme sets the app's design tokens (the same ones the built-in tints and High 
 
 ## 8. Live data
 
-Done for networks, frequency traces and time traces: live updates in place, Capture, Pause and the Live and Paused badges. Average and hold modes come soon after the first release. The pane settings and Pause all come later.
+Done for networks, frequency traces and time traces: live updates in place, Capture, Pause and the Live and Paused badges. The modes below, the pane settings and Pause all are not built. Until then a device plugin averages or holds its own readings; the [AI reference](../guide/plugin-reference-for-ai.md) has a template.
 
 Live behaviour is split between the trace (what the data does) and the pane (how the view reacts). Live and frozen traces can share a pane: comparing a live sweep against a stored reference is the main use, like *data vs memory* on a VNA or a frozen trace on a spectrum analyzer.
 
@@ -770,7 +769,7 @@ Because built-in and external plugins use the same contract, an external plugin 
 The plugin docs are designed so an AI assistant can write a working plugin on the first try:
 
 - `mergen-plugin.d.ts`: every type in this document, with comments.
-- A plugin guide with complete, runnable examples. First release: a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis and an exporter. The NanoVNA, a preset and scripts follow with those features.
+- A plugin guide with complete, runnable examples. Available now: a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis and an exporter. The NanoVNA, a preset and scripts follow with those features.
 - Clear rules: what plugins may and may not do (section 2), how to validate input, how to test with the fake device.
 - A **test kit** without dependencies: load a plugin file in Node, check its manifest with the app's own rules, and run its devices, parsers, analyses and exporters with a scripted fake link and sample traces and networks. The fake serial port follows with Web Serial.
 
@@ -784,8 +783,8 @@ The plugin docs are designed so an AI assistant can write a working plugin on th
 
 | Step | Host (Alp) | Plugins | Done when |
 |---|---|---|---|
-| **1. First public release** | Everything marked *First release* in the scope table | instro-scope is the first outside user: S-parameters first, then a spectrum analyzer with traces | Each kind has an example that installs from a file and passes its tests, and instro-scope runs on the same API |
-| **2. Soon after** | Web Serial with a fake port, average and hold modes, presets with snapped markers | NanoVNA-H/H4 from the PR #21 reader and the **Antenna check** preset (Dale and Quip); TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
+| **1. First public release** | Every row marked *Done* in the scope table | instro-scope is the first outside user: S-parameters first, then a spectrum analyzer with traces | Each kind has an example that installs from a file and passes its tests, and instro-scope runs on the same API |
+| **2. Soon after** | Web Serial with a fake port; reading preset files, with snapped markers | Average and hold; NanoVNA-H/H4 from the PR #21 reader and the **Antenna check** preset (Dale and Quip); TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
 | **3. Later** | Commands and the app API, modes, themes, several devices at once | Scripts written from the guide alone | An assistant writes a working script from the docs only |
 | **4. Browse** | Plugins repository with `index.json`, hash check, review status | First plugins in the repository | A reviewed plugin installs from the list and works offline |
 | **Further out** | Audio transport and fast live views (waterfall, scrolling time), USB and HID, AI automation | Plugins for the instruments people use | — |

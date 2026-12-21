@@ -17,7 +17,7 @@ To read it all as one page, open [design.html](design.html) in a browser. It is 
 
 Planned work is in the [roadmap](../plan.md). The user guide is [separate](../guide/README.md).
 
-Plans: [Plugin system](plugin-system.md) (draft: plugins, the app API, live traces, roadmap).
+Plans: [Plugin system](plugin-system.md) (plugins, the planned app API, live traces, roadmap).
 
 ## What belongs in a module
 

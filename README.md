@@ -100,7 +100,7 @@ Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, an
 - **Spectrum &amp; RF:** IP3 / TOI (with one-click role markers), Peak table, Bandwidth (N dB), Ripple, Range statistics, Noise PSD, Occupied bandwidth, Channel power, Threshold and Line crossings, Harmonics (THD, SFDR; plus THD+N, SNR, SINAD and ENOB on FFT traces created by the app).
 - **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
 - **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
-- **Live devices:** Connect from the top bar to stream sweeps in place, pause, and capture snapshots. Turn on the built-in Simulated VNA or install a device plugin in **App settings → Plugins** to connect supported instruments through a local bridge (see [Live devices](docs/guide/devices.md)).
+- **Live devices:** Connect from the top bar to stream networks, spectrum sweeps or time waveforms in place, pause, and capture snapshots. Enable the built-in simulated devices or install plugins in **App settings → Plugins** (see [Live devices](docs/guide/devices.md)).
 - **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
 Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).
@@ -122,7 +122,7 @@ Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.
 
 ## Write a plugin with your AI assistant
 
-Describe your instrument and its commands to your AI assistant, and share the [device plugin reference](docs/guide/plugin-reference-for-ai.md). The plugin runs in a sandbox, cannot reach the network except through the local program you choose to connect, and cannot read your files. The install screen explains what it can connect to and says that plugins are not reviewed.
+Add live devices, file parsers, analysis cards or export formats in a single `.js` file. Share the [plugin reference for AI assistants](docs/guide/plugin-reference-for-ai.md) with your assistant, or use [`plugin-sdk/mergen-plugin.d.ts`](plugin-sdk/mergen-plugin.d.ts) and [`plugin-sdk/test-kit.mjs`](plugin-sdk/test-kit.mjs) to type-check and test locally (see [Writing a plugin](docs/guide/writing-a-plugin.md) and [`examples/plugins/`](examples/plugins/)). External plugins run in a sandbox with no direct network, DOM or file access; the install dialog lists what a plugin adds and notes that it is not reviewed.
 
 ## Design
 
@@ -166,14 +166,15 @@ Open `http://localhost:5173/app.html` for the app, or `http://localhost:5173/` f
 | `npm run test:e2e` | Run Playwright browser tests against the dev server |
 | `npm run test:e2e:fast` | Run Playwright browser tests excluding `@slow` |
 | `npm run build` | Typecheck and build the production site into `dist/` |
-| `npm run bundle:plugins -- <input.html> <output.html> <plugin.js>` | Include device plugins in a copy of a built app |
+| `npm run bundle:plugins -- <input.html> <output.html> <plugin.js>` | Include plugins in a copy of a built app |
+| `node scripts/build-plugin-sdk.mjs` | Regenerate `plugin-sdk/mergen-plugin.d.ts` and `plugin-sdk/test-kit.mjs` |
 | `npm run test:static` | Verify the built `dist/` site with Playwright |
 | `npm run capture:landing` | Regenerate landing posters, export samples and README demo screenshots |
 | `npm run preview` | Serve the production build locally |
 
 The production build inlines scripts and styles into `dist/app.html`, alongside the static landing page, fonts, demo files and lazy PDF chunks. Nothing is loaded from a CDN.
 
-Bundle device plugins after building, or test an installed plugin with **Reload** in **App settings → Plugins**. The [device plugin guide](docs/guide/writing-a-device-plugin.md) shows both workflows.
+Bundle plugins after building, check them with `node plugin-sdk/test-kit.mjs <plugin.js>`, or iterate with **Reload** in **App settings → Plugins**. The [plugin guide](docs/guide/writing-a-plugin.md) shows all workflows.
 
 ### Codebase
 
@@ -233,7 +234,7 @@ tests/
 
 ### Contributing
 
-Issues and pull requests, including ones written with AI assistants, are welcome. Follow [AGENTS.md](AGENTS.md); AI assistants can start with [llms.txt](llms.txt) and the [device plugin reference](docs/guide/plugin-reference-for-ai.md). Design guidelines are in the [design docs](docs/design/README.md) and planned work is in [docs/plan.md](docs/plan.md).
+Issues and pull requests, including ones written with AI assistants, are welcome. Follow [AGENTS.md](AGENTS.md); AI assistants can start with [llms.txt](llms.txt) and the [plugin reference](docs/guide/plugin-reference-for-ai.md). Design guidelines are in the [design docs](docs/design/README.md) and planned work is in [docs/plan.md](docs/plan.md).
 
 ## License and contact
 
