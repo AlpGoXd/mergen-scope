@@ -57,6 +57,8 @@ export interface WorkspaceState {
   ui: UiState;
   layout: { readonly grid: PaneGrid; readonly paneOrder: readonly string[] };
   revision: number;
+  /** Changes when another workspace is loaded, including undo across a replacement. */
+  readonly workspaceIdentity?: object;
   /** Browser-only mode. The saved workspace contains the output traces as usual. */
   readonly deferLargeEyes?: boolean;
 }

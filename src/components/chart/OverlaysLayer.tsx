@@ -14,8 +14,23 @@ export function OverlaysLayer({ overlays, xAxisMap, yAxisMap, offset }: ChartSca
       const geometry = shapeGeometry(shape, x, y, offset);
       if (!geometry) return null;
       const common = { 'data-analysis-id': overlay.id, pointerEvents: 'none' as const };
-      if (geometry.kind === 'band') return <rect key={index} {...common} data-testid="analysis-shape-band" x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height} fill={colour} fillOpacity={0.12} stroke="none" />;
-      if (geometry.kind === 'dot') return <circle key={index} {...common} data-testid="analysis-shape-dot" cx={geometry.x} cy={geometry.y} r={4} fill="none" stroke={colour} strokeWidth={1.5} />;
+      if (geometry.kind === 'band') {
+        const rect = <rect {...common} data-testid="analysis-shape-band" x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height} fill={colour} fillOpacity={0.12} stroke="none" />;
+        return shape.kind === 'band' && shape.label
+          ? <g key={index}>{rect}<svg x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height} overflow="hidden">
+            <text x={4} y="1em" className="t-caption" fill="var(--text)">{shape.label}</text>
+          </svg></g>
+          : <g key={index}>{rect}</g>;
+      }
+      if (geometry.kind === 'dot') {
+        const dot = <circle {...common} data-testid="analysis-shape-dot" cx={geometry.x} cy={geometry.y} r={4} fill="none" stroke={colour} strokeWidth={1.5} />;
+        const rightHalf = geometry.x > offset.left + offset.width / 2;
+        return <g key={index}>{dot}{shape.kind === 'dot' && shape.label
+          ? <svg x={offset.left} y={offset.top} width={offset.width} height={offset.height} overflow="hidden">
+            <text x={geometry.x - offset.left + (rightHalf ? -7 : 7)} y={Math.max(14, geometry.y - offset.top - 5)}
+              textAnchor={rightHalf ? 'end' : 'start'} className="t-caption" fill="var(--text)">{shape.label}</text>
+          </svg> : null}</g>;
+      }
       if (geometry.kind === 'level') return <line key={index} {...common} data-testid="analysis-shape-level" x1={geometry.x1} x2={geometry.x2} y1={geometry.y} y2={geometry.y} stroke={colour} strokeWidth={1} strokeDasharray="4 3" />;
       if (geometry.kind === 'tick') return <line key={index} {...common} data-testid="analysis-shape-tick" x1={geometry.x} x2={geometry.x} y1={geometry.y - 4} y2={geometry.y + 4} stroke={colour} strokeWidth={1.5} />;
       const highlighted = overlay.highlightedPeak === geometry.n;

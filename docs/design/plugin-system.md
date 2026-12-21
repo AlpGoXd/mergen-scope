@@ -465,11 +465,12 @@ interface AnalysisResult {
 ```
 
 - Plugin analyses are in the same Add menu and card list as the built-in ones, with the plugin's name as a caption.
+- Values, marks, bands and checks may have labels up to 120 characters. Units, table headings and check details have the same limit. Text values, table cells and the note may have up to 500 characters. Longer text is refused with the field and limit in the error.
 - `checks` show as Pass, Fail or Unknown with a word and a mark, never by colour alone. The app adds no overall verdict of its own.
-- `compute` has 10 seconds. An error it throws is shown in the card as the reason, so "Needs at least one crossing" is a normal answer.
-- The host computes again when the source, the settings or (if used) the visible range change, waits until changes settle, and keeps only the newest result. On live data it computes at most once a second.
-- **Add traces** stores result curves as ordinary data, like Capture. They do not follow the source.
-- A workspace saves the card with its settings and last result in its own optional field, never among the built-in cards: an app that doesn't know a built-in card refuses the whole file. Without the plugin the card shows the saved result and "Needs <plugin name>".
+- `compute` has 10 seconds. An error it throws is shown in the card as the reason, so "Needs at least one crossing" is a normal answer. After a timeout, computation needs an input change or **Retry**.
+- The host computes again when either trace, parameters, source markers or the source pane's visible X range changes. It waits 150 ms for edits to settle, keeps the previous result visible with progress, and discards superseded runs. On live data it samples the inputs at most once a second and the card shows that rate.
+- Marks and bands use the source pane's analysis overlay. The app omits marks outside the source's X range and clips bands to that range. **Add traces** stores the result curves as ordinary data, like Capture, in one undo step. The curves are independent of the source and plugin.
+- Without the plugin the card shows its saved result and "Needs <plugin name>". When the plugin becomes available, the card recomputes. If the current version refuses saved parameters, the card uses defaults for those fields and shows a message.
 
 ### 7.4 Exporters
 
@@ -742,7 +743,9 @@ Because built-in and external plugins use the same contract, an external plugin 
 
 - Device readings save as ordinary workspace data. Opening that workspace does not need the plugin or reconnect a device.
 - Files a plugin parsed also save as ordinary data.
-- Plugin analysis cards save in their own optional field with the last result (section 7.3).
+- Up to 64 plugin analysis cards save in the optional v5 `pluginAnalyses` field. Each stores its namespaced analysis ID, plugin name, title, source IDs, parameters, custom name, collapsed and overlay state, position in the full card list, and the last result. Older apps can open the workspace because `analyses` contains only built-in tools. Files without plugin cards omit the field.
+- A saved result may use up to 256 KiB of UTF-8 JSON. Result curves are omitted if there are more than 16,384 points in total or if the curves would push the result over the byte limit. If the remaining result exceeds the byte limit, the card is saved without it. Traces already added to the workspace save as ordinary data.
+- Loading validates each plugin card and result independently. A malformed card is dropped and the rest of the workspace opens. Validation uses saved data and does not start a plugin.
 - A record of which plugin made the data is planned for later.
 
 ---

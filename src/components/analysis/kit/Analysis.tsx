@@ -270,7 +270,11 @@ function MenuItem({ item, active, onPick }: { item: AddMenuItem; active: boolean
       aria-disabled={item.disabledReason ? true : undefined} title={item.disabledReason ?? item.note}
       onClick={item.disabledReason ? undefined : () => onPick(item.id)}>
       <span className="an-menu__lead"><KindIcon kind={item.kind} /></span>
-      <span className="an-menu__text"><span>{item.title}</span><span className="an-menu__note">{item.disabledReason ?? item.note}</span></span>
+      <span className="an-menu__text">
+        <span>{item.title}</span>
+        {item.caption ? <span className="an-menu__note">{item.caption}</span> : null}
+        <span className="an-menu__note">{item.disabledReason ?? item.note}</span>
+      </span>
       {item.added ? <span className="an-menu__check" aria-label="Already added"><CheckIcon /></span> : null}
     </button>
   );

@@ -100,6 +100,11 @@ function syncMementoWithLive(present: WorkspaceState, memento: WorkspaceMemento)
   return captureWorkspace(restoreKeepingLive(present, memento));
 }
 
+function isPluginRunCommand(command: WorkspaceAction): boolean {
+  return command.slice === 'analysis'
+    && (command.action.type === 'SET_PLUGIN_ANALYSIS_RUN' || command.action.type === 'RETRY_PLUGIN_ANALYSIS');
+}
+
 function recordable(command: WorkspaceAction): boolean {
   if (isLiveCommand(command)) return false;
   if (command.slice === 'layout') return true;
@@ -206,6 +211,10 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   }
   if (action.type !== 'change') return engine;
   const { command } = action;
+  if (isPluginRunCommand(command)) {
+    const present = workspaceReducer(engine.present, command);
+    return present === engine.present ? engine : { ...engine, present };
+  }
   if (engine.paneSession && armsPlacementTool(command)) engine = finishPaneSession(engine);
   const maxGrid = workspaceLoadLimit(engine.present, command);
   const changed = workspaceReducer(engine.present, command);
@@ -230,6 +239,9 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const result = recordTransaction(engine.history, captureWorkspace(engine.present), captureWorkspace(next), sameValue);
   // A toast is raised only for the kinds in the toast policy; any other change stays silent.
   let toastMessage = action.toastKind ? action.toastMessage : undefined;
+  if (command.slice === 'analysis' && command.action.type === 'ADD_PLUGIN_ANALYSIS_TRACES' && next.files.files.length > engine.present.files.files.length) {
+    toastMessage = 'Added analysis traces';
+  }
   if (created) {
     const paneId = next.panes.tracePaneMap[created.name]?.[0];
     const inNewPane = paneId && !engine.present.panes.panes.some(pane => pane.id === paneId);

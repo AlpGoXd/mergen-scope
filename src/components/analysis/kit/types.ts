@@ -98,6 +98,7 @@ export interface AddMenuItem {
   kind: AnalysisKind;
   title: string;
   note: string;             // one-line description
+  caption?: string;
   aliases?: readonly string[];
   disabledReason?: string;  // replaces the note and greys the item, e.g. "needs a dBm/Hz trace"
   added?: boolean;          // already in the panel (✓)

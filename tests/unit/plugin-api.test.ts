@@ -8,6 +8,31 @@ import { validateAnalysisResult, validateDetectResult, validateExportResult, val
 import { makeWireCopy, READING_WIRE_BYTES, TRACE_WIRE_NODES } from '../../src/plugins/sandbox/protocol';
 import { externalPluginDefinition, findAnalysis, findExporter, findParser, pluginContributionLabel } from '../../src/plugins/registry';
 
+it('bounds every kind of analysis result text and reports the offending field', () => {
+  const maxLabel = 'l'.repeat(120);
+  const maxValue = 'v'.repeat(500);
+  expect(validateAnalysisResult({
+    values: [{ label: maxLabel, unit: maxLabel, value: maxValue }],
+    table: { columns: [maxLabel], rows: [[maxValue]] },
+    marks: [{ label: maxLabel, x: 1 }], bands: [{ label: maxLabel, from: 0, to: 2 }],
+    checks: [{ label: maxLabel, status: 'unknown', detail: maxLabel }],
+  }).ok).toBe(true);
+  const cases = [
+    [{ values: [{ label: maxLabel + '!', value: 0 }] }, 'Value label', 120],
+    [{ values: [{ label: 'Value', unit: maxLabel + '!', value: 0 }] }, 'Value unit', 120],
+    [{ values: [{ label: 'Value', value: maxValue + '!' }] }, 'Analysis value', 500],
+    [{ table: { columns: [maxLabel + '!'], rows: [] } }, 'Table heading', 120],
+    [{ table: { columns: ['Heading'], rows: [[maxValue + '!']] } }, 'Table cell', 500],
+    [{ marks: [{ x: 0, label: maxLabel + '!' }] }, 'Mark label', 120],
+    [{ bands: [{ from: 0, to: 1, label: maxLabel + '!' }] }, 'Band label', 120],
+    [{ checks: [{ label: maxLabel + '!', status: 'pass' }] }, 'Check label', 120],
+    [{ checks: [{ label: 'Check', status: 'pass', detail: maxLabel + '!' }] }, 'Check detail', 120],
+  ] as const;
+  for (const [input, label, limit] of cases) {
+    expect(validateAnalysisResult(input)).toEqual({ ok: false, reason: `${label} may contain at most ${limit} characters.` });
+  }
+});
+
 export const manifestInput = {
   id: 'lab', name: 'Lab', version: '1.1.0', apiVersion: 1, author: 'Lab', description: 'Measurement tools',
   contributes: {

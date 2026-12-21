@@ -7,6 +7,8 @@ import { useAnalysisContext } from './use-analysis-context';
 import { useAnalysisCacheStore } from './use-analysis-cache';
 import { resolveAnalysisComputePlan } from '../stores/analysis-cache-store';
 import type { AnalysisComputePlan } from '../stores/analysis-cache-store';
+import { pluginAnalysisShapes } from '../domain/analysis/plugin-analysis';
+import { sourceVisiblePaneId } from '../domain/analysis/tools/shared';
 
 export interface AnalysisOverlay {
   id: string;
@@ -57,6 +59,16 @@ export function useAnalysisOverlays(paneId: string): AnalysisOverlay[] {
     const activeIds = new Set<string>();
 
     for (const instance of analyses) {
+      if (instance.plugin) {
+        const source = ctx.traceById.get(instance.source.traceId ?? '');
+        const result = instance.plugin.result;
+        if (instance.overlay === false || !source || !result || ctx.inputs.vis?.[source.name] === false) continue;
+        const sourcePane = sourceVisiblePaneId(ctx.inputs, source) ?? ctx.tracePaneMap[source.name]?.[0];
+        if (sourcePane !== paneId) continue;
+        const shapes = pluginAnalysisShapes(result, source);
+        if (shapes.length) raw.push({ id: instance.id, kind: 'shapes', shapes, colour: ctx.resolveTraceColor(source) });
+        continue;
+      }
       const tool = getAnalysisTool(instance.toolId);
       if (instance.overlay === false || !tool?.outputs.some(output => output.type === 'overlay' || output.type === 'shapes')) {
         continue;

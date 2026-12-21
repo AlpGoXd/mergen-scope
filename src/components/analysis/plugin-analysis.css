@@ -1,0 +1,46 @@
+.plugin-analysis__source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plugin-analysis__source select, .plugin-analysis__source input {
+  min-width: 0;
+  max-width: 65%;
+}
+.plugin-analysis__stored {
+  min-width: 0;
+  border: 1px solid var(--border);
+}
+.plugin-analysis__values {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.plugin-analysis__values dt {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.plugin-analysis__checks, .plugin-analysis__note, .an-busy, .an-msg__body {
+  overflow-wrap: anywhere;
+}
+.plugin-analysis__note, .plugin-analysis__checks {
+  margin-block: 0;
+}
+.plugin-analysis__table {
+  max-width: 100%;
+  max-height: 18rem;
+  overflow: auto;
+}
+.plugin-analysis__table table {
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.plugin-analysis__table th, .plugin-analysis__table td {
+  min-width: 6em;
+  max-width: 14em;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
