@@ -50,6 +50,7 @@ export interface ImportError {
   id: string;
   fileName: string;
   message: string;
+  wizardFallback?: WizardEntry;
 }
 
 export interface FileState {
@@ -75,7 +76,8 @@ export type FileAction =
   | { type: 'RERUN_WIZARD'; payload: { fileId: string; fileName: string } }
   | { type: 'SKIP_WIZARD'; payload: { id: string } }
   | { type: 'SKIP_ALL_WIZARD' }
-  | { type: 'REPORT_IMPORT_ERROR'; payload: { fileName: string; message: string } }
+  | { type: 'REPORT_IMPORT_ERROR'; payload: { fileName: string; message: string; wizardFallback?: WizardEntry } }
+  | { type: 'OPEN_IMPORT_ERROR_WIZARD'; payload: { id: string } }
   | { type: 'DISMISS_IMPORT_ERROR'; payload: { id: string } }
   | { type: 'REMOVE_FILE'; payload: { fileId: string } }
   | { type: 'RENAME_FILE'; payload: { fileId: string; name: string } }
@@ -111,11 +113,14 @@ export const defaultFileState: FileState = {
 
 let importErrorCounter = 0;
 
-function withImportError(state: FileState, fileName: string, message: string): FileState {
+function withImportError(state: FileState, fileName: string, message: string, wizardFallback?: WizardEntry): FileState {
   importErrorCounter += 1;
   return {
     ...state,
-    importErrors: [...state.importErrors, { id: `import-error-${importErrorCounter}`, fileName, message }],
+    importErrors: [
+      ...state.importErrors,
+      { id: `import-error-${importErrorCounter}`, fileName, message, ...(wizardFallback ? { wizardFallback } : {}) },
+    ],
   };
 }
 
@@ -364,7 +369,18 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
     case 'SKIP_ALL_WIZARD':
       return { ...state, wizardQueue: [] };
     case 'REPORT_IMPORT_ERROR':
-      return withImportError(state, action.payload.fileName, action.payload.message);
+      return withImportError(state, action.payload.fileName, action.payload.message, action.payload.wizardFallback);
+    case 'OPEN_IMPORT_ERROR_WIZARD': {
+      const target = state.importErrors.find((error) => error.id === action.payload.id);
+      if (!target?.wizardFallback) return state;
+      const entry = target.wizardFallback;
+      const alreadyQueued = state.wizardQueue.some((item) => item.id === entry.id);
+      return {
+        ...state,
+        importErrors: state.importErrors.filter((error) => error.id !== action.payload.id),
+        wizardQueue: alreadyQueued ? state.wizardQueue : [...state.wizardQueue, entry],
+      };
+    }
     case 'DISMISS_IMPORT_ERROR':
       return { ...state, importErrors: state.importErrors.filter((error) => error.id !== action.payload.id) };
     case 'REMOVE_FILE': {

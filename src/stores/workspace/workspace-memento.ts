@@ -34,7 +34,11 @@ export function captureWorkspace(state: WorkspaceState): WorkspaceMemento {
   const { liveFileIds: _liveFileIds, ...restFiles } = state.files;
   const { pluginRuns: _pluginRuns, ...analysis } = state.analysis;
   return {
-    files: { ...restFiles, wizardQueue: state.files.wizardQueue.filter(entry => !transientWizard(entry)) },
+    files: {
+      ...restFiles,
+      importErrors: state.files.importErrors.map(({ wizardFallback: _wf, ...error }) => error),
+      wizardQueue: state.files.wizardQueue.filter(entry => !transientWizard(entry)),
+    },
     traces: state.traces,
     panes: state.panes,
     markers: state.markers.markers,

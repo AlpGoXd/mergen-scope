@@ -418,11 +418,14 @@ interface ParserDefinition {
 }
 ```
 
-- The host first tries its own formats. A file the app recognises never goes to a plugin.
-- For other files it asks the enabled parsers whose `extensions` match, in install order, before the import wizard. The first one that accepts the file parses it. A plugin never sees a file with another extension.
-- If a parser fails, the user sees the plugin's name and reason and can still use the import wizard.
-- `parse` gets the whole file, up to 100 MiB, and has 60 seconds. `detect` has 2 seconds.
-- The result is stored as ordinary data. A saved workspace opens without the plugin.
+- The host first tries its own formats, including Spectre. A file the app recognises never goes to a plugin, and `.json` files and the workspace route never go to a plugin.
+- For other files it asks the enabled parsers whose `extensions` match (case-insensitive whole suffix, so `.a.xyz` works), in install order, before the import wizard. A plugin never sees a file with another extension.
+- With `detect`, the host passes the file name and at most the first 64 KiB with a 2-second deadline; `false`, an error or a timeout moves to the next parser. Without `detect`, the host calls `parse` directly. Once a parser accepts, it owns the file: if `parse` fails or times out (60 seconds), the host stops asking other parsers, shows the plugin's name and reason, and still offers **Import wizard…**.
+- `parse` gets the whole file up to 100 MiB (copied across the worker boundary); larger files are not sent to a plugin and the user is told why, with the import wizard still available. Every runner is disposed on success, failure, timeout, cancel or plugin removal.
+- While parsing, the app stays usable and shows which plugin is reading which file, with `ctx.setProgress` if reported, and a **Cancel** button. Cancelling skips only that file so remaining files of the same open still open together as one undo step. Turning off, removing or replacing the plugin during a parse stops it and says so.
+- Several files in one open are parsed one at a time; one failure does not stop the others, and succeeded results open together with the other files of the same open as one undo step. Asks and results use the workspace after the wait; if another workspace was opened meanwhile, the result is dropped with a message naming what was not opened.
+- The Open file picker accepts the extensions of enabled parsers in addition to the built-in formats and updates when plugins change.
+- The result is stored as ordinary data (networks as S-parameter files, traces as `plugin-traces`) with `Plugin` recorded in the file's **Info**. Undo, redo and saved workspaces work without the plugin.
 
 ### 7.3 Analyses
 

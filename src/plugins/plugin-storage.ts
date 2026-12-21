@@ -54,7 +54,10 @@ function scanRecords(
       if (record && record.id === cursor.key && !excludedIds.has(record.id)) records.push(record);
     }
     if (cursor && records.length < MAX_INSTALLED_PLUGINS) cursor.continue();
-    else done(records);
+    else {
+      records.sort((a, b) => a.installedAt - b.installedAt);
+      done(records);
+    }
   };
 }
 
