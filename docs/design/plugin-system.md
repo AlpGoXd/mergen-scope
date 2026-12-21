@@ -64,7 +64,7 @@ These limits keep the app stable, private and easy to change:
 - Themes change colours through the app's design tokens only, not arbitrary CSS (section 7.8).
 - No direct access to the app's internal state, React components, the page (DOM), or other plugins.
 - No access to files the user didn't open, and no reading or writing the user's disk.
-- External workers have no direct network access. A device can exchange JSON with a program on `127.0.0.1` over the host-managed link opened by the user (section 5).
+- External workers have no direct network access. A device can exchange JSON and declared binary messages with a program on `127.0.0.1` over the host-managed link opened by the user (section 5).
 - No changes to data it didn't create, unless the user gives it a trace as input.
 - External plugins can't open USB, serial or audio themselves; they ask the host (section 5).
 
@@ -197,7 +197,7 @@ type DeviceTransport =
       /** Host only ever connects to the loopback address. */
       readonly kind: 'websocket';
       readonly defaultPort: number;
-      /** First release: allow binary frames next to JSON text. */
+      /** Allow binary frames next to JSON text. */
       readonly binary?: boolean;
     };
 
@@ -236,9 +236,9 @@ interface OpenedLink {
 
 The host opens each transport via `openLink` and gives the runner an `OpenedLink`. On disconnect, error, failed `connect`/`identify`, or `onLost(reason)` in any active phase (including `ready`), the runner calls `session.close()` then `openedLink.close()`, at most once each with a 1.5 s timeout per step.
 
-The WebSocket link sends and receives JSON text in order. It has a 5 s connection timeout and a 30 s default receive timeout. Each message may be at most 16 MiB of UTF-8 text; the largest valid reading (4 ports, all 16 S-parameters, 20,001 points at full precision) is about 13 MiB. Messages the plugin has not received yet are limited to 100 and to 64 MiB together (four maximum-size readings), counted as UTF-8 bytes; a bridge answers each request once, so more means the plugin stopped reading. Outgoing data the browser still holds for the bridge (`bufferedAmount`) is limited to 16 MiB. Invalid JSON, binary frames, or passing any of these limits closes the link with an error that names the limit. The host reports link loss even when the device is idle.
+The WebSocket link sends and receives messages in order. It has a 5 s connection timeout and a 30 s default receive timeout. Each message may be at most 16 MiB, measured as UTF-8 bytes for JSON or as raw bytes for a binary frame. The largest valid JSON reading (4 ports, all 16 S-parameters, 20,001 points at full precision) is about 13 MiB. Messages the plugin has not received yet are limited to 100 and to 64 MiB together (four maximum-size readings). Outgoing data the browser still holds for the bridge (`bufferedAmount`) is limited to 16 MiB. Invalid JSON, undeclared incoming binary frames, and exceeding a link limit close the link with an error. The host reports link loss even when the device is idle.
 
-**Binary messages (first release).** With `binary: true` in the transport, `receive()` returns a `Uint8Array` for a binary frame and `send()` accepts a `Uint8Array`; text frames stay JSON. A plugin usually sends a small JSON request and gets a JSON header followed by one binary frame with the samples. The size, count and buffer limits are the same. Without `binary: true` a binary frame closes the link, as today.
+**Binary messages (implemented).** With `binary: true` in the transport, `receive()` returns a `Uint8Array` for a binary frame and `send()` accepts a `Uint8Array`. Text frames stay JSON. A plugin usually sends a small JSON request and gets a JSON header followed by one binary frame with the samples. Without `binary: true`, the link refuses outgoing bytes and closes on an incoming binary frame.
 
 ### 5.2 Later transports
 
@@ -359,12 +359,12 @@ type DeviceDefinition =
       connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
-      readonly transport: { readonly kind: 'websocket'; readonly defaultPort: number };
+      readonly transport: { readonly kind: 'websocket'; readonly defaultPort: number; readonly binary?: boolean };
       connect(ctx: DeviceContext<MessageLink>): Promise<DeviceSession>;
     });
 ```
 
-**Added in the first release.** Every plugin function gets the same small context; a device gets more:
+**Implemented.** Every plugin function gets the same small context. A device gets more:
 
 ```ts
 interface PluginContext {
@@ -387,10 +387,10 @@ interface DeviceContext<Link = null | SerialLink | MessageLink> extends PluginCo
 }
 ```
 
-- `setSettings` values go through the same validation and `check` as an edit by the user. Refused or unknown values are ignored with a line in the device log. It never starts a read.
-- `setPanel` keeps the value of every field that still exists with the same kind and is still valid; the others take their default. A panel sent during a read or an action applies when it ends.
-- Neither may be called from inside `check`, which would make the host check again without end; such a call is ignored with a log line.
-- `setProgress` shows a bar with up to 120 characters of text, at most ten times a second: in the device panel during a read or an action, and where the user started it for a parser, an analysis or an exporter. The host clears it when the call ends. It doesn't extend the time limit.
+- `setSettings` values go through the same validation and `check` as an edit by the user. Refused or unknown fields are logged and valid fields can still apply. A newer user edit wins for that field. A device update creates no undo step and never starts a read.
+- `setPanel` validates the replacement against the manifest panel rules. It keeps the value of every field that still exists with the same kind and is still valid. Other fields take their defaults, removed readouts disappear, and the host checks the resulting settings. A panel sent during a read or an action applies when it ends. Continuous pauses if the replacement panel's settings are refused.
+- Both calls are held during `connect` and `identify` until the panel is known, and ignored from expired sessions or when `check` calls them directly. A read may send them while an async check runs. The host bounds their size and rate and logs refused updates.
+- `setProgress` shows a bar with up to 120 characters of text, at most ten times a second, in the device panel during a read or an action, or where the user started a parser, analysis or exporter. Continuous reads that finish quickly skip the bar. The host clears progress when the call ends. The deadline stays the same.
 
 What the user gets for free from the host:
 
@@ -751,9 +751,9 @@ Because built-in and external plugins use the same contract, an external plugin 
 
 - The external device format accepts `apiVersion: 1`. A different API version is refused with **This plugin needs a newer Mergen Scope.** The plugin's separate `version` uses `x.y.z` and is shown during replacement.
 - Within v1 only additive changes are allowed once the API is published.
-- **`minAppVersion: 'x.y.z'`** in the plugin definition (first release): an older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error.
+- **`minAppVersion: 'x.y.z'`** in the plugin definition (implemented). An older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error.
 - Unknown keys at the top level of the definition are ignored, except `permissions`: a plugin that declares permissions is refused until they work, so nobody believes they protect something.
-- **`ctx.has(feature)`** (first release) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses` and `exporters`. A later app never removes a name within v1.
+- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses` and `exporters`. A later app never removes a name within v1.
 - `ctx.has` can't help with the manifest, which is checked before any plugin code runs. A plugin that wants a newer field kind only where it exists returns that panel from `connect` as `session.panel`; otherwise it sets `minAppVersion`.
 - Manifest errors name the offending device and field, for example `Device "bench": Invalid device panel field "start": defaultValue must lie between min and max.`
 

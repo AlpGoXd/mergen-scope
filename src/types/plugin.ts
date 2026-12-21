@@ -187,7 +187,9 @@ export interface SerialLink {
 
 /** Host-managed bidirectional message link (e.g. loopback WebSocket bridge). */
 export interface MessageLink {
+  /** Send a JSON value, or a Uint8Array on a transport with binary enabled. */
   send(message: unknown): Promise<void>;
+  /** Receive the next JSON value or Uint8Array in arrival order. */
   receive(options?: { readonly timeoutMs?: number }): Promise<unknown>;
 }
 

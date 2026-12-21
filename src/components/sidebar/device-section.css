@@ -49,3 +49,8 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.device-section__progress {
+  display: block;
+  width: 100%;
+}

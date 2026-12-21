@@ -220,8 +220,7 @@ function cleanDevice(device: Record<string, unknown>, id: string): PluginManifes
       return reject('WebSocket port must be an integer from 1024 to 65535.');
     }
     if (!optionalBoolean(transport.binary)) return reject('WebSocket binary must be true or false.');
-    if (transport.binary) return reject('Binary WebSocket messages are not available yet.');
-    cleanTransport = { kind: 'websocket', defaultPort: port, ...(transport.binary === false ? { binary: false } : {}) };
+    cleanTransport = { kind: 'websocket', defaultPort: port, ...(transport.binary !== undefined ? { binary: transport.binary } : {}) };
   } else {
     return reject(transport?.kind === 'serial'
       ? 'USB serial devices are not supported yet.'

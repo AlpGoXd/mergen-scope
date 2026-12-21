@@ -13,6 +13,6 @@ export async function openLink(
     case 'serial':
       throw new Error('This connection type is not available yet.');
     case 'websocket':
-      return openWebSocketLink(transport.defaultPort, onLost, signal);
+      return openWebSocketLink(transport.defaultPort, onLost, signal, transport.binary);
   }
 }

@@ -3,7 +3,28 @@ import { APP_VERSION } from '../components/help/shortcuts';
 export { APP_VERSION };
 
 /** Features available in both built-in and sandboxed plugin contexts. */
-export const PLUGIN_FEATURES = ['traces', 'readouts', 'progress', 'parsers', 'analyses', 'exporters'] as const;
+export const PLUGIN_FEATURES = ['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages', 'parsers', 'analyses', 'exporters'] as const;
+
+export const DEVICE_UPDATE_INTERVAL_MS = 100;
+export const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
+// Forty fields can each declare a hundred choices of 120 characters.
+export const DEVICE_PANEL_WIRE_BYTES = 2 * 1024 * 1024;
+
+/** Used before copying device updates in either realm. A short burst allows setup sequences. */
+export function makeDeviceUpdateLimit(interval: number, capacity: number): () => boolean {
+  const now = performance.now.bind(performance);
+  let tokens = capacity;
+  let last = now();
+  return () => {
+    const time = now();
+    const replenished = tokens + (time - last) / interval;
+    tokens = replenished > capacity ? capacity : replenished;
+    last = time;
+    if (tokens < 1) return false;
+    tokens -= 1;
+    return true;
+  };
+}
 
 export function hasPluginFeature(feature: string): boolean {
   return PLUGIN_FEATURES.some((available) => available === feature);

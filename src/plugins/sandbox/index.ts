@@ -67,9 +67,11 @@ async function connectExternal(
   if (invalid) throw new Error(invalid);
   if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
   let connected = false;
+  const binary = device.transport.kind === 'websocket' && device.transport.binary === true;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const sandbox = openSandbox(source, {
     link: ctx.link,
+    binary,
     log: ctx.log,
     onFailure(reason) {
       cleanup();
@@ -80,6 +82,12 @@ async function connectExternal(
     },
     onReadouts(values) {
       ctx.setReadouts(values);
+    },
+    onSettings(values) {
+      ctx.setSettings(values);
+    },
+    onPanel(panel) {
+      ctx.setPanel(panel);
     },
   });
 
@@ -99,7 +107,7 @@ async function connectExternal(
   ctx.signal.addEventListener('abort', cancel, { once: true });
   try {
     const info = await sandbox.call(
-      { op: 'connect', deviceId: device.id, withLink: ctx.link !== null }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
+      { op: 'connect', deviceId: device.id, withLink: ctx.link !== null, binary }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
     );
     if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
     connected = true;

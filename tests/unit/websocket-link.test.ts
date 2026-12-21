@@ -8,6 +8,7 @@ class FakeSocket extends EventTarget {
   static sockets: FakeSocket[] = [];
   readyState = 0;
   bufferedAmount = 0;
+  binaryType = 'blob';
   readonly send = vi.fn();
   readonly close = vi.fn(() => {
     this.readyState = 3;
@@ -29,17 +30,17 @@ class FakeSocket extends EventTarget {
   }
 }
 
-function begin() {
+function begin(binary = false) {
   const controller = new AbortController();
   const lost = vi.fn();
-  const opening = openWebSocketLink(8765, lost, controller.signal);
+  const opening = openWebSocketLink(8765, lost, controller.signal, binary);
   const socket = FakeSocket.sockets.at(-1);
   if (!socket) throw new Error('Expected a socket');
   return { controller, lost, opening, socket };
 }
 
-async function connected() {
-  const state = begin();
+async function connected(binary = false) {
+  const state = begin(binary);
   state.socket.open();
   return { ...state, ...await state.opening };
 }
@@ -140,7 +141,7 @@ describe('loopback WebSocket link', () => {
   });
 
   it.each([
-    { data: () => new Uint8Array(1), reason: 'binary message' },
+    { data: () => new ArrayBuffer(1), reason: 'binary message' },
     { data: () => '{', reason: 'invalid JSON' },
     { data: () => '"' + 'é'.repeat(8 * 1024 * 1024) + '"', reason: 'exceeded 16 MiB' },
   ])('closes on a frame with $reason', async ({ data, reason }) => {
@@ -168,6 +169,67 @@ describe('loopback WebSocket link', () => {
     await expect(link.send('a'.repeat(16 * 1024 * 1024))).rejects.toThrow('exceeded 16 MiB');
     expect(socket.send).not.toHaveBeenCalled();
     expect(lost).toHaveBeenCalledOnce();
+  });
+
+  it('keeps binary and JSON in order and sends only the requested Uint8Array slice', async () => {
+    const { socket, link, close } = await connected(true);
+    expect(socket.binaryType).toBe('arraybuffer');
+    const first = link.receive();
+    const bytes = Uint8Array.of(7, 8, 9);
+    socket.receive('{"samples":3}');
+    socket.receive(bytes.buffer);
+    socket.receive('true');
+    await expect(first).resolves.toEqual({ samples: 3 });
+    await expect(link.receive()).resolves.toEqual(bytes);
+    await expect(link.receive()).resolves.toBe(true);
+    await link.send(bytes.subarray(1, 2));
+    expect(socket.send).toHaveBeenCalledExactlyOnceWith(Uint8Array.of(8));
+    await close();
+  });
+
+  it('refuses undeclared outbound binary and non-byte views without sending or closing', async () => {
+    const { socket, link, lost, close } = await connected();
+    await expect(link.send(Uint8Array.of(1))).rejects.toThrow('require binary: true');
+    await expect(link.send(new DataView(new ArrayBuffer(4)))).rejects.toThrow('must be a Uint8Array');
+    expect(socket.send).not.toHaveBeenCalled();
+    expect(lost).not.toHaveBeenCalled();
+    await close();
+  });
+
+  it('counts empty binary frames against the 100-message limit', async () => {
+    const { socket, link, lost } = await connected(true);
+    for (let index = 0; index < 100; index++) socket.receive(new ArrayBuffer(0));
+    expect(lost).not.toHaveBeenCalled();
+    socket.receive('null');
+    await expect(link.receive()).rejects.toThrow('More than 100 WebSocket messages');
+  });
+
+  it('counts binary and JSON together at the 64 MiB queue boundary', async () => {
+    const { socket, link, lost } = await connected(true);
+    const full = new ArrayBuffer(MAX_SEND_BUFFER_BYTES);
+    for (let index = 0; index < 4; index++) socket.receive(full);
+    expect(lost).not.toHaveBeenCalled();
+    await expect(link.receive()).resolves.toHaveProperty('byteLength', MAX_SEND_BUFFER_BYTES);
+    socket.receive(full);
+    socket.receive('0');
+    expect(lost).toHaveBeenCalledOnce();
+    await expect(link.receive()).rejects.toThrow('More than 64 MiB');
+  });
+
+  it('enforces binary frame and send-buffer byte limits at the boundary', async () => {
+    const incoming = await connected(true);
+    const wait = expect(incoming.link.receive()).rejects.toThrow('exceeded 16 MiB');
+    incoming.socket.receive(new ArrayBuffer(MAX_SEND_BUFFER_BYTES + 1));
+    await wait;
+    const outgoing = await connected(true);
+    await outgoing.link.send(new Uint8Array(MAX_SEND_BUFFER_BYTES));
+    await expect(outgoing.link.send(new Uint8Array(MAX_SEND_BUFFER_BYTES + 1))).rejects.toThrow('exceeded 16 MiB');
+    expect(outgoing.socket.send).toHaveBeenCalledTimes(1);
+    const buffered = await connected(true);
+    buffered.socket.bufferedAmount = MAX_SEND_BUFFER_BYTES - 1;
+    await buffered.link.send(Uint8Array.of(1));
+    await expect(buffered.link.send(Uint8Array.of(1, 2))).rejects.toThrow('More than 16 MiB');
+    expect(buffered.socket.send).toHaveBeenCalledTimes(1);
   });
 
   describe('memory bounds', () => {

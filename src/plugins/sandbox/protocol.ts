@@ -6,7 +6,7 @@ export type NonDeviceOperation = 'detect' | 'parse' | 'compute' | 'export';
 
 export type HostRequest = { readonly type: 'call'; readonly id: number } & (
   | { readonly op: 'manifest' | 'identify' | 'close' | 'ping' }
-  | { readonly op: 'connect'; readonly deviceId: string; readonly withLink: boolean }
+  | { readonly op: 'connect'; readonly deviceId: string; readonly withLink: boolean; readonly binary?: boolean }
   | { readonly op: 'check' | 'read'; readonly settings: FormValues }
   | { readonly op: 'action'; readonly actionId: string; readonly settings: FormValues }
   | { readonly op: 'detect'; readonly contributionId: string; readonly input: ParserDetectInput }
@@ -29,7 +29,7 @@ export type HostMessage = HostRequest | { readonly type: 'abort' } | LinkReply;
 
 export type WorkerMessage = Reply
   | { readonly type: 'log' | 'fatal'; readonly text: string }
-  | { readonly type: 'readouts'; readonly values: unknown }
+  | { readonly type: 'readouts' | 'settings' | 'panel'; readonly values: unknown }
   | { readonly type: 'progress'; readonly id: number; readonly fraction: number | null; readonly text?: string }
   | { readonly type: 'link'; readonly id: number; readonly op: 'send'; readonly value: unknown }
   | { readonly type: 'link'; readonly id: number; readonly op: 'receive'; readonly timeoutMs?: number };
