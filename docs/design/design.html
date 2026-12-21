@@ -661,11 +661,11 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <h2 id="features/export:paths">Paths</h2>
 <ul><li><strong>Quick:</strong> from the shortcuts or pane settings: copy or download the image, download SVG, copy as LaTeX, export data. They use the last options.</li><li><strong>Dialog:</strong> the Export button or shortcut.</li></ul>
 <div class="table"><table><thead><tr><th>Option</th><th>Choices</th></tr></thead><tbody><tr><td>What</td><td>This pane · all panes · picked panes</td></tr><tr><td>Format</td><td>PNG · SVG · PDF · LaTeX (TikZ) · CSV</td></tr><tr><td>Size</td><td>Screen · Slide · Report · IEEE 1 or 2 columns · Custom</td></tr><tr><td>Include</td><td>Title, legend, marker tags, marker table, reference lines, date</td></tr><tr><td>Names</td><td>Full or short; file name pattern <code>{file}_{pane}_{date}</code></td></tr></tbody></table></div>
-<ul><li>LaTeX: figure or picture only, inline data or zipped data files, thinned or all points, colour or grayscale.</li><li>CSV: visible range or full data, visible or all traces, optionally markers.</li><li>PDF modules load from the same site only when a PDF is saved.</li><li>Options are remembered in the browser, not the workspace.</li></ul>
+<ul><li>LaTeX: figure or picture only, inline data or zipped data files, thinned or all points, colour or grayscale.</li><li>CSV: visible range or full data, visible or all traces, optionally markers.</li><li>PDF modules load from the same site only when a PDF is saved.</li><li>Options are remembered in the browser, not the workspace.</li><li><strong>Plugin formats:</strong> when enabled plugins contribute exporters, they appear in the Export dialog under <strong>Plugin formats</strong> below <strong>Format</strong>. They export the target pane using their own options form (remembered for the session only, with no preview until Save) and download with a cleaned file name and the declared extension.</li></ul>
 <h2 id="features/export:code">Code</h2>
-<p><code>src/components/chart/export/</code>, <code>src/domain/export*.ts</code></p>
+<p><code>src/components/chart/export/</code>, <code>src/domain/export*.ts</code>, <code>src/domain/plugin-export.ts</code></p>
 <h2 id="features/export:tests">Tests</h2>
-<p><code>export-image</code>, <code>export-latex</code>, <code>export-pdf</code>, <code>export-plot</code>, <code>export-text-fit</code> (unit) · <code>export-image</code>, <code>export-svg-latex</code>, <code>export-document</code>, <code>tikz-preview</code> (e2e)</p>
+<p><code>export-image</code>, <code>export-latex</code>, <code>export-pdf</code>, <code>export-plot</code>, <code>export-text-fit</code>, <code>plugin-export</code>, <code>plugin-exporters</code> (unit) · <code>export-image</code>, <code>export-svg-latex</code>, <code>export-document</code>, <code>tikz-preview</code>, <code>plugin-exporters</code> (e2e)</p>
 </article>
 <article data-page="features/devices">
 <h1 id="features/devices:devices">Devices</h1>

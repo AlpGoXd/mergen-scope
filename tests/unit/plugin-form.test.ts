@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
-  defaultFormValues, formatReadoutValue, readoutFieldIds, validateFormValues, validateReadoutValues,
+  defaultFormValues, formatReadoutValue, isFormFieldConditionMet, parseFormNumberText, readoutFieldIds,
+  stepFormNumber, stepFormNumberText, validateFormValues, validateReadoutValues, visibleFormFieldIds,
 } from '../../src/domain/plugin-form';
 import type {
   DeviceDefinition,
@@ -306,5 +307,103 @@ describe('readout values', () => {
     expect(formatReadoutValue(true)).toBe('Yes');
     expect(formatReadoutValue(false)).toBe('No');
     expect(formatReadoutValue('Valid')).toBe('Valid');
+  });
+});
+
+describe('shownWhen and section visibility', () => {
+  const schema: FormSchema = {
+    mode: { kind: 'choice', title: 'Mode', options: ['CW', 'Pulse', 'Burst'], defaultValue: 'CW' },
+    advanced: { kind: 'boolean', title: 'Advanced', defaultValue: false },
+    pulseHeading: { kind: 'section', title: 'Pulse settings' },
+    width: {
+      kind: 'number',
+      title: 'Pulse width',
+      defaultValue: 10,
+      min: 1,
+      max: 100,
+      shownWhen: { field: 'mode', values: ['Pulse', 'Burst'] },
+    },
+    label: {
+      kind: 'text',
+      title: 'Burst label',
+      defaultValue: '',
+      shownWhen: { field: 'mode', values: ['Burst'] },
+    },
+    advancedHeading: { kind: 'section', title: 'Advanced' },
+    notes: {
+      kind: 'text',
+      title: 'Notes',
+      defaultValue: '',
+      maxLength: 20,
+      shownWhen: { field: 'advanced', values: [true] },
+    },
+    emptyHeading: { kind: 'section', title: 'Empty' },
+  };
+
+  it('hides dependent fields and sections whose fields are all hidden', () => {
+    expect(visibleFormFieldIds(schema, { mode: 'CW', advanced: false })).toEqual(['mode', 'advanced']);
+    expect(visibleFormFieldIds(schema, {})).toEqual(['mode', 'advanced']);
+    expect(visibleFormFieldIds(schema, { mode: 'Pulse', advanced: false })).toEqual([
+      'mode', 'advanced', 'pulseHeading', 'width',
+    ]);
+    expect(visibleFormFieldIds(schema, { mode: 'Burst', advanced: true })).toEqual([
+      'mode', 'advanced', 'pulseHeading', 'width', 'label', 'advancedHeading', 'notes',
+    ]);
+  });
+
+  it('reveals a hidden field and its section when that hidden field has an error', () => {
+    expect(
+      visibleFormFieldIds(schema, { mode: 'CW', advanced: false, width: 999 }, { width: 'Pulse width must be at most 100.' }),
+    ).toEqual(['mode', 'advanced', 'pulseHeading', 'width']);
+
+    expect(
+      visibleFormFieldIds(schema, { mode: 'CW', advanced: false, notes: 'x'.repeat(30) }, { notes: 'Notes must be text up to 20 characters.' }),
+    ).toEqual(['mode', 'advanced', 'advancedHeading', 'notes']);
+  });
+
+  it('falls back to defaultValue when the controlling field has an invalid runtime type', () => {
+    const pulseField = schema['width'];
+    if (!pulseField) throw new Error('Missing width field');
+    expect(isFormFieldConditionMet(pulseField, schema, { mode: 42 })).toBe(false);
+    expect(isFormFieldConditionMet(pulseField, schema, { mode: 'Pulse' })).toBe(true);
+  });
+
+  it('respects shownWhen placed directly on a section and hides consecutive empty sections', () => {
+    const withConditionalSection: FormSchema = {
+      flag: { kind: 'boolean', title: 'Flag', defaultValue: false },
+      emptyOne: { kind: 'section', title: 'Empty 1' },
+      conditionalSec: { kind: 'section', title: 'Details', shownWhen: { field: 'flag', values: [true] } },
+      alwaysVisible: { kind: 'text', title: 'Title', defaultValue: '' },
+    };
+    expect(visibleFormFieldIds(withConditionalSection, { flag: false })).toEqual(['flag', 'alwaysVisible']);
+    expect(visibleFormFieldIds(withConditionalSection, { flag: true })).toEqual(['flag', 'conditionalSec', 'alwaysVisible']);
+  });
+});
+
+describe('stepFormNumber and parseFormNumberText', () => {
+  it('steps without floating-point leftovers and normalizes negative zero', () => {
+    expect(stepFormNumber(0.1, 0.2, 1)).toBe(0.3);
+    expect(stepFormNumber(0.3, 0.1, -1)).toBe(0.2);
+    expect(stepFormNumber(0.15, 0.05, 1)).toBe(0.2);
+    expect(stepFormNumber(-0.1, 0.1, 1)).toBe(0);
+    expect(Object.is(stepFormNumber(-0.1, 0.1, 1), -0)).toBe(false);
+    expect(stepFormNumber(1e-7, 2e-7, 1)).toBe(3e-7);
+    expect(stepFormNumber(0.1, 0.14, 1, { large: true })).toBe(1.5);
+  });
+
+  it('clamps stepped results to min and max', () => {
+    expect(stepFormNumber(9.5, 1, 1, { min: 0, max: 10 })).toBe(10);
+    expect(stepFormNumber(0.5, 1, -1, { min: 0, max: 10 })).toBe(0);
+    expect(stepFormNumber(5, 2, 1, { min: 0, max: 10, large: true })).toBe(10);
+    expect(stepFormNumber(5, 2, -1, { min: 0, max: 10, large: true })).toBe(0);
+  });
+
+  it('parses and steps number input strings with optional units and Unicode minus', () => {
+    expect(parseFormNumberText('\u221210.5 dBm', 'dBm')).toBe(-10.5);
+    expect(parseFormNumberText('  ', 'dBm')).toBeNull();
+    expect(parseFormNumberText('abc', 'dBm')).toBeNull();
+    expect(stepFormNumberText('0.1 dB', 0.2, 1, { unit: 'dB', min: 0, max: 1 })).toBe('0.3');
+    expect(stepFormNumberText('0.9 dB', 0.2, 1, { unit: 'dB', min: 0, max: 1 })).toBe('1');
+    expect(stepFormNumberText('not-a-number', 0.2, 1)).toBeNull();
   });
 });

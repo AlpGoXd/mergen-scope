@@ -27,7 +27,13 @@
 .exd-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-width: 0; }
 .exd-controls .ui-btn { flex: 0 1 auto; white-space: nowrap; }
 .exd [aria-disabled="true"] { opacity: .48; cursor: default; }
-.exd input:not([type="checkbox"]) { min-width: 0; width: 100%; box-sizing: border-box; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 var(--space-2); height: var(--control-sm-height); }
+.exd input:not([type="checkbox"]):not(.ev-input) { min-width: 0; width: 100%; box-sizing: border-box; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 0 var(--space-2); height: var(--control-sm-height); }
+.exd-plugin-format { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: var(--space-1) var(--space-2); height: auto; text-align: left; }
+.exd-plugin-format__plugin { color: var(--text-muted); font-weight: var(--fw-regular); }
+.exd-plugin-progress { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: min(320px, 100%); }
+.exd-progress-track { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
+.exd-progress-bar { flex: 1; height: 8px; accent-color: var(--accent); }
+.exd-progress-pct { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .exd input.exd-num { width: 72px; }
 .exd-height { display: flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
 .exd-height input.exd-num { width: 54px; }
