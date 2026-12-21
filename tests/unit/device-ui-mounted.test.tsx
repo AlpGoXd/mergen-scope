@@ -21,7 +21,9 @@ import { PointerReadoutProvider } from '../../src/stores/pointer-readout-store';
 import { SharedHoverProvider } from '../../src/stores/shared-hover-store';
 import { ShortcutProvider } from '../../src/stores/shortcut-store';
 import { ToastProvider } from '../../src/stores/toast-store';
-import type { DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition } from '../../src/types/plugin';
+import type {
+  DeviceContext, DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition,
+} from '../../src/types/plugin';
 
 function MountedShell({
   plugins,
@@ -94,7 +96,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     vi.useRealTimers();
   });
 
-  it('renders PluginForm with every field kind, skips readout, renders field/_form errors, and confirms danger actions via useAsk', async () => {
+  it('renders PluginForm with every field kind, an unavailable readout, field/_form errors, and confirms danger actions via useAsk', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const onAction = vi.fn();
@@ -131,8 +133,12 @@ describe('Device UI mounted components (Section 5 #4)', () => {
       </DialogProvider>,
     );
 
-    // Readout field is skipped
-    expect(screen.queryByText('Board temperature')).toBeNull();
+    // A readout without a value shows its label and an unavailable mark, not a control
+    expect(screen.getByText('Board temperature')).toBeInTheDocument();
+    const emptyReadout = document.querySelector('[data-readout="temp"]');
+    expect(emptyReadout).toHaveTextContent('\u2014');
+    expect(emptyReadout).toHaveAttribute('title', 'Not available');
+    expect(screen.queryByRole('button', { name: 'Board temperature' })).toBeNull();
 
     // Field error under the field + _form error under the form
     const alerts = screen.getAllByRole('alert');
@@ -176,7 +182,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
 
     // Non-danger action fires immediately without dialog
     await user.click(screen.getByRole('button', { name: 'Zero' }));
-    expect(onAction).toHaveBeenCalledWith('zero');
+    expect(onAction).toHaveBeenCalledWith('zero', expect.objectContaining({ drift: false, mode: 'Accurate' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     // Danger action asks via useAsk DialogProvider: Cancel aborts, Confirm runs
@@ -189,7 +195,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     await user.click(screen.getByRole('button', { name: 'Reset calibration' }));
     const dialog2 = await screen.findByRole('dialog', { name: 'Reset calibration' });
     await user.click(within(dialog2).getByRole('button', { name: 'Reset calibration' }));
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith('reset'));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith('reset', expect.objectContaining({ gain: 6 })));
 
     // Re-rendering without errors clears alert elements
     rerender(
@@ -367,6 +373,150 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     expect(within(errorRegion).getByRole('alert')).toHaveTextContent('Cable disconnected.');
     expect(within(errorRegion).getByRole('button', { name: 'Reconnect' })).toBeEnabled();
     expect(within(errorRegion).getByRole('button', { name: 'Close' })).toBeEnabled();
+  });
+
+  it('shows readouts, explains disabled actions, refuses changed settings after confirmation, and shows the busy action', async () => {
+    const user = userEvent.setup();
+    let pendingCheck = deferred<string | null>();
+    let actionGate = deferred<void>();
+    const actionSpy = vi.fn(async (_id: string, _settings: FormValues) => actionGate.promise);
+    let deviceCtx: DeviceContext<null> | null = null;
+    const panel: FormSchema = {
+      slot: { kind: 'choice', title: 'Slot', options: ['1', '2', '3', '4'], defaultValue: '1' },
+      save: { kind: 'action', title: 'Save calibration', help: 'Overwrite the calibration slot?', danger: true },
+      temp: { kind: 'readout', title: 'Temperature', unit: '\u00b0C' },
+      mode: { kind: 'readout', title: 'Mode' },
+    };
+    const plugin: PluginDefinition = {
+      id: 'cal-plugin', name: 'Cal Plugin', version: '2.1.0', apiVersion: 1, author: 'Test', description: 'Test',
+      contributes: {
+        devices: [
+          {
+            id: 'cal-vna', name: 'Cal VNA', transport: { kind: 'none' }, panel,
+            connect: async (ctx) => {
+              deviceCtx = ctx;
+              return {
+                identify: async () => ({ model: 'Cal VNA' }),
+                check: (settings) => settings['slot'] === '2' ? pendingCheck.promise
+                  : settings['slot'] === '3' ? 'Slot 3 is write-protected.' : null,
+                read: async () => makeSimpleReading('Cal VNA'),
+                action: actionSpy,
+                close: async () => undefined,
+              };
+            },
+          },
+          {
+            id: 'plain-vna', name: 'Plain VNA', transport: { kind: 'none' }, panel,
+            connect: async () => ({
+              identify: async () => ({ model: 'Plain VNA' }),
+              read: async () => makeSimpleReading('Plain VNA'),
+              close: async () => undefined,
+            }),
+          },
+        ],
+      },
+    };
+    let deviceRef: ReturnType<typeof useDevice> | undefined;
+    function Probe() {
+      deviceRef = useDevice();
+      return null;
+    }
+    const getDevice = () => {
+      if (!deviceRef) throw new Error('Device context unavailable');
+      return deviceRef;
+    };
+    render(
+      <MountedShell plugins={[plugin]}>
+        <Probe />
+        <DeviceSection />
+      </MountedShell>,
+    );
+    await act(async () => {
+      await getDevice().connect('cal-vna');
+    });
+    const region = screen.getByRole('region', { name: 'Device' });
+    const readout = (id: string) => region.querySelector(`[data-readout="${id}"]`);
+    const saveButton = () => within(region).getByRole('button', { name: 'Save calibration' });
+
+    // Readouts start unavailable, then show plugin values with units, without becoming controls.
+    expect(readout('temp')).toHaveTextContent('\u2014');
+    act(() => {
+      deviceCtx?.setReadouts?.({ temp: 23.5, mode: 'Fast' });
+    });
+    expect(readout('temp')).toHaveTextContent('23.5 \u00b0C');
+    expect(readout('mode')).toHaveTextContent('Fast');
+    expect(getDevice().settings).toEqual({ slot: '1' });
+
+    // Pending check: action disabled with an explanation; Continuous is unaffected.
+    act(() => {
+      getDevice().setSettings({ slot: '2' });
+    });
+    expect(saveButton()).toBeDisabled();
+    expect(region).toHaveTextContent('Checking settings…');
+    await act(async () => {
+      pendingCheck.resolve('Slot 2 is busy.');
+    });
+    expect(saveButton()).toBeDisabled();
+    expect(within(region).getByRole('alert')).toHaveTextContent('Slot 2 is busy.');
+    expect(actionSpy).not.toHaveBeenCalled();
+
+    // Recovery after a refusal.
+    pendingCheck = deferred<string | null>();
+    act(() => {
+      getDevice().setSettings({ slot: '1' });
+    });
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+
+    // Settings change while the confirmation is open: the action is refused, not run with either slot.
+    await user.click(saveButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Save calibration' });
+    act(() => {
+      getDevice().setSettings({ slot: '4' });
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Save calibration' }));
+    await waitFor(() => expect(region).toHaveTextContent('Settings changed while the action was waiting for confirmation'));
+    expect(actionSpy).not.toHaveBeenCalled();
+
+    // Confirmed with unchanged settings: runs with the visible slot and shows the busy state.
+    await user.click(saveButton());
+    const dialog2 = await screen.findByRole('dialog', { name: 'Save calibration' });
+    await user.click(within(dialog2).getByRole('button', { name: 'Save calibration' }));
+    await waitFor(() => expect(getDevice().status.phase).toBe('action'));
+    expect(actionSpy).toHaveBeenCalledWith('save', { slot: '4' });
+    expect(within(region).getByRole('button', { name: 'Read' })).toBeDisabled();
+    expect(within(region).getByRole('button', { name: 'Continuous' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
+    expect(region).toHaveTextContent('Wait for the current action to finish');
+    await waitFor(() => expect(within(region).getByRole('status')).toHaveTextContent('Running Save calibration…'), { timeout: 2000 });
+    await act(async () => {
+      actionGate.resolve();
+    });
+    await waitFor(() => expect(getDevice().status.phase).toBe('ready'));
+    expect(saveButton()).toBeEnabled();
+
+    // Disconnect clears readouts; a session without an action handler keeps actions disabled.
+    actionGate = deferred<void>();
+    await act(async () => {
+      await getDevice().disconnect();
+    });
+    await act(async () => {
+      await getDevice().connect('plain-vna');
+    });
+    const plainRegion = screen.getByRole('region', { name: 'Device' });
+    expect(plainRegion.querySelector('[data-readout="temp"]')).toHaveTextContent('\u2014');
+    expect(within(plainRegion).getByRole('button', { name: 'Save calibration' })).toBeDisabled();
+    expect(plainRegion).toHaveTextContent('This device does not handle actions');
+
+    // The Log view shows the lightweight diagnostics.
+    await user.click(within(plainRegion).getByRole('button', { name: 'Device actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Log' }));
+    const log = within(plainRegion).getByLabelText('Device log');
+    expect(log).toHaveTextContent('Plugin: Cal Plugin 2.1.0 · API 1');
+    expect(log).toHaveTextContent('Transport: No connection');
+    expect(log).toHaveTextContent('State: Connected');
+    await act(async () => {
+      await getDevice().disconnect();
+    });
   });
 
   it('renders TopBar Connect menu across idle, connecting, and connected states with 2 plugins', async () => {

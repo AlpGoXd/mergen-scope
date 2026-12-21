@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openWebSocketLink } from '../../src/plugins/links/websocket-link';
+import {
+  MAX_QUEUED_BYTES, MAX_SEND_BUFFER_BYTES, openWebSocketLink, utf8ByteLength,
+} from '../../src/plugins/links/websocket-link';
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1;
   static sockets: FakeSocket[] = [];
   readyState = 0;
+  bufferedAmount = 0;
   readonly send = vi.fn();
   readonly close = vi.fn(() => {
     this.readyState = 3;
@@ -165,5 +168,113 @@ describe('loopback WebSocket link', () => {
     await expect(link.send('a'.repeat(16 * 1024 * 1024))).rejects.toThrow('exceeded 16 MiB');
     expect(socket.send).not.toHaveBeenCalled();
     expect(lost).toHaveBeenCalledOnce();
+  });
+
+  describe('memory bounds', () => {
+    const MiB = 1024 * 1024;
+    // 'é' is two bytes in UTF-8, so these frames are 14 MiB + 2 bytes but only 7 Mi characters long.
+    const frame = (index: number) => `"${index}${'é'.repeat(7 * MiB - 1)}"`;
+
+    it('counts UTF-8 bytes, including surrogate pairs and lone surrogates', () => {
+      expect(utf8ByteLength('abc')).toBe(3);
+      expect(utf8ByteLength('é')).toBe(2);
+      expect(utf8ByteLength('€')).toBe(3);
+      expect(utf8ByteLength('😀')).toBe(4);
+      expect(utf8ByteLength('\ud800x')).toBe(4);
+      const sample = 'aé€😀\udc00z';
+      expect(utf8ByteLength(sample)).toBe(new TextEncoder().encode(sample).byteLength);
+    });
+
+    it('closes when queued text passes 64 MiB before the message-count limit', async () => {
+      expect(MAX_QUEUED_BYTES).toBe(64 * MiB);
+      const { socket, link, lost } = await connected();
+      for (let index = 0; index < 4; index++) socket.receive(frame(index));
+      expect(lost).not.toHaveBeenCalled();
+      socket.receive(frame(4));
+      expect(lost).toHaveBeenCalledExactlyOnceWith(
+        'More than 64 MiB of WebSocket messages were waiting. The plugin is not reading replies.',
+      );
+      await expect(link.receive()).rejects.toThrow('More than 64 MiB');
+      expect(socket.close).toHaveBeenCalledOnce();
+    });
+
+    it('releases queued bytes as messages are consumed and keeps FIFO order', async () => {
+      const { socket, link, lost, close } = await connected();
+      for (let index = 0; index < 4; index++) socket.receive(frame(index));
+      const first = await link.receive();
+      const second = await link.receive();
+      socket.receive(frame(4));
+      socket.receive(frame(5));
+      expect(lost).not.toHaveBeenCalled();
+      const rest = [await link.receive(), await link.receive(), await link.receive(), await link.receive()];
+      expect([first, second, ...rest].map((value) => String(value).charAt(0))).toEqual(['0', '1', '2', '3', '4', '5']);
+      await close();
+    });
+
+    it('applies the per-message limit to UTF-8 bytes of four-byte characters', async () => {
+      const ok = await connected();
+      const atLimit = `"${'😀'.repeat(4 * MiB - 1)}"`;
+      ok.socket.receive(atLimit);
+      await expect(ok.link.receive()).resolves.toHaveLength(2 * (4 * MiB - 1));
+      expect(ok.lost).not.toHaveBeenCalled();
+      await ok.close();
+      const over = await connected();
+      over.socket.receive(`"${'😀'.repeat(4 * MiB)}"`);
+      expect(over.lost).toHaveBeenCalledExactlyOnceWith('A WebSocket message exceeded 16 MiB.');
+    });
+
+    it('rejects queued messages on disconnect and reports one loss', async () => {
+      const { socket, link, lost } = await connected();
+      socket.receive('1');
+      socket.receive(frame(2));
+      socket.dispatchEvent(new Event('close'));
+      await expect(link.receive()).rejects.toThrow('was lost.');
+      expect(lost).toHaveBeenCalledOnce();
+    });
+
+    it('rejects pending receivers when closed by the host and never reports a loss', async () => {
+      const { socket, link, lost, close } = await connected();
+      socket.receive(frame(0));
+      await link.receive();
+      const waiting = [link.receive(), link.receive()];
+      const assertions = waiting.map((pending) => expect(pending).rejects.toThrow('The WebSocket was closed.'));
+      await close();
+      await Promise.all(assertions);
+      expect(lost).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('carries a maximum 4-port, 20,001-point sweep and queues several of them', async () => {
+      const points = 20_001;
+      const series = (seed: number) => Array.from({ length: points }, (_, i) => Math.sin(seed + i * 0.001) * 0.987654321012345);
+      const s: Record<string, { re: number[]; im: number[] }> = {};
+      for (let r = 1; r <= 4; r++) for (let c = 1; c <= 4; c++) s[`S${r}${c}`] = { re: series(r * 10 + c), im: series(c * 10 + r) };
+      const freqHz = Array.from({ length: points }, (_, i) => 1e6 + i * 299_950.123456789);
+      const text = JSON.stringify({ id: 7, result: { z0: 50, freqHz, s } });
+      const bytes = utf8ByteLength(text);
+      expect(bytes).toBeGreaterThan(12 * MiB);
+      expect(bytes).toBeLessThan(16 * MiB);
+      const { socket, link, lost, close } = await connected();
+      socket.receive(text);
+      socket.receive(text);
+      socket.receive(text);
+      expect(lost).not.toHaveBeenCalled();
+      const reply = await link.receive() as { result: { freqHz: number[] } };
+      expect(reply.result.freqHz).toHaveLength(points);
+      await close();
+    });
+
+    it('fails clearly when the bridge stops reading and outgoing data piles up', async () => {
+      expect(MAX_SEND_BUFFER_BYTES).toBe(16 * MiB);
+      const { socket, link, lost } = await connected();
+      socket.bufferedAmount = 16 * MiB - 8;
+      await link.send({ ok: 1 });
+      expect(socket.send).toHaveBeenCalledTimes(1);
+      await expect(link.send('more than eight bytes')).rejects.toThrow(
+        'More than 16 MiB were waiting to be sent to 127.0.0.1:8765. The bridge is not reading messages.',
+      );
+      expect(socket.send).toHaveBeenCalledTimes(1);
+      expect(lost).toHaveBeenCalledOnce();
+    });
   });
 });

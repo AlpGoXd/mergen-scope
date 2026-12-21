@@ -6,7 +6,7 @@
 // ============================================================================
 
 import type { FileMetadata } from '../types/file';
-import type { DeviceReading, PluginComplexArray, PluginNetwork } from '../types/plugin';
+import type { DeviceIdentity, DeviceReading, PluginComplexArray, PluginNetwork } from '../types/plugin';
 import type { TouchstoneNetwork, TouchstoneSample } from '../types/touchstone';
 import { makeComplexMatrix } from './touchstone-math';
 
@@ -14,6 +14,8 @@ const MIN_POINTS = 2;
 const MAX_POINTS = 20001;
 const MAX_NAME_LENGTH = 120;
 const MAX_META_ENTRIES = 50;
+const MAX_META_KEY_LENGTH = 120;
+const MAX_META_TEXT_LENGTH = 500;
 const S_PARAM_KEY_RE = /^S([1-4])([1-4])$/;
 
 export type ValidateDeviceReadingResult =
@@ -152,6 +154,13 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
     }
     normalizedMeta = {};
     for (const [key, val] of entries) {
+      // Same bounds for built-in and external plugins.
+      if (key.length === 0 || key.length > MAX_META_KEY_LENGTH) {
+        return { ok: false, reason: 'Metadata keys must contain 1 to 120 characters.' };
+      }
+      if (typeof val === 'string' && val.length > MAX_META_TEXT_LENGTH) {
+        return { ok: false, reason: `Metadata entry '${key}' may contain at most 500 characters.` };
+      }
       if (typeof val !== 'string' && (typeof val !== 'number' || !Number.isFinite(val))) {
         return {
           ok: false,
@@ -182,6 +191,22 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
       kind: 'network',
       network,
     },
+  };
+}
+
+/** Validate an untrusted identity: a model of 1 to 120 characters, optional firmware and serial up to 120. */
+export function validateDeviceIdentity(value: unknown): DeviceIdentity | null {
+  if (!isPlainObject(value)) return null;
+  const { model, firmware, serialNumber } = value;
+  if (typeof model !== 'string' || model.length > 120 || !model.trim()
+    || (firmware !== undefined && (typeof firmware !== 'string' || firmware.length > 120))
+    || (serialNumber !== undefined && (typeof serialNumber !== 'string' || serialNumber.length > 120))) {
+    return null;
+  }
+  return {
+    model,
+    ...(firmware !== undefined ? { firmware } : {}),
+    ...(serialNumber !== undefined ? { serialNumber } : {}),
   };
 }
 

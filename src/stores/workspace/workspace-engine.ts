@@ -72,13 +72,13 @@ function restoreKeepingLive(current: WorkspaceState, memento: WorkspaceMemento):
     if (
       beforeFile?.touchstoneNetwork
       && afterFile
-      && afterFile.touchstoneNetwork !== beforeFile.touchstoneNetwork
+      && (afterFile.touchstoneNetwork !== beforeFile.touchstoneNetwork || afterFile.meta !== beforeFile.meta)
     ) {
       restored = workspaceReducer(restored, {
         slice: 'files',
         action: {
           type: 'UPDATE_LIVE_NETWORK',
-          payload: { fileId, network: beforeFile.touchstoneNetwork },
+          payload: { fileId, network: beforeFile.touchstoneNetwork, meta: beforeFile.meta },
         },
       });
     }
@@ -95,7 +95,7 @@ function syncMementoWithLive(present: WorkspaceState, memento: WorkspaceMemento)
     return Boolean(
       presentFile?.touchstoneNetwork
       && mementoFile
-      && mementoFile.touchstoneNetwork !== presentFile.touchstoneNetwork
+      && (mementoFile.touchstoneNetwork !== presentFile.touchstoneNetwork || mementoFile.meta !== presentFile.meta)
     );
   });
   if (!needsSync) return memento;

@@ -66,6 +66,17 @@ const SIMULATED_VNA_PANEL: FormSchema = {
     kind: 'action',
     title: 'Restart drift',
   },
+  temperature: {
+    kind: 'readout',
+    title: 'Temperature',
+    unit: '\u00b0C',
+    help: 'Simulated instrument temperature; the drift follows it.',
+  },
+  sweeps: {
+    kind: 'readout',
+    title: 'Sweeps',
+    help: 'Sweeps taken since connecting.',
+  },
 };
 
 const LOADED_Q = 10;
@@ -74,6 +85,17 @@ const LINE_DELAY_SECONDS = 1.5e-9;
 const CENTER_FREQ_HZ = 1e9;
 const DRIFT_FRACTION = 0.01;
 const DRIFT_PERIOD_SWEEPS = 50;
+const AMBIENT_C = 23;
+// 1 % centre drift corresponds to this temperature swing in the model.
+const DRIFT_TEMPERATURE_SWING_C = 1.5;
+
+function driftPhase(step: number): number {
+  return Math.sin((2 * Math.PI * step) / DRIFT_PERIOD_SWEEPS);
+}
+
+function temperatureAt(phase: number): number {
+  return Math.round((AMBIENT_C + DRIFT_TEMPERATURE_SWING_C * phase) * 10) / 10;
+}
 
 function mulberry32(initialSeed: number): () => number {
   let state = initialSeed >>> 0;
@@ -128,11 +150,16 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
     async connect(ctx: DeviceContext<null>): Promise<DeviceSession> {
       let driftStep = 0;
       let currentF0 = CENTER_FREQ_HZ;
+      let temperature = temperatureAt(0);
+      let sweeps = 0;
       const rand = mulberry32(seed);
       ctx.log('Connected to Simulated VNA.');
+      // Optional call keeps the plugin usable on hosts without readouts.
+      const publish = () => ctx.setReadouts?.({ temperature, sweeps });
 
       return {
         async identify() {
+          publish();
           return {
             model: 'Simulated VNA',
             firmware: '1.0',
@@ -156,6 +183,8 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
           if (id === 'restart') {
             driftStep = 0;
             currentF0 = CENTER_FREQ_HZ;
+            temperature = temperatureAt(0);
+            publish();
           }
         },
 
@@ -194,7 +223,9 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
           }
 
           if (driftEnabled) {
-            currentF0 = CENTER_FREQ_HZ * (1 + DRIFT_FRACTION * Math.sin((2 * Math.PI * driftStep) / DRIFT_PERIOD_SWEEPS));
+            const phase = driftPhase(driftStep);
+            currentF0 = CENTER_FREQ_HZ * (1 + DRIFT_FRACTION * phase);
+            temperature = temperatureAt(phase);
             driftStep += 1;
           }
           const f0 = currentF0;
@@ -262,6 +293,8 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
                 S22: { re: s22Re, im: s22Im },
               };
 
+          sweeps += 1;
+          publish();
           return {
             kind: 'network',
             network: {
@@ -273,6 +306,7 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
               meta: {
                 Source: 'Simulated VNA (synthetic filter model)',
                 Simulated: 'true',
+                'Temperature (\u00b0C)': temperature,
               },
             },
           };

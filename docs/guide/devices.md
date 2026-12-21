@@ -27,10 +27,14 @@ Plugins marked **Included** ship with this copy of the app. They start on and ca
 - **Continuous / Pause:** streams sweeps into the same live file in place, without filling your undo history. While streaming, the file shows a **Live** badge in Files and pane headers show `· live`; pausing switches both to **Paused** / `· paused`.
 - **Capture:** saves a static snapshot (`Simulated VNA captured …`) as a normal file you can compare against live sweeps or undo with **Ctrl+Z**.
 
-## Settings and partial measurements
+## Settings, readouts and actions
 
 - You can edit device settings during a continuous run. For the Simulated VNA these include frequencies, points, measured parameters (`S11 + S21` or `All`), noise floor, and drift.
 - If a setting is invalid (for example **Stop** below **Start**), the field or form shows the reason and **Read** / **Continuous** stay disabled until fixed, while keeping the device connected and the last valid settings active.
+- Readouts show values the device reports, such as the Simulated VNA's **Temperature** (its drift follows it) and **Sweeps** count. A readout shows **—** until the device sends a value, and readouts reset when you disconnect.
+- Action buttons (such as **Restart drift**) run with the settings you see, and only after they are accepted. While settings are invalid or still being checked, or while a reading runs, the button is disabled and its tooltip says why. If you change settings while a confirmation is open, the action is not run; check the settings and run it again. While an action runs, the panel shows **Running …**.
+- Each reading updates the live file's metadata too, such as the reference impedance and any values the device reports. **Capture** keeps the data and metadata of that moment.
+- If something fails, the panel says which step failed (connection, identification, settings check, read, action or plugin). **⋯ → Log** (or **Log** in the error panel) shows the plugin and its version, the connection, the state, how long the last read took and the device's messages.
 - When measuring `S11 + S21` only, unmeasured cells (`S12`, `S22`), derived families (`Mixed`, `Y`, `Z`, `ABCD`), and two-port network tools (**Stability**, **Reciprocity / Isolation**) are disabled with the reason instead of plotting invented zeros.
 
 ## Related

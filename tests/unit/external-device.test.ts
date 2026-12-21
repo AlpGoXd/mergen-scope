@@ -69,7 +69,11 @@ describe('external device adapter', () => {
       vi.mocked(openSandbox).mockImplementation((_source, options) =>
         createSandboxPeer(port as unknown as MessagePort, { ...options, remove }),
       );
-      const withTimeout = { ...device, ...(readTimeoutMs === undefined ? {} : { readTimeoutMs }) };
+      const withTimeout = {
+        ...device,
+        panel: { calibrate: { kind: 'action', title: 'Calibrate' } } as const,
+        ...(readTimeoutMs === undefined ? {} : { readTimeoutMs }),
+      };
       const runner = createDeviceRunner({
         device: externalDevice({
           ...record, manifest: { ...record.manifest, contributes: { devices: [withTimeout] } },
@@ -124,10 +128,14 @@ describe('external device adapter', () => {
       }
       await vi.advanceTimersByTimeAsync(limit - 1);
       expect(h.requests).toContain(op);
-      expect(h.status()?.phase).toBe(op === 'action' ? 'ready' : 'connecting');
+      expect(h.status()?.phase).toBe(op === 'action' ? 'action' : 'connecting');
       await vi.advanceTimersByTimeAsync(1);
       await pending;
-      expect(h.status()).toMatchObject({ phase: 'error', error: `Plugin ${op} timed out after ${limit} ms.` });
+      // The runner reports action deadlines (the sandbox call allows 100 ms more), like reads.
+      const error = op === 'action'
+        ? `Device action "Calibrate" timed out after ${limit} ms.`
+        : `Plugin ${op} timed out after ${limit} ms.`;
+      expect(h.status()).toMatchObject({ phase: 'error', error });
       expect(h.remove).toHaveBeenCalledTimes(1);
     });
 

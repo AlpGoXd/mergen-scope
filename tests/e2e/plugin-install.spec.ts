@@ -178,3 +178,69 @@ test('a sandboxed plugin can answer but cannot access network or IndexedDB', asy
 test('disconnect kills an endless read while the app stays responsive', async ({ page }) => {
   await expectLoopingWorkerTermination(page);
 });
+
+const readoutSource = `
+  definePlugin({
+    id: 'readout-plugin', name: 'Readout fixture', version: '1.2.3', apiVersion: 1,
+    author: 'Browser tests', description: 'Readouts, async checks and a dangerous action.',
+    contributes: { devices: [{
+      id: 'readout-device', name: 'Readout device', transport: { kind: 'none' },
+      panel: {
+        slot: { kind: 'choice', title: 'Slot', options: ['1', '2', '3'], defaultValue: '1' },
+        save: { kind: 'action', title: 'Save calibration', danger: true },
+        temp: { kind: 'readout', title: 'Temperature', unit: '\\u00b0C' },
+        mode: { kind: 'readout', title: 'Mode' },
+      },
+      async connect(ctx) {
+        return {
+          async identify() {
+            ctx.setReadouts?.({ temp: 21.5, mode: 'Idle' });
+            return { model: 'Readout worker' };
+          },
+          check(settings) {
+            if (settings.slot !== '2') return null;
+            return new Promise((resolve) => setTimeout(() => resolve('Slot 2 is write-protected.'), 300));
+          },
+          async read() {
+            ctx.setReadouts?.({ mode: 'Measured' });
+            return { kind: 'network', network: {
+              name: 'Readout sweep', ports: 1, z0: 50, freqHz: [100e6, 200e6],
+              s: { S11: { re: [0.1, 0.1], im: [0, 0] } },
+            } };
+          },
+          async action(id, settings) {
+            ctx.setReadouts?.({ mode: 'Saved slot ' + settings.slot });
+          },
+          async close() {},
+        };
+      },
+    }] },
+  });
+`;
+
+test('shows sandboxed readouts and runs a confirmed action only with checked settings', async ({ page }) => {
+  await choosePlugin(page, readoutSource, 'readout.plugin.js');
+  await answerAppDialog(page, 'Install');
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  const panel = await connectDevice(page, 'Readout device');
+  const temp = panel.locator('[data-readout="temp"]');
+  const mode = panel.locator('[data-readout="mode"]');
+  await expect(temp).toHaveText('21.5 \u00b0C');
+  await expect(mode).toHaveText('Idle');
+
+  await panel.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(page.locator('.lp-file')).toContainText('Readout sweep.s1p');
+  await expect(mode).toHaveText('Measured');
+
+  const save = panel.getByRole('button', { name: 'Save calibration', exact: true });
+  await panel.getByLabel('Slot').selectOption('2');
+  await expect(save).toBeDisabled();
+  await expect(panel.getByRole('alert')).toHaveText('Slot 2 is write-protected.');
+  await expect(save).toBeDisabled();
+
+  await panel.getByLabel('Slot').selectOption('3');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await answerAppDialog(page, 'Save calibration');
+  await expect(mode).toHaveText('Saved slot 3');
+});

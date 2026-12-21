@@ -38,18 +38,24 @@ function optionalBoolean(value: unknown): value is boolean | undefined {
   return value === undefined || typeof value === 'boolean';
 }
 
-function cleanField(value: unknown): FormField | undefined {
-  if (!isPlainRecord(value)) return undefined;
+type FieldResult = { readonly field: FormField } | { readonly reason: string };
+
+const KNOWN_KINDS = 'number, frequency, choice, boolean, readout or action';
+
+function cleanField(value: unknown): FieldResult {
+  if (!isPlainRecord(value)) return { reason: 'must be an object.' };
   const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger } = value;
-  if (!text(title, 60) || !optionalText(help, 200)) return undefined;
+  if (!text(title, 60)) return { reason: 'title must contain 1 to 60 characters.' };
+  if (!optionalText(help, 200)) return { reason: 'help may contain at most 200 characters.' };
   const common = { title, ...(help !== undefined ? { help } : {}) };
 
   switch (kind) {
     case 'frequency':
     case 'number': {
-      if (!finite(defaultValue) || !optionalFinite(min) || !optionalFinite(max)
-        || (min !== undefined && defaultValue < min) || (max !== undefined && defaultValue > max)) {
-        return undefined;
+      if (!finite(defaultValue)) return { reason: 'defaultValue must be a finite number.' };
+      if (!optionalFinite(min) || !optionalFinite(max)) return { reason: 'min and max must be finite numbers.' };
+      if ((min !== undefined && defaultValue < min) || (max !== undefined && defaultValue > max)) {
+        return { reason: 'defaultValue must lie between min and max.' };
       }
       const range = {
         defaultValue,
@@ -57,38 +63,55 @@ function cleanField(value: unknown): FormField | undefined {
         ...(max !== undefined ? { max } : {}),
       };
       if (kind === 'frequency') {
-        if (defaultValue < 0 || (min !== undefined && min < 0)) return undefined;
-        return { kind, ...common, ...range };
+        if (defaultValue < 0 || (min !== undefined && min < 0)) return { reason: 'frequencies cannot be negative.' };
+        return { field: { kind, ...common, ...range } };
       }
-      if (!optionalText(unit, 40) || !optionalFinite(step) || (step !== undefined && step <= 0)
-        || !optionalBoolean(integer) || (integer && !Number.isInteger(defaultValue))) {
-        return undefined;
-      }
+      if (!optionalText(unit, 40)) return { reason: 'unit may contain at most 40 characters.' };
+      if (!optionalFinite(step) || (step !== undefined && step <= 0)) return { reason: 'step must be a positive number.' };
+      if (!optionalBoolean(integer)) return { reason: 'integer must be true or false.' };
+      if (integer && !Number.isInteger(defaultValue)) return { reason: 'defaultValue must be an integer.' };
       return {
-        kind, ...common, ...range,
-        ...(unit !== undefined ? { unit } : {}),
-        ...(step !== undefined ? { step } : {}),
-        ...(integer !== undefined ? { integer } : {}),
+        field: {
+          kind, ...common, ...range,
+          ...(unit !== undefined ? { unit } : {}),
+          ...(step !== undefined ? { step } : {}),
+          ...(integer !== undefined ? { integer } : {}),
+        },
       };
     }
     case 'choice': {
-      if (!Array.isArray(options) || options.length < 1 || options.length > 100
-        || typeof defaultValue !== 'string') return undefined;
+      if (!Array.isArray(options) || options.length < 1 || options.length > 100) {
+        return { reason: 'options must list 1 to 100 choices.' };
+      }
+      if (typeof defaultValue !== 'string') return { reason: 'defaultValue must be one of the options.' };
       const clean = new Set<string>();
       for (const option of options) {
-        if (!text(option, 120) || clean.has(option)) return undefined;
+        if (!text(option, 120)) return { reason: 'each option must contain 1 to 120 characters.' };
+        if (clean.has(option)) return { reason: 'options must be distinct.' };
         clean.add(option);
       }
-      return clean.has(defaultValue) ? { kind, ...common, defaultValue, options: [...clean] } : undefined;
+      return clean.has(defaultValue)
+        ? { field: { kind, ...common, defaultValue, options: [...clean] } }
+        : { reason: 'defaultValue must be one of the options.' };
     }
     case 'boolean':
-      return typeof defaultValue === 'boolean' ? { kind, ...common, defaultValue } : undefined;
+      return typeof defaultValue === 'boolean'
+        ? { field: { kind, ...common, defaultValue } }
+        : { reason: 'defaultValue must be true or false.' };
     case 'readout':
-      return optionalText(unit, 40) ? { kind, ...common, ...(unit !== undefined ? { unit } : {}) } : undefined;
+      return optionalText(unit, 40)
+        ? { field: { kind, ...common, ...(unit !== undefined ? { unit } : {}) } }
+        : { reason: 'unit may contain at most 40 characters.' };
     case 'action':
-      return optionalBoolean(danger) ? { kind, ...common, ...(danger !== undefined ? { danger } : {}) } : undefined;
+      return optionalBoolean(danger)
+        ? { field: { kind, ...common, ...(danger !== undefined ? { danger } : {}) } }
+        : { reason: 'danger must be true or false.' };
     default:
-      return undefined;
+      return {
+        reason: typeof kind === 'string'
+          ? `kind "${kind.slice(0, 40)}" is not supported; use ${KNOWN_KINDS}.`
+          : `kind must be ${KNOWN_KINDS}.`,
+      };
   }
 }
 
@@ -98,10 +121,12 @@ export function validateFormSchema(value: unknown): FormSchemaResult {
   const ids = Object.keys(value);
   if (ids.length > 40) return { ok: false, reason: 'Device panel may contain at most 40 fields.' };
   for (const id of ids) {
-    if (!FIELD_ID.test(id) || RESERVED_FIELDS.has(id)) return { ok: false, reason: 'Invalid device panel field ID.' };
-    const field = cleanField(value[id]);
-    if (!field) return { ok: false, reason: `Invalid device panel field "${id}".` };
-    schema[id] = field;
+    if (!FIELD_ID.test(id) || RESERVED_FIELDS.has(id)) {
+      return { ok: false, reason: `Invalid device panel field ID "${id.slice(0, 64)}".` };
+    }
+    const checked = cleanField(value[id]);
+    if ('reason' in checked) return { ok: false, reason: `Invalid device panel field "${id}": ${checked.reason}` };
+    schema[id] = checked.field;
   }
   return { ok: true, schema };
 }
@@ -128,16 +153,19 @@ export function validatePluginManifest(value: unknown): PluginManifestResult {
 
   const devices: PluginManifestDevice[] = [];
   const ids = new Set<string>();
-  for (const device of contributes.devices) {
-    if (!isPlainRecord(device)) return { ok: false, reason: 'Plugin device must be an object.' };
+  for (const [index, device] of contributes.devices.entries()) {
+    if (!isPlainRecord(device)) return { ok: false, reason: `Plugin device ${index + 1} must be an object.` };
     const { id, name, note, transport, panel, readTimeoutMs } = device;
-    if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) {
-      return { ok: false, reason: 'Plugin device IDs must be valid and unique.' };
+    if (typeof id !== 'string' || !ID.test(id)) {
+      return { ok: false, reason: `Plugin device ${index + 1} needs an ID of lower-case letters, digits and hyphens.` };
     }
-    if (!text(name, 60)) return { ok: false, reason: 'Device name must contain 1 to 60 characters.' };
-    if (!optionalText(note, 80)) return { ok: false, reason: 'Device note may contain at most 80 characters.' };
+    if (ids.has(id)) return { ok: false, reason: `Plugin device ID "${id}" is used twice.` };
+    // Name the device so authors of multi-device plugins can find the problem.
+    const fail = (reason: string): PluginManifestResult => ({ ok: false, reason: `Device "${id}": ${reason}` });
+    if (!text(name, 60)) return fail('Device name must contain 1 to 60 characters.');
+    if (!optionalText(note, 80)) return fail('Device note may contain at most 80 characters.');
     if (readTimeoutMs !== undefined && (!finite(readTimeoutMs) || readTimeoutMs < 1_000 || readTimeoutMs > 600_000)) {
-      return { ok: false, reason: 'Device read timeout must be from 1000 to 600000 ms.' };
+      return fail('Device read timeout must be from 1000 to 600000 ms.');
     }
     let cleanTransport: PluginManifestDevice['transport'];
     if (isPlainRecord(transport) && transport.kind === 'none') {
@@ -145,20 +173,17 @@ export function validatePluginManifest(value: unknown): PluginManifestResult {
     } else if (isPlainRecord(transport) && transport.kind === 'websocket') {
       const port = transport.defaultPort;
       if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535) {
-        return { ok: false, reason: 'WebSocket port must be an integer from 1024 to 65535.' };
+        return fail('WebSocket port must be an integer from 1024 to 65535.');
       }
       cleanTransport = { kind: 'websocket', defaultPort: port };
     } else {
-      return {
-        ok: false,
-        reason: isPlainRecord(transport) && transport.kind === 'serial'
-          ? 'USB serial devices are not supported yet.'
-          : 'Unsupported device transport.',
-      };
+      return fail(isPlainRecord(transport) && transport.kind === 'serial'
+        ? 'USB serial devices are not supported yet.'
+        : "Unsupported device transport; use { kind: 'none' } or { kind: 'websocket', defaultPort }.");
     }
 
     const checkedPanel = panel === undefined ? undefined : validateFormSchema(panel);
-    if (checkedPanel && !checkedPanel.ok) return checkedPanel;
+    if (checkedPanel && !checkedPanel.ok) return fail(checkedPanel.reason);
     ids.add(id);
     devices.push({
       id, name, transport: cleanTransport,

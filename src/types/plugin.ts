@@ -39,6 +39,9 @@ export type FormValue = number | string | boolean;
 /** Map of form field IDs to their current values. */
 export type FormValues = Readonly<Record<string, FormValue>>;
 
+/** A value shown in a `readout` field: text up to 120 characters, a finite number, or true/false. */
+export type ReadoutValue = string | number | boolean;
+
 /** Declarative field descriptor rendered by the host for a device panel. */
 export type FormField =
   | {
@@ -77,6 +80,7 @@ export type FormField =
       readonly defaultValue: boolean;
     }
   | {
+      /** Read-only value published by the session with `ctx.setReadouts`; never sent as a setting. */
       readonly kind: 'readout';
       readonly title: string;
       readonly help?: string;
@@ -146,6 +150,13 @@ export interface DeviceContext<Link = null | SerialLink | MessageLink> {
   log(message: string): void;
   /** Report a fatal background failure to the host, even when no session call is pending. */
   onFailure?(reason: string): void;
+  /**
+   * Publish values for the panel's `readout` fields, for example `{ temperature: 23.5 }`.
+   * Keys not listed keep their value; `null` clears one. Every key must be a readout field of
+   * the active panel. Values shown before the device is ready are kept until the panel is known.
+   * Optional so plugins can call `ctx.setReadouts?.(…)` and still run on Mergen Scope 0.7.0.
+   */
+  setReadouts?(values: Readonly<Record<string, ReadoutValue | null>>): void;
 }
 
 /** Identity information reported by a connected device. */
@@ -165,7 +176,11 @@ export interface DeviceSession {
   check?(settings: FormValues): string | null | Promise<string | null>;
   /** Take a single reading using the validated panel settings. */
   read(settings: FormValues): Promise<DeviceReading>;
-  /** Optional handler for `action` buttons defined in the panel. */
+  /**
+   * Optional handler for `action` buttons defined in the panel. The host calls it only with
+   * settings that passed validation and `check`, never during a read or another action, and
+   * with the same deadline as `read`. Without it, action buttons stay disabled.
+   */
   action?(id: string, settings: FormValues): Promise<void>;
   /** Close the session and release any device resources. */
   close(): Promise<void>;
@@ -176,7 +191,7 @@ interface DeviceDefinitionBase {
   readonly name: string;
   readonly note?: string;
   readonly panel?: FormSchema;
-  /** Deadline in milliseconds for reads and external plugin actions. Defaults to 30 seconds. */
+  /** Deadline in milliseconds for reads and actions (1,000 to 600,000). Defaults to 30 seconds. */
   readonly readTimeoutMs?: number;
 }
 
