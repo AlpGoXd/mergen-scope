@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useReducer } from 'react';
-import type { RawFileRecord, WizardConfig, ParsedFile } from '../types/file';
+import type { FileMetadata, RawFileRecord, WizardConfig, ParsedFile } from '../types/file';
 import type { OpenChoice } from '../types/open-files-plan';
 import type { WorkspaceSnapshotV5 } from '../types/workspace-v5';
 import type { MixedModeConfig, TouchstoneFamily, TouchstoneNetwork, TouchstoneView, TouchstoneSelectionState } from '../types/touchstone';
@@ -94,7 +94,8 @@ export type FileAction =
   | { type: 'RESTORE_FILES'; payload: Omit<FileState, 'importErrors'> }
   | { type: 'ADD_PARSED_FILE'; payload: { id: string; fileName: string; parsed: ParsedFile; text: string } }
   | { type: 'SET_LIVE_FILE'; payload: { fileId: string; live: boolean } }
-  | { type: 'UPDATE_LIVE_NETWORK'; payload: { fileId: string; network: TouchstoneNetwork } };
+  /** `meta`, when given, replaces the file's metadata in the same step as the network. */
+  | { type: 'UPDATE_LIVE_NETWORK'; payload: { fileId: string; network: TouchstoneNetwork; meta?: FileMetadata } };
 
 export const defaultFileState: FileState = {
   files: [],
@@ -603,7 +604,7 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
       return { ...state, liveFileIds: current.filter(id => id !== fileId) };
     }
     case 'UPDATE_LIVE_NETWORK': {
-      const { fileId, network } = action.payload;
+      const { fileId, network, meta } = action.payload;
       if (!(state.liveFileIds ?? []).includes(fileId)) {
         return state;
       }
@@ -611,10 +612,12 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
       if (!file) {
         return state;
       }
-      const nextFile = updateNetworkFile(file, network);
-      if (nextFile === file) {
+      const updated = updateNetworkFile(file, network);
+      if (updated === file) {
         return state;
       }
+      // Network and metadata change together so the file never describes another reading.
+      const nextFile = meta !== undefined ? { ...updated, meta } : updated;
       return {
         ...state,
         files: state.files.map(item => (item === file ? nextFile : item)),

@@ -686,6 +686,7 @@ describe('Installed plugins in Settings', () => {
     const alert = await section.findByRole('alert');
     expect(alert).toHaveTextContent(failure === 'missing file' ? 'The plugin file is missing' : 'Permission to read the plugin file was refused');
     expect(alert).toHaveTextContent('Click Reload again to choose a file.');
+    expect(alert).toHaveTextContent('Bench Bridge was not reloaded; the installed version stays.');
     expect(preview).toHaveBeenCalledOnce();
     expect(requestPermission).toHaveBeenCalledTimes(failure === 'missing file' ? 0 : 1);
     fireEvent.click(reload);

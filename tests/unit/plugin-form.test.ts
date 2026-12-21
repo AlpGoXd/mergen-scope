@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { defaultFormValues, validateFormValues } from '../../src/domain/plugin-form';
+import {
+  defaultFormValues, formatReadoutValue, readoutFieldIds, validateFormValues, validateReadoutValues,
+} from '../../src/domain/plugin-form';
 import type {
   DeviceDefinition,
   DeviceSession,
@@ -253,5 +255,56 @@ describe('DeviceDefinition transport type narrowing', () => {
 
     const asDefinitions: readonly DeviceDefinition[] = [noneDevice, serialDevice, wsDevice];
     expect(asDefinitions.map((d) => d.transport.kind)).toEqual(['none', 'serial', 'websocket']);
+  });
+});
+
+describe('readout values', () => {
+  const schema: FormSchema = {
+    gain: { kind: 'number', title: 'Gain', defaultValue: 1 },
+    battery: { kind: 'readout', title: 'Battery', unit: '%' },
+    status: { kind: 'readout', title: 'Calibration' },
+  };
+
+  it('lists readout IDs and keeps readouts out of defaults and validated settings', () => {
+    expect(readoutFieldIds(schema)).toEqual(['battery', 'status']);
+    expect(defaultFormValues(schema)).toEqual({ gain: 1 });
+    expect(validateFormValues(schema, { gain: 2, battery: 50 })).toEqual({ ok: true, values: { gain: 2 } });
+  });
+
+  it('accepts text, finite numbers, booleans and null for readout fields of the panel', () => {
+    expect(validateReadoutValues({ battery: 87, status: 'Valid' }, schema)).toEqual({
+      ok: true, values: { battery: 87, status: 'Valid' },
+    });
+    expect(validateReadoutValues({ status: true, battery: null }, schema)).toEqual({
+      ok: true, values: { status: true, battery: null },
+    });
+    expect(validateReadoutValues({ anything: 1 })).toEqual({ ok: true, values: { anything: 1 } });
+  });
+
+  it.each([
+    [null, 'Readouts must be an object.'],
+    [[1], 'Readouts must be an object.'],
+    [{ gain: 1 }, '"gain" is not a readout field in the panel.'],
+    [{ missing: 1 }, '"missing" is not a readout field in the panel.'],
+    [{ battery: Number.POSITIVE_INFINITY }, 'Readout "battery" must be text up to 120 characters, a finite number, true/false or null.'],
+    [{ status: 'x'.repeat(121) }, 'Readout "status" must be text up to 120 characters, a finite number, true/false or null.'],
+    [{ status: { nested: true } }, 'Readout "status" must be text up to 120 characters, a finite number, true/false or null.'],
+  ])('refuses %j', (value, reason) => {
+    expect(validateReadoutValues(value, schema)).toEqual({ ok: false, reason });
+  });
+
+  it('refuses more than 40 entries and invalid IDs before the panel is known', () => {
+    const many = Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`r${i}`, i]));
+    expect(validateReadoutValues(many)).toEqual({ ok: false, reason: 'At most 40 readouts can be set at once.' });
+    expect(validateReadoutValues({ 'bad id': 1 })).toEqual({ ok: false, reason: 'Invalid readout ID "bad id".' });
+  });
+
+  it('formats values for display', () => {
+    expect(formatReadoutValue(87)).toBe('87');
+    expect(formatReadoutValue(23.456789)).toBe('23.4568');
+    expect(formatReadoutValue(-4.5)).toBe('\u22124.5');
+    expect(formatReadoutValue(true)).toBe('Yes');
+    expect(formatReadoutValue(false)).toBe('No');
+    expect(formatReadoutValue('Valid')).toBe('Valid');
   });
 });

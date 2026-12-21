@@ -57,7 +57,24 @@ describe('external plugin manifest', () => {
     }));
     expect(validatePluginManifest({ ...manifest, contributes: { devices } }).ok).toBe(true);
     expect(validatePluginManifest({ ...manifest, contributes: { devices: [{ ...device, transport: { kind: 'serial' } }] } }))
-      .toEqual({ ok: false, reason: 'USB serial devices are not supported yet.' });
+      .toEqual({ ok: false, reason: 'Device "bench-1": USB serial devices are not supported yet.' });
+  });
+
+  it('names the plugin device and panel field in validation errors', () => {
+    const withPanel = (panel: unknown) => validatePluginManifest({ ...manifest, contributes: { devices: [{ ...device, panel }] } });
+    expect(withPanel({ start: { kind: 'frequency', title: 'Start', defaultValue: 5, min: 10 } })).toEqual({
+      ok: false, reason: 'Device "bench-1": Invalid device panel field "start": defaultValue must lie between min and max.',
+    });
+    expect(withPanel({ name: { kind: 'text', title: 'Name' } })).toEqual({
+      ok: false,
+      reason: 'Device "bench-1": Invalid device panel field "name": kind "text" is not supported; use number, frequency, choice, boolean, readout or action.',
+    });
+    expect(validatePluginManifest({ ...manifest, contributes: { devices: [device, { ...device, id: 'two', name: '' }] } }))
+      .toEqual({ ok: false, reason: 'Device "two": Device name must contain 1 to 60 characters.' });
+    expect(validatePluginManifest({ ...manifest, contributes: { devices: [device, device] } }))
+      .toEqual({ ok: false, reason: 'Plugin device ID "bench-1" is used twice.' });
+    expect(validatePluginManifest({ ...manifest, contributes: { devices: [{ ...device, id: 'Bad' }] } }))
+      .toEqual({ ok: false, reason: 'Plugin device 1 needs an ID of lower-case letters, digits and hyphens.' });
   });
 });
 

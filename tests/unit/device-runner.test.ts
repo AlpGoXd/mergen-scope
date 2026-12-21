@@ -66,6 +66,8 @@ function makeTestHarness(overrides?: {
   const statuses: DeviceStatus[] = [];
   const readings: DeviceReading[] = [];
   const logs: string[] = [];
+  const settingsErrors: Readonly<Record<string, string>>[] = [];
+  const pendingStates: boolean[] = [];
   let closeCalls = 0;
   let linkCloseCalls = 0;
   let capturedSignal: AbortSignal | null = null;
@@ -126,6 +128,12 @@ function makeTestHarness(overrides?: {
     onLog: (msg) => {
       logs.push(msg);
     },
+    onSettingsErrors: (errors) => {
+      settingsErrors.push(errors);
+    },
+    onSettingsPending: (pending) => {
+      pendingStates.push(pending);
+    },
     ...(overrides?.minIntervalMs !== undefined ? { minIntervalMs: overrides.minIntervalMs } : {}),
   });
 
@@ -134,6 +142,8 @@ function makeTestHarness(overrides?: {
     statuses,
     readings,
     logs,
+    settingsErrors,
+    pendingStates,
     getCloseCalls: () => closeCalls,
     getLinkCloseCalls: () => linkCloseCalls,
     getSignal: () => capturedSignal,
@@ -166,6 +176,7 @@ describe('createDeviceRunner', () => {
         phase: 'ready',
         identity: { model: 'Test Instrument', firmware: '1.0' },
         panel: sessionPanel,
+        actionHandler: false,
       },
     ]);
     expect(h.logs).toEqual(['connecting-log']);
@@ -383,7 +394,7 @@ describe('createDeviceRunner', () => {
       },
     });
     await cFail.runner.connect();
-    expect(cFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Port busy.' });
+    expect(cFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Port busy.', errorKind: 'plugin' });
     expect(cFail.getCloseCalls()).toBe(0);
     expect(cFail.getLinkCloseCalls()).toBe(1);
 
@@ -397,7 +408,7 @@ describe('createDeviceRunner', () => {
       },
     });
     await iFail.runner.connect();
-    expect(iFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Bad IDN.' });
+    expect(iFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Bad IDN.', errorKind: 'identify' });
     expect(iFail.getCloseCalls()).toBe(1);
     expect(iFail.getLinkCloseCalls()).toBe(1);
 
@@ -409,19 +420,20 @@ describe('createDeviceRunner', () => {
     });
     await rFail.runner.connect();
     await rFail.runner.readOnce();
-    expect(rFail.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Sweep failed.' });
+    expect(rFail.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Sweep failed.', errorKind: 'read' });
     expect(rFail.getCloseCalls()).toBe(1);
     expect(rFail.getLinkCloseCalls()).toBe(1);
 
     // 4. action throws
     const aFail = makeTestHarness({
+      panel: { ...TEST_PANEL, cal: { kind: 'action', title: 'Calibrate' } },
       action: async () => {
         throw new Error('Calibration failed.');
       },
     });
     await aFail.runner.connect();
     await aFail.runner.action('cal');
-    expect(aFail.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Calibration failed.' });
+    expect(aFail.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Calibration failed.', errorKind: 'action' });
     expect(aFail.getCloseCalls()).toBe(1);
     expect(aFail.getLinkCloseCalls()).toBe(1);
 
@@ -463,7 +475,11 @@ describe('createDeviceRunner', () => {
     const gate = deferred<void>();
     const actionSpy = vi.fn(async () => gate.promise);
     const readSpy = vi.fn(async () => makeReading());
-    const h = makeTestHarness({ action: actionSpy, read: readSpy });
+    const h = makeTestHarness({
+      panel: { ...TEST_PANEL, zero: { kind: 'action', title: 'Zero' } },
+      action: actionSpy,
+      read: readSpy,
+    });
 
     await h.runner.connect();
     h.runner.updateSettings({ averages: 3 });
@@ -800,7 +816,7 @@ describe('createDeviceRunner', () => {
       },
     });
     await hConnFail.runner.connect();
-    expect(hConnFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Connect failed.' });
+    expect(hConnFail.statuses.at(-1)).toEqual({ phase: 'error', error: 'Connect failed.', errorKind: 'plugin' });
     expect(hConnFail.getCloseCalls()).toBe(0);
     expect(hConnFail.getLinkCloseCalls()).toBe(1);
 
@@ -1073,5 +1089,281 @@ describe('asynchronous device settings checks', () => {
     expect(h.getLinkCloseCalls()).toBe(1);
     await h.runner.connect();
     expect(h.statuses.at(-1)?.phase).toBe('ready');
+  });
+});
+
+describe('device actions use the current validated settings', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const ACTION_PANEL: FormSchema = {
+    slot: { kind: 'number', title: 'Slot', defaultValue: 1, min: 1, max: 4, integer: true },
+    save: { kind: 'action', title: 'Save calibration', danger: true },
+  };
+
+  it('runs an action with valid visible settings and reports a busy phase while it runs', async () => {
+    const gate = deferred<void>();
+    const action = vi.fn(async (_id: string, _settings: FormValues) => gate.promise);
+    const h = makeTestHarness({ panel: ACTION_PANEL, action });
+    await h.runner.connect();
+    const running = h.runner.action('save', { slot: 3 });
+    expect(action).toHaveBeenCalledWith('save', { slot: 3 });
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'action', action: 'save' });
+    gate.resolve();
+    await running;
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
+  });
+
+  it('refuses invalid schema values and rejected check() results without running the action', async () => {
+    const action = vi.fn(async () => undefined);
+    const h = makeTestHarness({
+      panel: ACTION_PANEL,
+      action,
+      check: ({ slot }) => slot === 2 ? 'Slot 2 is write-protected.' : null,
+    });
+    await h.runner.connect();
+    await h.runner.action('save', { slot: 9 });
+    expect(action).not.toHaveBeenCalled();
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'ready', error: 'Slot must be at most 4.' });
+    expect(h.settingsErrors.at(-1)).toEqual({ slot: 'Slot must be at most 4.' });
+    await h.runner.action('save', { slot: 2 });
+    expect(action).not.toHaveBeenCalled();
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'ready', error: 'Slot 2 is write-protected.' });
+    expect(h.getCloseCalls()).toBe(0);
+  });
+
+  it('never runs an action with the previous slot while the new slot is pending or refused (reported reproduction)', async () => {
+    const checks: ReturnType<typeof deferred<string | null>>[] = [];
+    const action = vi.fn(async (_id: string, _settings: FormValues) => undefined);
+    const h = makeTestHarness({
+      panel: ACTION_PANEL,
+      action,
+      check: ({ slot }) => {
+        if (slot === 1) return null;
+        const pending = deferred<string | null>();
+        checks.push(pending);
+        return pending.promise;
+      },
+    });
+    await h.runner.connect();
+    h.runner.updateSettings({ slot: 1 });
+    h.runner.updateSettings({ slot: 2 });
+    expect(h.pendingStates.at(-1)).toBe(true);
+
+    // Save while slot 2 is pending: nothing runs with slot 1.
+    const first = h.runner.action('save');
+    expect(action).not.toHaveBeenCalled();
+    checks.at(-1)?.resolve('Slot 2 is write-protected.');
+    await first;
+    expect(action).not.toHaveBeenCalled();
+    expect(h.pendingStates.at(-1)).toBe(false);
+    expect(h.settingsErrors.at(-1)).toEqual({ _form: 'Slot 2 is write-protected.' });
+
+    // Save again after the refusal: the runner still validates slot 2, not slot 1.
+    const second = h.runner.action('save');
+    checks.at(-1)?.resolve('Slot 2 is write-protected.');
+    await second;
+    expect(action).not.toHaveBeenCalled();
+
+    // Recovery: choosing a valid slot makes the action available again.
+    h.runner.updateSettings({ slot: 1 });
+    await h.runner.action('save');
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledWith('save', { slot: 1 });
+  });
+
+  it('runs a gated action with the new settings once their pending check accepts them', async () => {
+    const pending = deferred<string | null>();
+    const action = vi.fn(async (_id: string, _settings: FormValues) => undefined);
+    const h = makeTestHarness({ panel: ACTION_PANEL, action, check: ({ slot }) => slot === 3 ? pending.promise : null });
+    await h.runner.connect();
+    const running = h.runner.action('save', { slot: 3 });
+    expect(action).not.toHaveBeenCalled();
+    pending.resolve(null);
+    await running;
+    expect(action).toHaveBeenCalledWith('save', { slot: 3 });
+  });
+
+  it('drops a gated action when a settings edit overtakes its check and ignores the stale result', async () => {
+    const pending = deferred<string | null>();
+    const action = vi.fn(async (_id: string, _settings: FormValues) => undefined);
+    const h = makeTestHarness({ panel: ACTION_PANEL, action, check: ({ slot }) => slot === 3 ? pending.promise : null });
+    await h.runner.connect();
+    const running = h.runner.action('save', { slot: 3 });
+    h.runner.updateSettings({ slot: 4 });
+    pending.resolve(null);
+    await running;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(action).not.toHaveBeenCalled();
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
+  });
+
+  it('refuses actions during a read, during continuous, for unknown IDs, and ignores repeated clicks', async () => {
+    const readGate = deferred<DeviceReading>();
+    const actionGate = deferred<void>();
+    const action = vi.fn(async () => actionGate.promise);
+    const read = vi.fn(async () => readGate.promise);
+    const h = makeTestHarness({ panel: ACTION_PANEL, action, read });
+    await h.runner.connect();
+
+    const reading = h.runner.readOnce();
+    await h.runner.action('save');
+    expect(action).not.toHaveBeenCalled();
+    readGate.resolve(makeReading());
+    await reading;
+
+    await h.runner.action('slot');
+    await h.runner.action('missing');
+    expect(action).not.toHaveBeenCalled();
+
+    const first = h.runner.action('save');
+    const second = h.runner.action('save');
+    await h.runner.readOnce();
+    h.runner.start();
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    actionGate.resolve();
+    await Promise.all([first, second]);
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
+  });
+
+  it('returns promptly when disconnected during an action and ignores its late result', async () => {
+    const gate = deferred<void>();
+    const h = makeTestHarness({ panel: ACTION_PANEL, action: async () => gate.promise });
+    await h.runner.connect();
+    const running = h.runner.action('save');
+    await h.runner.disconnect();
+    await running;
+    gate.reject(new Error('Too late.'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.statuses.at(-1)).toEqual({ phase: 'idle' });
+    expect(h.getCloseCalls()).toBe(1);
+  });
+
+  it('times out a hanging action with the read timeout and closes the session once', async () => {
+    const h = makeTestHarness({ panel: ACTION_PANEL, readTimeoutMs: 1_000, action: () => new Promise<void>(() => undefined) });
+    await h.runner.connect();
+    const running = h.runner.action('save');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await running;
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Device action "Save calibration" timed out after 1000 ms.' });
+    expect(h.getCloseCalls()).toBe(1);
+    expect(h.getLinkCloseCalls()).toBe(1);
+  });
+
+  it('reports whether the session handles action buttons', async () => {
+    const withHandler = makeTestHarness({ panel: ACTION_PANEL, action: async () => undefined });
+    await withHandler.runner.connect();
+    expect(withHandler.statuses.at(-1)).toMatchObject({ phase: 'ready', actionHandler: true });
+    const without = makeTestHarness({ panel: ACTION_PANEL });
+    await without.runner.connect();
+    expect(without.statuses.at(-1)).toMatchObject({ phase: 'ready', actionHandler: false });
+    expect(without.logs.some((line) => line.includes('no action handler'))).toBe(true);
+  });
+});
+
+describe('device readouts', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const READOUT_PANEL: FormSchema = {
+    averages: { kind: 'number', title: 'Averages', defaultValue: 1, min: 1, max: 16, integer: true },
+    temperature: { kind: 'readout', title: 'Temperature', unit: '\u00b0C' },
+    mode: { kind: 'readout', title: 'Mode' },
+  };
+
+  function readoutHarness(onConnect?: (ctx: DeviceContext<null>) => void) {
+    const updates: Readonly<Record<string, string | number | boolean>>[] = [];
+    let ctxRef: DeviceContext<null> | null = null;
+    const read = vi.fn(async (_settings: FormValues) => makeReading());
+    const runner = createDeviceRunner({
+      device: {
+        id: 'r', name: 'Readout device', transport: { kind: 'none' }, panel: READOUT_PANEL,
+        connect: async (ctx) => {
+          ctxRef = ctx;
+          onConnect?.(ctx);
+          return { identify: async () => ({ model: 'R' }), read, close: async () => undefined };
+        },
+      },
+      openLink: async () => ({ link: null, close: async () => undefined }),
+      onReading: () => undefined,
+      onStatus: () => undefined,
+      onReadouts: (values) => { updates.push(values); },
+      onLog: (message) => { logs.push(message); },
+    });
+    const logs: string[] = [];
+    return { runner, updates, logs, read, ctx: () => ctxRef };
+  }
+
+  it('publishes validated values, keeps early values that match the panel, merges updates, and clears with null', async () => {
+    const h = readoutHarness((ctx) => ctx.setReadouts?.({ temperature: 23.5, stray: 'x' }));
+    await h.runner.connect();
+    expect(h.updates.at(-1)).toEqual({ temperature: 23.5 });
+    h.ctx()?.setReadouts?.({ mode: 'Fast' });
+    expect(h.updates.at(-1)).toEqual({ temperature: 23.5, mode: 'Fast' });
+    h.ctx()?.setReadouts?.({ temperature: null });
+    expect(h.updates.at(-1)).toEqual({ mode: 'Fast' });
+  });
+
+  it('ignores invalid updates with a log line, skips unchanged values, and never reads or changes settings', async () => {
+    const h = readoutHarness();
+    await h.runner.connect();
+    h.ctx()?.setReadouts?.({ mode: 'Fast' });
+    const count = h.updates.length;
+    h.ctx()?.setReadouts?.({ mode: 'Fast' });
+    expect(h.updates).toHaveLength(count);
+    h.ctx()?.setReadouts?.({ averages: 3 });
+    h.ctx()?.setReadouts?.({ mode: 'x'.repeat(121) });
+    h.ctx()?.setReadouts?.({ mode: Number.NaN });
+    h.ctx()?.setReadouts?.(['Fast'] as unknown as Record<string, string>);
+    expect(h.updates).toHaveLength(count);
+    expect(h.logs.filter((line) => line.startsWith('Ignored readout update'))).toHaveLength(4);
+    expect(h.read).not.toHaveBeenCalled();
+    expect(h.runner.validateSettings({ averages: 2, temperature: 'hot' })).toEqual({});
+  });
+
+  it('clears readouts on disconnect and ignores updates from a replaced session', async () => {
+    const h = readoutHarness();
+    await h.runner.connect();
+    const first = h.ctx();
+    first?.setReadouts?.({ mode: 'Fast' });
+    await h.runner.disconnect();
+    expect(h.updates.at(-1)).toEqual({});
+    await h.runner.connect();
+    first?.setReadouts?.({ mode: 'Stale' });
+    expect(h.updates.at(-1)).toEqual({});
+    h.ctx()?.setReadouts?.({ mode: 'Fresh' });
+    expect(h.updates.at(-1)).toEqual({ mode: 'Fresh' });
+  });
+});
+
+describe('built-in plugins follow the external contract', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('refuses an invalid identity and an invalid panel with the step that failed', async () => {
+    const badIdentity = makeTestHarness({ identify: async () => ({ model: '' }) });
+    await badIdentity.runner.connect();
+    expect(badIdentity.statuses.at(-1)).toMatchObject({ phase: 'error', errorKind: 'identify' });
+    expect(badIdentity.getCloseCalls()).toBe(1);
+
+    const badPanel = makeTestHarness({
+      panel: { gain: { kind: 'number', title: 'Gain', defaultValue: 50, min: 0, max: 10 } },
+    });
+    await badPanel.runner.connect();
+    expect(badPanel.statuses.at(-1)).toMatchObject({
+      phase: 'error',
+      errorKind: 'plugin',
+      error: 'Invalid device panel field "gain": defaultValue must lie between min and max.',
+    });
+    expect(badPanel.getCloseCalls()).toBe(1);
+  });
+
+  it('routes ctx.onFailure from a built-in plugin to a plugin error', async () => {
+    const h = makeTestHarness();
+    await h.runner.connect();
+    h.triggerFailure('Background poll failed.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Background poll failed.', errorKind: 'plugin' });
   });
 });

@@ -2,7 +2,7 @@ import { checkWithSignal } from '../../domain/device-runner';
 import type { HostDeviceSession } from '../../domain/device-runner';
 import { isPlainRecord, validateFormSchema, validatePluginManifest } from '../../domain/plugin-manifest';
 import type { PluginManifestResult } from '../../domain/plugin-manifest';
-import { validateDeviceReading } from '../../domain/plugin-reading';
+import { validateDeviceIdentity, validateDeviceReading } from '../../domain/plugin-reading';
 import type {
   DeviceContext, DeviceDefinition, DeviceIdentity, DeviceReading, FormSchema, FormValues,
   MessageLink, PluginManifestDevice, PluginSource,
@@ -47,28 +47,13 @@ function decodeSession(value: unknown): { value: { panel?: FormSchema; check: bo
 }
 
 function decodeIdentity(value: unknown): { value: DeviceIdentity } | undefined {
-  if (!isPlainRecord(value)) return undefined;
-  const { model, firmware, serialNumber } = value;
-  if (typeof model !== 'string' || model.length > 120 || !model.trim()
-    || (firmware !== undefined && (typeof firmware !== 'string' || firmware.length > 120))
-    || (serialNumber !== undefined && (typeof serialNumber !== 'string' || serialNumber.length > 120))) {
-    return undefined;
-  }
-  return { value: {
-    model,
-    ...(firmware !== undefined ? { firmware } : {}),
-    ...(serialNumber !== undefined ? { serialNumber } : {}),
-  } };
+  const identity = validateDeviceIdentity(value);
+  return identity ? { value: identity } : undefined;
 }
 
 function decodeReading(value: unknown): { value: DeviceReading } {
   const checked = validateDeviceReading(value);
   if (!checked.ok) throw new Error(checked.reason);
-  for (const [key, entry] of Object.entries(checked.reading.network.meta ?? {})) {
-    if (key.length > 120 || (typeof entry === 'string' && entry.length > 500)) {
-      throw new Error('Plugin reading metadata is too long.');
-    }
-  }
   return { value: checked.reading };
 }
 
@@ -89,6 +74,9 @@ async function connectExternal(
     onFailure(reason) {
       cleanup();
       ctx.onFailure?.(reason);
+    },
+    onReadouts(values) {
+      ctx.setReadouts?.(values);
     },
   });
 
@@ -132,8 +120,9 @@ async function connectExternal(
       ...(info.check ? { check, [checkWithSignal]: check } : {}),
       // Leave the runner's read timer in charge of reporting a read timeout.
       read: (settings) => sandbox.call({ op: 'read', settings }, decodeReading, readTimeoutMs + 100),
+      // The runner's action timer reports the timeout, as for reads.
       ...(info.action ? {
-        action: (actionId, settings) => sandbox.call({ op: 'action', actionId, settings }, empty, readTimeoutMs),
+        action: (actionId, settings) => sandbox.call({ op: 'action', actionId, settings }, empty, readTimeoutMs + 100),
       } : {}),
       async close() {
         try {

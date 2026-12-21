@@ -373,6 +373,13 @@ describe('validateDeviceReading', () => {
       network: { ...makeValid2PortNetwork(), meta: { infNum: Number.POSITIVE_INFINITY } },
     }, /Metadata entry 'infNum'/);
   });
+
+  it('applies the same metadata length limits to built-in and external readings', () => {
+    expect(validateDeviceReading(makeValid2PortReading({ meta: { ['k'.repeat(120)]: 'v'.repeat(500) } })).ok).toBe(true);
+    assertRejection(makeValid2PortReading({ meta: { ['k'.repeat(121)]: 'v' } }), /Metadata keys must contain 1 to 120 characters/);
+    assertRejection(makeValid2PortReading({ meta: { '': 'v' } }), /Metadata keys/);
+    assertRejection(makeValid2PortReading({ meta: { note: 'v'.repeat(501) } }), /Metadata entry 'note' may contain at most 500 characters/);
+  });
 });
 
 describe('networkFromReading', () => {

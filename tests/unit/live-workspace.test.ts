@@ -643,3 +643,87 @@ describe('Workspace save and load with a live file (Section 7 #7)', () => {
     expect(afterLiveAttempt.present).toBe(loadedEngine.present);
   });
 });
+
+describe('Live metadata stays with its network', () => {
+  const metaFor = (network: TouchstoneNetwork, extra: Record<string, string | number>) => metadataFromReading({
+    name: 'Live DUT',
+    ports: network.portCount,
+    z0: network.referenceOhms[0] ?? 50,
+    freqHz: network.samples.map((s) => s.freq),
+    s: { S11: { re: [], im: [] }, S21: { re: [], im: [] }, S12: { re: [], im: [] }, S22: { re: [], im: [] } },
+    meta: extra,
+  });
+  const at75 = (network: TouchstoneNetwork): TouchstoneNetwork => ({ ...network, referenceOhms: [75, 75] });
+
+  it('replaces metadata with the network in one live step, without undo entries, and leaves it alone when no metadata is sent', () => {
+    let engine = openLiveFileInEngine(sweepNetwork(0));
+    const history = engine.history.past.length;
+    const network = at75(sweepNetwork(1));
+    engine = workspaceEngineReducer(engine, {
+      type: 'change',
+      command: { slice: 'files', action: { type: 'UPDATE_LIVE_NETWORK', payload: { fileId: 'live-1', network, meta: metaFor(network, { Temperature: 29 }) } } },
+    });
+    const file = engine.present.files.files[0];
+    expect(file?.touchstoneNetwork).toBe(network);
+    expect(file?.meta).toMatchObject({ Reference: '75', Temperature: '29' });
+    expect(engine.history.past).toHaveLength(history);
+
+    const plain = sweepNetwork(2);
+    engine = workspaceEngineReducer(engine, {
+      type: 'change',
+      command: { slice: 'files', action: { type: 'UPDATE_LIVE_NETWORK', payload: { fileId: 'live-1', network: plain } } },
+    });
+    expect(engine.present.files.files[0]?.touchstoneNetwork).toBe(plain);
+    expect(engine.present.files.files[0]?.meta).toBe(file?.meta);
+  });
+
+  it('ignores metadata together with a network whose port count does not fit the live file', () => {
+    const engine = openLiveFileInEngine(sweepNetwork(0));
+    const onePort = make1PortNetwork([1e9, 2e9, 3e9]);
+    const next = workspaceEngineReducer(engine, {
+      type: 'change',
+      command: { slice: 'files', action: { type: 'UPDATE_LIVE_NETWORK', payload: { fileId: 'live-1', network: onePort, meta: { Reference: '1' } } } },
+    });
+    expect(next.present).toBe(engine.present);
+  });
+
+  it('keeps the newest network and metadata together across undo and redo', () => {
+    let engine = openLiveFileInEngine(sweepNetwork(0));
+    const s21 = findNetworkTrace(traceView(engine.present.files, engine.present.traces).allKnownTraces, 'S', 1, 0);
+    if (!s21) throw new Error('expected S21');
+    engine = workspaceEngineReducer(engine, {
+      type: 'change',
+      command: { slice: 'markers', action: { type: 'PLACE_MARKER', payload: { trace: s21, targetFreq: 2e9 } } },
+    });
+    const network = at75(sweepNetwork(3));
+    const meta = metaFor(network, { Temperature: 31 });
+    engine = workspaceEngineReducer(engine, {
+      type: 'change',
+      command: { slice: 'files', action: { type: 'UPDATE_LIVE_NETWORK', payload: { fileId: 'live-1', network, meta } } },
+    });
+    engine = workspaceEngineReducer(engine, { type: 'undo' });
+    expect(engine.present.markers.markers).toHaveLength(0);
+    expect(engine.present.files.files[0]?.touchstoneNetwork).toBe(network);
+    expect(engine.present.files.files[0]?.meta).toBe(meta);
+    engine = workspaceEngineReducer(engine, { type: 'redo' });
+    expect(engine.present.markers.markers).toHaveLength(1);
+    expect(engine.present.files.files[0]?.meta).toBe(meta);
+  });
+
+  it('saves the latest live metadata in the workspace and loads it back', () => {
+    let engine = openLiveFileInEngine(sweepNetwork(0));
+    const network = at75(sweepNetwork(4));
+    engine = workspaceEngineReducer(engine, {
+      type: 'change',
+      command: { slice: 'files', action: { type: 'UPDATE_LIVE_NETWORK', payload: { fileId: 'live-1', network, meta: metaFor(network, { Temperature: 33 }) } } },
+    });
+    const snapshot = snapshotFromWorkspace(engine.present);
+    if (!snapshot) throw new Error('expected snapshot');
+    const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshot)));
+    if (!migrated) throw new Error('expected migration');
+    const loaded = workspaceEngineReducer(engine, { type: 'change', command: { slice: 'load', snapshot: migrated, legacy: false, maxGrid: 4 } });
+    const file = loaded.present.files.files[0];
+    expect(file?.meta).toMatchObject({ Reference: '75', Temperature: '33' });
+    expect(file?.touchstoneNetwork?.referenceOhms).toEqual([75, 75]);
+  });
+});

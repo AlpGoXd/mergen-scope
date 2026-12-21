@@ -221,8 +221,34 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     expect(r1.network.meta).toEqual({
       Source: 'Simulated VNA (synthetic filter model)',
       Simulated: 'true',
+      'Temperature (\u00b0C)': 23,
     });
 
+    await session.close();
+  });
+
+  it('publishes temperature and sweep-count readouts that follow the drift model', async () => {
+    const device = getSimulatedDevice({ seed: 5, sweepMs: 0 });
+    expect(device.panel?.['temperature']).toMatchObject({ kind: 'readout', title: 'Temperature', unit: '\u00b0C' });
+    expect(device.panel?.['sweeps']).toMatchObject({ kind: 'readout', title: 'Sweeps' });
+    expect(defaultFormValues(device.panel ?? {})).not.toHaveProperty('temperature');
+    const updates: unknown[] = [];
+    const session = await device.connect({
+      link: null,
+      signal: new AbortController().signal,
+      log: () => undefined,
+      setReadouts: (values) => { updates.push(values); },
+    });
+    await session.identify();
+    expect(updates.at(-1)).toEqual({ temperature: 23, sweeps: 0 });
+    const settings = defaultFormValues(device.panel ?? {});
+    await session.read(settings);
+    expect(updates.at(-1)).toEqual({ temperature: 23, sweeps: 1 });
+    const second = await session.read(settings);
+    expect(updates.at(-1)).toEqual({ temperature: 23.2, sweeps: 2 });
+    expect(second.network.meta?.['Temperature (\u00b0C)']).toBe(23.2);
+    await session.action?.('restart', settings);
+    expect(updates.at(-1)).toEqual({ temperature: 23, sweeps: 2 });
     await session.close();
   });
 

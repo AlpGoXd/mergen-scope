@@ -21,8 +21,11 @@ If the user has not supplied them, ask for: transport (simulated or local bridge
 4. The returned session's `identify()` confirms the instrument and provides its identity.
 5. The host validates panel settings, then calls `check(settings)` when settings change.
 6. **Read** calls `read(settings)` once; **Continuous** calls it repeatedly.
-7. `action(id, settings)` handles panel action buttons; `close()` releases resources.
-8. The plugin returns network readings; the host validates and displays them.
+7. `action(id, settings)` handles panel action buttons. The host calls it only while nothing else runs and only with settings that passed validation and `check`. `close()` releases resources.
+8. The plugin returns network readings; the host validates and displays them. Each reading's `meta` replaces the live file's metadata.
+9. `ctx.setReadouts?.({ id: value })` shows values in the panel's `readout` fields at any time (temperature, battery, calibration status). Readouts are never settings.
+
+Implemented field kinds: `number`, `frequency`, `choice`, `boolean`, `readout`, `action`. Do not use `text`, `section` or `shownWhen`: they are planned and the installer refuses them.
 
 ## Contract types
 
@@ -63,6 +66,9 @@ export type FormValue = number | string | boolean;
 /** Map of form field IDs to their current values. */
 export type FormValues = Readonly<Record<string, FormValue>>;
 
+/** A value shown in a `readout` field: text up to 120 characters, a finite number, or true/false. */
+export type ReadoutValue = string | number | boolean;
+
 /** Declarative field descriptor rendered by the host for a device panel. */
 export type FormField =
   | {
@@ -101,6 +107,7 @@ export type FormField =
       readonly defaultValue: boolean;
     }
   | {
+      /** Read-only value published by the session with `ctx.setReadouts`; never sent as a setting. */
       readonly kind: 'readout';
       readonly title: string;
       readonly help?: string;
@@ -170,6 +177,13 @@ export interface DeviceContext<Link = null | SerialLink | MessageLink> {
   log(message: string): void;
   /** Report a fatal background failure to the host, even when no session call is pending. */
   onFailure?(reason: string): void;
+  /**
+   * Publish values for the panel's `readout` fields, for example `{ temperature: 23.5 }`.
+   * Keys not listed keep their value; `null` clears one. Every key must be a readout field of
+   * the active panel. Values shown before the device is ready are kept until the panel is known.
+   * Optional so plugins can call `ctx.setReadouts?.(…)` and still run on Mergen Scope 0.7.0.
+   */
+  setReadouts?(values: Readonly<Record<string, ReadoutValue | null>>): void;
 }
 
 /** Identity information reported by a connected device. */
@@ -189,7 +203,11 @@ export interface DeviceSession {
   check?(settings: FormValues): string | null | Promise<string | null>;
   /** Take a single reading using the validated panel settings. */
   read(settings: FormValues): Promise<DeviceReading>;
-  /** Optional handler for `action` buttons defined in the panel. */
+  /**
+   * Optional handler for `action` buttons defined in the panel. The host calls it only with
+   * settings that passed validation and `check`, never during a read or another action, and
+   * with the same deadline as `read`. Without it, action buttons stay disabled.
+   */
   action?(id: string, settings: FormValues): Promise<void>;
   /** Close the session and release any device resources. */
   close(): Promise<void>;
@@ -200,7 +218,7 @@ interface DeviceDefinitionBase {
   readonly name: string;
   readonly note?: string;
   readonly panel?: FormSchema;
-  /** Deadline in milliseconds for reads and external plugin actions. Defaults to 30 seconds. */
+  /** Deadline in milliseconds for reads and actions (1,000 to 600,000). Defaults to 30 seconds. */
   readonly readTimeoutMs?: number;
 }
 
@@ -244,20 +262,23 @@ export interface PluginDefinition {
 | Plugin declaration | 1–8 devices. Only `devices` contribution is supported. |
 | IDs | Plugin and device IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/`; device IDs must be unique in the plugin. Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/`; `__proto__`, `constructor`, `prototype`, and `_form` are reserved. |
 | Text | Plugin/device name 1–60 chars; author 1–80; description 1–200; version `x.y.z` (digits only, at most 64 chars); device note at most 80. Panel title 1–60, help at most 200, number/readout unit at most 40; choice option 1–120. Required text is nonblank. |
-| Panels | At most 40 fields. Choice has 1–100 distinct options and its default must be one of them. Numeric values must be finite; min/max must contain the default; step must be positive; frequency default/min cannot be negative; integer default must be an integer. |
+| Panels | At most 40 fields. Choice has 1–100 distinct options and its default must be one of them. Numeric values must be finite; min/max must contain the default; step must be positive (accepted, not used yet); frequency default/min cannot be negative; integer default must be an integer. |
+| Readouts | `ctx.setReadouts?.(values)`: at most 40 keys per call, each a `readout` field of the active panel; values are text up to 120 characters, finite numbers, `true`/`false`, or `null` to clear. Invalid updates are ignored with a device-log line. Cleared on disconnect. |
+| Actions | Run only when the device is idle and only with validated, checked visible settings; same deadline as `read`. Without `session.action`, action buttons stay disabled. |
 | Transport | `none` or `websocket`. WebSocket port is an integer from 1024 through 65535. External `serial` is rejected as unsupported. |
 | Deadlines | Manifest evaluation: 5 s. `connect()`: 30 s. `identify()`: 30 s. `check()`: 2 s. `read()`: `readTimeoutMs`, default 30 s, allowed 1,000–600,000 ms. `action()`: same configured read timeout. `close()`: 1 s. WebSocket link connect: 5 s. WebSocket `receive()`: default 30 s, caller may set timeout. |
-| WebSocket | JSON text messages, at most 16 MiB each; at most 100 queued messages. Host connects only to `ws://127.0.0.1:<port>/`. |
+| WebSocket | JSON text messages, at most 16 MiB (UTF-8) each; at most 100 unreceived messages and 64 MiB of them together; at most 16 MiB of outgoing data the bridge has not read. Host connects only to `ws://127.0.0.1:<port>/`. |
+| Identity | `model` 1–120 characters; optional `firmware` and `serialNumber` up to 120. |
 | Reading | `kind: 'network'`; name is nonblank and at most 120 chars; ports integer 1–4; `z0` positive finite; frequencies 2–20,001 finite, non-negative and strictly increasing. |
 | S-parameters | At least one key; keys must be `S11` through `S44` and both indices must not exceed `ports`. Each `re` and `im` is a finite-number array exactly as long as `freqHz`. |
-| Metadata | Optional plain object with at most 50 entries; each value must be a string or finite number. |
+| Metadata | Optional plain object with at most 50 entries; keys 1–120 characters; each value a string up to 500 characters or a finite number. |
 | Traffic | At most 2,000 messages per second from the plugin to the host; exceeding this ends the plugin. At most 16 pending link requests and 128 pending host calls. |
 
 ## Templates
 
 ### Simulated device
 
-Save this complete text as `simulated.plugin.js`. It uses a cross-field check, panel controls, and a deterministic two-point reading.
+Save this complete text as `simulated.plugin.js`. It uses a cross-field check, panel controls, a readout, an action, and a deterministic reading.
 
 ```js
 definePlugin({
@@ -270,10 +291,22 @@ definePlugin({
       stop: { kind: 'frequency', title: 'Stop', defaultValue: 200e6, min: 0 },
       points: { kind: 'number', title: 'Points', defaultValue: 101, min: 2, max: 20001, integer: true },
       parameter: { kind: 'choice', title: 'Parameter', defaultValue: 'S11', options: ['S11', 'S21'] },
+      reset: { kind: 'action', title: 'Reset counter' },
+      sweeps: { kind: 'readout', title: 'Sweeps' },
     },
-    async connect() {
+    async connect(ctx) {
+      let sweeps = 0;
+      // Optional call: hosts before readouts ignore it.
+      const publish = () => ctx.setReadouts?.({ sweeps });
       return {
-        async identify() { return { model: 'Synthetic instrument' }; },
+        async identify() {
+          publish();
+          return { model: 'Synthetic instrument' };
+        },
+        async action(id) {
+          if (id === 'reset') sweeps = 0;
+          publish();
+        },
         check(settings) {
           return settings.stop > settings.start ? null : 'Stop must be above Start.';
         },
@@ -282,6 +315,8 @@ definePlugin({
           const freqHz = Array.from({ length: count }, (_, i) =>
             settings.start + (settings.stop - settings.start) * i / (count - 1));
           const value = settings.parameter === 'S11' ? 0.2 : 0.8;
+          sweeps += 1;
+          publish();
           return { kind: 'network', network: {
             name: 'Synthetic sweep', ports: 2, z0: 50, freqHz,
             s: { [settings.parameter]: { re: freqHz.map(() => value), im: freqHz.map(() => 0) } },
@@ -390,8 +425,12 @@ The WebSocket server binds only to loopback and rejects handshakes whose `Origin
 | --- | --- |
 | `Plugin must call definePlugin exactly once, synchronously.` | Call the global once at file top level; do not wrap it in a timer, promise, or callback. |
 | `This plugin needs a newer Mergen Scope.` | Use `apiVersion: 1` for this host. |
-| `USB serial devices are not supported yet.` | Use `none` for simulation or a WebSocket bridge. |
-| `WebSocket port must be an integer from 1024 to 65535.` | Choose a valid local bridge port. |
+| `Device "<id>": USB serial devices are not supported yet.` | Use `none` for simulation or a WebSocket bridge. |
+| `Device "<id>": WebSocket port must be an integer from 1024 to 65535.` | Choose a valid local bridge port. |
+| `Device "<id>": Invalid device panel field "<field>": <reason>` | Fix that field; the reason names the rule, for example an unsupported kind or a default outside min/max. |
+| `Ignored readout update: …` (device log) | Send only `readout` fields of the panel, with text up to 120 characters, finite numbers, booleans or `null`. |
+| `More than 64 MiB of WebSocket messages were waiting. The plugin is not reading replies.` | Receive every reply the bridge sends; do not let the bridge push unsolicited data. |
+| `Device action "<title>" timed out after <ms> ms.` | Finish the action within `readTimeoutMs`, or raise it. |
 | `Plugin returned an invalid identify result.` | Return an object with a non-empty `model` string; optional identity fields must be strings. |
 | `Nothing answered on 127.0.0.1:<port>. Start the program this plugin talks to, then connect again.` | Start the local program before connecting and check the configured port and Origin allowlist; this also covers the 5 s connection timeout. |
 | `The connection to 127.0.0.1:<port> was lost.` | Restart the local program and connect again; investigate why it closed the socket. |
@@ -413,6 +452,7 @@ The WebSocket server binds only to loopback and rejects handshakes whose `Origin
 - [ ] One classic JavaScript file, no module syntax, one synchronous `definePlugin` call, `apiVersion: 1`.
 - [ ] Asked for missing transport, port, frequency range, points, S-parameters, and commands rather than guessing.
 - [ ] Stable lowercase IDs, bounded panel fields, and validated bridge replies.
+- [ ] Only implemented field kinds; readouts published with `ctx.setReadouts?.(…)`; every `action` field handled by `session.action`.
 - [ ] Correct measured frequencies, port count, positive `z0`, and finite S-parameter arrays of matching lengths.
 - [ ] WebSocket bridge binds to `127.0.0.1`, uses a strict Origin allowlist, and does not expose arbitrary commands.
 - [ ] Included a companion bridge program only when the instrument needs one; its protocol matches the plugin.

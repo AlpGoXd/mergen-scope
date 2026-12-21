@@ -4,7 +4,19 @@
 // React-free, no mutable module-level state.
 // ============================================================================
 
-import type { FormSchema, FormValue, FormValues } from '../types/plugin';
+import type { FormSchema, FormValue, FormValues, ReadoutValue } from '../types/plugin';
+
+/** Readout values the host shows; null in an update clears a value. */
+export type ReadoutValues = Readonly<Record<string, ReadoutValue>>;
+export type ReadoutUpdate = Readonly<Record<string, ReadoutValue | null>>;
+
+export const MAX_READOUT_ENTRIES = 40;
+export const MAX_READOUT_TEXT = 120;
+const READOUT_KEY = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/;
+
+export type ValidateReadoutsResult =
+  | { readonly ok: true; readonly values: ReadoutUpdate }
+  | { readonly ok: false; readonly reason: string };
 
 export type ValidateFormValuesResult =
   | { readonly ok: true; readonly values: FormValues }
@@ -115,4 +127,52 @@ export function validateFormValues(schema: FormSchema, values: unknown): Validat
   }
 
   return { ok: true, values: clean };
+}
+
+/** IDs of the read-only readout fields in a schema. */
+export function readoutFieldIds(schema: FormSchema): string[] {
+  return Object.entries(schema).filter(([, field]) => field.kind === 'readout').map(([id]) => id);
+}
+
+/**
+ * Validate an untrusted readout update. With a schema, every key must name one of its readout
+ * fields; without one (before the panel is known) keys only need to be valid field IDs.
+ */
+export function validateReadoutValues(value: unknown, schema?: FormSchema): ValidateReadoutsResult {
+  if (!isPlainObject(value)) return { ok: false, reason: 'Readouts must be an object.' };
+  const keys = Object.keys(value);
+  if (keys.length > MAX_READOUT_ENTRIES) {
+    return { ok: false, reason: `At most ${MAX_READOUT_ENTRIES} readouts can be set at once.` };
+  }
+  const clean: Record<string, ReadoutValue | null> = {};
+  for (const key of keys) {
+    const shown = key.slice(0, 64);
+    if (!READOUT_KEY.test(key) || key === '__proto__') return { ok: false, reason: `Invalid readout ID "${shown}".` };
+    if (schema !== undefined) {
+      const field = Object.hasOwn(schema, key) ? schema[key] : undefined;
+      if (field?.kind !== 'readout') return { ok: false, reason: `"${shown}" is not a readout field in the panel.` };
+    }
+    const entry = value[key];
+    if (entry === null || typeof entry === 'boolean' || (typeof entry === 'number' && Number.isFinite(entry))) {
+      clean[key] = entry;
+    } else if (typeof entry === 'string' && entry.length <= MAX_READOUT_TEXT) {
+      clean[key] = entry;
+    } else {
+      return {
+        ok: false,
+        reason: `Readout "${shown}" must be text up to ${MAX_READOUT_TEXT} characters, a finite number, true/false or null.`,
+      };
+    }
+  }
+  return { ok: true, values: clean };
+}
+
+/** Display text for a readout value; numbers keep at most 6 significant digits. */
+export function formatReadoutValue(value: ReadoutValue): string {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') {
+    const text = Number.isInteger(value) && Math.abs(value) < 1e9 ? String(value) : String(Number(value.toPrecision(6)));
+    return text.replace('-', '\u2212');
+  }
+  return value;
 }

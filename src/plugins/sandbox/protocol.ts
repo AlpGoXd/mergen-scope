@@ -21,6 +21,7 @@ export type HostMessage = HostRequest | { readonly type: 'abort' } | LinkReply;
 
 export type WorkerMessage = Reply
   | { readonly type: 'log' | 'fatal'; readonly text: string }
+  | { readonly type: 'readouts'; readonly values: unknown }
   | { readonly type: 'link'; readonly id: number; readonly op: 'send'; readonly value: unknown }
   | { readonly type: 'link'; readonly id: number; readonly op: 'receive'; readonly timeoutMs?: number };
 
@@ -33,6 +34,8 @@ export const MAX_LOG_LENGTH = 500;
 export const MAX_LINK_REQUESTS = 16;
 export const MAX_LINK_TIMEOUT_MS = 600_000;
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+/** Wire budget for one readout update (40 entries of 120-character text fit easily). */
+export const MAX_READOUT_BYTES = 16 * 1024;
 export const STARTUP_TIMEOUT_MS = 5_000;
 
 export function errorText(error: unknown, fallback = 'Plugin worker failed.'): string {

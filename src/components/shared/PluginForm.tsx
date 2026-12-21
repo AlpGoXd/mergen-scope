@@ -1,5 +1,7 @@
 import { Fragment, useId } from 'react';
 import { formatEngineeringValue, parseFrequencyToken } from '../../domain/format';
+import { formatReadoutValue } from '../../domain/plugin-form';
+import type { ReadoutValues } from '../../domain/plugin-form';
 import { useAsk } from '../../stores/dialog-store';
 import type { FormSchema, FormValues } from '../../types/plugin';
 import { Btn } from './Btn';
@@ -12,8 +14,11 @@ export interface PluginFormProps {
   readonly values: FormValues;
   readonly errors?: Readonly<Record<string, string>>;
   readonly actionDisabledReason?: string | null;
+  /** Values for `readout` fields; a missing value shows as not available. */
+  readonly readouts?: ReadoutValues;
   readonly onChange: (nextValues: FormValues) => void;
-  readonly onAction?: (id: string) => Promise<void> | void;
+  /** Receives the action ID and the values seen when it was clicked (before any confirmation). */
+  readonly onAction?: (id: string, valuesAtClick: FormValues) => Promise<void> | void;
 }
 
 export function PluginForm({
@@ -21,12 +26,13 @@ export function PluginForm({
   values,
   errors,
   actionDisabledReason,
+  readouts,
   onChange,
   onAction,
 }: PluginFormProps) {
   const baseId = useId();
   const ask = useAsk();
-  const entries = Object.entries(schema).filter(([, field]) => field.kind !== 'readout');
+  const entries = Object.entries(schema);
   const formError = errors?.['_form'];
 
   if (entries.length === 0 && !formError) {
@@ -38,7 +44,6 @@ export function PluginForm({
       {entries.length > 0 && (
         <div className="plugin-form">
           {entries.map(([id, field]) => {
-            if (field.kind === 'readout') return null;
             const controlId = `${baseId}-${id}`;
             const fieldError = errors?.[id];
 
@@ -126,9 +131,24 @@ export function PluginForm({
                 );
                 break;
               }
+              case 'readout': {
+                const value = readouts !== undefined && Object.hasOwn(readouts, id) ? readouts[id] : undefined;
+                control = value === undefined ? (
+                  <span className="plugin-form__readout is-empty t-label" data-readout={id} title="Not available">
+                    {'\u2014'}
+                  </span>
+                ) : (
+                  <span className="plugin-form__readout t-label" data-readout={id}>
+                    {formatReadoutValue(value)}
+                    {field.unit ? <span className="plugin-form__readout-unit">{` ${field.unit}`}</span> : null}
+                  </span>
+                );
+                break;
+              }
               case 'action': {
                 const handleAction = async () => {
                   if (actionDisabledReason) return;
+                  const valuesAtClick = values;
                   if (field.danger) {
                     const result = await ask({
                       title: field.title,
@@ -138,7 +158,7 @@ export function PluginForm({
                     });
                     if (result !== 'confirm') return;
                   }
-                  await onAction?.(id);
+                  await onAction?.(id, valuesAtClick);
                 };
                 const button = (
                   <Btn

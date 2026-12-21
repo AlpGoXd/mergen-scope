@@ -1,3 +1,4 @@
+import { validateReadoutValues } from '../../domain/plugin-form';
 import { isPlainRecord } from '../../domain/plugin-manifest';
 import type { MessageLink } from '../../types/plugin';
 import {
@@ -33,6 +34,8 @@ interface PeerOptions {
   readonly link: MessageLink | null;
   readonly log: (message: string) => void;
   readonly onFailure: (reason: string) => void;
+  /** Structurally valid readout updates; the runner checks them against the panel. */
+  readonly onReadouts?: (values: Readonly<Record<string, string | number | boolean | null>>) => void;
   readonly remove: () => void;
 }
 
@@ -184,6 +187,11 @@ export function createSandboxPeer(port: MessagePort, options: PeerOptions) {
       fail(errorText(message.text));
     } else if (message.type === 'log' && typeof message.text === 'string') {
       if (!closing) options.log(message.text.slice(0, MAX_LOG_LENGTH));
+    } else if (message.type === 'readouts' && Object.hasOwn(message, 'values')) {
+      if (closing) return;
+      const checked = validateReadoutValues(message.values);
+      if (checked.ok) options.onReadouts?.(checked.values);
+      else options.log(`Ignored readout update: ${checked.reason}`);
     } else if (typeof message.id === 'number' && Number.isSafeInteger(message.id) && message.id > 0) {
       const { id } = message;
       if (message.type === 'result') {

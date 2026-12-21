@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **device plugins are implemented**. The Simulated VNA ships built in and starts off. External device plugins can be installed from a file or bundled into a copy of the app. They run in a sandbox, with a host-managed loopback WebSocket when needed. All use the same Device panel and live sweeps. Web Serial, other contribution kinds, a reviewed plugin list and per-plugin settings remain planned. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
+Status: **device plugins are implemented**. The Simulated VNA ships built in and starts off. External device plugins can be installed from a file or bundled into a copy of the app. They run in a sandbox, with a host-managed loopback WebSocket when needed. All use the same Device panel, readouts, actions and live sweeps. Web Serial, other contribution kinds, the `text` and `section` field kinds, `shownWhen`, a reviewed plugin list and per-plugin settings remain planned. Sections 7.2 onward and 9 describe planned designs, not available API. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -168,7 +168,7 @@ interface OpenedLink {
 
 The host opens each transport via `openLink` and gives the runner an `OpenedLink`. On disconnect, error, failed `connect`/`identify`, or `onLost(reason)` in any active phase (including `ready`), the runner calls `session.close()` then `openedLink.close()`, at most once each with a 1.5 s timeout per step.
 
-The WebSocket link sends and receives JSON text in order. It has a 5 s connection timeout and a 30 s default receive timeout. Invalid JSON, binary frames, a message over 16 MiB or more than 100 waiting messages close the link with an error. The host reports link loss even when the device is idle.
+The WebSocket link sends and receives JSON text in order. It has a 5 s connection timeout and a 30 s default receive timeout. Each message may be at most 16 MiB of UTF-8 text; the largest valid reading (4 ports, all 16 S-parameters, 20,001 points at full precision) is about 13 MiB. Messages the plugin has not received yet are limited to 100 and to 64 MiB together (four maximum-size readings), counted as UTF-8 bytes; a bridge answers each request once, so more means the plugin stopped reading. Outgoing data the browser still holds for the bridge (`bufferedAmount`) is limited to 16 MiB. Invalid JSON, binary frames, or passing any of these limits closes the link with an error that names the limit. The host reports link loss even when the device is idle.
 
 ### 5.2 Later transports
 
@@ -191,7 +191,7 @@ Host UI to design (by Alp, in the design review first, then ported):
 | Piece | Used by |
 |---|---|
 | Connect menu + device panel (status, log, Read / Continuous) | Devices |
-| Form field set: number, frequency, choice, toggle, text, readout, action (incl. danger confirm), section | Devices, analyses, commands, plugin settings, guide panel |
+| Form field set: number, frequency, choice, toggle, readout, action (incl. danger confirm); text and section planned | Devices, analyses, commands, plugin settings, guide panel |
 | Settings → Plugins page + install dialog (permissions, reviewed / not reviewed) | All |
 | Mode switch + guide panel | Modes |
 | LIVE / PAUSED badges, trace mode menu, pane live settings, Pause all | Live data |
@@ -200,18 +200,22 @@ Host UI to design (by Alp, in the design review first, then ported):
 
 Plugins describe fields; the app draws them consistently with the rest of the app, in every theme, including High contrast. The field kinds extend the ones analysis cards already use.
 
-| Field kind | Looks like | Options |
-|---|---|---|
-| `number` | Number input | `unit`, `min`, `max`, `step`, `integer` |
-| `frequency` | Number input that accepts `28.074 MHz`, `1.2G` | `min`, `max` (Hz) |
-| `choice` | Dropdown or segmented control | `options` |
-| `boolean` | Toggle | — |
-| `text` | Text input | `maxLength` |
-| `readout` | Read-only value, updated by the plugin | `unit` |
-| `action` | Button | `danger: true` → the app asks for confirmation first |
-| `section` | Heading that groups fields | — |
+| Field kind | Looks like | Options | Status |
+|---|---|---|---|
+| `number` | Number input | `unit`, `min`, `max`, `integer`; `step` is accepted but not used yet | Implemented |
+| `frequency` | Number input that accepts `28.074 MHz`, `1.2G` | `min`, `max` (Hz) | Implemented |
+| `choice` | Dropdown | `options` | Implemented |
+| `boolean` | Toggle | — | Implemented |
+| `readout` | Read-only value published by the plugin with `ctx.setReadouts`; `—` until it has one | `unit` | Implemented |
+| `action` | Button handled by `session.action` | `danger: true` → the app asks for confirmation first | Implemented |
+| `text` | Text input | `maxLength` | Planned |
+| `section` | Heading that groups fields | — | Planned |
 
-Every field can have `shownWhen` (show only when another field has certain values) and `help` (a one-line explanation). The host validates values before the plugin sees them.
+Every field can have `help` (a one-line explanation, shown as a tooltip). `shownWhen` (show only when another field has certain values) is planned. The manifest validator refuses planned kinds and names the field. The host validates values before the plugin sees them. Readouts and actions are never part of the settings.
+
+**Readouts.** `ctx.setReadouts({ id: value })` sets values for the panel's `readout` fields: text up to 120 characters, a finite number, or `true`/`false`; `null` clears a value and keys left out keep theirs. One call may set up to 40 values, and every key must be a readout field of the active panel; anything else is ignored with a line in the device log. Values sent during `connect` or `identify` are kept until the panel is known. The host shows a value only when it changes, keeps readouts out of settings, validation and reads, and clears them on disconnect, error or a new connection. Readouts can change at any time, so they suit temperature, battery, calibration status, link quality or the instrument's mode. `setReadouts` is optional in the type so plugins can call `ctx.setReadouts?.(…)` and still run on Mergen Scope 0.7.0, which ignores readouts.
+
+**Actions.** An action runs only while the device is ready (not reading, streaming or running another action), only with the visible settings after they pass validation and `check`, and with the `read` deadline. A pending check delays the action; a refused or overtaken check cancels it. Buttons are disabled with the reason while the device is busy, settings are refused or being checked, or the session has no `action` handler. When a dangerous action's confirmation closes, the host refuses it if the settings or the device state changed meanwhile. While an action runs, the panel shows *Running …* and Read and Continuous wait.
 
 Example, a NanoVNA device panel:
 
@@ -241,6 +245,8 @@ interface DeviceContext<Link = null | SerialLink | MessageLink> {
   readonly link: Link;                        // narrowed by transport.kind
   readonly signal: AbortSignal;               // aborted on Disconnect / timeout
   log(message: string): void;                 // goes to the device log
+  onFailure?(reason: string): void;           // fatal background failure, even while idle
+  setReadouts?(values: Readonly<Record<string, string | number | boolean | null>>): void; // section 6
 }
 
 interface DeviceIdentity {
@@ -258,7 +264,7 @@ interface DeviceSession {
   check?(settings: FormValues): string | null | Promise<string | null>;
   /** Take one reading using validated panel settings. */
   read(settings: FormValues): Promise<DeviceReading>;
-  /** Run a panel action button. Optional. */
+  /** Run a panel action button with validated, checked settings. Optional; without it actions stay disabled. */
   action?(id: string, settings: FormValues): Promise<void>;
   close(): Promise<void>;
 }
@@ -289,9 +295,11 @@ type DeviceDefinition =
 What the user gets for free from the host:
 
 - **Read** (single) and **Continuous** buttons. In Continuous, the host calls `read()` again and again and **updates the same traces in place** (section 8). The plugin never writes a loop.
-- Pause, Capture, disconnect handling, error messages, a busy state, and `Live`/`Paused` badges.
-- Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings. While an async check runs, Continuous still uses the last accepted settings, and only the latest validation result can update them. A check that throws or takes more than 2 s transitions to `error` and closes the session and link. Disconnect cancels in-flight checks.
-- Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work.
+- Pause, Capture, disconnect handling, error messages, a busy state for reads and actions, and `Live`/`Paused` badges.
+- Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings. While an async check runs, Continuous still uses the last accepted settings, and only the latest validation result can update them. Actions never use those last accepted settings: they wait for the visible settings to pass (section 6). A check that throws or takes more than 2 s transitions to `error` and closes the session and link. Disconnect cancels in-flight checks.
+- Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work. A later reading with the same port count and measured S-parameters updates the live file's network and its metadata (reference impedance, plugin `meta`, *Not measured*) in one step, without undo entries; keys the new reading no longer sends disappear. Capture copies both, and earlier captures never change.
+- Built-in plugins get the same checks as external ones: panel schema, identity (model 1–120 characters, firmware and serial up to 120), reading and metadata limits.
+- Errors name the step that failed (connection, identification, settings check, read, action or plugin) next to the plugin's message. The device panel's **Log** shows the plugin name, version and API version, the transport, the state, the last read time and the last 100 log lines (500 characters each), without payloads or plugin source.
 
 The plugin's job: identify the instrument, translate panel settings into commands, parse replies into `DeviceReading`, and validate everything it receives (point counts, number formats, frequency lists unchanged during a read).
 
@@ -545,7 +553,7 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 | External device | Classic Blob Worker created inside a hidden, sandboxed iframe | Opaque origin, no direct network, app storage, page or workspace access |
 
 - The frame uses `sandbox="allow-scripts"` and a separate CSP of `default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:`. The worker inherits that policy. The app's host policy permits the loopback WebSocket.
-- A private `MessagePort` carries typed requests with IDs and validates replies and link requests. Setup and manifest reading have bounded timeouts. Errors cross as text up to 300 characters, logs up to 500 characters, and the sandbox stops after more than 2,000 messages in a second.
+- A private `MessagePort` carries typed requests with IDs and validates replies and link requests. Setup and manifest reading have bounded timeouts. Errors cross as text up to 300 characters, logs up to 500 characters, readout updates as plain data within 16 KiB (checked again by the host against the panel), and the sandbox stops after more than 2,000 messages in a second. `ctx.onFailure(reason)` ends the session like a worker failure.
 - The install preview starts a temporary sandbox to read the manifest and then removes it. The saved manifest is enough to render Settings and Connect after reload. When the user connects, the host starts a new sandbox and takes transport and the initial panel from the stored manifest. Any session-supplied panel is validated separately.
 - Disconnect, cancellation or failure removes the sandbox and closes the link. Plugin failure puts the device in `error` with a reason. The next Connect starts a fresh sandbox.
 - **Dangerous device actions** (`danger: true`) always ask the user first.
@@ -603,7 +611,8 @@ Because built-in and external plugins use the same contract, an external plugin 
 ## 13. Versions and compatibility
 
 - The external device format accepts `apiVersion: 1`. A different API version is refused with **This plugin needs a newer Mergen Scope.** The plugin's separate `version` uses `x.y.z` and is shown during replacement.
-- Within v1, the intended compatibility rule is additive changes only. Feature detection through `app.has` belongs to the planned command API.
+- Within v1, the intended compatibility rule is additive changes only. Feature detection through `app.has` belongs to the planned command API. Until then, new context members are optional (`ctx.setReadouts?.(…)`), so a plugin can use them and still load on hosts without them.
+- Manifest errors name the offending device and field, for example `Device "bench": Invalid device panel field "start": defaultValue must lie between min and max.`
 
 ---
 

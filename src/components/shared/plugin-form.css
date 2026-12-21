@@ -35,3 +35,15 @@
 .plugin-form__field-error {
   color: var(--danger-ink);
 }
+
+/* Read-only value published by the device; looks like text, not like a control. */
+.plugin-form__readout {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.plugin-form__readout.is-empty,
+.plugin-form__readout-unit {
+  color: var(--text-muted);
+}

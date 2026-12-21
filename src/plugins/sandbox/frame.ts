@@ -47,6 +47,7 @@ export function openSandbox(source: string, options: {
   readonly link: MessageLink | null;
   readonly log: (message: string) => void;
   readonly onFailure: (reason: string) => void;
+  readonly onReadouts?: (values: Readonly<Record<string, string | number | boolean | null>>) => void;
 }) {
   const frame = document.createElement('iframe');
   frame.hidden = true;

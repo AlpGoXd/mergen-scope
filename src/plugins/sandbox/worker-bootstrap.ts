@@ -1,6 +1,6 @@
 import type { DeviceContext, DeviceDefinition, DeviceSession, MessageLink, PluginDefinition } from '../../types/plugin';
 import {
-  MAX_ERROR_LENGTH, MAX_LINK_REQUESTS, MAX_LOG_LENGTH, MAX_MESSAGE_BYTES, makeWireCopy,
+  MAX_ERROR_LENGTH, MAX_LINK_REQUESTS, MAX_LOG_LENGTH, MAX_MESSAGE_BYTES, MAX_READOUT_BYTES, makeWireCopy,
 } from './protocol';
 import type { HostMessage, HostRequest, WorkerMessage } from './protocol';
 
@@ -11,6 +11,7 @@ function workerBootstrap(
   errorLimit: number,
   logLimit: number,
   linkLimit: number,
+  copyReadouts: ReturnType<typeof makeWireCopy>,
 ): () => void {
   'use strict';
   const { apply } = Reflect;
@@ -180,6 +181,21 @@ function workerBootstrap(
         log(text) {
           if (typeof text === 'string') send?.({ type: 'log', text: apply(slice, text, [0, logLimit]) });
         },
+        onFailure(reason) {
+          fatal(typeof reason === 'string' && reason.length > 0 ? reason : 'The device plugin reported a failure.');
+        },
+        // Copied with a small budget here; the host validates keys and values against the panel.
+        setReadouts(values) {
+          let copied: unknown;
+          try {
+            copied = copyReadouts(values);
+          } catch (error) {
+            // Same outcome as a value the host refuses: a log line, no failure.
+            send?.({ type: 'log', text: apply(slice, `Ignored readout update: ${errorText(error)}`, [0, logLimit]) });
+            return;
+          }
+          send?.({ type: 'readouts', values: copied });
+        },
       };
       session = await apply(device.connect, device, [ctx]) as DeviceSession;
       if (!session || typeof session.identify !== 'function' || typeof session.read !== 'function'
@@ -253,7 +269,8 @@ function workerBootstrap(
 export function makeWorkerSource(source: string): string {
   return `"use strict";
 const __mergenSealDefinition = (${workerBootstrap.toString()})(
-  (${makeWireCopy.toString()})(${MAX_MESSAGE_BYTES}), ${MAX_ERROR_LENGTH}, ${MAX_LOG_LENGTH}, ${MAX_LINK_REQUESTS}
+  (${makeWireCopy.toString()})(${MAX_MESSAGE_BYTES}), ${MAX_ERROR_LENGTH}, ${MAX_LOG_LENGTH}, ${MAX_LINK_REQUESTS},
+  (${makeWireCopy.toString()})(${MAX_READOUT_BYTES})
 );
 ${source}
 ;__mergenSealDefinition();

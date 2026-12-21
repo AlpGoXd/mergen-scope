@@ -268,6 +268,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
     expect(result.current.status).toEqual({
       phase: 'error',
       error: 'This connection type is not available yet.',
+      errorKind: 'connection',
     });
 
     const createSocket = vi.fn(function () { throw new Error('Connection failed'); });
@@ -280,6 +281,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
       expect(result.current.status).toEqual({
         phase: 'error',
         error: 'Nothing answered on 127.0.0.1:8765. Start the program this plugin talks to, then connect again.',
+        errorKind: 'connection',
       });
     } finally {
       vi.unstubAllGlobals();
@@ -415,6 +417,119 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
     expect(result.current.workspace.state.files.liveFileIds).toEqual([
       String(result.current.workspace.state.files.files[0]?.id),
     ]);
+
+    await act(async () => {
+      await result.current.device.disconnect();
+    });
+  });
+
+  it('keeps live metadata in step with each reading, and captures snapshot matching network and metadata', async () => {
+    const queue: DeviceReading[] = [];
+    const reading = (z0: number, meta: Record<string, string | number>, measured: 'All' | 'S11 + S21' = 'All'): DeviceReading => {
+      const s11 = { re: [0.1, 0.2], im: [0, 0] };
+      const s21 = { re: [0.8, 0.7], im: [0, 0] };
+      return {
+        kind: 'network',
+        network: {
+          name: 'Meta VNA',
+          ports: 2,
+          z0,
+          freqHz: [1e9, 2e9],
+          s: measured === 'All' ? { S11: s11, S12: s21, S21: s21, S22: s11 } : { S11: s11, S21: s21 },
+          meta,
+        },
+      };
+    };
+    const metaPlugin: PluginDefinition = {
+      id: 'meta-plugin', name: 'Meta', version: '1.0.0', apiVersion: 1, author: 'Test', description: 'Test',
+      contributes: {
+        devices: [{
+          id: 'meta-dev', name: 'Meta VNA', transport: { kind: 'none' },
+          connect: async () => ({
+            identify: async () => ({ model: 'Meta VNA' }),
+            read: async () => {
+              const next = queue.shift();
+              if (!next) throw new Error('No reading queued.');
+              return next;
+            },
+            close: async () => undefined,
+          }),
+        }],
+      },
+    };
+    const { result } = renderHook(
+      () => ({ device: useDevice(), workspace: useAggregateWorkspace() }),
+      { wrapper: makeWrapper([metaPlugin]) },
+    );
+    const files = () => result.current.workspace.state.files.files;
+
+    await act(async () => {
+      await result.current.device.connect('meta-dev');
+    });
+    queue.push(reading(50, { Temperature: 23, Operator: 'A' }));
+    await act(async () => {
+      await result.current.device.readOnce();
+    });
+    await waitFor(() => expect(files()).toHaveLength(1));
+    const liveId = files()[0]?.id;
+    expect(files()[0]?.meta).toMatchObject({ Reference: '50', Temperature: '23', Operator: 'A' });
+    const historyAfterOpen = result.current.workspace.history.past.length;
+
+    // Same shape, new reference impedance and metadata: one live file, updated together.
+    queue.push(reading(75, { Temperature: 29 }));
+    await act(async () => {
+      await result.current.device.readOnce();
+    });
+    await waitFor(() => expect(files()[0]?.touchstoneNetwork?.referenceOhms).toEqual([75, 75]));
+    expect(files()).toHaveLength(1);
+    expect(files()[0]?.id).toBe(liveId);
+    expect(files()[0]?.meta).toMatchObject({ Reference: '75', Temperature: '29' });
+    expect(files()[0]?.meta).not.toHaveProperty('Operator');
+    expect(files()[0]?.meta).not.toHaveProperty('Not measured');
+    expect(result.current.workspace.history.past).toHaveLength(historyAfterOpen);
+
+    act(() => {
+      result.current.device.capture();
+    });
+    await waitFor(() => expect(files()).toHaveLength(2));
+    const firstCapture = files()[1];
+    expect(firstCapture?.touchstoneNetwork?.referenceOhms).toEqual([75, 75]);
+    expect(firstCapture?.meta).toMatchObject({ Reference: '75', Temperature: '29' });
+
+    // A later reading changes the live file only; the capture stays as it was.
+    queue.push(reading(50, { Temperature: 31 }));
+    await act(async () => {
+      await result.current.device.readOnce();
+    });
+    await waitFor(() => expect(files()[0]?.meta['Temperature']).toBe('31'));
+    expect(files()[0]?.meta['Reference']).toBe('50');
+    expect(files()[1]).toBe(firstCapture);
+    expect(files()[1]?.meta).toMatchObject({ Reference: '75', Temperature: '29' });
+
+    act(() => {
+      result.current.device.capture();
+    });
+    await waitFor(() => expect(files()).toHaveLength(3));
+    expect(files()[2]?.meta).toMatchObject({ Reference: '50', Temperature: '31' });
+    expect(files()[2]?.touchstoneNetwork?.referenceOhms).toEqual([50, 50]);
+    expect(files()[1]?.meta).toMatchObject({ Reference: '75', Temperature: '29' });
+
+    // Undoing a capture restores history but keeps the newest live network and metadata together.
+    act(() => {
+      result.current.workspace.historyDispatch({ type: 'undo' });
+    });
+    await waitFor(() => expect(files()).toHaveLength(2));
+    expect(files()[0]?.meta).toMatchObject({ Reference: '50', Temperature: '31' });
+    expect(files()[0]?.touchstoneNetwork?.referenceOhms).toEqual([50, 50]);
+
+    // A new set of measured S-parameters opens a new live file with its own Not measured list.
+    queue.push(reading(50, { Temperature: 32 }, 'S11 + S21'));
+    await act(async () => {
+      await result.current.device.readOnce();
+    });
+    await waitFor(() => expect(files()).toHaveLength(3));
+    expect(files()[2]?.meta).toMatchObject({ 'Not measured': 'S12, S22', Temperature: '32' });
+    expect(files()[0]?.meta['Temperature']).toBe('31');
 
     await act(async () => {
       await result.current.device.disconnect();

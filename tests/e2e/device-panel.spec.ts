@@ -111,6 +111,38 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(deviceSection.getByRole('status')).toContainText(/removed/i);
   });
 
+  test('shows Simulated VNA readouts, disables its action with a reason while settings are refused, and clears readouts on reconnect', async ({ page }) => {
+    const deviceSection = await connectSimulatedVna(page);
+    const temperature = deviceSection.locator('[data-readout="temperature"]');
+    const sweeps = deviceSection.locator('[data-readout="sweeps"]');
+    await expect(temperature).toHaveText('23 \u00b0C');
+    await expect(sweeps).toHaveText('0');
+
+    await deviceSection.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(sweeps).toHaveText('1');
+    await deviceSection.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(sweeps).toHaveText('2');
+    await expect(temperature).toHaveText('23.2 \u00b0C');
+
+    // The action runs with valid settings and resets the simulated temperature.
+    const restart = deviceSection.getByRole('button', { name: 'Restart drift', exact: true });
+    await restart.click();
+    await expect(temperature).toHaveText('23 \u00b0C');
+
+    // Refused settings disable the action and explain why.
+    await deviceSection.getByRole('button', { name: 'Stop', exact: true }).click();
+    const stopInput = deviceSection.getByRole('textbox', { name: 'Stop', exact: true });
+    await stopInput.fill('500 MHz');
+    await stopInput.press('Enter');
+    await expect(restart).toBeDisabled();
+    await expect(restart).toHaveAttribute('title', 'Stop frequency must be greater than start frequency.');
+
+    await deviceSection.getByRole('button', { name: 'Device actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+    const again = await connectSimulatedVna(page);
+    await expect(again.locator('[data-readout="sweeps"]')).toHaveText('0');
+  });
+
   test('below 1280 px the Connect button shows an icon and keeps its accessible name', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 900 });
     const connectButton = page.getByRole('button', { name: 'Connect', exact: true });

@@ -15,9 +15,10 @@ function harness(link: MessageLink | null = null) {
   const remove = vi.fn();
   const onFailure = vi.fn();
   const log = vi.fn();
-  const sandbox = createSandboxPeer(port as unknown as MessagePort, { link, remove, onFailure, log });
+  const onReadouts = vi.fn();
+  const sandbox = createSandboxPeer(port as unknown as MessagePort, { link, remove, onFailure, log, onReadouts });
   return {
-    sandbox, messages, port, remove, onFailure, log,
+    sandbox, messages, port, remove, onFailure, log, onReadouts,
     deliver: (data: unknown) => port.onmessage?.({ data }),
   };
 }
@@ -154,5 +155,20 @@ describe('plugin sandbox private port protocol', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith('close');
     h.deliver({ type: 'result', id: 2, ok: true, value: 0 });
     await expect(close).resolves.toBe(0);
+  });
+
+  it('forwards structurally valid readout updates, logs invalid ones, and drops them while closing', () => {
+    const h = harness();
+    h.deliver({ type: 'readouts', values: { temperature: 23.5, mode: null } });
+    expect(h.onReadouts).toHaveBeenCalledWith({ temperature: 23.5, mode: null });
+    h.deliver({ type: 'readouts', values: { temperature: { deep: 1 } } });
+    h.deliver({ type: 'readouts', values: 'hot' });
+    expect(h.onReadouts).toHaveBeenCalledTimes(1);
+    expect(h.log).toHaveBeenCalledTimes(2);
+    expect(h.log.mock.calls[1]?.[0]).toBe('Ignored readout update: Readouts must be an object.');
+    h.sandbox.abort();
+    h.deliver({ type: 'readouts', values: { temperature: 1 } });
+    expect(h.onReadouts).toHaveBeenCalledTimes(1);
+    expect(h.onFailure).not.toHaveBeenCalled();
   });
 });

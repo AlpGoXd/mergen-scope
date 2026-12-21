@@ -89,7 +89,7 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
   const reloadSequence = useRef(0);
   const loading = store.persistence === 'loading';
 
-  const run = async (operation: () => Promise<void>, fallback: string) => {
+  const run = async (operation: () => Promise<void>, fallback: string, reloading?: InstalledPluginRecord) => {
     if (running.current || loading) return;
     running.current = true;
     setBusy(true);
@@ -98,7 +98,9 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
     try {
       await operation();
     } catch (failure) {
-      setError(failure instanceof Error && failure.message ? failure.message : fallback);
+      const message = failure instanceof Error && failure.message ? failure.message : fallback;
+      // Say which plugin failed and that the installed copy is unchanged.
+      setError(reloading ? `${reloading.manifest.name} was not reloaded; the installed version stays. ${message}` : message);
     } finally {
       running.current = false;
       setBusy(false);
@@ -146,7 +148,7 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
       } else if (picked && picker.current) {
         await applyFile(await picked.getFile(), target, picked);
       }
-    }, target ? 'Could not reload the plugin.' : 'Could not install the plugin.');
+    }, target ? 'Could not reload the plugin.' : 'Could not install the plugin.', target);
   };
 
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -155,7 +157,9 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
     input.value = ''; // Let the user retry the same file after an error or cancellation.
     const target = reloadTarget.current;
     reloadTarget.current = undefined;
-    if (file) void run(() => applyFile(file, target), target ? 'Could not reload the plugin.' : 'Could not install the plugin.');
+    if (file) {
+      void run(() => applyFile(file, target), target ? 'Could not reload the plugin.' : 'Could not install the plugin.', target);
+    }
   };
 
   const remove = (record: InstalledPluginRecord) => {

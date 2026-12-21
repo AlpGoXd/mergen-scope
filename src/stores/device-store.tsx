@@ -9,6 +9,7 @@ import type {
 import type { TouchstoneNetwork } from '../types/touchstone';
 import { createDeviceRunner } from '../domain/device-runner';
 import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
+import type { ReadoutValues } from '../domain/plugin-form';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 import { defaultFormValues } from '../domain/plugin-form';
 import { metadataFromReading, networkFromReading } from '../domain/plugin-reading';
@@ -18,11 +19,23 @@ import { useAggregateWorkspace } from './aggregate-workspace-store';
 import { usePaneLimit } from './pane-store';
 import { useOptionalPlugins } from './plugin-store';
 
+/** What the host knows about the active device, for the Log view. No payloads or plugin source. */
+export interface DeviceDiagnostics {
+  readonly pluginName?: string;
+  readonly pluginVersion?: string;
+  readonly apiVersion?: number;
+  /** 'No connection' or the loopback address the host opened. */
+  readonly transport: string;
+}
+
 export interface DeviceContextValue {
   readonly status: DeviceStatus;
   readonly logs: readonly string[];
   readonly settings: FormValues;
   readonly settingsErrors: Readonly<Record<string, string>>;
+  /** True while an asynchronous settings check for the visible settings is running. */
+  readonly settingsPending: boolean;
+  readonly diagnostics: DeviceDiagnostics | null;
   readonly liveFileId: string | null;
   readonly devices: readonly DeviceDefinition[];
   readonly activeDevice: DeviceDefinition | null;
@@ -32,7 +45,11 @@ export interface DeviceContextValue {
   start(settings?: FormValues): void;
   pause(): void;
   setSettings(settings: FormValues): void;
-  action(id: string): Promise<void>;
+  /**
+   * Run a panel action with the visible settings. Pass the settings seen when the user clicked
+   * to refuse the action if they changed while a confirmation was open.
+   */
+  action(id: string, settingsAtClick?: FormValues): Promise<void>;
   capture(): void;
   disconnect(): Promise<void>;
   requestFocusPanel(): void;
@@ -47,10 +64,33 @@ interface LiveFileTracker {
   readonly dispatchedAtRevision: number;
 }
 
+/** Values that change with every reading. Kept out of the main context so only the panel re-renders. */
+export interface DeviceLiveValue {
+  readonly readouts: ReadoutValues;
+  /** Duration of the last successful read in milliseconds. */
+  readonly lastReadMs: number | null;
+}
+
 const MAX_LOG_LINES = 100;
+const MAX_LOG_LINE_LENGTH = 500;
+const EMPTY_LIVE: DeviceLiveValue = { readouts: {}, lastReadMs: null };
 const EMPTY_PLUGINS: readonly PluginDefinition[] = [];
 
 const DeviceContext = createContext<DeviceContextValue | null>(null);
+const DeviceLiveContext = createContext<DeviceLiveValue>(EMPTY_LIVE);
+
+function sameValues(a: FormValues, b: FormValues): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+}
+
+function transportLabel(device: DeviceDefinition): string {
+  switch (device.transport.kind) {
+    case 'none': return 'No connection';
+    case 'serial': return 'USB serial';
+    case 'websocket': return `ws://127.0.0.1:${device.transport.defaultPort}/`;
+  }
+}
 
 function formatLocalCaptureTime(now: Date): string {
   const hh = String(now.getHours()).padStart(2, '0');
@@ -107,6 +147,9 @@ export function DeviceProvider({
   const [settings, setSettingsState] = useState<FormValues>({});
   const settingsRef = useRef<FormValues>(settings);
   const [settingsErrors, setSettingsErrors] = useState<Readonly<Record<string, string>>>({});
+  const [settingsPending, setSettingsPending] = useState(false);
+  const [live, setLive] = useState<DeviceLiveValue>(EMPTY_LIVE);
+  const [diagnostics, setDiagnostics] = useState<DeviceDiagnostics | null>(null);
   const [liveFileId, setLiveFileId] = useState<string | null>(null);
   const [activeDevice, setActiveDevice] = useState<DeviceDefinition | null>(null);
   const [panelFocusSeq, setPanelFocusSeq] = useState(0);
@@ -167,6 +210,9 @@ export function DeviceProvider({
     settingsRef.current = {};
     setSettingsState({});
     setSettingsErrors({});
+    setSettingsPending(false);
+    setLive(EMPTY_LIVE);
+    setDiagnostics(null);
     setActiveDevice(null);
     const idleStatus: DeviceStatus = { phase: 'idle' };
     statusRef.current = idleStatus;
@@ -251,6 +297,8 @@ export function DeviceProvider({
     pausedByMissingFileRef.current = false;
     pendingNoticeRef.current = null;
     setSettingsErrors({});
+    setSettingsPending(false);
+    setLive(EMPTY_LIVE);
 
     unmarkCurrentLiveFile(true);
     await closeRunner();
@@ -275,16 +323,31 @@ export function DeviceProvider({
     }
 
     setActiveDevice(device);
+    const owner = offered.find((plugin) => plugin.contributes.devices?.includes(device));
+    setDiagnostics({
+      ...(owner ? { pluginName: owner.name, pluginVersion: owner.version, apiVersion: owner.apiVersion } : {}),
+      transport: transportLabel(device),
+    });
     let initializedSettings = false;
     const runner: DeviceRunner = createDeviceRunner({
       device,
       openLink,
       onLog: (message: string) => {
         if (runnerRef.current !== runner) return;
-        setLogs((prevLogs) => [...prevLogs, message].slice(-MAX_LOG_LINES));
+        const line = message.length > MAX_LOG_LINE_LENGTH ? `${message.slice(0, MAX_LOG_LINE_LENGTH)}…` : message;
+        setLogs((prevLogs) => [...prevLogs, line].slice(-MAX_LOG_LINES));
       },
       onSettingsErrors: (errors) => {
         if (runnerRef.current === runner) setSettingsErrors(errors);
+      },
+      onSettingsPending: (pending) => {
+        if (runnerRef.current === runner) setSettingsPending(pending);
+      },
+      onReadouts: (readouts) => {
+        if (runnerRef.current === runner) setLive((prev) => ({ ...prev, readouts }));
+      },
+      onReadComplete: (durationMs) => {
+        if (runnerRef.current === runner) setLive((prev) => ({ ...prev, lastReadMs: durationMs }));
       },
       onStatus: (nextStatus: DeviceStatus) => {
         if (runnerRef.current !== runner) return;
@@ -312,9 +375,13 @@ export function DeviceProvider({
           settingsRef.current = {};
           setSettingsState({});
           setSettingsErrors({});
+          setSettingsPending(false);
           setActiveDevice(null);
         } else if (nextStatus.phase === 'error') {
           setSettingsErrors({});
+          setSettingsPending(false);
+          setLogs((prevLogs) => [...prevLogs, `Error: ${nextStatus.error ?? 'Device error.'}`.slice(0, MAX_LOG_LINE_LENGTH)]
+            .slice(-MAX_LOG_LINES));
         }
         statusRef.current = nextStatus;
         setStatus(nextStatus);
@@ -335,7 +402,11 @@ export function DeviceProvider({
               slice: 'files',
               action: {
                 type: 'UPDATE_LIVE_NETWORK',
-                payload: { fileId: currentTracker.fileId, network: touchstoneNetwork },
+                payload: {
+                  fileId: currentTracker.fileId,
+                  network: touchstoneNetwork,
+                  meta: metadataFromReading(reading.network),
+                },
               },
             },
           });
@@ -406,7 +477,7 @@ export function DeviceProvider({
       },
     });
 
-    runnerPluginId.current = offered.find((plugin) => plugin.contributes.devices?.includes(device))?.id ?? null;
+    runnerPluginId.current = owner?.id ?? null;
     runnerRef.current = runner;
     await runner.connect();
   }, [allocateFileId, closeRunner, connectablePlugins, disconnect, isDeviceConnectionBlocked, unmarkCurrentLiveFile]);
@@ -450,8 +521,28 @@ export function DeviceProvider({
     runnerRef.current?.updateSettings(nextSettings);
   }, []);
 
-  const action = useCallback(async (id: string): Promise<void> => {
-    await runnerRef.current?.action(id);
+  const action = useCallback(async (id: string, settingsAtClick?: FormValues): Promise<void> => {
+    const runner = runnerRef.current;
+    if (!runner) return;
+    const current = statusRef.current;
+    // A confirmation dialog can stay open while settings or the device state change.
+    const refusal = current.phase !== 'ready'
+      ? 'The device became busy while the action was waiting. Run it again when the device is ready.'
+      : settingsAtClick !== undefined && !sameValues(settingsAtClick, settingsRef.current)
+        ? 'Settings changed while the action was waiting for confirmation. Check them and run it again.'
+        : null;
+    if (refusal) {
+      if (current.phase === 'ready') {
+        const noticed: DeviceStatus = { ...current, error: refusal };
+        statusRef.current = noticed;
+        setStatus(noticed);
+      } else {
+        setLogs((prevLogs) => [...prevLogs, refusal].slice(-MAX_LOG_LINES));
+      }
+      return;
+    }
+    setStatus(clearReadyError);
+    await runner.action(id, settingsRef.current);
   }, []);
 
   const capture = useCallback((): void => {
@@ -519,6 +610,8 @@ export function DeviceProvider({
       logs,
       settings,
       settingsErrors,
+      settingsPending,
+      diagnostics,
       liveFileId,
       devices,
       activeDevice,
@@ -538,6 +631,8 @@ export function DeviceProvider({
       logs,
       settings,
       settingsErrors,
+      settingsPending,
+      diagnostics,
       liveFileId,
       devices,
       activeDevice,
@@ -554,7 +649,16 @@ export function DeviceProvider({
     ],
   );
 
-  return <DeviceContext.Provider value={value}>{children}</DeviceContext.Provider>;
+  return (
+    <DeviceContext.Provider value={value}>
+      <DeviceLiveContext.Provider value={live}>{children}</DeviceLiveContext.Provider>
+    </DeviceContext.Provider>
+  );
+}
+
+/** Readouts and read timing of the connected device; empty when idle. */
+export function useDeviceLive(): DeviceLiveValue {
+  return useContext(DeviceLiveContext);
 }
 
 export function useOptionalDevice(): DeviceContextValue | null {
