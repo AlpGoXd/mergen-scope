@@ -1,14 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Btn } from '../../shared/Btn';
 import { CloseIcon } from '../../shared/Icons';
+import { PluginForm } from '../../shared/PluginForm';
 import { DEFAULT_DOCUMENT_OPTIONS, documentFileName, PAPER_HEIGHT_MM } from '../../../domain/export-document';
 import type { ExportDocumentOptions, ExportFormat, ExportScope } from '../../../domain/export-document';
 import { paneName } from '../../../domain/line-view';
 import { paneTypeOfMode } from '../../../domain/pane-type-registry';
+import {
+  buildPluginExportInput, cleanPluginExportFileName, paneVisibleTraces, pluginExportMimeType,
+} from '../../../domain/plugin-export';
+import { defaultFormValues, validateFormValues } from '../../../domain/plugin-form';
+import type { PluginProgress } from '../../../domain/plugin-results';
+import { listExporters, openPluginRunner } from '../../../plugins/registry';
+import type { PluginRunner } from '../../../plugins/plugin-runner';
+import { useFileState } from '../../../stores/file-store';
+import { useOptionalPlugins } from '../../../stores/plugin-store';
 import { useOptionalToast } from '../../../stores/toast-store';
 import { useCenteredDialog } from '../../../hooks/use-centered-dialog';
+import type { FormValues } from '../../../types/plugin';
 import { downloadBlob } from './export-png';
 import { exportDocumentBlob, useDocumentExport } from './use-document-export';
 import type { ExportPreview, RenderExportPane } from './use-document-export';
@@ -39,7 +50,7 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Choice<T extends string | number>({ value, choices, onChange }: {
-  value: T; choices: readonly (readonly [T, string, string?])[]; onChange: (value: T) => void;
+  value: T | null; choices: readonly (readonly [T, string, string?])[]; onChange: (value: T) => void;
 }) {
   return choices.map(([key, label, reason]) => <Btn key={key} small variant="slate" type="button" active={value === key} aria-pressed={value === key}
     aria-disabled={reason ? true : undefined} title={reason} onClick={() => { if (!reason) onChange(key); }}>{label}</Btn>);
@@ -52,14 +63,28 @@ function NumberField({ label, value, min, max, step = 1, onChange }: { label: st
 
 interface PreviewState { key: string; result?: ExportPreview; error?: string }
 
-export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', close, renderPane }: {
-  paneId?: string; format?: ExportFormat; close: () => void; renderPane: RenderExportPane;
+export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', close, renderPane, pluginOptionsCache }: {
+  paneId?: string;
+  format?: ExportFormat;
+  close: () => void;
+  renderPane: RenderExportPane;
+  pluginOptionsCache?: Map<string, FormValues>;
 }) {
   const { panes, activePaneId, allTraces, eyeSources, tracePaneMap, vis, render } = useDocumentExport(renderPane);
+  const { files } = useFileState();
+  const pluginStore = useOptionalPlugins();
+  const exporters = useMemo(() => pluginStore ? listExporters(pluginStore.enabled) : [], [pluginStore]);
   const [scopeChoice, setScope] = useState<ExportScope | null>(null);
   const [picked, setPicked] = useState<string[]>(paneId ? [paneId] : panes.map(pane => pane.id));
   const [format, setFormat] = useState<ExportFormat>(requestedFormat);
-  const scope = scopeChoice ?? (paneId && format !== 'csv' ? 'pane' : 'all');
+  const [pluginExporterId, setPluginExporterId] = useState<string | null>(null);
+  const [pluginDrafts, setPluginDrafts] = useState<Readonly<Record<string, FormValues>>>({});
+  const [pluginProgress, setPluginProgress] = useState<PluginProgress | null>(null);
+  const fallbackOptionsCache = useRef(new Map<string, FormValues>());
+  const sessionOptions = pluginOptionsCache ?? fallbackOptionsCache.current;
+  const activePluginRun = useRef<{ controller: AbortController; runner: PluginRunner; exporterId: string } | null>(null);
+  const activeExporter = pluginExporterId ? exporters.find(item => item.id === pluginExporterId) ?? null : null;
+  const scope = activeExporter ? 'pane' : (scopeChoice ?? (paneId && format !== 'csv' ? 'pane' : 'all'));
   const [tab, setTab] = useState<'preview' | 'code'>('preview');
   const [prefs, setPrefs] = useState(readExportDocumentPreferences);
   const [revision, setRevision] = useState<PreviewState | null>(null);
@@ -70,10 +95,61 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
   const latestRender = useRef(render);
   latestRender.current = render;
   const toast = useOptionalToast();
+
+  const stopPluginExport = useCallback(() => {
+    const running = activePluginRun.current;
+    if (!running) return;
+    activePluginRun.current = null;
+    running.controller.abort();
+    running.runner.dispose();
+    setPluginProgress(null);
+    setSaving(false);
+  }, []);
+
+  useEffect(() => () => stopPluginExport(), [stopPluginExport]);
+
+  useEffect(() => {
+    if (pluginExporterId !== null && !activeExporter) {
+      stopPluginExport();
+      setPluginExporterId(null);
+      setActionError('');
+    }
+  }, [pluginExporterId, activeExporter, stopPluginExport]);
+
   const options = savedOptions(prefs, format);
   const currentPane = paneId ?? activePaneId ?? panes[0]?.id;
+  const pluginTargetTraces = useMemo(
+    () => (currentPane ? paneVisibleTraces(allTraces, tracePaneMap, vis, currentPane) : []),
+    [allTraces, tracePaneMap, vis, currentPane],
+  );
+  const pluginTargetName = currentPane ? paneName(panes, currentPane) : 'Pane';
+  const pluginUnavailableReason = !currentPane
+    ? 'No pane to export'
+    : pluginTargetTraces.length === 0
+      ? `${pluginTargetName} has no traces to export`
+      : undefined;
+
+  const activeOptionsSchema = activeExporter?.options;
+  const hasPluginOptions = Boolean(activeOptionsSchema && Object.keys(activeOptionsSchema).length > 0);
+  const activeOptionValues: FormValues = useMemo(() => {
+    if (!activeExporter || !activeOptionsSchema) return {};
+    const draft = pluginDrafts[activeExporter.id];
+    if (draft) return draft;
+    const remembered = sessionOptions.get(activeExporter.id);
+    if (remembered) {
+      const checked = validateFormValues(activeOptionsSchema, remembered);
+      if (checked.ok) return checked.values;
+    }
+    return defaultFormValues(activeOptionsSchema);
+  }, [activeExporter, activeOptionsSchema, pluginDrafts, sessionOptions]);
+
+  const activeOptionValidation = useMemo(() => {
+    if (!activeExporter || !activeOptionsSchema) return { ok: true as const, values: {} as FormValues };
+    return validateFormValues(activeOptionsSchema, activeOptionValues);
+  }, [activeExporter, activeOptionsSchema, activeOptionValues]);
+
   const ids = scope === 'all' ? panes.map(pane => pane.id) : scope === 'pane' ? (currentPane ? [currentPane] : []) : picked;
-  const named = ids.length === 1 ? paneName(panes, ids[0]!) : scope === 'pick' ? 'Selected panes' : 'All panes';
+  const named = ids.length === 1 && ids[0] !== undefined ? paneName(panes, ids[0]) : scope === 'pick' ? 'Selected panes' : 'All panes';
   const firstTrace = allTraces.find(trace => ids.some(id => tracePaneMap[trace.name]?.includes(id)) && (vis[trace.name] !== false || options.csvTraces === 'all'))
     ?? ids.map(id => eyeSources.get(id)).find(trace => trace !== undefined);
   const ext = format === 'latex' ? options.latex.data === 'zip' ? 'zip' : 'tex' : format;
@@ -100,7 +176,7 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
   const previewError = blocked || (revision?.key === key ? revision.error : '');
 
   useEffect(() => {
-    if (blocked) return;
+    if (blocked || activeExporter) return;
     const controller = new AbortController();
     const request = JSON.parse(key) as { ids: string[]; format: ExportFormat; options: ExportDocumentOptions };
     const timer = setTimeout(() => {
@@ -111,11 +187,13 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
       });
     }, 140);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [key, blocked, now]);
+  }, [key, blocked, activeExporter, now]);
 
   const visibleFigure = result?.kind === 'image' ? result : result?.figure;
-  const previewUrl = usePreviewUrl(visibleFigure?.svg);
-  const saveLabel = format === 'latex' ? (ext === 'zip' ? 'Save ZIP' : 'Save .tex') : 'Save ' + FORMATS[format];
+  const previewUrl = usePreviewUrl(activeExporter ? undefined : visibleFigure?.svg);
+  const saveLabel = activeExporter
+    ? `Save ${activeExporter.fileExtension}`
+    : format === 'latex' ? (ext === 'zip' ? 'Save ZIP' : 'Save .tex') : 'Save ' + FORMATS[format];
   const copyLabel = format === 'latex' ? 'Copy LaTeX' : format === 'csv' ? 'Copy data' : 'Copy image';
   const change = (patch: Partial<ExportDocumentOptions>) => {
     setActionError('');
@@ -137,7 +215,87 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
       value={options.paneTitles[id]?.[axis] ?? ''} maxLength={80} onChange={event => editTitle(id, axis, event.target.value)} />;
   });
 
+  const changePluginOptions = (nextValues: FormValues) => {
+    if (!activeExporter || !activeOptionsSchema || saving) return;
+    setActionError('');
+    setPluginDrafts(previous => ({ ...previous, [activeExporter.id]: nextValues }));
+    const checked = validateFormValues(activeOptionsSchema, nextValues);
+    if (checked.ok) {
+      sessionOptions.set(activeExporter.id, checked.values);
+    }
+  };
+
+  const handleClose = () => {
+    if (activePluginRun.current) {
+      stopPluginExport();
+      close();
+      return;
+    }
+    if (!saving) close();
+  };
+
+  const handleCancel = () => {
+    if (activePluginRun.current) {
+      stopPluginExport();
+      return;
+    }
+    if (!saving) close();
+  };
+
+  const savePlugin = async () => {
+    if (!activeExporter || saving || activePluginRun.current || pluginUnavailableReason) return;
+    if (!activeOptionValidation.ok) return;
+    const validatedOptions = activeOptionValidation.values;
+    if (hasPluginOptions) {
+      sessionOptions.set(activeExporter.id, validatedOptions);
+    }
+    const input = buildPluginExportInput(pluginTargetName, pluginTargetTraces, files);
+    const controller = new AbortController();
+    const runner = openPluginRunner(activeExporter.plugin);
+    activePluginRun.current = { controller, runner, exporterId: activeExporter.id };
+    setSaving(true);
+    setActionError('');
+    setPluginProgress({ fraction: null });
+    try {
+      const output = await runner.export(activeExporter.id, input, validatedOptions, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (!controller.signal.aborted && activePluginRun.current?.runner === runner) {
+            setPluginProgress(progress ?? { fraction: null });
+          }
+        },
+      });
+      if (controller.signal.aborted || activePluginRun.current?.runner !== runner) return;
+      activePluginRun.current = null;
+      setPluginProgress(null);
+      setSaving(false);
+      runner.dispose();
+      const downloadName = cleanPluginExportFileName(output.fileName, pluginTargetName, activeExporter.fileExtension);
+      const mimeType = pluginExportMimeType(output.data);
+      const payload = typeof output.data === 'string' ? output.data : new Uint8Array(output.data);
+      downloadBlob(downloadName, new Blob([payload], { type: mimeType }));
+      toast?.show({ message: `Saved ${downloadName}` });
+      close();
+    } catch (error) {
+      if (!controller.signal.aborted && activePluginRun.current?.runner === runner) {
+        const reason = error instanceof Error && error.message ? error.message : 'Export failed.';
+        setActionError(`${activeExporter.pluginName}: ${reason}`);
+      }
+    } finally {
+      runner.dispose();
+      if (activePluginRun.current?.runner === runner) {
+        activePluginRun.current = null;
+        setPluginProgress(null);
+        setSaving(false);
+      }
+    }
+  };
+
   const save = async () => {
+    if (activeExporter) {
+      await savePlugin();
+      return;
+    }
     if (!result || saving) return;
     setSaving(true);
     setActionError('');
@@ -151,7 +309,7 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
     }
   };
   const copy = async () => {
-    if (!result || saving) return;
+    if (activeExporter || !result || saving) return;
     setActionError('');
     try {
       if (result.kind === 'text') {
@@ -166,10 +324,19 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
     }
   };
 
+  const saveDisabled = activeExporter
+    ? saving || Boolean(pluginUnavailableReason) || !activeOptionValidation.ok
+    : !result || saving;
+
   return createPortal(
-    <dialog className="exd ui-dialog" ref={ref} role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="export-dialog-title" onCancel={event => { event.preventDefault(); if (!saving) close(); }}
+    <dialog className="exd ui-dialog" ref={ref} role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="export-dialog-title" onCancel={event => { event.preventDefault(); handleClose(); }}
       onKeyDown={event => {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing && !(event.target instanceof HTMLElement && event.target.closest('[data-enter-action], [role="tab"]'))) {
+        if (
+          event.key === 'Enter'
+          && !event.nativeEvent.isComposing
+          && !(event.target instanceof HTMLButtonElement && event.target.closest('.plugin-form'))
+          && !(event.target instanceof HTMLElement && event.target.closest('[data-enter-action], [role="tab"]'))
+        ) {
           event.preventDefault();
           void save();
         }
@@ -177,11 +344,11 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
       <form onSubmit={event => { event.preventDefault(); void save(); }}>
         <header className="exd-head">
           <h2 className="t-title" id="export-dialog-title">Export · {named}</h2>
-          <Btn small aria-label="Close export" title="Close (Esc)" onClick={close} disabled={saving} data-enter-action=""><CloseIcon /></Btn>
+          <Btn small aria-label="Close export" title="Close (Esc)" onClick={handleClose} disabled={!activeExporter && saving} data-enter-action=""><CloseIcon /></Btn>
         </header>
         <div className="exd-body">
-          <section className="exd-preview" aria-label="Live preview" aria-busy={!result && !previewError}>
-            {format === 'latex' && <div className="exd-preview-tabs" role="tablist" aria-label="TikZ preview">
+          <section className="exd-preview" aria-label="Live preview" aria-busy={activeExporter ? saving : !result && !previewError}>
+            {!activeExporter && format === 'latex' && <div className="exd-preview-tabs" role="tablist" aria-label="TikZ preview">
               {(['preview', 'code'] as const).map(key => <Btn key={key} small variant="slate" role="tab" id={`exd-tab-${key}`} aria-controls="exd-preview-content"
                 aria-selected={tab === key} active={tab === key} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}
                 onKeyDown={event => {
@@ -193,30 +360,86 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
                 }}>{key === 'preview' ? 'Preview' : 'Code'}</Btn>)}
               {tab === 'code' && <Btn small onClick={() => void copy()} disabled={!result || saving} data-enter-action="">Copy</Btn>}
             </div>}
-            <div id="exd-preview-content" className={`exd-preview-content${result?.kind === 'text' && (format === 'csv' || tab === 'code') ? ' exd-code-preview' : ''}`}
-              role={format === 'latex' ? 'tabpanel' : undefined} aria-labelledby={format === 'latex' ? `exd-tab-${tab}` : undefined}>
-              {previewUrl && visibleFigure && (format !== 'latex' || tab === 'preview') && <>
-                <img src={previewUrl} alt={`Export preview of ${named}`} />
-                <p className="t-caption">{format === 'latex' ? 'Approximate preview: LaTeX draws the final figure.' : visibleFigure.geometry.paper
-                  ? `${options.preset === 'ieee-1' ? '88.9' : '181.9'} × ${paperHeight} mm`
-                  : `${visibleFigure.geometry.pixelWidth} × ${visibleFigure.geometry.pixelHeight} px`}</p>
+            <div id="exd-preview-content" className={`exd-preview-content${!activeExporter && result?.kind === 'text' && (format === 'csv' || tab === 'code') ? ' exd-code-preview' : ''}`}
+              role={!activeExporter && format === 'latex' ? 'tabpanel' : undefined} aria-labelledby={!activeExporter && format === 'latex' ? `exd-tab-${tab}` : undefined}>
+              {activeExporter ? (
+                saving ? (
+                  <div className="exd-plugin-progress" role="status" aria-live="polite" data-testid="plugin-export-progress">
+                    <p className="t-label">{pluginProgress?.text || `Exporting ${activeExporter.title}…`}</p>
+                    <div className="exd-progress-track">
+                      {pluginProgress && pluginProgress.fraction !== null ? (
+                        <>
+                          <progress
+                            className="exd-progress-bar"
+                            value={pluginProgress.fraction}
+                            max={1}
+                            aria-label={`${activeExporter.title} progress`}
+                          />
+                          <span className="t-caption exd-progress-pct">{Math.round(pluginProgress.fraction * 100)}%</span>
+                        </>
+                      ) : (
+                        <progress className="exd-progress-bar" aria-label={`${activeExporter.title} progress`} />
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="t-label">{pluginUnavailableReason || 'No preview for plugin formats'}</p>
+                )
+              ) : <>
+                {previewUrl && visibleFigure && (format !== 'latex' || tab === 'preview') && <>
+                  <img src={previewUrl} alt={`Export preview of ${named}`} />
+                  <p className="t-caption">{format === 'latex' ? 'Approximate preview: LaTeX draws the final figure.' : visibleFigure.geometry.paper
+                    ? `${options.preset === 'ieee-1' ? '88.9' : '181.9'} × ${paperHeight} mm`
+                    : `${visibleFigure.geometry.pixelWidth} × ${visibleFigure.geometry.pixelHeight} px`}</p>
+                </>}
+                {result?.kind === 'text' && (format === 'csv' || tab === 'code') && <pre className="t-readout" tabIndex={0}>{result.text}</pre>}
+                {!result && <p className="t-label" role={previewError ? 'status' : undefined}>{previewError || 'Rendering preview…'}</p>}
+                {format === 'latex' && smithSelected && previewError !== smithNote && <p role="status" className="t-caption">{smithNote}</p>}
+                {visibleFigure?.markerOverflow && <p role="status" className="t-caption">Labels overlap; try Marker table</p>}
               </>}
-              {result?.kind === 'text' && (format === 'csv' || tab === 'code') && <pre className="t-readout" tabIndex={0}>{result.text}</pre>}
-              {!result && <p className="t-label" role={previewError ? 'status' : undefined}>{previewError || 'Rendering preview…'}</p>}
-              {format === 'latex' && smithSelected && previewError !== smithNote && <p role="status" className="t-caption">{smithNote}</p>}
-              {visibleFigure?.markerOverflow && <p role="status" className="t-caption">Labels overlap; try Marker table</p>}
             </div>
           </section>
           <section className="exd-settings" aria-label="Export options">
             <Section label="Figure">
-            <Row label="What"><Choice value={scope} onChange={setScope} choices={[['pane', 'This pane'], ['all', 'All panes'], ['pick', 'Pick…']]} /></Row>
+            <Row label="What"><Choice value={scope} onChange={next => { if (!saving) setScope(next); }} choices={activeExporter
+              ? [['pane', 'This pane'], ['all', 'All panes', 'Plugin formats export one pane'], ['pick', 'Pick…', 'Plugin formats export one pane']]
+              : [['pane', 'This pane'], ['all', 'All panes'], ['pick', 'Pick…']]} /></Row>
             {scope === 'pick' && <div className="exd-checks" role="group" aria-label="Pick panes">
               {panes.map(pane => <label key={pane.id} className="t-label"><input type="checkbox" checked={picked.includes(pane.id)}
                 onChange={event => setPicked(previous => event.target.checked ? [...previous, pane.id] : previous.filter(id => id !== pane.id))} />{paneName(panes, pane.id)}</label>)}
             </div>}
-            <Row label="Format"><Choice value={format} onChange={value => { setFormat(value); setTab('preview'); setActionError(''); }}
+            <Row label="Format"><Choice value={activeExporter ? null : format} onChange={value => { if (saving) return; setPluginExporterId(null); setFormat(value); setTab('preview'); setActionError(''); }}
               choices={[['png', 'PNG'], ['svg', 'SVG'], ['pdf', 'PDF', pdfReason], ['latex', 'TikZ', latexReason], ['csv', 'CSV', eyeReason]]} /></Row>
-            {format !== 'csv' && <>
+            {exporters.length > 0 && <Row label="Plugin formats">
+              {exporters.map(exporter => {
+                const selected = activeExporter?.id === exporter.id;
+                const disabledReason = pluginUnavailableReason;
+                const descId = `exd-plugin-exporter-${exporter.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                return (
+                  <Btn
+                    key={exporter.id}
+                    small
+                    variant="slate"
+                    type="button"
+                    className="exd-plugin-format"
+                    active={selected}
+                    aria-pressed={selected}
+                    aria-describedby={descId}
+                    aria-disabled={disabledReason || saving ? true : undefined}
+                    title={disabledReason ?? `${exporter.title} · ${exporter.pluginName}`}
+                    onClick={() => {
+                      if (disabledReason || saving) return;
+                      setPluginExporterId(exporter.id);
+                      setActionError('');
+                    }}
+                  >
+                    <span className="exd-plugin-format__title">{exporter.title}</span>
+                    <span id={descId} className="exd-plugin-format__plugin t-caption">{exporter.pluginName}</span>
+                  </Btn>
+                );
+              })}
+            </Row>}
+            {!activeExporter && format !== 'csv' && <>
               <Row label="Size"><Choice value={options.preset} onChange={preset => {
                 change(format === 'latex' ? { preset, latex: { ...options.latex, width: preset === 'ieee-2' ? 'two-column' : 'column' } } : { preset });
               }} choices={[
@@ -237,7 +460,18 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
                 choices={[['print', 'Print'], ['dark', 'Dark'], ['app', 'As app']]} /></Row>}
             </>}
             </Section>
-            {format === 'csv' ? <Section label="Include">
+            {activeExporter ? (
+              hasPluginOptions && activeOptionsSchema ? (
+                <Section label="Options">
+                  <PluginForm
+                    schema={activeOptionsSchema}
+                    values={activeOptionValues}
+                    errors={activeOptionValidation.ok ? undefined : activeOptionValidation.errors}
+                    onChange={changePluginOptions}
+                  />
+                </Section>
+              ) : null
+            ) : format === 'csv' ? <Section label="Include">
               <Row label="Range"><Choice value={options.csvRange} onChange={csvRange => change({ csvRange })} choices={[['full', 'Full data'], ['visible', 'Visible X range']]} /></Row>
               <Row label="Traces"><Choice value={options.csvTraces} onChange={csvTraces => change({ csvTraces })} choices={[['visible', 'Visible only'], ['all', 'All traces']]} /></Row>
               <label className="exd-check t-label"><input type="checkbox" checked={options.csvMarkers} onChange={event => change({ csvMarkers: event.target.checked })} />Include markers</label>
@@ -279,19 +513,19 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
                 {!eyeOnly && options.include.legend && options.legend !== 'off' && <Row label="Names"><Choice value={options.names} onChange={names => change({ names })} choices={[['full', 'Full'], ['short', 'Short (16)']]} /></Row>}
               </Section>
             </>}
-            <Section label="File">
+            {!activeExporter && <Section label="File">
             {format === 'latex' && <Row label="Data"><Choice value={options.latex.data} onChange={data => changeLatex({ data })} choices={[['inline', 'Inline'], ['zip', '.dat files (ZIP)']]} /></Row>}
             <Row label="File name"><input className="t-readout" aria-label="File name pattern" value={options.filename} maxLength={160}
               onChange={event => change({ filename: event.target.value })} /></Row>
             <p className="exd-filename t-caption" title={filename}>{filename}</p>
-            </Section>
+            </Section>}
           </section>
         </div>
         <footer className="exd-foot">
           {actionError && <span className="t-caption" role="alert">{actionError}</span>}
-          <Btn small onClick={close} disabled={saving} data-enter-action="">Cancel</Btn>
-          {format !== 'pdf' && <Btn small onClick={() => void copy()} disabled={!result || saving} data-enter-action="">{copyLabel}</Btn>}
-          <Btn small type="submit" variant="solid" disabled={!result || saving}>{saving ? 'Saving…' : saveLabel}</Btn>
+          <Btn small onClick={handleCancel} disabled={!activeExporter && saving} data-enter-action="">Cancel</Btn>
+          {!activeExporter && format !== 'pdf' && <Btn small onClick={() => void copy()} disabled={!result || saving} data-enter-action="">{copyLabel}</Btn>}
+          <Btn small type="submit" variant="solid" disabled={saveDisabled}>{saving ? (activeExporter ? 'Exporting…' : 'Saving…') : saveLabel}</Btn>
         </footer>
       </form>
     </dialog>, document.body,

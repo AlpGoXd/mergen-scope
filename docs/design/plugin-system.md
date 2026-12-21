@@ -47,7 +47,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 | **Device** | Talks to an instrument: reads sweeps, sets sweep parameters, runs actions | **Connect** button → device panel | NanoVNA-H/H4, TinySA |
 | **Parser** | Opens a file format the app doesn't know | Nowhere: the file just opens (drag-drop, Open) | A lab's custom logger format |
 | **Analysis** | Computes results from traces: values, tables, derived traces, markers | Analysis card list, Results panes | Antenna bandwidth at SWR ≤ 2 |
-| **Exporter** | Writes the current data to a file format | Export menu | A report format, another tool's format |
+| **Exporter** | Writes the current data to a file format | Export dialog | A report format, another tool's format |
 | **Preset** | A ready-made layout: panes, which traces go where, markers, with inputs | Layout menu | "Antenna check" |
 | **Command** | A script: runs a workflow using the app API | Scripts menu, shortcut palette | "Compare this sweep to my reference antenna" |
 | **Mode** | A simpler (or specialised) version of the app: which parts are shown, which tools, which preset, a guide form | Mode switch in the top bar | "Antenna (simple)" for beginners |
@@ -261,7 +261,7 @@ Host UI to design (by Alp, in the design review first, then ported):
 | Piece | Used by |
 |---|---|
 | Connect menu + device panel (status, log, Read / Continuous) | Devices |
-| Form field set: number, frequency, choice, toggle, readout, action (incl. danger confirm); text and section planned | Devices, analyses, commands, plugin settings, guide panel |
+| Form field set: number, frequency, choice, toggle, text, section, readout, action (incl. danger confirm) | Devices, analyses, exporters, commands, plugin settings, guide panel |
 | Settings → Plugins page + install dialog (permissions, reviewed / not reviewed) | All |
 | Mode switch + guide panel | Modes |
 | LIVE / PAUSED badges, trace mode menu, pane live settings, Pause all | Live data |
@@ -272,14 +272,14 @@ Plugins describe fields; the app draws them consistently with the rest of the ap
 
 | Field kind | Looks like | Options | Status |
 |---|---|---|---|
-| `number` | Number input | `unit`, `min`, `max`, `integer`; `step` sets how much the arrow keys change it (first release) | Implemented |
+| `number` | Number input | `unit`, `min`, `max`, `integer`; `step` sets how much the arrow keys change it | Implemented |
 | `frequency` | Number input that accepts `28.074 MHz`, `1.2G` | `min`, `max` (Hz) | Implemented |
 | `choice` | Dropdown | `options` | Implemented |
 | `boolean` | Toggle | — | Implemented |
 | `readout` | Read-only value published by the plugin with `ctx.setReadouts`; `—` until it has one | `unit` | Implemented |
 | `action` | Button handled by `session.action` | `danger: true` → the app asks for confirmation first | Implemented |
-| `text` | Text input | `defaultValue`, `maxLength` (1 to 500, default 120) | First release |
-| `section` | Heading for the fields after it | — | First release |
+| `text` | Text input | `defaultValue`, `maxLength` (1 to 500, default 120) | Implemented |
+| `section` | Heading for the fields after it | — | Implemented |
 
 Every field can have `help` (a one-line explanation, shown as a tooltip). The manifest validator refuses unknown kinds and names the field. The host validates values before the plugin sees them. Sections, readouts and actions are never part of the settings.
 
@@ -494,7 +494,7 @@ interface ExportResult {
 }
 ```
 
-- Exporters are in the **Export** menu, below the built-in items, and act on the target pane like them. Options are asked for in a small form first.
+- Exporters are in the **Export** dialog under **Plugin formats**, below the built-in formats, and act on the target pane. Their options appear in the dialog form (remembered for the session only), with no preview until the user saves.
 - The app cleans the file name, always uses the declared extension, and downloads the file. Extensions the system would run or open as a web page (`.exe`, `.bat`, `.cmd`, `.ps1`, `.js`, `.vbs`, `.sh`, `.html`, `.svg` and similar) are refused in the manifest.
 - `export` has 60 seconds.
 

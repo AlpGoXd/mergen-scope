@@ -1,6 +1,8 @@
 import { Fragment, useId } from 'react';
 import { formatEngineeringValue, parseFrequencyToken } from '../../domain/format';
-import { formatReadoutValue } from '../../domain/plugin-form';
+import {
+  formatReadoutValue, parseFormNumberText, stepFormNumberText, visibleFormFieldIds,
+} from '../../domain/plugin-form';
 import type { ReadoutValues } from '../../domain/plugin-form';
 import { useAsk } from '../../stores/dialog-store';
 import type { FormSchema, FormValues } from '../../types/plugin';
@@ -32,18 +34,33 @@ export function PluginForm({
 }: PluginFormProps) {
   const baseId = useId();
   const ask = useAsk();
-  const entries = Object.entries(schema);
+  const visibleIds = visibleFormFieldIds(schema, values, errors);
   const formError = errors?.['_form'];
 
-  if (entries.length === 0 && !formError) {
+  if (visibleIds.length === 0 && !formError) {
     return null;
   }
 
   return (
     <div className="plugin-form-wrap">
-      {entries.length > 0 && (
+      {visibleIds.length > 0 && (
         <div className="plugin-form">
-          {entries.map(([id, field]) => {
+          {visibleIds.map((id) => {
+            const field = schema[id];
+            if (!field) return null;
+            if (field.kind === 'section') {
+              return (
+                <div
+                  key={id}
+                  className="plugin-form__section t-section"
+                  role="heading"
+                  aria-level={4}
+                  title={field.help}
+                >
+                  {field.title}
+                </div>
+              );
+            }
             const controlId = `${baseId}-${id}`;
             const fieldError = errors?.[id];
 
@@ -71,29 +88,42 @@ export function PluginForm({
               case 'number': {
                 const raw = values[id];
                 const numVal = typeof raw === 'number' && Number.isFinite(raw) ? raw : field.defaultValue;
+                const step = field.step;
                 control = (
                   <EditableValue
                     label={field.title}
                     value={`${String(numVal).replace('-', '\u2212')}${field.unit ? ` ${field.unit}` : ''}`}
                     editValue={String(numVal)}
+                    onStep={step !== undefined
+                      ? (text, direction, large) => stepFormNumberText(text, step, direction, {
+                          unit: field.unit, min: field.min, max: field.max, large,
+                        })
+                      : undefined}
                     onCommit={(text) => {
-                      let cleaned = text.trim().replace(/\u2212/g, '-');
-                      if (field.unit) {
-                        const unitNorm = field.unit.trim().toLowerCase();
-                        if (unitNorm && cleaned.toLowerCase().endsWith(unitNorm)) {
-                          cleaned = cleaned.slice(0, cleaned.length - unitNorm.length).trim();
-                        }
-                      }
-                      if (!cleaned) {
-                        return 'Enter a finite number.';
-                      }
-                      const parsed = Number(cleaned);
-                      if (!Number.isFinite(parsed)) {
+                      const parsed = parseFormNumberText(text, field.unit);
+                      if (parsed === null) {
                         return 'Enter a finite number.';
                       }
                       onChange({ ...values, [id]: parsed });
                       return null;
                     }}
+                  />
+                );
+                break;
+              }
+              case 'text': {
+                const raw = values[id];
+                const textVal = typeof raw === 'string' ? raw : field.defaultValue;
+                control = (
+                  <input
+                    id={controlId}
+                    type="text"
+                    className="plugin-form__text t-label"
+                    value={textVal}
+                    maxLength={field.maxLength ?? 120}
+                    aria-invalid={fieldError ? true : undefined}
+                    title={field.help}
+                    onChange={(event) => onChange({ ...values, [id]: event.target.value })}
                   />
                 );
                 break;
@@ -177,7 +207,7 @@ export function PluginForm({
 
             return (
               <Fragment key={id}>
-                {field.kind === 'choice' ? (
+                {field.kind === 'choice' || field.kind === 'text' ? (
                   <label className="plugin-form__label t-label" htmlFor={controlId} title={field.help}>
                     {field.title}
                   </label>

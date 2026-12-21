@@ -5,7 +5,7 @@
 // ============================================================================
 
 import { dataField, dataRecord } from './plugin-data-fields';
-import type { FormSchema, FormValue, FormValues, ReadoutValue } from '../types/plugin';
+import type { FormField, FormSchema, FormValue, FormValues, ReadoutValue } from '../types/plugin';
 
 /** Readout values the host shows; null in an update clears a value. */
 export type ReadoutValues = Readonly<Record<string, ReadoutValue>>;
@@ -197,4 +197,134 @@ export function formatReadoutValue(value: ReadoutValue): string {
     return text.replace('-', '\u2212');
   }
   return value;
+}
+
+/** Whether a field's `shownWhen` condition currently matches (true when unconditional). */
+export function isFormFieldConditionMet(
+  field: FormField,
+  schema: FormSchema,
+  values: FormValues,
+): boolean {
+  const condition = field.shownWhen;
+  if (!condition) return true;
+  if (!Object.hasOwn(schema, condition.field)) return false;
+  const target = schema[condition.field];
+  if (!target || (target.kind !== 'choice' && target.kind !== 'boolean')) return false;
+  const raw = Object.hasOwn(values, condition.field) ? values[condition.field] : undefined;
+  const effective = target.kind === 'boolean'
+    ? (typeof raw === 'boolean' ? raw : target.defaultValue)
+    : (typeof raw === 'string' ? raw : target.defaultValue);
+  return condition.values.includes(effective);
+}
+
+/**
+ * Return the IDs of fields that should be shown in schema order.
+ * A hidden field with an error is still shown so the user can fix it.
+ * A section whose following fields (up to the next section) are all hidden is hidden too.
+ */
+export function visibleFormFieldIds(
+  schema: FormSchema,
+  values: FormValues,
+  errors?: Readonly<Record<string, string>>,
+): string[] {
+  const entries = Object.entries(schema);
+  const visible = new Array<boolean>(entries.length).fill(false);
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const [id, field] = entry;
+    if (field.kind === 'section') continue;
+    const hasError = errors !== undefined && Object.hasOwn(errors, id) && Boolean(errors[id]);
+    visible[i] = hasError || isFormFieldConditionMet(field, schema, values);
+  }
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const [, field] = entry;
+    if (field.kind !== 'section') continue;
+    if (!isFormFieldConditionMet(field, schema, values)) continue;
+    let hasVisibleField = false;
+    for (let j = i + 1; j < entries.length; j += 1) {
+      const next = entries[j];
+      if (!next) continue;
+      if (next[1].kind === 'section') break;
+      if (visible[j]) {
+        hasVisibleField = true;
+        break;
+      }
+    }
+    visible[i] = hasVisibleField;
+  }
+
+  const result: string[] = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (entry && visible[i]) result.push(entry[0]);
+  }
+  return result;
+}
+
+function decimalPlaces(value: number): number {
+  const text = String(value);
+  const expIndex = text.search(/[eE]/);
+  if (expIndex !== -1) {
+    const mantissa = text.slice(0, expIndex);
+    const exp = Number(text.slice(expIndex + 1));
+    const dot = mantissa.indexOf('.');
+    const frac = dot === -1 ? 0 : mantissa.length - dot - 1;
+    return Math.max(0, frac - exp);
+  }
+  const dot = text.indexOf('.');
+  return dot === -1 ? 0 : text.length - dot - 1;
+}
+
+/**
+ * Step a numeric value by `step` (or `10 * step` when `large` is true), avoiding
+ * binary floating-point leftovers and clamping to `[min, max]`.
+ */
+export function stepFormNumber(
+  current: number,
+  step: number,
+  direction: 1 | -1,
+  options?: { readonly min?: number; readonly max?: number; readonly large?: boolean },
+): number {
+  if (!Number.isFinite(current) || !Number.isFinite(step) || step <= 0) return current;
+  const scale = options?.large ? 10 : 1;
+  const raw = current + direction * step * scale;
+  if (!Number.isFinite(raw)) return current;
+  const decimals = Math.max(decimalPlaces(current), decimalPlaces(step));
+  let next = decimals <= 20 && Math.abs(raw) < 1e15
+    ? Number(raw.toFixed(decimals))
+    : Number(raw.toPrecision(12));
+  if (options?.min !== undefined && next < options.min) next = options.min;
+  if (options?.max !== undefined && next > options.max) next = options.max;
+  return Object.is(next, -0) ? 0 : next;
+}
+
+/** Parse a user-entered number string, stripping an optional trailing unit and Unicode minus. */
+export function parseFormNumberText(text: string, unit?: string): number | null {
+  let cleaned = text.trim().replace(/\u2212/g, '-');
+  if (unit) {
+    const unitNorm = unit.trim().toLowerCase();
+    if (unitNorm && cleaned.toLowerCase().endsWith(unitNorm)) {
+      cleaned = cleaned.slice(0, cleaned.length - unitNorm.length).trim();
+    }
+  }
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Step a number input string by `step` for `EditableValue.onStep`. */
+export function stepFormNumberText(
+  text: string,
+  step: number,
+  direction: 1 | -1,
+  options?: { readonly unit?: string; readonly min?: number; readonly max?: number; readonly large?: boolean },
+): string | null {
+  const parsed = parseFormNumberText(text, options?.unit);
+  if (parsed === null) return null;
+  return String(stepFormNumber(parsed, step, direction, options));
 }
