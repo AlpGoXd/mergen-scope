@@ -1,15 +1,37 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **device plugins are implemented**. The Simulated VNA ships built in and starts off. External device plugins can be installed from a file or bundled into a copy of the app. They run in a sandbox, with a host-managed loopback WebSocket when needed. All use the same Device panel, readouts, actions and live sweeps. Web Serial, other contribution kinds, the `text` and `section` field kinds, `shownWhen`, a reviewed plugin list and per-plugin settings remain planned. Sections 7.2 onward and 9 describe planned designs, not available API. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
+Status: **device plugins are implemented**; the rest of the first public API is agreed (2026-12-22) and in development. The table in "Scope of the first public release" is the source of truth for what works today. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
+
+---
+
+## Scope of the first public release
+
+The plugin API has not been published yet, so its shapes can still change. It is published once, as a general API, when every row marked *First release* works.
+
+| Part | Status |
+|---|---|
+| Devices: Read, Continuous, Pause, Capture, readouts, actions, sandbox, install, Reload, bundling | Done |
+| Data: S-parameter networks | Done |
+| Data: frequency and time traces, several per reading (section 4) | First release |
+| Form fields `text` and `section`, `shownWhen`, `step` (section 6) | First release |
+| `ctx.has`, `ctx.appVersion`, `minAppVersion` (section 13) | First release |
+| Settings, panel and progress updates from a device plugin (section 7.1) | First release |
+| Binary WebSocket messages (section 5.1) | First release |
+| File parsers, analyses, exporters (sections 7.2 to 7.4) | First release |
+| `mergen-plugin.d.ts`, test kit, one example of each kind (section 14) | First release |
+| Web Serial and the NanoVNA plugin; average, max hold and min hold; presets | Soon after |
+| Commands and the app API, modes, themes, reviewed list, several devices at once, audio, USB and HID | Later |
+
+Everything under *Soon after* and *Later* can be added without breaking a plugin written for the first release. Sections 7.5 to 7.8 and 9 describe those later designs, not available API.
 
 ---
 
 ## 1. Summary
 
 - An external **device plugin** is a single JavaScript file that adds one or more devices to Mergen Scope.
-- Other planned contributions include **file parsers**, **analyses**, **exporters**, **presets**, **commands** (scripts), **modes** and **themes**.
+- The first release adds **file parsers**, **analyses** and **exporters**. **Presets**, **commands** (scripts), **modes** and **themes** come later.
 - Install from a file in **App settings → Plugins**. Drag-and-drop and a reviewed list are future installation routes.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
 - **Built-in plugins** ship with the app. **External plugins** run in a sandboxed Web Worker and can come from a local file or from a bundle inside `app.html`. All are available offline.
@@ -31,7 +53,7 @@ This document explains what a plugin can do, how it plugs in, what it can't do, 
 | **Mode** | A simpler (or specialised) version of the app: which parts are shown, which tools, which preset, a guide form | Mode switch in the top bar | "Antenna (simple)" for beginners |
 | **Theme** | Colours: neutral tint, accent, plot background, trace palette, for light and dark | Settings → Appearance | A lab's colour scheme, an e-ink friendly theme |
 
-Only Device is implemented. Plugin-specific **settings** and **private storage** are planned.
+Device works today; Parser, Analysis and Exporter are part of the first release. Plugin-specific **settings** and **private storage** are planned for later.
 
 ### What a plugin cannot do
 
@@ -67,7 +89,16 @@ definePlugin({
 });
 ```
 
-Only `contributes.devices` is accepted. The host validates a function-free manifest before it can be saved. It includes identity, version and author details, and each device's ID, name, optional note, transport, optional panel and optional read timeout. A device ID is unique inside the file and becomes `<plugin id>/<device id>` in the app.
+Today only `contributes.devices` is accepted. In the first release `contributes` may hold any of these lists, and at least one entry in total:
+
+| List | Most entries |
+|---|---|
+| `devices` | 8 |
+| `parsers` | 8 |
+| `analyses` | 16 |
+| `exporters` | 8 |
+
+The host validates a function-free manifest before it can be saved: identity, version, author, the optional `minAppVersion`, and every contribution without its functions. A contribution ID is unique inside its list and becomes `<plugin id>/<id>` in the app.
 
 ---
 
@@ -93,16 +124,51 @@ interface PluginNetwork {
   readonly meta?: Readonly<Record<string, string | number>>;
 }
 
-/** A single reading returned by a device session. */
-interface DeviceReading {
-  readonly kind: 'network';
-  readonly network: PluginNetwork;
+/** Numbers in a trace. Typed arrays are much cheaper for long waveforms. */
+type PluginNumbers = readonly number[] | Float32Array | Float64Array;
+
+/** One curve over frequency or time. */
+interface PluginTrace {
+  readonly id: string;                         // unique in the reading and the same in every reading: 'ch1'
+  readonly name: string;                       // 1 to 120 characters, shown to the user: 'Channel 1'
+  readonly domain: 'frequency' | 'time';       // x is in Hz or in seconds
+  /** Strictly increasing values, or evenly spaced ones without sending them. */
+  readonly x: PluginNumbers | { readonly start: number; readonly step: number };
+  readonly y: PluginNumbers;                   // finite, 2 or more
+  readonly yUnit: string;                      // 'dBm', 'V', 'A', ...; up to 20 characters
+}
+
+/** What a device reads and what a parser returns. */
+type PluginData =
+  | { readonly kind: 'network'; readonly network: PluginNetwork }
+  | {
+      readonly kind: 'traces';
+      readonly name: string;                   // 1 to 120 characters
+      readonly traces: readonly PluginTrace[]; // 1 to 16, all in the same domain
+      readonly meta?: Readonly<Record<string, string | number>>;
+    };
+
+type DeviceReading = PluginData;
+
+/** A trace the app hands to a plugin. The arrays are always Float64Array. */
+interface PluginTraceInput {
+  readonly id: string;
+  readonly name: string;
+  readonly domain: 'frequency' | 'time';
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly yUnit: string;
 }
 ```
 
-A network shows up exactly like an imported Touchstone file: SWR, return loss, Smith, polar, markers and the existing analyses all work on it with no extra code.
-
-Scalar `PluginTrace` / `'spectrum'` readings and multi-item `PluginOutput` envelopes (`traces`, `networks`, `files`) are planned for later phases when parsers and scalar instruments are added.
+- A **network** shows up exactly like an imported Touchstone file: SWR, return loss, Smith, polar, markers and the existing analyses all work on it with no extra code.
+- **Frequency traces** show up like an imported spectrum file, and **time traces** like an oscilloscope file, so peaks, channel power, FFT, waveform measurements and the eye diagram work on them.
+- One reading holds one domain. An instrument that has both returns them in separate readings.
+- One `traces` value may hold 1,000,000 points in total. Text and metadata have the same limits as a network.
+- `yUnit` is shown as written. Units the app knows (`dBm`, `dBV`, `dBuV`, `dB`, `V`, `A`, `W`, `Hz`...) also enable the unit conversions and analyses that need them.
+- A trace `id` has 1 to 40 letters, digits, hyphens and underscores.
+- More domains, such as angle or distance, may come later. A plugin only ever receives the kinds of data it declared, so a new domain can't surprise an old plugin.
+- In Continuous, a reading with the same domain, trace IDs and units updates the live file in place. Any other reading starts a new live file.
 
 ---
 
@@ -131,6 +197,8 @@ type DeviceTransport =
       /** Host only ever connects to the loopback address. */
       readonly kind: 'websocket';
       readonly defaultPort: number;
+      /** First release: allow binary frames next to JSON text. */
+      readonly binary?: boolean;
     };
 
 interface SerialCommandOptions {
@@ -170,11 +238,13 @@ The host opens each transport via `openLink` and gives the runner an `OpenedLink
 
 The WebSocket link sends and receives JSON text in order. It has a 5 s connection timeout and a 30 s default receive timeout. Each message may be at most 16 MiB of UTF-8 text; the largest valid reading (4 ports, all 16 S-parameters, 20,001 points at full precision) is about 13 MiB. Messages the plugin has not received yet are limited to 100 and to 64 MiB together (four maximum-size readings), counted as UTF-8 bytes; a bridge answers each request once, so more means the plugin stopped reading. Outgoing data the browser still holds for the bridge (`bufferedAmount`) is limited to 16 MiB. Invalid JSON, binary frames, or passing any of these limits closes the link with an error that names the limit. The host reports link loss even when the device is idle.
 
+**Binary messages (first release).** With `binary: true` in the transport, `receive()` returns a `Uint8Array` for a binary frame and `send()` accepts a `Uint8Array`; text frames stay JSON. A plugin usually sends a small JSON request and gets a JSON header followed by one binary frame with the samples. The size, count and buffer limits are the same. Without `binary: true` a binary frame closes the link, as today.
+
 ### 5.2 Later transports
 
 | Transport | For | When |
 |---|---|---|
-| `SerialLink` | NanoVNA, TinySA, Arduino-style loggers | Phase 1 (next) |
+| `SerialLink` | NanoVNA, TinySA, Arduino-style loggers | Soon after the first release |
 | `ctx.audio` | Microphone / line-in as a signal source | With live audio |
 | `ctx.usb`, `ctx.hid` | USB devices without a serial port | When a plugin needs one |
 
@@ -202,18 +272,20 @@ Plugins describe fields; the app draws them consistently with the rest of the ap
 
 | Field kind | Looks like | Options | Status |
 |---|---|---|---|
-| `number` | Number input | `unit`, `min`, `max`, `integer`; `step` is accepted but not used yet | Implemented |
+| `number` | Number input | `unit`, `min`, `max`, `integer`; `step` sets how much the arrow keys change it (first release) | Implemented |
 | `frequency` | Number input that accepts `28.074 MHz`, `1.2G` | `min`, `max` (Hz) | Implemented |
 | `choice` | Dropdown | `options` | Implemented |
 | `boolean` | Toggle | — | Implemented |
 | `readout` | Read-only value published by the plugin with `ctx.setReadouts`; `—` until it has one | `unit` | Implemented |
 | `action` | Button handled by `session.action` | `danger: true` → the app asks for confirmation first | Implemented |
-| `text` | Text input | `maxLength` | Planned |
-| `section` | Heading that groups fields | — | Planned |
+| `text` | Text input | `defaultValue`, `maxLength` (1 to 500, default 120) | First release |
+| `section` | Heading for the fields after it | — | First release |
 
-Every field can have `help` (a one-line explanation, shown as a tooltip). `shownWhen` (show only when another field has certain values) is planned. The manifest validator refuses planned kinds and names the field. The host validates values before the plugin sees them. Readouts and actions are never part of the settings.
+Every field can have `help` (a one-line explanation, shown as a tooltip). The manifest validator refuses unknown kinds and names the field. The host validates values before the plugin sees them. Sections, readouts and actions are never part of the settings.
 
-**Readouts.** `ctx.setReadouts({ id: value })` sets values for the panel's `readout` fields: text up to 120 characters, a finite number, or `true`/`false`; `null` clears a value and keys left out keep theirs. One call may set up to 40 values, and every key must be a readout field of the active panel; anything else is ignored with a line in the device log. Values sent during `connect` or `identify` are kept until the panel is known. The host shows a value only when it changes, keeps readouts out of settings, validation and reads, and clears them on disconnect, error or a new connection. Readouts can change at any time, so they suit temperature, battery, calibration status, link quality or the instrument's mode. `setReadouts` is optional in the type so plugins can call `ctx.setReadouts?.(…)` and still run on Mergen Scope 0.7.0, which ignores readouts.
+**Fields that depend on others (first release).** `shownWhen: { field: 'mode', values: ['Pulse'] }` shows a field only while a `choice` or `boolean` field of the same form has one of those values. A field may not depend on itself or on a field that has its own `shownWhen`. A hidden field keeps its value, is still validated and is still sent, so a plugin always gets the complete settings. If a hidden value is refused, the field is shown with its error so the user can fix it.
+
+**Readouts.** `ctx.setReadouts({ id: value })` sets values for the panel's `readout` fields: text up to 120 characters, a finite number, or `true`/`false`; `null` clears a value and keys left out keep theirs. One call may set up to 40 values, and every key must be a readout field of the active panel; anything else is ignored with a line in the device log. Values sent during `connect` or `identify` are kept until the panel is known. The host shows a value only when it changes, keeps readouts out of settings, validation and reads, and clears them on disconnect, error or a new connection. Readouts can change at any time, so they suit temperature, battery, calibration status, link quality or the instrument's mode.
 
 **Actions.** An action runs only while the device is ready (not reading, streaming or running another action), only with the visible settings after they pass validation and `check`, and with the `read` deadline. A pending check delays the action; a refused or overtaken check cancels it. Buttons are disabled with the reason while the device is busy, settings are refused or being checked, or the session has no `action` handler. When a dangerous action's confirmation closes, the host refuses it if the settings or the device state changed meanwhile. While an action runs, the panel shows *Running …* and Read and Continuous wait.
 
@@ -292,6 +364,34 @@ type DeviceDefinition =
     });
 ```
 
+**Added in the first release.** Every plugin function gets the same small context; a device gets more:
+
+```ts
+interface PluginContext {
+  readonly appVersion: string;                // 'x.y.z'
+  has(feature: string): boolean;              // section 13
+  readonly signal: AbortSignal;               // aborted when the host stops waiting
+  log(message: string): void;
+  /** 0 to 1 while a call runs; null when unknown. */
+  setProgress(fraction: number | null, text?: string): void;
+}
+
+interface DeviceContext<Link = null | SerialLink | MessageLink> extends PluginContext {
+  readonly link: Link;
+  onFailure(reason: string): void;
+  setReadouts(values: Readonly<Record<string, ReadoutValue | null>>): void;
+  /** The instrument changed: update what the panel shows. Unlisted fields keep their value. */
+  setSettings(values: FormValues): void;
+  /** Replace the panel, for example when a mode changes the allowed range. */
+  setPanel(panel: FormSchema): void;
+}
+```
+
+- `setSettings` values go through the same validation and `check` as an edit by the user. Refused or unknown values are ignored with a line in the device log. It never starts a read.
+- `setPanel` keeps the value of every field that still exists with the same kind and is still valid; the others take their default. A panel sent during a read or an action applies when it ends.
+- Neither may be called from inside `check`, which would make the host check again without end; such a call is ignored with a log line.
+- `setProgress` shows a bar with up to 120 characters of text, at most ten times a second: in the device panel during a read or an action, and where the user started it for a parser, an analysis or an exporter. The host clears it when the call ends. It doesn't extend the time limit.
+
 What the user gets for free from the host:
 
 - **Read** (single) and **Continuous** buttons. In Continuous, the host calls `read()` again and again and **updates the same traces in place** (section 8). The plugin never writes a loop.
@@ -303,67 +403,102 @@ What the user gets for free from the host:
 
 The plugin's job: identify the instrument, translate panel settings into commands, parse replies into `DeviceReading`, and validate everything it receives (point counts, number formats, frequency lists unchanged during a read).
 
+Sections 7.2 to 7.4 are in the first release. Their functions run in the same sandbox as an external device, without any link. The host starts a sandbox when it needs one, stops it on a timeout, on cancel and when the plugin is removed, replaced or turned off, and never lets a plugin error reach the rest of the app.
+
 ### 7.2 Parsers
 
 ```ts
 interface ParserDefinition {
-  id: string;
-  name: string;                               // shown in import messages
-  extensions: string[];                       // ['.xyz'] — a hint, not a requirement
-  /** Look at the first bytes; 0 = not mine, 1 = certainly mine. Must be fast. */
-  detect(head: Uint8Array, fileName: string): number;
-  parse(bytes: Uint8Array, fileName: string): Promise<PluginOutput>;
+  readonly id: string;
+  readonly name: string;                      // shown in import messages
+  readonly extensions: readonly string[];     // 1 to 16, for example ['.xyz']
+  /** Optional: look at the first 64 KiB and say whether this file is yours. */
+  detect?(input: { readonly fileName: string; readonly head: Uint8Array }, ctx: PluginContext): boolean | Promise<boolean>;
+  parse(input: { readonly fileName: string; readonly bytes: Uint8Array }, ctx: PluginContext): PluginData | Promise<PluginData>;
 }
 ```
 
-The host asks plugin parsers after its own formats and before the import wizard. Size limits follow the app's existing file-size rules. Parsers must treat files as untrusted: check lengths, counts and numbers before using them.
+- The host first tries its own formats. A file the app recognises never goes to a plugin.
+- For other files it asks the enabled parsers whose `extensions` match, in install order, before the import wizard. The first one that accepts the file parses it. A plugin never sees a file with another extension.
+- If a parser fails, the user sees the plugin's name and reason and can still use the import wizard.
+- `parse` gets the whole file, up to 100 MiB, and has 60 seconds. `detect` has 2 seconds.
+- The result is stored as ordinary data. A saved workspace opens without the plugin.
 
 ### 7.3 Analyses
 
 ```ts
 interface AnalysisDefinition {
-  id: string;
-  title: string;
-  description: string;
-  params: FormSchema;                         // the card's settings
-  /** Which traces this works on; the reason is shown when it doesn't. */
-  appliesTo(trace: TraceInfo): { ok: true } | { ok: false; reason: string };
-  compute(input: {
-    traces: PluginTrace[];
-    networks: PluginNetwork[];
-    markers: MarkerInfo[];
-    visibleRange?: { left: number; right: number };
-  }, params: FormValues): AnalysisResult;
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  /** Data only, so the Add menu can answer without running the plugin. */
+  readonly accepts: readonly ('spectrum' | 'waveform' | 'network')[];
+  /** Ask for a second trace of an accepted kind, for example a reference. */
+  readonly secondTrace?: { readonly title: string };
+  readonly params?: FormSchema;               // every kind except readout and action
+  compute(input: AnalysisInput, params: FormValues, ctx: PluginContext): AnalysisResult | Promise<AnalysisResult>;
+}
+
+interface AnalysisInput {
+  readonly trace: PluginTraceInput;
+  readonly secondTrace?: PluginTraceInput;
+  /** The complete network when the trace comes from one, with the parameter the trace shows ('S11'). */
+  readonly network?: PluginNetwork;
+  readonly parameter?: string;
+  readonly markers: readonly { readonly x: number; readonly y: number; readonly label?: string }[];
+  readonly visibleRange?: { readonly start: number; readonly stop: number };
 }
 
 interface AnalysisResult {
-  values?: { label: string; value: number; unit: string }[];      // headline numbers
-  table?: { columns: string[]; rows: (string | number)[][] };
-  traces?: PluginTrace[];                     // derived traces, e.g. 'SWR ≤ 2 band'
-  markers?: { trace: string; x: number; label?: string }[];
-  notes?: string[];
+  readonly values?: readonly { readonly label: string; readonly value: number | string; readonly unit?: string }[]; // up to 40
+  readonly table?: { readonly columns: readonly string[]; readonly rows: readonly (readonly (string | number)[])[] }; // 20 by 1,000
+  /** Points marked on the source trace. */
+  readonly marks?: readonly { readonly x: number; readonly label?: string }[]; // up to 50
+  /** Labelled ranges shaded on the source trace, for example a ham band. */
+  readonly bands?: readonly { readonly from: number; readonly to: number; readonly label?: string }[]; // up to 20
+  /** Pass or fail lines. Use 'unknown' when the data doesn't cover the limit. */
+  readonly checks?: readonly { readonly label: string; readonly status: 'pass' | 'fail' | 'unknown'; readonly detail?: string }[]; // up to 20
+  /** New curves. The user adds them with one click. */
+  readonly traces?: readonly PluginTrace[];   // up to 8
+  readonly note?: string;                     // up to 500 characters
 }
 ```
 
-Plugin analyses appear in the same card list as built-in ones and can be pinned into Results panes. On live data the host recomputes at most about once a second, or on Pause.
+- Plugin analyses are in the same Add menu and card list as the built-in ones, with the plugin's name as a caption.
+- `checks` show as Pass, Fail or Unknown with a word and a mark, never by colour alone. The app adds no overall verdict of its own.
+- `compute` has 10 seconds. An error it throws is shown in the card as the reason, so "Needs at least one crossing" is a normal answer.
+- The host computes again when the source, the settings or (if used) the visible range change, waits until changes settle, and keeps only the newest result. On live data it computes at most once a second.
+- **Add traces** stores result curves as ordinary data, like Capture. They do not follow the source.
+- A workspace saves the card with its settings and last result in its own optional field, never among the built-in cards: an app that doesn't know a built-in card refuses the whole file. Without the plugin the card shows the saved result and "Needs <plugin name>".
 
 ### 7.4 Exporters
 
 ```ts
 interface ExporterDefinition {
-  id: string;
-  title: string;
-  fileExtension: string;
-  options?: FormSchema;
-  export(snapshot: {
-    traces: PluginTrace[];
-    networks: PluginNetwork[];
-    markers: MarkerInfo[];
-  }, options: FormValues): { fileName: string; mimeType: string; data: Uint8Array | string };
+  readonly id: string;
+  readonly title: string;                     // 'Lab report (.txt)'
+  readonly fileExtension: string;             // '.txt'
+  readonly options?: FormSchema;              // every kind except readout and action
+  export(input: ExportInput, options: FormValues, ctx: PluginContext): ExportResult | Promise<ExportResult>;
+}
+
+interface ExportInput {
+  readonly name: string;                      // the pane's name
+  readonly traces: readonly PluginTraceInput[]; // the visible traces of the target pane
+  readonly networks: readonly PluginNetwork[]; // the networks they come from
+}
+
+interface ExportResult {
+  readonly data: string | Uint8Array;         // up to 64 MiB
+  readonly fileName?: string;                 // without the extension
 }
 ```
 
-### 7.5 Presets
+- Exporters are in the **Export** menu, below the built-in items, and act on the target pane like them. Options are asked for in a small form first.
+- The app cleans the file name, always uses the declared extension, and downloads the file. Extensions the system would run or open as a web page (`.exe`, `.bat`, `.cmd`, `.ps1`, `.js`, `.vbs`, `.sh`, `.html`, `.svg` and similar) are refused in the manifest.
+- `export` has 60 seconds.
+
+### 7.5 Presets, soon after the first release
 
 Presets are **data only** (JSON); no code runs. They are the safest kind of plugin and the easiest to write.
 
@@ -397,7 +532,7 @@ Presets are **data only** (JSON); no code runs. They are the safest kind of plug
 - `"snap": "nearest-sample"` puts the marker on the nearest measured point, and the readout shows **that point's actual frequency** next to the value. Nothing interpolated is presented as measured.
 - Presets use the same pane, cell and view vocabulary as saved workspaces, so anything a workspace can show, a preset can set up.
 
-### 7.6 Commands (scripts)
+### 7.6 Commands (scripts), later
 
 ```ts
 interface CommandDefinition {
@@ -412,7 +547,7 @@ interface CommandDefinition {
 A script is a plugin that only has commands. Example, the antenna check as a script instead of a preset:
 
 ```js
-export default definePlugin({
+definePlugin({
   id: 'antenna-check-script', name: 'Antenna check (script)', version: '1.0.0', apiVersion: 1,
   permissions: ['traces:read', 'panes', 'markers'],
   contributes: { commands: [{
@@ -431,7 +566,7 @@ export default definePlugin({
 
 ---
 
-### 7.7 Modes and configured panes
+### 7.7 Modes and configured panes, later
 
 A **mode** changes what the app shows around the panes. It is data only (JSON), like a preset. This is how a beginner-friendly app lives inside the real workspace instead of beside it.
 
@@ -467,7 +602,7 @@ A **configured pane** is an existing renderer with fixed settings, used by prese
 
 `"readout": "large"` shows the marker values as big numbers above the plot, for reading at the antenna.
 
-### 7.8 Themes
+### 7.8 Themes, later
 
 A theme sets the app's design tokens (the same ones the built-in tints and High contrast use), for light and dark:
 
@@ -486,6 +621,8 @@ A theme sets the app's design tokens (the same ones the built-in tints and High 
 - High contrast and the colour-blind palettes stay available whatever theme is chosen.
 
 ## 8. Live data
+
+Done: Live data in place, Capture, Pause and the Live and Paused badges. Average and hold modes come soon after the first release; the pane settings and Pause all come later.
 
 Live behaviour is split between the trace (what the data does) and the pane (how the view reacts). Live and frozen traces can share a pane: comparing a live sweep against a stored reference is the main use, like *data vs memory* on a VNA or a frozen trace on a spectrum analyzer.
 
@@ -522,13 +659,13 @@ Every trace that comes from a device has a **trace mode**, using spectrum analyz
 
 ---
 
-## 9. The app API (for commands)
+## 9. The app API (for commands), later
 
 All calls are `async` (for external plugins they cross a worker boundary). Each needs the matching permission.
 
 | Area | Calls | Permission |
 |---|---|---|
-| Info | `app.version`, `app.has(feature)` | — |
+| Info | `app.appVersion`, `app.has(feature)`, as in `PluginContext` | — |
 | Files | `files.import(files \| PluginOutput)` | `files:import` |
 | Traces | `traces.list(filter?)` → `TraceInfo[]`, `traces.get(id)` → `PluginTrace`, `traces.add(trace)`, `traces.update(id, data)` and `traces.remove(id)` on own traces | `traces:read`, `traces:write` |
 | Networks | `networks.list()`, `networks.get(id)` → `PluginNetwork` | `traces:read` |
@@ -604,14 +741,20 @@ Because built-in and external plugins use the same contract, an external plugin 
 ## 12. Workspaces and plugins
 
 - Device readings save as ordinary workspace data. Opening that workspace does not need the plugin or reconnect a device.
-- Plugin provenance and restoring plugin analysis cards are planned.
+- Files a plugin parsed also save as ordinary data.
+- Plugin analysis cards save in their own optional field with the last result (section 7.3).
+- A record of which plugin made the data is planned for later.
 
 ---
 
 ## 13. Versions and compatibility
 
 - The external device format accepts `apiVersion: 1`. A different API version is refused with **This plugin needs a newer Mergen Scope.** The plugin's separate `version` uses `x.y.z` and is shown during replacement.
-- Within v1, the intended compatibility rule is additive changes only. Feature detection through `app.has` belongs to the planned command API. Until then, new context members are optional (`ctx.setReadouts?.(…)`), so a plugin can use them and still load on hosts without them.
+- Within v1 only additive changes are allowed once the API is published.
+- **`minAppVersion: 'x.y.z'`** in the plugin definition (first release): an older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error.
+- Unknown keys at the top level of the definition are ignored, except `permissions`: a plugin that declares permissions is refused until they work, so nobody believes they protect something.
+- **`ctx.has(feature)`** (first release) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses` and `exporters`. A later app never removes a name within v1.
+- `ctx.has` can't help with the manifest, which is checked before any plugin code runs. A plugin that wants a newer field kind only where it exists returns that panel from `connect` as `session.panel`; otherwise it sets `minAppVersion`.
 - Manifest errors name the offending device and field, for example `Device "bench": Invalid device panel field "start": defaultValue must lie between min and max.`
 
 ---
@@ -621,9 +764,9 @@ Because built-in and external plugins use the same contract, an external plugin 
 The plugin docs are designed so an AI assistant can write a working plugin on the first try:
 
 - `mergen-plugin.d.ts`: every type in this document, with comments.
-- A plugin guide with complete, runnable examples: a device (NanoVNA), a parser, an analysis, an exporter, a preset and two scripts.
+- A plugin guide with complete, runnable examples. First release: a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis and an exporter. The NanoVNA, a preset and scripts follow with those features.
 - Clear rules: what plugins may and may not do (section 2), how to validate input, how to test with the fake device.
-- A **test kit**: a fake serial port with scripted replies (generalised from the PR #21 tests), sample traces and networks, and a way to run a plugin in tests without the app.
+- A **test kit** without dependencies: load a plugin file in Node, check its manifest with the app's own rules, and run its devices, parsers, analyses and exporters with a scripted fake link and sample traces and networks. The fake serial port follows with Web Serial.
 
 **Success test:** an assistant given only the `.d.ts`, the guide and the test kit writes a plugin that passes review on the first try.
 
@@ -633,13 +776,13 @@ The plugin docs are designed so an AI assistant can write a working plugin on th
 
 ## 15. Roadmap and who does what
 
-| Phase | Host (Alp) | Plugins (Dale and Quip) | Done when |
+| Step | Host (Alp) | Plugins | Done when |
 |---|---|---|---|
-| **1. Contract + NanoVNA** | Plugin types (draft shared for review first), registry, Settings → Plugins, **Connect** button with device panel, forms, `ctx.serial` with host-side limits, fake serial port, Continuous with live traces in chart panes | NanoVNA-H/H4 device plugin from the PR #21 reader: S11 and S21, panel controls (start, stop, points), silent cancel, endpoint rounding fix; tests against the fake port; bench test of the prerelease | A prerelease build (`app.html` + commit) reads and controls a real NanoVNA-H on Dale's bench |
-| **2. Parsers, presets, modes, themes** | Plugin parsers, preset format with inputs, snapped markers with measured-frequency readout, modes (mode switch, hidden regions, guide panel), configured panes with large readouts, theme tokens | **Antenna check** preset and **Antenna (simple)** mode; TinySA device plugin (needs hardware) | The preset answers "SWR at my frequency" and "best match" in one step |
-| **3. Scripts + AI reference** | Worker runtime, full app API, Scripts menu, `mergen-plugin.d.ts`, guide, test kit; freeze `apiVersion: 1` | Quip writes plugins from the guide alone and reports what was missing | An assistant writes a working plugin from the docs only |
-| **4. Browse** | Plugins repository with `index.json`, hash check, review status | First plugins in the plugins repository | A reviewed plugin installs from the list and works offline |
-| **Later** | Audio transport and fast live views (waterfall, scrolling time), USB/HID, AI automation | Plugins for the instruments they use | — |
+| **1. First public release** | Everything marked *First release* in the scope table | instro-scope is the first outside user: S-parameters first, then a spectrum analyzer with traces | Each kind has an example that installs from a file and passes its tests, and instro-scope runs on the same API |
+| **2. Soon after** | Web Serial with a fake port, average and hold modes, presets with snapped markers | NanoVNA-H/H4 from the PR #21 reader and the **Antenna check** preset (Dale and Quip); TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
+| **3. Later** | Commands and the app API, modes, themes, several devices at once | Scripts written from the guide alone | An assistant writes a working script from the docs only |
+| **4. Browse** | Plugins repository with `index.json`, hash check, review status | First plugins in the repository | A reviewed plugin installs from the list and works offline |
+| **Further out** | Audio transport and fast live views (waterfall, scrolling time), USB and HID, AI automation | Plugins for the instruments people use | — |
 
 Each prerelease is shared as a build + commit for hardware testing.
 
@@ -673,3 +816,21 @@ Concrete feedback on these would shape Phase 1–2 directly:
 
 1. Do presets also add analysis cards, or only panes, traces and markers?
 2. Prerelease channel for testers: a GitHub prerelease with `app.html` attached, or a preview deploy.
+
+---
+
+## 19. Idea list, not planned
+
+Collected on 2026-12-22. All of these can be added after the first release without breaking plugins.
+
+| Idea | What the user gets | What it needs |
+|---|---|---|
+| **Black box** | Record the messages between a plugin and its instrument, and replay them without the instrument | Host only; a size limit and a preview before sharing, since recordings can hold serial numbers |
+| **Guided steps** | "Connect OPEN, then press Continue" during a calibration | An optional `ctx.prompt`; deadlines must pause while the user works |
+| **Sweep a setting** | Read at 10, 20, 30 of any numeric setting and overlay the results | Host only at first; explicit limits and a stop button, because it changes power or voltage unattended |
+| **Measurement receipt** | Device, firmware, plugin version, settings and time on every reading | Host only; may need a workspace migration |
+| **Limit-line packs** | Regional EMC or product limits as data, with margins | A data-only contribution, using the same checks as analyses |
+| **Fixture remover** | Measure a cable once, then see the live device without it | `networks` in `AnalysisResult` |
+| **Listen to the match** | Pitch follows SWR while your eyes are on the antenna | Host only |
+| **Plot description** | One plain sentence about the plot for screen readers | An optional `summary` in `AnalysisResult` |
+| **Turntable to polar plot** | A rotator turns, the analyzer reads, the antenna pattern draws itself | Several devices at once and an angle domain |
