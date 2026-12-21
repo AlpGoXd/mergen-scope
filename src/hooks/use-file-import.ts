@@ -9,15 +9,18 @@ import { useAsk } from '../stores/dialog-store';
 import { replaceWorkspaceText, sameNameText, warnLargeFileText } from '../domain/confirm-text';
 import { classifyReadBinary, classifyReadFile, maxTraceSerial, workspaceCounts } from '../domain/open-file-read';
 import { BINARY_SNIFF_BYTES, BINARY_TEXT_SNIFF_BYTES, detectBinarySignature } from '../domain/parsers/binary-detect';
+import { detectSpectreFormat, LTSPICE_UNSUPPORTED_REASON, SPECTRE_SNIFF_BYTES } from '../domain/parsers/spectre';
 import { isStrictRawBinaryExtension } from '../domain/parsers/raw-binary';
 import { copyName } from '../domain/open-files-plan';
 import { classifyFileSize, refuseLargeFileMessage } from '../domain/file-size-policy';
 import { usePaneLimit } from '../stores/pane-store';
+import { useOptionalSpectreImportActions } from '../stores/spectre-import-store';
 import type { OpenChoice } from '../types/open-files-plan';
 
 export const DATA_FILE_ACCEPT = [
   '.csv', '.tsv', '.txt', '.dat',
   '.bin', '.trc', '.isf', '.wav', '.npy', '.wfm', '.raw', '.pcm', '.sigmf-data',
+  '.ac', '.tran', '.dc', '.pss', '.pnoise', '.psf', '.psfascii',
   '.cfile', '.cf32', '.fc32', '.sc16', '.cs16', '.cu8', '.cs8', '.iq', '.f32', '.f64', '.i32', '.u32', '.i16', '.s16', '.u16', '.u8',
   ...Array.from({ length: 16 }, (_, i) => `.s${i + 1}p`),
   '.ts',
@@ -31,6 +34,7 @@ export { workspaceCounts };
 export function useFileImport() {
   const workspace=useAggregateWorkspace();
   const ask=useAsk();
+  const spectreActions=useOptionalSpectreImportActions();
   const stateRef=useRef(workspace.state); stateRef.current=workspace.state;
   const {maxGrid}=usePaneLimit();
   const maxGridRef=useRef(maxGrid); maxGridRef.current=maxGrid;
@@ -58,9 +62,19 @@ export function useFileImport() {
       try {
         if (!workspaceRoute && typeof file.slice === 'function' && typeof file.arrayBuffer === 'function') {
           const sniffBytes = new Uint8Array(await file.slice(0, BINARY_TEXT_SNIFF_BYTES).arrayBuffer());
+          const isJsonLike = /\.json$/i.test(file.name);
+          if (!isJsonLike) {
+            const spectreHead = sniffBytes.subarray(0, Math.min(sniffBytes.byteLength, SPECTRE_SNIFF_BYTES));
+            const spectreKind = detectSpectreFormat(spectreHead);
+            if (spectreKind === 'ltspice') {
+              return { kind: 'spectre-error' as const, name: file.name, message: LTSPICE_UNSUPPORTED_REASON };
+            }
+            if (spectreKind !== null && spectreActions) {
+              return { kind: 'spectre' as const, file };
+            }
+          }
           const head = sniffBytes.subarray(0, Math.min(sniffBytes.byteLength, BINARY_SNIFF_BYTES));
           const hasBinaryBytes = sniffBytes.some(byte => byte === 0 || (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d));
-          const isJsonLike = /\.json$/i.test(file.name);
           if (detectBinarySignature(head) || isStrictRawBinaryExtension(file.name) || (!isJsonLike && hasBinaryBytes)) {
             return classifyReadBinary(file.name, await file.arrayBuffer(), id);
           }
@@ -77,9 +91,20 @@ export function useFileImport() {
     }));
     // Flush any queued user commands before asking decisions against the current workspace.
     flushSync(() => {});
-    const invalid=read.find(item=>item.kind==='invalid-workspace');
+    for (const item of read) {
+      if (item.kind === 'spectre-error') {
+        workspace.dispatch({ slice: 'files', action: { type: 'REPORT_IMPORT_ERROR', payload: { fileName: item.name, message: item.message } } });
+      }
+    }
+    const spectreItems = read.flatMap(item => item.kind === 'spectre' ? [item.file] : []);
+    if (spectreItems.length > 0 && spectreActions) {
+      void spectreActions.openSpectreFiles(spectreItems, targetPaneId, drop, true);
+    }
+    const nonSpectre = read.filter(item => item.kind !== 'spectre' && item.kind !== 'spectre-error');
+    if (nonSpectre.length === 0) return;
+    const invalid=nonSpectre.find(item=>item.kind==='invalid-workspace');
     if (invalid?.kind==='invalid-workspace') {workspace.dispatch({slice:'files',action:{type:'REPORT_IMPORT_ERROR',payload:{fileName:invalid.name,message:'Not a valid workspace. The current workspace was left unchanged.'}}});return;}
-    const workspaces=read.filter(item=>item.kind==='workspace');
+    const workspaces=nonSpectre.filter(item=>item.kind==='workspace');
     if (workspaces.length > 1) {workspace.dispatch({slice:'files',action:{type:'REPORT_IMPORT_ERROR',payload:{fileName:'Workspace',message:'Open only one workspace at a time.'}}});return;}
     const loaded=workspaces[0];
     let workspaceInput: {snapshot:WorkspaceSnapshotV5;legacy:boolean;choice?:'replace'|'cancel'} | undefined;
@@ -92,7 +117,7 @@ export function useFileImport() {
       syncTraceIdCounter(traces);
       syncParserFileCounter(maxTraceSerial(traces));
     }
-    const inputs:OpenDataCommand[]=read.flatMap(item=>item.kind==='data' ? [item.input] : []);
+    const inputs:OpenDataCommand[]=nonSpectre.flatMap(item=>item.kind==='data' ? [item.input] : []);
     const names=new Set((workspaceInput?.snapshot.files ?? stateRef.current.files.files).map(file=>file.fileName));
     const chosen: OpenDataCommand[]=[];
     for (const input of inputs) {
@@ -106,5 +131,5 @@ export function useFileImport() {
       chosen.push({...input,choice,expectedFileId:choice==='replace' && existing ? String(existing.id) : undefined}); names.add(input.name);
     }
     workspace.historyDispatch({type:'change',toastMessage:`Opened ${chosen.length} file${chosen.length === 1 ? '' : 's'}`,toastKind:'opened',command:{slice:'open-data',inputs:chosen,targetPaneId,drop,maxGrid:maxGridRef.current,workspace:workspaceInput}});
-  },[workspace.historyDispatch,workspace.dispatch,ask]);
+  },[workspace.historyDispatch,workspace.dispatch,ask,spectreActions]);
 }

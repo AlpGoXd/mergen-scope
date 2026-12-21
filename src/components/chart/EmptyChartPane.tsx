@@ -78,6 +78,7 @@ export function EmptyChartPane({ mode = 'files', paneId, types, currentType, dis
     }}>Show Eye diagram · {name}</Btn>)}
   </div> : null;
   const open = () => { if (paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); document.querySelector<HTMLInputElement>('[data-testid="app-open-input"]')?.click(); };
+  const openFolder = () => { if (paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); document.querySelector<HTMLInputElement>('[data-testid="app-open-folder-input"]')?.click(); };
   const state = displayState === 'empty-typed' ? emptyStateFor(currentType) : null;
   return <div data-testid={mode === 'traces' ? 'empty-trace-pane-dropzone' : 'empty-chart-dropzone'}
     style={{ height: '100%', position: 'relative', display: 'grid', placeItems: 'center', overflow: 'hidden', color: 'var(--text)' }}>
@@ -88,6 +89,7 @@ export function EmptyChartPane({ mode = 'files', paneId, types, currentType, dis
         onPickResultsCard={instanceId => { if (paneId) paneDispatch({ type: 'SHOW_RESULTS_IN_PANE', payload: { paneId, instanceId } }); }}
         onPick={id => { const type = types.find(item => item.id === id); if (type?.status === 'available') onSelectType(type); }}
         onOpenFile={open}
+        onOpenFolder={openFolder}
       >{eyeChoices}</PaneTypePicker>}
   </div>;
 }

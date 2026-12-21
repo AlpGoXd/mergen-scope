@@ -58,15 +58,20 @@ export function OpenButton({ onOpen }: { onOpen: () => void }): ReactElement {
 }
 
 /** No file open: the whole panel is one drop zone (the empty app itself is E1). */
-export function DropZone({ over, onOpen, onDemo }: { over?: boolean; onOpen: () => void; onDemo: () => void }): ReactElement {
+export function DropZone({ over, onOpen, onOpenFolder, onDemo }: { over?: boolean; onOpen: () => void; onOpenFolder?: () => void; onDemo: () => void }): ReactElement {
   return (
     <div className={`lp-drop${over ? ' is-over' : ''}`}>
       <span className="lp-drop__title">Drop files here</span>
-      <span className="lp-drop__formats">.s1p … .sNp · .dat · .csv · .txt</span>
+      <span className="lp-drop__formats">.s1p … .sNp · .dat · .csv · .txt · Spectre</span>
       <span style={{ display: 'flex', gap: 6 }}>
         <OpenButton onOpen={onOpen} />
         <button type="button" className="lp-btn" onClick={onDemo}>Try a demo</button>
       </span>
+      {onOpenFolder && (
+        <button type="button" className="lp-link" data-testid="sidebar-open-folder" onClick={onOpenFolder}>
+          Open results folder…
+        </button>
+      )}
       <span className="lp-drop__note">Files are read in this browser; nothing is uploaded.</span>
     </div>
   );

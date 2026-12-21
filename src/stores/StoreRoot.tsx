@@ -8,6 +8,7 @@ import { DialogProvider } from './dialog-store';
 import { PluginProvider } from './plugin-store';
 import { DeviceProvider } from './device-store';
 import { AnalysisCacheProvider } from './analysis-cache-store';
+import { SpectreImportProvider } from './spectre-import-store';
 import { PaneViewProvider, useOptionalPaneViewStore } from './pane-view-store';
 import { useAnalysisState } from './analysis-store';
 import { useRefLineDispatch, useRefLineState } from './ref-line-store';
@@ -83,15 +84,17 @@ export function StoreRoot({ children, bundled }: { children: React.ReactNode; bu
             <PointerReadoutProvider>
               <PaneViewProvider>
                 <AggregateWorkspaceProvider>
-                  <PluginProvider bundled={bundled}>
-                    <DeviceProvider>
-                      <AnalysisCacheProvider>
-                        <PaneViewOutputSync />
-                        <EyeOutputs />
-                        {children}
-                      </AnalysisCacheProvider>
-                    </DeviceProvider>
-                  </PluginProvider>
+                  <SpectreImportProvider>
+                    <PluginProvider bundled={bundled}>
+                      <DeviceProvider>
+                        <AnalysisCacheProvider>
+                          <PaneViewOutputSync />
+                          <EyeOutputs />
+                          {children}
+                        </AnalysisCacheProvider>
+                      </DeviceProvider>
+                    </PluginProvider>
+                  </SpectreImportProvider>
                 </AggregateWorkspaceProvider>
               </PaneViewProvider>
             </PointerReadoutProvider>

@@ -29,6 +29,7 @@ export type FileFormat =
   | "owon-bin"
   | "wav"
   | "npy"
+  | "spectre"
   | "raw-binary"
   | "binary"
   | "needs-import-wizard"
