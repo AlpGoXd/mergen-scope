@@ -16,6 +16,7 @@ Open button, drop on a pane, drop elsewhere and the empty app all follow **one p
 | A workspace over open work | Replace (says what is lost) or Cancel |
 | A file name already open | Replace (traces keep colour, panes and markers where they still exist) or add as a new file |
 | Layout not recognised | the [import wizard](import-wizard.md) |
+| Simulation results (Spectre PSF / Nutmeg) or a results folder | the **Open simulation results** dialog (pick an analysis, search and select up to 64 signals, and choose how complex signals are shown) |
 
 ## Which traces appear
 
@@ -27,12 +28,12 @@ Dropped on a pane: that pane, or the drop is refused with the reason. Otherwise:
 
 ## Formats
 
-R&S `.dat`, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol, LeCroy, Siglent, Tektronix, OWON), WAV, NumPy, raw samples and I/Q, and saved workspaces. Decoders are our own, written from public specifications.
+R&S `.dat`, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol, LeCroy, Siglent, Tektronix, OWON), WAV, NumPy, raw samples and I/Q, Cadence Spectre results (PSF binary, PSF ASCII, Nutmeg `.raw` — time and frequency sweeps; PSFXL and LTspice `.raw` are refused with a clear reason), and saved workspaces. Decoders are our own, written from public specifications.
 
 ## Code
 
-`src/hooks/use-file-import.ts`, `src/domain/open-files-plan.ts`, `open-file-read.ts`, `prepare-open-input.ts`, `file-size-policy.ts`, `parsers/`
+`src/hooks/use-file-import.ts`, `src/hooks/drop-transfer.ts`, `src/stores/spectre-import-store.tsx`, `src/components/spectre/SpectreImportDialog.tsx`, `src/domain/open-files-plan.ts`, `open-file-read.ts`, `prepare-open-input.ts`, `file-size-policy.ts`, `parsers/`, `parsers/spectre/`
 
 ## Tests
 
-`open-files-plan`, `open-file-read`, `prepare-open-input`, `file-size-policy`, `parser-hostile-input`, `parsers` (unit) · `workflows`, `large-files` (e2e)
+`open-files-plan`, `open-file-read`, `prepare-open-input`, `file-size-policy`, `parser-hostile-input`, `parsers`, `spectre-parsers`, `spectre-dialog` (unit) · `workflows`, `large-files`, `spectre-import` (e2e)

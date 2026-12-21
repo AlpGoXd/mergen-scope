@@ -685,17 +685,17 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <h2 id="flows/opening-files:rules">Rules</h2>
 <ul><li>Content decides the format where it can; the extension is a hint.</li><li>Files are untrusted input: bounds are checked, and a file that fails stays listed with its reason.</li><li>Large files warn at 50 MB and are refused at 500 MB.</li><li>Drop feedback is local to what would receive the drop.</li></ul>
 <h2 id="flows/opening-files:decisions-asked-of-the-user">Decisions asked of the user</h2>
-<div class="table"><table><thead><tr><th>Case</th><th>Choices</th></tr></thead><tbody><tr><td>A workspace over open work</td><td>Replace (says what is lost) or Cancel</td></tr><tr><td>A file name already open</td><td>Replace (traces keep colour, panes and markers where they still exist) or add as a new file</td></tr><tr><td>Layout not recognised</td><td>the <a href="#flows/import-wizard">import wizard</a></td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Case</th><th>Choices</th></tr></thead><tbody><tr><td>A workspace over open work</td><td>Replace (says what is lost) or Cancel</td></tr><tr><td>A file name already open</td><td>Replace (traces keep colour, panes and markers where they still exist) or add as a new file</td></tr><tr><td>Layout not recognised</td><td>the <a href="#flows/import-wizard">import wizard</a></td></tr><tr><td>Simulation results (Spectre PSF / Nutmeg) or a results folder</td><td>the <strong>Open simulation results</strong> dialog (pick an analysis, search and select up to 64 signals, and choose how complex signals are shown)</td></tr></tbody></table></div>
 <h2 id="flows/opening-files:which-traces-appear">Which traces appear</h2>
 <p>A single trace file: its trace. A table: the Y columns (up to 8 when recognised without the wizard). Touchstone: see <a href="#features/touchstone:what-opens-by-default">Touchstone</a>.</p>
 <h2 id="flows/opening-files:where-they-go">Where they go</h2>
 <p>Dropped on a pane: that pane, or the drop is refused with the reason. Otherwise: the target pane if it fits, else the first that fits, else a new pane, else &quot;not in a pane&quot; with the reason.</p>
 <h2 id="flows/opening-files:formats">Formats</h2>
-<p>R&amp;S <code>.dat</code>, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol, LeCroy, Siglent, Tektronix, OWON), WAV, NumPy, raw samples and I/Q, and saved workspaces. Decoders are our own, written from public specifications.</p>
+<p>R&amp;S <code>.dat</code>, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol, LeCroy, Siglent, Tektronix, OWON), WAV, NumPy, raw samples and I/Q, Cadence Spectre results (PSF binary, PSF ASCII, Nutmeg <code>.raw</code> — time and frequency sweeps; PSFXL and LTspice <code>.raw</code> are refused with a clear reason), and saved workspaces. Decoders are our own, written from public specifications.</p>
 <h2 id="flows/opening-files:code">Code</h2>
-<p><code>src/hooks/use-file-import.ts</code>, <code>src/domain/open-files-plan.ts</code>, <code>open-file-read.ts</code>, <code>prepare-open-input.ts</code>, <code>file-size-policy.ts</code>, <code>parsers/</code></p>
+<p><code>src/hooks/use-file-import.ts</code>, <code>src/hooks/drop-transfer.ts</code>, <code>src/stores/spectre-import-store.tsx</code>, <code>src/components/spectre/SpectreImportDialog.tsx</code>, <code>src/domain/open-files-plan.ts</code>, <code>open-file-read.ts</code>, <code>prepare-open-input.ts</code>, <code>file-size-policy.ts</code>, <code>parsers/</code>, <code>parsers/spectre/</code></p>
 <h2 id="flows/opening-files:tests">Tests</h2>
-<p><code>open-files-plan</code>, <code>open-file-read</code>, <code>prepare-open-input</code>, <code>file-size-policy</code>, <code>parser-hostile-input</code>, <code>parsers</code> (unit) · <code>workflows</code>, <code>large-files</code> (e2e)</p>
+<p><code>open-files-plan</code>, <code>open-file-read</code>, <code>prepare-open-input</code>, <code>file-size-policy</code>, <code>parser-hostile-input</code>, <code>parsers</code>, <code>spectre-parsers</code>, <code>spectre-dialog</code> (unit) · <code>workflows</code>, <code>large-files</code>, <code>spectre-import</code> (e2e)</p>
 </article>
 <article data-page="flows/import-wizard">
 <h1 id="flows/import-wizard:import-wizard">Import wizard</h1>

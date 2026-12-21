@@ -61,6 +61,7 @@ export interface SidebarProps {
   /** Embed mode: stays mounted (it owns the Touchstone trace reconciliation) but renders nothing. */
   hidden?: boolean;
   onOpenFiles?: () => void;
+  onOpenFolder?: () => void;
   onDropFiles?: (files: FileList) => void;
   onLoadDemo?: () => void;
   onReplaceFile?: (fileId: string) => void;
@@ -68,7 +69,7 @@ export interface SidebarProps {
   onRenameFile?: (fileId: string) => void;
   onThresholdCrossings?: (lineId: number) => void;
 }
-export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles, onLoadDemo, onReplaceFile, onEditColumns, onThresholdCrossings }: SidebarProps) {
+export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder, onDropFiles, onLoadDemo, onReplaceFile, onEditColumns, onThresholdCrossings }: SidebarProps) {
   const { files, liveFileIds, rawFileData, rawBinaryData } = useFileState();
   const device = useOptionalDevice();
   const { allTraces, allKnownTraces, allDisplayTraces, derivedTraces, vis, listOrder, foldedTraceIds } = useTraceState();
@@ -299,7 +300,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
             files.forEach(file => fileDispatch({ type: 'REMOVE_FILE', payload: { fileId: String(file.id) } }));
             if (childIds.size > 0) traceDispatch({ type: 'REMOVE_MULTIPLE_DERIVED', payload: [...childIds] });
           }
-        } }, { label: 'Try a demo…', separatorBefore: true, run: () => onLoadDemo?.() }, { label: 'Clear workspace…', danger: true, separatorBefore: true, disabled: !canClear, reason: 'Nothing to clear', run: clearWorkspace }]} rightElement={
+        } }, ...(onOpenFolder ? [{ label: 'Open results folder…', separatorBefore: true, run: () => onOpenFolder() }] : []), { label: 'Try a demo…', separatorBefore: !onOpenFolder, run: () => onLoadDemo?.() }, { label: 'Clear workspace…', danger: true, separatorBefore: true, disabled: !canClear, reason: 'Nothing to clear', run: clearWorkspace }]} rightElement={
           // With no file open the drop area below offers Open… and Try a demo; the header button joins once a file is open.
           files.length > 0 ? <OpenButton onOpen={() => onOpenFiles?.()} /> : undefined
         }>
@@ -476,6 +477,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
               >
                 <FileTitleRow
                   fileName={file.fileName}
+                  fileFormat={file.format}
                   liveStatus={liveStatus}
                   error={file.error}
                   summary={file.touchstoneNetwork
@@ -494,7 +496,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                     const action = { type: 'RENAME_FILE' as const, payload: { fileId, name } };
                     if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'files', action } }); else fileDispatch(action);
                   }}
-                  onEdit={file.format === 'tabular' || Boolean(file.wizardConfig) || Boolean(rawBinaryData?.[fileId]) ? () => onEditColumns ? onEditColumns(fileId) : fileDispatch({ type: 'RERUN_WIZARD', payload: { fileId, fileName: file.fileName } }) : undefined}
+                  onEdit={file.format !== 'spectre' && (file.format === 'tabular' || Boolean(file.wizardConfig) || Boolean(rawBinaryData?.[fileId])) ? () => onEditColumns ? onEditColumns(fileId) : fileDispatch({ type: 'RERUN_WIZARD', payload: { fileId, fileName: file.fileName } }) : undefined}
                   onVisibility={(visible) => {
                     const traces = allTraces.filter(item => displayTraceLocationByLegacyName.get(item.name)?.fileId === fileId);
                     const actions = traces.map(item => ({ slice: 'traces' as const, action: { type: 'SET_VISIBILITY' as const, name: item.name, visible } }));
@@ -871,7 +873,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
                 }
                 : undefined}
             >
-              <DropZone onOpen={() => onOpenFiles?.()} onDemo={() => onLoadDemo?.()} />
+              <DropZone onOpen={() => onOpenFiles?.()} onOpenFolder={onOpenFolder} onDemo={() => onLoadDemo?.()} />
             </div>}
         </PanelSection>
 
@@ -1287,10 +1289,11 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onDropFiles,
 }
 
 function FileTitleRow({
-  fileName, liveStatus, error, summary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
+  fileName, fileFormat, liveStatus, error, summary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
   columnsOpen, onColumns, onPlot, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
 }: {
   fileName: string;
+  fileFormat?: string;
   liveStatus?: 'live' | 'paused';
   error?: string;
   summary: string;
@@ -1311,17 +1314,19 @@ function FileTitleRow({
 }) {
   const [editing, setEditing] = useState(false);
   const extension = fileName.split('.').pop()?.toUpperCase() ?? '';
-  const format: FileFormat = /^S[0-9]+P$/.test(extension)
-    ? extension as FileFormat
-    : extension === 'CSV' || extension === 'TXT' || extension === 'TSV' || extension === 'DAT'
-      || extension === 'BIN' || extension === 'TRC' || extension === 'ISF' || extension === 'WFM'
-      || extension === 'WAV' || extension === 'NPY' || extension === 'RAW'
+  const format: FileFormat = fileFormat === 'spectre'
+    ? 'PSF'
+    : /^S[0-9]+P$/.test(extension)
       ? extension as FileFormat
-      : /^(?:CF32|FC32|SC16|CS16|CI16|CU8|CS8|CFILE|IQ)$/.test(extension)
-        ? 'IQ'
-        : /^(?:F32|F64|I32|U32|I24|U24|I16|S16|U16|U8|PCM)$/.test(extension)
-          ? 'BIN'
-          : 'DAT';
+      : extension === 'CSV' || extension === 'TXT' || extension === 'TSV' || extension === 'DAT'
+        || extension === 'BIN' || extension === 'TRC' || extension === 'ISF' || extension === 'WFM'
+        || extension === 'WAV' || extension === 'NPY' || extension === 'RAW'
+        ? extension as FileFormat
+        : /^(?:CF32|FC32|SC16|CS16|CI16|CU8|CS8|CFILE|IQ)$/.test(extension)
+          ? 'IQ'
+          : /^(?:F32|F64|I32|U32|I24|U24|I16|S16|U16|U8|PCM)$/.test(extension)
+            ? 'BIN'
+            : 'DAT';
   const actions: SidebarAction[] = [
     { label: 'Info', run: onInfo },
     ...(onReplace ? [{ label: 'Replace file\u2026', run: onReplace }] : []),
