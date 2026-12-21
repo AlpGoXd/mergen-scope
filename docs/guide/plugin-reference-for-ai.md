@@ -1,35 +1,49 @@
-# Device plugin reference for AI assistants
+# Plugin reference for AI assistants
 
 ## For people
 
-Give this file to your AI assistant with what your instrument does and how it talks; USB serial is not available yet, so use a local bridge program or a simulated device.
+Give this file to your AI assistant with what you want to build: a device plugin (simulated or local WebSocket bridge; USB serial is planned), a file parser, an analysis card, or an exporter.
 Ask the assistant to save its answer as `<name>.plugin.js`.
-Install it in **App settings → Plugins → Install from file…** and use **Reload** while you change it.
+Install it in **App settings → Plugins → Install from file…** and use **Reload** while you edit it.
 Paste this raw link into a chat: https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-reference-for-ai.md
+
+## Which kind do I need?
+
+| What you want to add | Plugin kind (`contributes.<kind>`) | Example to start from |
+| --- | --- | --- |
+| Live or simulated instrument | `devices` | [`bridge-vna.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/bridge-vna.plugin.js), [`simulated-spectrum.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/simulated-spectrum.plugin.js), [`simulated-scope.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/simulated-scope.plugin.js) |
+| Custom file format to open | `parsers` | [`text-log-parser.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/text-log-parser.plugin.js) |
+| Calculation, check or overlay on traces | `analyses` | [`antenna-swr-bandwidth.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/antenna-swr-bandwidth.plugin.js) |
+| Custom download / report format | `exporters` | [`csv-report-exporter.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/csv-report-exporter.plugin.js) |
+
+### What is not a plugin kind yet
+
+**Presets, scripts (commands), modes and themes** are not plugin kinds yet, and `permissions` is refused until implemented. If the user asks for one of these, say clearly that it is not supported yet instead of inventing an API or adding unsupported keys to `contributes`.
 
 ## Instructions for the AI
 
-Produce one classic `.js` plugin file. For a physical instrument, also produce one small companion bridge program if needed. Do not use `import` or `export`; call global `definePlugin(definition)` exactly once, synchronously, and set `apiVersion: 1`. The plugin has no direct network, DOM, page, storage, or file access; use only the host-given link (`ctx.link`). WebSocket transport is limited to the host-selected loopback address and port. Never try to bypass these boundaries.
+Produce one classic `.js` plugin file. For a physical instrument, also produce one small companion bridge program if needed. Do not use `import` or `export`; call the global `definePlugin(definition)` once, synchronously, at top level, and set `apiVersion: 1`. External plugins run in an isolated Web Worker with no direct network, DOM, page, storage or file access. A WebSocket device uses only the host-provided `ctx.link`, which connects solely to `ws://127.0.0.1:<defaultPort>/`. Never try to bypass these boundaries.
 
-If the user has not supplied them, ask for: transport (simulated or local bridge), bridge port, frequency range, point count, measured S-parameters, and the instrument's commands/protocol. Do not invent undocumented commands or pretend a bridge controls hardware without implementing that protocol.
+Before writing code, ask for missing details rather than guessing:
+- **Device:** transport (`none` or `websocket`), bridge port and binary mode, frequency/time range, point count, S-parameters or trace units, and the instrument protocol. Never invent undocumented commands.
+- **Parser:** file extension(s), sample header/bytes, domain (`time` or `frequency`), units and column layout.
+- **Analysis:** accepted trace kinds (`spectrum`, `waveform`, `network`), formula and edge cases. Never invent or extrapolate values outside the measured range; label interpolated values and use check status `'unknown'` when data does not cover a limit.
+- **Exporter:** target file extension, layout and options.
 
 ## How it works
 
-1. The host runs external plugin code in an isolated worker.
-2. The host draws the panel from the plugin's declarative schema; plugin code does not draw UI.
-3. The host opens the selected transport and calls `connect(ctx)`.
-4. The returned session's `identify()` confirms the instrument and provides its identity.
-5. The host validates panel settings, then calls `check(settings)` when settings change.
-6. **Read** calls `read(settings)` once; **Continuous** calls it repeatedly.
-7. `action(id, settings)` handles panel action buttons. The host calls it only while nothing else runs and only with settings that passed validation and `check`. `close()` releases resources.
-8. The plugin returns network readings; the host validates and displays them. Each reading's `meta` replaces the live file's metadata.
-9. `ctx.setReadouts?.({ id: value })` shows values in the panel's `readout` fields at any time (temperature, battery, calibration status). Readouts are never settings.
+1. The host runs external plugins inside a sandboxed Web Worker. It never runs plugin code on the main thread.
+2. All UI is declarative (`FormSchema`). The app draws forms in every theme and validates values before passing them to the plugin.
+3. **Devices** appear under **Connect** in the top bar and open in the left panel's **Device** section. Lifecycle: `connect(ctx)` → `identify()` → `check(settings)` → **Read** / **Continuous** (`read(settings)`) or panel buttons (`action(id, settings)`) → `close()`. A device returns a `network` or `traces` (`frequency` or `time`) reading. It can update readouts with `ctx.setReadouts?.({ id: value })`, adjust settings with `ctx.setSettings(values)`, replace its panel with `ctx.setPanel(schema)`, report progress with `ctx.setProgress(fraction, text)`, and report fatal background errors with `ctx.onFailure(reason)`.
+4. **Parsers** run automatically from **Open** (`Ctrl+O`) or drag-and-drop after built-in formats, for enabled parsers whose `extensions` match (in install order), before the import wizard. Optional `detect({ fileName, head }, ctx)` inspects up to 64 KiB; `parse({ fileName, bytes }, ctx)` returns `PluginData` (`network` or `traces`).
+5. **Analyses** appear in **+ Add analysis** with the plugin name as a caption. `compute(input, params, ctx)` returns values, a table, marks, shaded bands, pass/fail/unknown checks, derived traces (added via **Add traces**), and a note. On live sources the card samples at most once a second (**Updates every 1 s**).
+6. **Exporters** appear under **Export… → Plugin formats** and export **This pane** (visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**. `export(input, options, ctx)` returns `{ data, fileName? }`.
 
-Implemented field kinds: `number`, `frequency`, `choice`, `boolean`, `readout`, `action`. Do not use `text`, `section` or `shownWhen`: they are planned and the installer refuses them.
+Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `boolean`, `text`, `section`, plus `readout` and `action` (device panels only). Any field may set `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Keep writing `ctx.setReadouts?.(…)` if you want a device plugin to also load on Mergen Scope 0.7.0.
 
 ## Contract types
 
-These public declarations are copied from `src/types/plugin.ts`. `serial` transport and `SerialLink` are declared in the contract but are not available to external plugins yet.
+These public declarations match `src/types/plugin.ts` (verified by unit tests). `serial` transport and `SerialLink` are declared in the contract but remain planned for external plugins.
 
 ```ts
 /** Real and imaginary component arrays for one S-parameter over frequency. */
@@ -38,7 +52,7 @@ export interface PluginComplexArray {
   readonly im: readonly number[];
 }
 
-/** Complex S-parameter network data returned by a device plugin. */
+/** Complex S-parameter network data exchanged with plugins. */
 export interface PluginNetwork {
   /** Human-readable name for the measurement (1 to 120 characters). */
   readonly name: string;
@@ -54,11 +68,38 @@ export interface PluginNetwork {
   readonly meta?: Readonly<Record<string, string | number>>;
 }
 
-/** A single reading returned by a device session. */
-export interface DeviceReading {
-  readonly kind: 'network';
-  readonly network: PluginNetwork;
+/** Numbers in a trace. Typed arrays are cheaper for long waveforms. */
+export type PluginNumbers = readonly number[] | Float32Array | Float64Array;
+
+/** One curve over frequency (Hz) or time (seconds). */
+export interface PluginTrace {
+  /** Stable ID, unique within a reading. */
+  readonly id: string;
+  /** User-visible name, up to 120 characters. */
+  readonly name: string;
+  readonly domain: 'frequency' | 'time';
+  /** Strictly increasing values, or a start and a positive uniform step. */
+  readonly x: PluginNumbers | { readonly start: number; readonly step: number };
+  /** Finite values, at least two. */
+  readonly y: PluginNumbers;
+  /** Unit as shown to the user, up to 20 characters. */
+  readonly yUnit: string;
 }
+
+/** Trace passed to a plugin with independent, explicit Float64Array axes. */
+export interface PluginTraceInput extends Omit<PluginTrace, 'x' | 'y'> {
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+}
+
+/** What a device reads and what a parser returns. A trace reading has 1–16 curves and up to 1,000,000 points in one domain. */
+export type PluginData =
+  | { readonly kind: 'network'; readonly network: PluginNetwork }
+  | { readonly kind: 'traces'; readonly name: string; readonly traces: readonly PluginTrace[];
+      readonly meta?: Readonly<Record<string, string | number>> };
+
+/** Data returned by a device session. */
+export type DeviceReading = PluginData;
 
 /** A single scalar value stored in a device form. */
 export type FormValue = number | string | boolean;
@@ -70,7 +111,7 @@ export type FormValues = Readonly<Record<string, FormValue>>;
 export type ReadoutValue = string | number | boolean;
 
 /** Declarative field descriptor rendered by the host for a device panel. */
-export type FormField =
+export type FormField = { readonly shownWhen?: FormCondition } & (
   | {
       readonly kind: 'number';
       readonly title: string;
@@ -119,7 +160,28 @@ export type FormField =
       readonly help?: string;
       /** When true, the host asks the user to confirm before running the action. */
       readonly danger?: boolean;
-    };
+    }
+  | {
+      /** Free text. The default maximum is 120 characters. */
+      readonly kind: 'text';
+      readonly title: string;
+      readonly help?: string;
+      readonly defaultValue: string;
+      readonly maxLength?: number;
+    }
+  | {
+      /** Heading for the fields that follow. Has no settings value. */
+      readonly kind: 'section';
+      readonly title: string;
+      readonly help?: string;
+    }
+);
+
+/** Show a field while a choice or boolean in the same form has a matching value. */
+export interface FormCondition {
+  readonly field: string;
+  readonly values: readonly (string | boolean)[];
+}
 
 /** Schema of controls, readouts, and actions for a device panel. */
 export type FormSchema = Readonly<Record<string, FormField>>;
@@ -138,6 +200,8 @@ export type DeviceTransport =
       /** Host only ever connects to the loopback address. */
       readonly kind: 'websocket';
       readonly defaultPort: number;
+      /** Allow binary frames alongside JSON when the host supports them. */
+      readonly binary?: boolean;
     };
 
 /** Options for sending a shell-style command on a serial link. */
@@ -164,26 +228,48 @@ export interface SerialLink {
 
 /** Host-managed bidirectional message link (e.g. loopback WebSocket bridge). */
 export interface MessageLink {
+  /** Send a JSON value, or a Uint8Array on a transport with binary enabled. */
   send(message: unknown): Promise<void>;
+  /** Receive the next JSON value or Uint8Array in arrival order. */
   receive(options?: { readonly timeoutMs?: number }): Promise<unknown>;
 }
 
-/** Context passed to `DeviceDefinition.connect` by the host. */
-export interface DeviceContext<Link = null | SerialLink | MessageLink> {
-  readonly link: Link;
-  /** Aborted when the user disconnects or a read times out. */
+/** Capabilities and lifetime of a plugin operation. */
+export interface PluginContext {
+  readonly appVersion: string;
+  /** Returns false for unknown or unavailable capabilities. */
+  has(feature: string): boolean;
+  /** Aborted when the host stops waiting. */
   readonly signal: AbortSignal;
-  /** Append a diagnostic line to the device panel log. */
   log(message: string): void;
+  /** Report a fraction from 0 to 1, or null for indeterminate progress. */
+  setProgress(fraction: number | null, text?: string): void;
+}
+
+/** Link supplied to a connection, narrowed by its transport. */
+export type DeviceLink = null | SerialLink | MessageLink;
+
+/** Host-owned transport and its cleanup action. */
+export interface OpenedLink {
+  readonly link: DeviceLink;
+  close(): Promise<void>;
+}
+
+/** Context passed to `DeviceDefinition.connect` by the host. */
+export interface DeviceContext<Link = DeviceLink> extends PluginContext {
+  readonly link: Link;
   /** Report a fatal background failure to the host, even when no session call is pending. */
-  onFailure?(reason: string): void;
+  onFailure(reason: string): void;
   /**
    * Publish values for the panel's `readout` fields, for example `{ temperature: 23.5 }`.
    * Keys not listed keep their value; `null` clears one. Every key must be a readout field of
    * the active panel. Values shown before the device is ready are kept until the panel is known.
-   * Optional so plugins can call `ctx.setReadouts?.(…)` and still run on Mergen Scope 0.7.0.
    */
-  setReadouts?(values: Readonly<Record<string, ReadoutValue | null>>): void;
+  setReadouts(values: Readonly<Record<string, ReadoutValue | null>>): void;
+  /** Update displayed settings. Unlisted fields keep their values. */
+  setSettings(values: FormValues): void;
+  /** Replace the form, preserving still-valid values. */
+  setPanel(panel: FormSchema): void;
 }
 
 /** Identity information reported by a connected device. */
@@ -233,13 +319,108 @@ export type DeviceDefinition =
       connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
-      readonly transport: { readonly kind: 'websocket'; readonly defaultPort: number };
+      readonly transport: Extract<DeviceTransport, { readonly kind: 'websocket' }>;
       connect(ctx: DeviceContext<MessageLink>): Promise<DeviceSession>;
     });
+
+/** File name and at most the first 64 KiB for format detection. */
+export interface ParserDetectInput {
+  readonly fileName: string;
+  readonly head: Uint8Array;
+}
+
+/** File name and complete bytes, up to 100 MiB. */
+export interface ParserInput {
+  readonly fileName: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Recognises and imports a file format. */
+export interface ParserDefinition {
+  readonly id: string;
+  readonly name: string;
+  /** One to sixteen file extensions beginning with a dot. */
+  readonly extensions: readonly string[];
+  /** Optionally inspect the file header before parsing. The deadline is 2 seconds. */
+  detect?(input: ParserDetectInput, ctx: PluginContext): boolean | Promise<boolean>;
+  /** Parse the complete file within 60 seconds. */
+  parse(input: ParserInput, ctx: PluginContext): PluginData | Promise<PluginData>;
+}
+
+/** Declares an analysis card and computes its results. */
+export interface AnalysisDefinition {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly accepts: readonly ('spectrum' | 'waveform' | 'network')[];
+  /** Request a second trace of an accepted kind. */
+  readonly secondTrace?: { readonly title: string };
+  /** Settings fields. Readouts and actions require a device panel. */
+  readonly params?: FormSchema;
+  /** Compute a result within 10 seconds. */
+  compute(input: AnalysisInput, params: FormValues, ctx: PluginContext): AnalysisResult | Promise<AnalysisResult>;
+}
+
+/** Snapshot of the source trace and its analysis context. */
+export interface AnalysisInput {
+  readonly trace: PluginTraceInput;
+  readonly secondTrace?: PluginTraceInput;
+  /** Complete source network and the displayed parameter, when available. */
+  readonly network?: PluginNetwork;
+  readonly parameter?: string;
+  readonly markers: readonly { readonly x: number; readonly y: number; readonly label?: string }[];
+  readonly visibleRange?: { readonly start: number; readonly stop: number };
+}
+
+/** Values are plain text and numbers. Marks and bands refer to the source x-axis. */
+export interface AnalysisResult {
+  /** Up to 40 scalar readouts. */
+  readonly values?: readonly { readonly label: string; readonly value: number | string; readonly unit?: string }[];
+  /** At most 20 columns and 1,000 rows. */
+  readonly table?: { readonly columns: readonly string[]; readonly rows: readonly (readonly (string | number)[])[] };
+  /** Up to 50 points marked on the source trace. */
+  readonly marks?: readonly { readonly x: number; readonly label?: string }[];
+  /** Up to 20 shaded ranges on the source axis. */
+  readonly bands?: readonly { readonly from: number; readonly to: number; readonly label?: string }[];
+  /** Up to 20 pass, fail or unknown results. */
+  readonly checks?: readonly { readonly label: string; readonly status: 'pass' | 'fail' | 'unknown'; readonly detail?: string }[];
+  /** Up to eight new curves the user can add as ordinary data. */
+  readonly traces?: readonly PluginTrace[];
+  /** Up to 500 characters. */
+  readonly note?: string;
+}
+
+/** Adds a file export format to the target pane. */
+export interface ExporterDefinition {
+  readonly id: string;
+  readonly title: string;
+  /** The download extension, including its leading dot. */
+  readonly fileExtension: string;
+  /** Settings fields. Readouts and actions require a device panel. */
+  readonly options?: FormSchema;
+  /** Produce a download within 60 seconds. */
+  export(input: ExportInput, options: FormValues, ctx: PluginContext): ExportResult | Promise<ExportResult>;
+}
+
+/** Snapshot of the pane and the source networks for its visible traces. */
+export interface ExportInput {
+  readonly name: string;
+  readonly traces: readonly PluginTraceInput[];
+  readonly networks: readonly PluginNetwork[];
+}
+
+/** Download content (up to 64 MiB) and an optional base file name. */
+export interface ExportResult {
+  readonly data: string | Uint8Array;
+  readonly fileName?: string;
+}
 
 /** Capabilities contributed by a plugin. */
 export interface PluginContributions {
   readonly devices?: readonly DeviceDefinition[];
+  readonly parsers?: readonly ParserDefinition[];
+  readonly analyses?: readonly AnalysisDefinition[];
+  readonly exporters?: readonly ExporterDefinition[];
 }
 
 /** Top-level plugin manifest and contribution entry point. */
@@ -248,79 +429,80 @@ export interface PluginDefinition {
   readonly name: string;
   readonly version: string;
   readonly apiVersion: 1;
+  /** Earliest supported app version, in x.y.z form. */
+  readonly minAppVersion?: string;
   readonly author: string;
   readonly description: string;
   readonly contributes: PluginContributions;
 }
+
+/** Register a plugin once, synchronously, at top level of a classic .js file. */
+declare function definePlugin(definition: PluginDefinition): void;
 ```
 
 ## Limits
 
 | Area | Limit or rule |
 | --- | --- |
-| Plugin source | 1 MiB per installed plugin; 20 installed plugins. Bundled source total: 20 MiB. |
-| Plugin declaration | 1–8 devices. Only `devices` contribution is supported. |
-| IDs | Plugin and device IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/`; device IDs must be unique in the plugin. Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/`; `__proto__`, `constructor`, `prototype`, and `_form` are reserved. |
-| Text | Plugin/device name 1–60 chars; author 1–80; description 1–200; version `x.y.z` (digits only, at most 64 chars); device note at most 80. Panel title 1–60, help at most 200, number/readout unit at most 40; choice option 1–120. Required text is nonblank. |
-| Panels | At most 40 fields. Choice has 1–100 distinct options and its default must be one of them. Numeric values must be finite; min/max must contain the default; step must be positive (accepted, not used yet); frequency default/min cannot be negative; integer default must be an integer. |
-| Readouts | `ctx.setReadouts?.(values)`: at most 40 keys per call, each a `readout` field of the active panel; values are text up to 120 characters, finite numbers, `true`/`false`, or `null` to clear. Invalid updates are ignored with a device-log line. Cleared on disconnect. |
-| Actions | Run only when the device is idle and only with validated, checked visible settings; same deadline as `read`. Without `session.action`, action buttons stay disabled. |
-| Transport | `none` or `websocket`. WebSocket port is an integer from 1024 through 65535. External `serial` is rejected as unsupported. |
-| Deadlines | Manifest evaluation: 5 s. `connect()`: 30 s. `identify()`: 30 s. `check()`: 2 s. `read()`: `readTimeoutMs`, default 30 s, allowed 1,000–600,000 ms. `action()`: same configured read timeout. `close()`: 1 s. WebSocket link connect: 5 s. WebSocket `receive()`: default 30 s, caller may set timeout. |
-| WebSocket | JSON text messages, at most 16 MiB (UTF-8) each; at most 100 unreceived messages and 64 MiB of them together; at most 16 MiB of outgoing data the bridge has not read. Host connects only to `ws://127.0.0.1:<port>/`. |
-| Identity | `model` 1–120 characters; optional `firmware` and `serialNumber` up to 120. |
-| Reading | `kind: 'network'`; name is nonblank and at most 120 chars; ports integer 1–4; `z0` positive finite; frequencies 2–20,001 finite, non-negative and strictly increasing. |
-| S-parameters | At least one key; keys must be `S11` through `S44` and both indices must not exceed `ports`. Each `re` and `im` is a finite-number array exactly as long as `freqHz`. |
-| Metadata | Optional plain object with at most 50 entries; keys 1–120 characters; each value a string up to 500 characters or a finite number. |
-| Traffic | At most 2,000 messages per second from the plugin to the host; exceeding this ends the plugin. At most 16 pending link requests and 128 pending host calls. |
+| Plugin source | 1 MiB (UTF-8) per installed plugin; up to 20 installed plugins. Bundled source total: 20 MiB. |
+| Contributions | At least 1 entry total; at most 8 `devices`, 8 `parsers`, 16 `analyses`, 8 `exporters`. `permissions` is refused until implemented. |
+| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`. Unknown names return `false`. |
+| IDs | Plugin and contribution IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/` (unique per list). Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `/^[a-zA-Z0-9_-]{1,40}$/` (unique per reading/result). |
+| Text | Plugin/device/parser name, analysis/secondTrace/exporter/field title: 1–60 chars (nonblank). Author: 1–80. Device note: up to 80. Plugin/analysis description: 1–200. Field `help`: up to 200. Version and `minAppVersion`: `x.y.z` (digits, up to 64 chars). Number/readout `unit`: up to 40. Trace `yUnit`: up to 20. |
+| Forms | At most 40 fields. `readout` and `action` are device-panel only. `step` is positive finite and `number` only. `choice` has 1–100 distinct options (1–120 chars each) containing `defaultValue`. `text.maxLength` is integer 1–500 (default 120). `shownWhen` lists 1–100 matching values for an unconditional `choice` or `boolean` in the same form. |
+| Device updates | `ctx.setReadouts?.(values)`: up to 40 keys (each a `readout` field), text up to 120 chars, finite number, boolean or `null` (16 KiB wire budget). `ctx.setSettings`: up to 40 keys, strings up to 500 chars (48 KiB wire budget). `ctx.setPanel`: up to 2 MiB wire budget. Settings/panel updates are rate-limited (100 ms interval, short burst) and ignored during `check`. |
+| Transport & WebSocket | `none` or `websocket` (integer `defaultPort` 1024–65535, optional `binary?: boolean`). External `serial` is refused. Loopback `ws://127.0.0.1:<port>/` only; 5 s open timeout; 30 s default `receive` timeout (caller `timeoutMs` integer 1–600,000 ms); 16 MiB max message (UTF-8 JSON or `Uint8Array`); 100 messages / 64 MiB unread queue; 16 MiB send buffer. |
+| Identity | `model` 1–120 chars (nonblank); optional `firmware` and `serialNumber` up to 120 chars. |
+| Network data | `kind: 'network'`; `name` 1–120 chars (nonblank); `ports` integer 1–4; `z0` positive finite; `freqHz` 2–20,001 finite, non-negative, strictly increasing; at least 1 valid `S11`–`S44` key within `ports` with finite `re`/`im` matching `freqHz.length`; optional `meta` up to 50 entries (key 1–120 chars, string up to 500 chars or finite number). |
+| Trace data | `kind: 'traces'`; `name` 1–120 chars (nonblank); 1–16 traces in one domain (`'frequency'` or `'time'`); at least 2 points each; at most 1,000,000 points total; finite `y`; strictly increasing `x` or uniform `{ start, step }` with positive finite `step`; optional `meta` (same limits as network). |
+| Parsers | 1–16 distinct extensions of up to 32 characters, each made of one or more parts matching `/\.[a-z0-9][a-z0-9_-]{0,19}/i` (for example `.log` or `.a.xyz`); a multi-part extension must match the whole end of the file name. `detect`: up to 64 KiB `head`, 2 s deadline, must return boolean. `parse`: up to 100 MiB `bytes`, 60 s deadline. |
+| Analyses | `accepts`: 1–3 distinct values from `'spectrum'`, `'waveform'`, `'network'`. `compute`: 10 s deadline; 150 ms edit settle; 1 s live sampling; up to 64 plugin cards per workspace. `AnalysisResult`: 40 `values`, 20 × 1,000 `table`, 50 `marks`, 20 `bands` (`from <= to`), 20 `checks` (`pass`/`fail`/`unknown`), 8 `traces` (1,000,000 points total), 500-char `note`. Labels, units, headings and check details: up to 120 chars; text values and table cells: up to 500 chars. Saved workspace results cap at 256 KiB JSON (result traces omitted above 16,384 points). |
+| Exporters | `fileExtension` matches `/^\.[a-z0-9][a-z0-9_-]{0,19}$/i` and excludes executable/web extensions (`.exe`, `.bat`, `.cmd`, `.ps1`, `.js`, `.mjs`, `.sh`, `.html`, `.svg`, `.xml`, etc.). `export`: 60 s deadline; `data` string or `Uint8Array` up to 64 MiB (UTF-8 for strings); sanitized base `fileName` up to 120 chars. |
+| Deadlines & traffic | Manifest: 5 s. Device `connect`/`identify`: 30 s; `check`: 2 s; `read`/`action`: `readTimeoutMs` (default 30 s, 1,000–600,000 ms); `close`: 1 s. Up to 4 concurrent non-device workers (analysis worker stays warm 30 s). Progress: `fraction` in `[0, 1]` or `null`, text up to 120 chars, at most once per 100 ms. Errors truncated at 300 chars, logs at 500 chars. At most 2,000 worker messages/s, 16 pending link requests, 128 pending host calls. |
 
 ## Templates
 
-### Simulated device
-
-Save this complete text as `simulated.plugin.js`. It uses a cross-field check, panel controls, a readout, an action, and a deterministic reading.
+### Simulated device (traces, conditional field, readout and action)
 
 ```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
 definePlugin({
-  id: 'example-simulated', name: 'Example simulated instrument', version: '1.0.0',
-  apiVersion: 1, author: 'Example', description: 'A synthetic one-port sweep.',
+  id: 'example-sim-device', name: 'Example simulated device', version: '1.0.0',
+  apiVersion: 1, author: 'Example', description: 'Synthetic waveform with readout and conditional field.',
   contributes: { devices: [{
-    id: 'sim-sweep', name: 'Simulated sweep', transport: { kind: 'none' },
+    id: 'sim-scope', name: 'Simulated scope', transport: { kind: 'none' },
     panel: {
-      start: { kind: 'frequency', title: 'Start', defaultValue: 100e6, min: 0 },
-      stop: { kind: 'frequency', title: 'Stop', defaultValue: 200e6, min: 0 },
-      points: { kind: 'number', title: 'Points', defaultValue: 101, min: 2, max: 20001, integer: true },
-      parameter: { kind: 'choice', title: 'Parameter', defaultValue: 'S11', options: ['S11', 'S21'] },
-      reset: { kind: 'action', title: 'Reset counter' },
+      acquisition: { kind: 'section', title: 'Acquisition' },
+      sampleRate: { kind: 'frequency', title: 'Sample rate', defaultValue: 100e3, min: 1e3, max: 10e6 },
+      points: { kind: 'number', title: 'Points', defaultValue: 200, min: 2, max: 100_000, integer: true, step: 50 },
+      waveform: { kind: 'choice', title: 'Waveform', defaultValue: 'Sine', options: ['Sine', 'Square'] },
+      duty: { kind: 'number', title: 'Duty cycle', unit: '%', defaultValue: 50, min: 10, max: 90, step: 5,
+        shownWhen: { field: 'waveform', values: ['Square'] } },
       sweeps: { kind: 'readout', title: 'Sweeps' },
+      reset: { kind: 'action', title: 'Reset counter' },
     },
+    /** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */
     async connect(ctx) {
       let sweeps = 0;
-      // Optional call: hosts before readouts ignore it.
       const publish = () => ctx.setReadouts?.({ sweeps });
       return {
-        async identify() {
-          publish();
-          return { model: 'Synthetic instrument' };
-        },
-        async action(id) {
-          if (id === 'reset') sweeps = 0;
-          publish();
-        },
-        check(settings) {
-          return settings.stop > settings.start ? null : 'Stop must be above Start.';
-        },
+        async identify() { publish(); return { model: 'Synthetic scope', firmware: '1.0' }; },
+        async action(id) { if (id === 'reset') { sweeps = 0; publish(); } },
         async read(settings) {
-          const count = Math.max(2, Math.min(settings.points, 20001));
-          const freqHz = Array.from({ length: count }, (_, i) =>
-            settings.start + (settings.stop - settings.start) * i / (count - 1));
-          const value = settings.parameter === 'S11' ? 0.2 : 0.8;
+          ctx.signal.throwIfAborted();
+          const n = Number(settings.points);
+          const fs = Number(settings.sampleRate);
+          const duty = Number(settings.duty) / 100;
+          const y = new Float32Array(n);
+          for (let i = 0; i < n; i += 1) {
+            const phase = ((i * 1000) / fs) % 1;
+            y[i] = settings.waveform === 'Square' ? (phase < duty ? 1 : -1) : Math.sin(2 * Math.PI * phase);
+          }
           sweeps += 1;
           publish();
-          return { kind: 'network', network: {
-            name: 'Synthetic sweep', ports: 2, z0: 50, freqHz,
-            s: { [settings.parameter]: { re: freqHz.map(() => value), im: freqHz.map(() => 0) } },
-          } };
+          return { kind: 'traces', name: 'Synthetic scope',
+            traces: [{ id: 'ch1', name: 'Channel 1', domain: 'time', x: { start: 0, step: 1 / fs }, y, yUnit: 'V' }] };
         },
         async close() {},
       };
@@ -329,43 +511,175 @@ definePlugin({
 });
 ```
 
-### WebSocket device and Python bridge
+### Device with averaging and max/min hold
 
-The example uses one JSON request and one JSON response per operation. The bridge below is a protocol skeleton: replace the marked measurement function with commands validated for your instrument. Install Python package `websockets` version 14.0 or newer with `python -m pip install "websockets>=14.0"`.
+Averaging and hold work with today's device API by keeping sweep state inside the session and returning the live curve alongside the processed curve as a second trace.
 
-Origins identify the page that opened the socket. Allow `https://mergenscope.com`, `http://localhost:5173` for development, and optionally `null` when opening `app.html` from disk. `null` is an opaque origin and does not prove the page is Mergen Scope; do not allow it for a bridge that needs authentication or sensitive control.
+- **Maths rule:** average power in **linear units (mW)**, never in dB (`pMw = 10 ** (dBm / 10)`), then convert the mean back to dBm (`10 * Math.log10(meanMw)`). For Max hold and Min hold, compare point by point (`Math.max` / `Math.min`).
+- **State reset:** clear the accumulated sweeps whenever `start`, `stop`, `points`, `level` or any other setting that changes the axis, level or mode changes, and when the user clicks **Restart**.
 
 ```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
+definePlugin({
+  id: 'example-average-hold', name: 'Example average and hold', version: '1.0.0',
+  apiVersion: 1, author: 'Example', description: 'Live sweep with linear-power averaging and point-by-point hold.',
+  contributes: { devices: [{
+    id: 'avg-hold', name: 'Spectrum (average & hold)', transport: { kind: 'none' },
+    panel: {
+      start: { kind: 'frequency', title: 'Start', defaultValue: 50e6, min: 0, max: 6e9 },
+      stop: { kind: 'frequency', title: 'Stop', defaultValue: 150e6, min: 0, max: 6e9 },
+      points: { kind: 'number', title: 'Points', defaultValue: 101, min: 2, max: 100_000, integer: true, step: 10 },
+      level: { kind: 'number', title: 'Signal level', unit: 'dBm', defaultValue: -20, min: -100, max: 0, step: 5 },
+      traceMode: { kind: 'choice', title: 'Trace mode', defaultValue: 'Live', options: ['Live', 'Average', 'Max hold', 'Min hold'] },
+      count: { kind: 'number', title: 'Sweeps to average', defaultValue: 4, min: 2, max: 100, integer: true, step: 1,
+        shownWhen: { field: 'traceMode', values: ['Average'] } },
+      sweeps: { kind: 'readout', title: 'Sweeps' },
+      restart: { kind: 'action', title: 'Restart' },
+    },
+    /** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */
+    async connect(ctx) {
+      let readSeq = 0;
+      let stateKey = '';
+      /** @type {Float64Array[]} */
+      let linearWindow = [];
+      /** @type {Float64Array | null} */
+      let held = null;
+      let accumulated = 0;
+      const publish = () => ctx.setReadouts?.({ sweeps: accumulated });
+      const resetState = () => { linearWindow = []; held = null; accumulated = 0; publish(); };
+
+      return {
+        async identify() { publish(); return { model: 'Average & Hold Demo', firmware: '1.0' }; },
+        check(settings) {
+          return Number(settings.stop) > Number(settings.start) ? null : 'Stop must be above Start.';
+        },
+        async action(id) {
+          ctx.signal.throwIfAborted();
+          if (id === 'restart') resetState();
+        },
+        async read(settings) {
+          ctx.signal.throwIfAborted();
+          const start = Number(settings.start);
+          const stop = Number(settings.stop);
+          const points = Number(settings.points);
+          const level = Number(settings.level);
+          const mode = String(settings.traceMode);
+          const count = Number(settings.count);
+          if (stop <= start) throw new Error('Stop must be above Start.');
+
+          const nextKey = `${start}|${stop}|${points}|${level}|${mode}|${mode === 'Average' ? count : 0}`;
+          if (nextKey !== stateKey) {
+            stateKey = nextKey;
+            resetState();
+          }
+
+          const step = (stop - start) / (points - 1);
+          const center = 0.5 * (start + stop);
+          const span = stop - start;
+          const jitter = [0, 10, -10][readSeq % 3] ?? 0;
+          readSeq += 1;
+
+          const live = new Float32Array(points);
+          for (let i = 0; i < points; i += 1) {
+            const f = start + i * step;
+            live[i] = level + jitter - 20 * ((f - center) / span) ** 2;
+          }
+
+          const x = { start, step };
+          /** @type {PluginTrace[]} */
+          const traces = [{ id: 'live', name: 'Live', domain: 'frequency', x, y: live, yUnit: 'dBm' }];
+
+          if (mode === 'Average') {
+            const linear = new Float64Array(points);
+            for (let i = 0; i < points; i += 1) linear[i] = 10 ** ((live[i] ?? -200) / 10);
+            linearWindow.push(linear);
+            if (linearWindow.length > count) linearWindow.shift();
+            accumulated = linearWindow.length;
+            const avgDbm = new Float32Array(points);
+            for (let i = 0; i < points; i += 1) {
+              let sumMw = 0;
+              for (const frame of linearWindow) sumMw += frame[i] ?? 0;
+              avgDbm[i] = 10 * Math.log10(sumMw / accumulated);
+            }
+            traces.push({ id: 'average', name: `Average (${accumulated})`, domain: 'frequency', x, y: avgDbm, yUnit: 'dBm' });
+          } else if (mode === 'Max hold' || mode === 'Min hold') {
+            const takeMax = mode === 'Max hold';
+            if (!held) {
+              held = Float64Array.from(live);
+            } else {
+              for (let i = 0; i < points; i += 1) {
+                const a = held[i] ?? 0;
+                const b = live[i] ?? 0;
+                held[i] = takeMax ? Math.max(a, b) : Math.min(a, b);
+              }
+            }
+            accumulated += 1;
+            traces.push({ id: takeMax ? 'max-hold' : 'min-hold', name: mode, domain: 'frequency', x, y: Float32Array.from(held), yUnit: 'dBm' });
+          } else {
+            accumulated += 1;
+          }
+
+          publish();
+          return { kind: 'traces', name: 'Average & Hold', traces };
+        },
+        async close() {},
+      };
+    },
+  }] },
+});
+```
+
+### USB instruments such as the NanoVNA
+
+External plugins cannot open USB serial ports directly yet. Today, a USB serial instrument (for example a NanoVNA or TinySA) uses two pieces:
+
+- **A small local bridge program on `127.0.0.1`:** opens the USB serial port, enforces `127.0.0.1`-only binding and a strict WebSocket `Origin` allowlist, validates every incoming command and bound, speaks the instrument's serial protocol, and sends back structured JSON (or binary `Uint8Array`) WebSocket replies.
+- **A `websocket` device plugin:** declares `transport: { kind: 'websocket', defaultPort }` and its panel fields, sends typed requests over `ctx.link`, validates every reply, converts the data into a `PluginNetwork` or `PluginTrace` reading, and handles `check`, `action`, `setReadouts?.(...)` and `close`.
+
+Do **not** invent NanoVNA commands, serial framing or firmware quirks, and do **not** claim hardware was tested. Ask the user for their instrument's protocol documentation or firmware command reference before implementing the bridge commands. Direct USB serial (`transport: { kind: 'serial', ... }` with `SerialLink`) is planned and will keep the same `DeviceSession` shape (`identify`, `check`, `read`, `action`, `close`).
+
+### WebSocket device and Python bridge
+
+Add `binary: true` to `transport` when sending or receiving `Uint8Array` frames alongside JSON. For Python, install `websockets>=14.0` (`python -m pip install "websockets>=14.0"`). Bind only to `127.0.0.1` and allowlist explicit origins; `null` does not identify Mergen Scope and should not be allowed when sensitive control is exposed.
+
+```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
 definePlugin({
   id: 'example-bridge', name: 'Example bridge device', version: '1.0.0',
   apiVersion: 1, author: 'Example', description: 'A local JSON bridge device.',
   contributes: { devices: [{
     id: 'bridge-vna', name: 'Bridge VNA', transport: { kind: 'websocket', defaultPort: 8765 },
     panel: { points: { kind: 'number', title: 'Points', defaultValue: 101, min: 2, max: 20001, integer: true } },
+    /** @param {DeviceContext<MessageLink>} ctx @returns {Promise<DeviceSession>} */
     async connect(ctx) {
+      /** @param {string} op @param {Record<string, unknown>} extra */
       async function request(op, extra = {}) {
         await ctx.link.send({ op, ...extra });
-        const reply = await ctx.link.receive({ timeoutMs: 10000 });
+        const reply = /** @type {Record<string, unknown>} */ (await ctx.link.receive({ timeoutMs: 10000 }));
         if (!reply || reply.op !== op || reply.ok !== true) {
-          throw new Error(reply && reply.error ? reply.error : `Bridge ${op} failed.`);
+          throw new Error(typeof reply?.error === 'string' ? reply.error : `Bridge ${op} failed.`);
         }
         return reply;
       }
       return {
         async identify() {
           const r = await request('identify');
-          return { model: String(r.model || 'Bridge instrument') };
+          return { model: typeof r.model === 'string' && r.model.trim() ? r.model : 'Bridge instrument' };
         },
         async read(settings) {
-          const r = await request('read', { points: settings.points });
-          if (!Array.isArray(r.freqHz) || !Array.isArray(r.re) || !Array.isArray(r.im)
-            || r.freqHz.length !== settings.points || r.re.length !== settings.points || r.im.length !== settings.points) {
+          ctx.signal.throwIfAborted();
+          const n = Number(settings.points);
+          const r = await request('read', { points: n });
+          const freqHz = /** @type {number[]} */ (r.freqHz);
+          const re = /** @type {number[]} */ (r.re);
+          const im = /** @type {number[]} */ (r.im);
+          if (!Array.isArray(freqHz) || !Array.isArray(re) || !Array.isArray(im)
+            || freqHz.length !== n || re.length !== n || im.length !== n) {
             throw new Error('Bridge returned arrays with the wrong length.');
           }
-          return { kind: 'network', network: {
-            name: 'Bridge sweep', ports: 1, z0: 50, freqHz: r.freqHz,
-            s: { S11: { re: r.re, im: r.im } },
-          } };
+          return { kind: 'network', network: { name: 'Bridge sweep', ports: 1, z0: 50, freqHz, s: { S11: { re, im } } } };
         },
         async close() { await request('close'); },
       };
@@ -375,40 +689,32 @@ definePlugin({
 ```
 
 ```python
-import asyncio
-import json
+import asyncio, json
 from websockets.asyncio.server import serve
 
-ALLOWED_ORIGINS = {
-    'https://mergenscope.com',
-    'http://localhost:5173',
-    # 'null',  # Only if you accept that any file page can attempt this connection.
-}
+ALLOWED_ORIGINS = {'https://mergenscope.com', 'http://localhost:5173'}
 
 async def handle(websocket):
     async for raw in websocket:
-        request = None
+        req = None
         try:
-            request = json.loads(raw)
-            op = request.get('op')
+            req = json.loads(raw)
+            op = req.get('op')
             if op == 'identify':
-                response = {'op': op, 'ok': True, 'model': 'Replace with instrument identity'}
+                res = {'op': op, 'ok': True, 'model': 'Replace with instrument identity'}
             elif op == 'read':
-                points = request.get('points')
+                points = req.get('points')
                 if not isinstance(points, int) or not 2 <= points <= 20001:
                     raise ValueError('points must be from 2 to 20001')
-                # Replace with bounded instrument commands and measured values.
                 freq = [1e6 + i * 1e6 / (points - 1) for i in range(points)]
-                response = {'op': op, 'ok': True, 'freqHz': freq,
-                            're': [0.1] * points, 'im': [0.0] * points}
+                res = {'op': op, 'ok': True, 'freqHz': freq, 're': [0.1] * points, 'im': [0.0] * points}
             elif op == 'close':
-                response = {'op': op, 'ok': True}
+                res = {'op': op, 'ok': True}
             else:
                 raise ValueError('unsupported operation')
         except (ValueError, TypeError, json.JSONDecodeError) as error:
-            response = {'op': request.get('op') if isinstance(request, dict) else None,
-                        'ok': False, 'error': str(error)[:200]}
-        await websocket.send(json.dumps(response, allow_nan=False))
+            res = {'op': req.get('op') if isinstance(req, dict) else None, 'ok': False, 'error': str(error)[:200]}
+        await websocket.send(json.dumps(res, allow_nan=False))
 
 async def main():
     async with serve(handle, '127.0.0.1', 8765, origins=list(ALLOWED_ORIGINS), max_size=16 * 1024 * 1024):
@@ -417,47 +723,138 @@ async def main():
 asyncio.run(main())
 ```
 
-The WebSocket server binds only to loopback and rejects handshakes whose `Origin` is not allowlisted. Validate command names, types, numeric bounds, response lengths, and instrument data; do not expose arbitrary shell or raw command execution.
+### File parser
+
+```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
+definePlugin({
+  id: 'example-parser', name: 'Example parser', version: '1.0.0',
+  apiVersion: 1, author: 'Example', description: 'Reads two-column .mlog files.',
+  contributes: { parsers: [{
+    id: 'mlog', name: 'Bench log (.mlog)', extensions: ['.mlog'],
+    detect(input, ctx) {
+      ctx.signal.throwIfAborted();
+      const first = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(input.head).split(/\r?\n/, 1)[0];
+      return first?.trim() === '# MERGEN-LOG v1';
+    },
+    parse(input, ctx) {
+      ctx.signal.throwIfAborted();
+      const rows = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(input.bytes)
+        .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+      if (rows.length < 2) throw new Error('Expected at least two data rows.');
+      const x = new Float64Array(rows.length);
+      const y = new Float64Array(rows.length);
+      for (let i = 0; i < rows.length; i += 1) {
+        // Number('') is 0, so treat a blank cell as missing data.
+        const [a = NaN, b = NaN] = (rows[i] ?? '').split(',').map(cell => cell.trim() ? Number(cell) : NaN);
+        if (!Number.isFinite(a) || !Number.isFinite(b) || (i > 0 && a <= (x[i - 1] ?? -Infinity))) {
+          throw new Error(`Invalid row ${i + 1}.`);
+        }
+        x[i] = a; y[i] = b;
+      }
+      return { kind: 'traces', name: input.fileName.slice(0, 120),
+        traces: [{ id: 'ch1', name: 'Channel 1', domain: 'time', x, y, yUnit: 'V' }] };
+    },
+  }] },
+});
+```
+
+### Analysis
+
+```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
+definePlugin({
+  id: 'example-analysis', name: 'Example analysis', version: '1.0.0',
+  apiVersion: 1, author: 'Example', description: 'Checks whether peak level stays below a limit.',
+  contributes: { analyses: [{
+    id: 'peak-limit', title: 'Peak limit check', description: 'Find peak Y and compare against a limit.',
+    accepts: ['spectrum', 'waveform'],
+    params: { maxY: { kind: 'number', title: 'Maximum', defaultValue: -10, step: 1 } },
+    compute(input, params, ctx) {
+      ctx.signal.throwIfAborted();
+      const { x, y, yUnit } = input.trace;
+      let peakIdx = 0;
+      for (let i = 1; i < y.length; i += 1) if ((y[i] ?? -Infinity) > (y[peakIdx] ?? -Infinity)) peakIdx = i;
+      const peakX = x[peakIdx] ?? 0;
+      const peakY = y[peakIdx] ?? 0;
+      const limit = Number(params.maxY);
+      return {
+        values: [{ label: 'Peak', value: peakY, unit: yUnit }, { label: 'At', value: peakX, unit: input.trace.domain === 'time' ? 's' : 'Hz' }],
+        marks: [{ x: peakX, label: 'Peak' }],
+        checks: [{ label: `Peak ≤ ${limit} ${yUnit}`.trim(), status: peakY <= limit ? 'pass' : 'fail' }],
+      };
+    },
+  }] },
+});
+```
+
+### Exporter
+
+```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
+definePlugin({
+  id: 'example-exporter', name: 'Example exporter', version: '1.0.0',
+  apiVersion: 1, author: 'Example', description: 'Exports trace samples as TSV.',
+  contributes: { exporters: [{
+    id: 'tsv', title: 'Tab-separated values (.tsv)', fileExtension: '.tsv',
+    options: { header: { kind: 'boolean', title: 'Include header', defaultValue: true } },
+    export(input, options, ctx) {
+      ctx.signal.throwIfAborted();
+      if (input.traces.length === 0) throw new Error('No visible traces to export.');
+      const lines = options.header ? ['trace\tx\ty\tunit'] : [];
+      for (const trace of input.traces) {
+        for (let i = 0; i < trace.x.length; i += 1) {
+          lines.push(`${trace.name}\t${trace.x[i]}\t${trace.y[i]}\t${trace.yUnit}`);
+        }
+      }
+      return { data: `${lines.join('\n')}\n`, fileName: input.name };
+    },
+  }] },
+});
+```
 
 ## Errors you may see
 
 | Error text | Fix |
 | --- | --- |
-| `Plugin must call definePlugin exactly once, synchronously.` | Call the global once at file top level; do not wrap it in a timer, promise, or callback. |
-| `This plugin needs a newer Mergen Scope.` | Use `apiVersion: 1` for this host. |
+| `Plugin must call definePlugin exactly once, synchronously.` | Call the global once at file top level, outside timers or promises. |
+| `This plugin needs a newer Mergen Scope.` | Set `apiVersion: 1`. |
+| `This plugin needs Mergen Scope <x.y.z> or newer.` | Lower `minAppVersion` or guard newer calls with `ctx.has(...)`. |
+| `Plugin permissions are not supported yet.` | Remove the `permissions` property. |
 | `Device "<id>": USB serial devices are not supported yet.` | Use `none` for simulation or a WebSocket bridge. |
-| `Device "<id>": WebSocket port must be an integer from 1024 to 65535.` | Choose a valid local bridge port. |
-| `Device "<id>": Invalid device panel field "<field>": <reason>` | Fix that field; the reason names the rule, for example an unsupported kind or a default outside min/max. |
-| `Ignored readout update: …` (device log) | Send only `readout` fields of the panel, with text up to 120 characters, finite numbers, booleans or `null`. |
-| `More than 64 MiB of WebSocket messages were waiting. The plugin is not reading replies.` | Receive every reply the bridge sends; do not let the bridge push unsolicited data. |
-| `Device action "<title>" timed out after <ms> ms.` | Finish the action within `readTimeoutMs`, or raise it. |
-| `Plugin returned an invalid identify result.` | Return an object with a non-empty `model` string; optional identity fields must be strings. |
-| `Nothing answered on 127.0.0.1:<port>. Start the program this plugin talks to, then connect again.` | Start the local program before connecting and check the configured port and Origin allowlist; this also covers the 5 s connection timeout. |
-| `The connection to 127.0.0.1:<port> was lost.` | Restart the local program and connect again; investigate why it closed the socket. |
-| `The WebSocket sent invalid JSON.` | Fix the bridge to send one valid JSON value per response. |
-| `Plugin <operation> timed out after <ms> ms.` | Keep the operation within its host deadline; shorten work or return control promptly. |
-| `Device settings check timed out after 2000 ms.` | Make `check(settings)` finish within two seconds; keep it local and inexpensive. |
-| `Device read timed out after <ms> ms.` | Shorten the sweep or set an appropriate `readTimeoutMs` within 1,000–600,000 ms. |
-| `Port count must be an integer from 1 to 4.` | Set `network.ports` to the actual integer port count and use only those port indices. |
-| `S-parameter key '<key>' is not valid for a <n>-port network.` | Use a key such as `S11` whose row and column are within the declared port count. |
-| `Plugin sent more than 2000 messages in one second.` | Reduce logging and link traffic; send only needed messages. |
-| `Device reading must be an object.` / `Reading kind must be 'network'.` | Return the required reading envelope. |
-| `Frequencies must be finite, non-negative, and strictly increasing.` | Return actual measured finite Hz values in strictly increasing order. |
-| `Network reading must include at least one S-parameter entry.` | Include at least one measured valid key such as `S11`. |
-| `S-parameter '<key>' must have 're' and 'im' arrays matching freqHz length (<n>).` | Return equal-length real and imaginary arrays for every sample. |
-| `Network name must be a non-empty string of at most 120 characters.` | Give the reading a concise nonblank name. |
-
-## Checklist for the AI
-
-- [ ] One classic JavaScript file, no module syntax, one synchronous `definePlugin` call, `apiVersion: 1`.
-- [ ] Asked for missing transport, port, frequency range, points, S-parameters, and commands rather than guessing.
-- [ ] Stable lowercase IDs, bounded panel fields, and validated bridge replies.
-- [ ] Only implemented field kinds; readouts published with `ctx.setReadouts?.(…)`; every `action` field handled by `session.action`.
-- [ ] Correct measured frequencies, port count, positive `z0`, and finite S-parameter arrays of matching lengths.
-- [ ] WebSocket bridge binds to `127.0.0.1`, uses a strict Origin allowlist, and does not expose arbitrary commands.
-- [ ] Included a companion bridge program only when the instrument needs one; its protocol matches the plugin.
-- [ ] Described assumptions and how to start the bridge.
+| `Invalid <form> field "<field>": <reason>` | Fix the field schema; the reason names the exact rule. |
+| `Binary WebSocket messages require binary: true in the transport.` | Add `binary: true` to the WebSocket transport, or send JSON. |
+| `Nothing answered on 127.0.0.1:<port>…` / `The connection to 127.0.0.1:<port> was lost.` | Start the local bridge on the declared port and verify its `Origin` allowlist. |
+| `More than 64 MiB of WebSocket messages were waiting…` | Call `ctx.link.receive()` for every bridge message. |
+| `All traces must share one frequency or time domain.` | Return one domain per reading or parse result. |
+| `Trace values must be finite and x must increase.` | Filter/validate samples and ensure strictly increasing X values. |
+| `Port count must be an integer from 1 to 4.` / `S-parameter key '<key>' is not valid…` | Set integer `ports` 1–4 and use only keys within that port count. |
+| `File extension "<ext>" is not allowed.` | Choose a non-executable data extension such as `.csv`, `.tsv`, `.txt`, `.json`. |
+| `Export data exceeds 64 MiB.` | Reduce precision or split exported output under 64 MiB (UTF-8 / bytes). |
+| `Plugin <operation> timed out after <ms> ms.` | Stay within the operation's deadline and check `ctx.signal.throwIfAborted()`. |
+| `Plugin sent more than 2000 messages in one second.` | Reduce log, readout and link message frequency. |
 
 ## Test and ship
 
-Install the `.plugin.js` file through **App settings → Plugins → Install from file…**. Click **Connect**, then **Read**; verify data and identity. Try **Continuous**, stop it, edit the file, then click **Reload** and reconnect. To include a plugin in a built app copy, run `npm run build` and then `npm run bundle:plugins -- dist/app.html output.html plugin.js`.
+Check types against `plugin-sdk/mergen-plugin.d.ts`, then validate and exercise your plugin in Node 20+ with `plugin-sdk/test-kit.mjs`:
+
+```sh
+node plugin-sdk/test-kit.mjs my.plugin.js
+```
+
+> **Security note:** `plugin-sdk/test-kit.mjs` executes plugin code in Node using `node:vm`, which is **not a security boundary**. Never run untrusted plugins with it.
+
+Install the `.plugin.js` file in **App settings → Plugins → Install from file…** and iterate with **Reload**. To include plugins in a built copy of `app.html`, run `npm run build` and `npm run bundle:plugins -- dist/app.html output.html my.plugin.js`.
+
+## Checklist for the AI
+
+- [ ] One classic `.js` file, no `import`/`export`, one synchronous `definePlugin` call, `apiVersion: 1`.
+- [ ] Asked for missing protocol, format, math or export details rather than inventing them.
+- [ ] Validated all external bytes, strings, lengths, numbers and bridge replies; checked `ctx.signal.throwIfAborted()`.
+- [ ] Never invented or extrapolated values outside the measured range; labelled interpolated edges and used `'unknown'` when data does not cover a limit.
+- [ ] Used `ctx.setReadouts?.(…)` for compatibility with Mergen Scope 0.7.0; handled every `action` field in `session.action`.
+- [ ] WebSocket bridge binds only to `127.0.0.1`, allowlists explicit origins and validates incoming commands.
+- [ ] Verified manifest and behaviour with `plugin-sdk/test-kit.mjs` (or gave exact steps to run it).

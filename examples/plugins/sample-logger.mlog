@@ -1,0 +1,10 @@
+# MERGEN-LOG v1
+# title: 1 kHz Quadrature Capture
+# domain: time
+# unit: V
+# columns: time_s, ch1, ch2
+0.00000, 0.000, 1.000
+0.00025, 1.000, 0.000
+0.00050, 0.000, -1.000
+0.00075, -1.000, 0.000
+0.00100, 0.000, 1.000

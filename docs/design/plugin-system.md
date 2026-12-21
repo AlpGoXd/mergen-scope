@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — plan (draft, 2026-12-10)
 
-Status: **device plugins are implemented**; the rest of the first public API is agreed (2026-12-22) and in development. The table in "Scope of the first public release" is the source of truth for what works today. See the [device plugin guide](../guide/writing-a-device-plugin.md) for the current authoring contract.
+Status: **device plugins are implemented**; the rest of the first public API is agreed (2026-12-22) and in development. The table in "Scope of the first public release" is the source of truth for what works today. See the [plugin guide](../guide/writing-a-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
