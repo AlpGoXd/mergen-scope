@@ -4,7 +4,7 @@ import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createSimulatedVnaPlugin } from '../../src/plugins/builtin/simulated-vna';
 import { StoreRoot } from '../../src/stores/StoreRoot';
-import { AggregateWorkspaceProvider, useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
+import { AggregateWorkspaceProvider, snapshotFromWorkspace, useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
 import { DeviceProvider, useDevice } from '../../src/stores/device-store';
 import type { DeviceReading, DeviceSession, PluginDefinition } from '../../src/types/plugin';
 
@@ -15,6 +15,128 @@ function makeWrapper(plugins?: readonly PluginDefinition[]) {
     </AggregateWorkspaceProvider>
   );
 }
+
+function mountTraceDevice() {
+  let tick = 0;
+  let shape = 'time';
+  const read = vi.fn(async (): Promise<DeviceReading> => {
+    const time = shape === 'time';
+    const next = ++tick;
+    return {
+      kind: 'traces',
+      name: 'Trace device',
+      meta: next === 1 ? { Reading: next, Original: 'expires' } : { Reading: next },
+      traces: [{
+        id: 'ch1', name: 'Channel 1', domain: time ? 'time' : 'frequency', yUnit: time ? 'V' : 'dBm',
+        x: { start: next, step: 1 }, y: Float32Array.from(next === 1 ? [1, 2] : [next, 3, 4]),
+      }],
+    };
+  });
+  const plugin: PluginDefinition = {
+    id: 'test-trace-plugin', name: 'Trace plugin', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Test traces',
+    contributes: { devices: [{
+      id: 'test-trace-device', name: 'Trace device', transport: { kind: 'none' },
+      connect: async () => ({ identify: async () => ({ model: 'Trace device' }), read, close: async () => undefined }),
+    }] },
+  };
+  const { result } = renderHook(() => ({ device: useDevice(), workspace: useAggregateWorkspace() }), { wrapper: makeWrapper([plugin]) });
+  return { result, read, changeShape: () => { shape = 'frequency'; } };
+}
+
+describe('live trace devices', () => {
+  it('updates, streams and pauses one file, then captures and changes shape', async () => {
+    const { result, read, changeShape } = mountTraceDevice();
+    await act(async () => { await result.current.device.connect('test-trace-device'); });
+    await act(async () => { await result.current.device.readOnce(); });
+    const first = result.current.workspace.state.files.files[0];
+    const traceId = first?.traces[0]?.id;
+    const fileId = result.current.device.liveFileId;
+    if (!first || !fileId) throw new Error('Expected a live waveform file.');
+    expect(first.traces[0]).toMatchObject({ domain: 'time', data: [{ freq: 1, amp: 1 }, { freq: 2, amp: 2 }] });
+    expect(first.meta).toEqual({ Reading: '1', Original: 'expires' });
+
+    act(() => result.current.device.start());
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThanOrEqual(3));
+    act(() => result.current.device.pause());
+    await waitFor(() => expect(result.current.device.status.phase).toBe('ready'));
+    const { workspace } = result.current;
+    expect(workspace.state.files.files).toHaveLength(1);
+    expect(workspace.state.files.liveFileIds).toEqual([fileId]);
+    expect(workspace.history.past).toHaveLength(1);
+    const latest = workspace.state.files.files[0];
+    expect(latest?.traces[0]?.id).toBe(traceId);
+    expect(latest?.traces[0]?.data).toHaveLength(3);
+    expect(latest?.meta).toEqual({ Reading: String(read.mock.calls.length) });
+    expect(latest?.traces[0]?.data[0]?.freq).toBe(read.mock.calls.length);
+
+    act(() => result.current.device.capture());
+    const capture = result.current.workspace.state.files.files[1];
+    expect(capture?.fileName).toMatch(/^Trace device captured \d{2}-\d{2}-\d{2}$/);
+    expect(capture?.meta).toEqual(latest?.meta);
+    expect(capture?.traces[0]?.data).toEqual(latest?.traces[0]?.data);
+    expect(capture?.traces[0]?.id).not.toBe(traceId);
+    await act(async () => { await result.current.device.readOnce(); });
+    const newest = result.current.workspace.state.files.files[0]?.traces[0]?.data;
+    expect(newest).not.toEqual(capture?.traces[0]?.data);
+    expect(result.current.workspace.state.files.files[1]).toBe(capture);
+    act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    expect(result.current.workspace.state.files.files).toHaveLength(1);
+    expect(result.current.workspace.state.files.files[0]?.traces[0]?.data).toBe(newest);
+    act(() => result.current.workspace.historyDispatch({ type: 'redo' }));
+    expect(result.current.workspace.state.files.files[1]?.traces[0]?.data).toEqual(capture?.traces[0]?.data);
+    expect(result.current.workspace.state.files.files[0]?.traces[0]?.data).toBe(newest);
+
+    changeShape();
+    await act(async () => { await result.current.device.readOnce(); });
+    const files = result.current.workspace.state.files.files;
+    expect(files[0]?.traces[0]?.data).toBe(newest);
+    expect(files[2]?.traces[0]?.domain).toBe('frequency');
+    expect(files[2]?.fileName).toBe('Trace device (2)');
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([files[2]?.id]);
+    await act(async () => { await result.current.device.disconnect(); });
+    expect(result.current.device.status.phase).toBe('idle');
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([]);
+    expect(result.current.workspace.state.files.files).toHaveLength(3);
+  });
+
+  it.each(['remove', 'open workspace', 'undo import'] as const)('pauses streaming on %s and only starts a new live file on request', async operation => {
+    const { result } = mountTraceDevice();
+    await act(async () => { await result.current.device.connect('test-trace-device'); });
+    act(() => result.current.device.start());
+    await waitFor(() => expect(result.current.device.liveFileId).not.toBeNull());
+    const fileId = result.current.device.liveFileId;
+    if (!fileId) throw new Error('Expected a live file.');
+    act(() => result.current.workspace.historyDispatch({
+      type: 'change', command: { slice: 'files', action: { type: 'RENAME_FILE', payload: { fileId, name: 'Renamed trace file' } } },
+    }));
+    await waitFor(() => expect(Number(result.current.workspace.state.files.files[0]?.meta.Reading)).toBeGreaterThan(1));
+    expect(result.current.workspace.state.files.files[0]?.fileName).toBe('Renamed trace file');
+    expect(result.current.workspace.state.files.files[0]?.traces[0]?.file).toBe('Renamed trace file');
+    expect(result.current.device.liveFileId).toBe(fileId);
+    const snapshot = snapshotFromWorkspace(result.current.workspace.state);
+    if (!snapshot) throw new Error('Expected a valid workspace snapshot.');
+    act(() => {
+      const { historyDispatch } = result.current.workspace;
+      if (operation === 'remove') {
+        historyDispatch({ type: 'change', command: { slice: 'files', action: { type: 'REMOVE_FILE', payload: { fileId } } } });
+      } else if (operation === 'open workspace') {
+        historyDispatch({ type: 'change', command: { slice: 'open-data', inputs: [], maxGrid: 4, workspace: { snapshot, legacy: false, choice: 'replace' } } });
+      } else {
+        historyDispatch({ type: 'undo' }); // Rename.
+        historyDispatch({ type: 'undo' }); // Open the live file.
+      }
+    });
+    await waitFor(() => {
+      expect(result.current.device.liveFileId).toBeNull();
+      expect(result.current.device.status).toMatchObject({ phase: 'ready', error: expect.stringMatching(/paused/i) });
+    });
+    if (operation === 'undo import') act(() => result.current.workspace.historyDispatch({ type: 'redo' }));
+    expect(result.current.workspace.state.files.liveFileIds ?? []).toEqual([]);
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(result.current.device.liveFileId).not.toBe(fileId);
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([result.current.device.liveFileId]);
+  });
+});
 
 describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
   it('mounts DeviceProvider inside StoreRoot and exposes idle device context', () => {

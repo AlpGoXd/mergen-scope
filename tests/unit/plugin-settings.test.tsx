@@ -630,7 +630,7 @@ describe('Installed plugins in Settings', () => {
     const refused = pluginFile();
     select(refused.file);
     expect(await section.findByRole('alert')).toHaveTextContent('Plugin did not call definePlugin.');
-    expect(section.getAllByRole('group')).toHaveLength(1);
+    expect(section.getAllByRole('group')).toHaveLength(BUILTIN_PLUGINS.length);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 

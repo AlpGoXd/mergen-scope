@@ -13,9 +13,13 @@ import type { PluginCallOptions, PluginRunner } from './plugin-runner';
 
 export { openPluginRunner } from './plugin-runner';
 import { simulatedVnaPlugin } from './builtin/simulated-vna';
+import { simulatedOscilloscopePlugin } from './builtin/simulated-oscilloscope';
+import { simulatedSpectrumAnalyzerPlugin } from './builtin/simulated-spectrum-analyzer';
 import { externalDevice } from './sandbox';
 
-export const BUILTIN_PLUGINS: readonly PluginDefinition[] = [simulatedVnaPlugin];
+export const BUILTIN_PLUGINS: readonly PluginDefinition[] = [
+  simulatedVnaPlugin, simulatedSpectrumAnalyzerPlugin, simulatedOscilloscopePlugin,
+];
 
 export const DEFAULT_ENABLED_PLUGIN_IDS: readonly string[] = [];
 const NO_INCLUDED_IDS: ReadonlySet<string> = new Set();

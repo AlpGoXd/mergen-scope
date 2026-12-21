@@ -10,7 +10,6 @@ import type {
   DeviceContext,
   DeviceDefinition,
   DeviceIdentity,
-  DeviceReading,
   DeviceSession,
   DeviceTransport,
   FormSchema,
@@ -24,6 +23,7 @@ import { defaultFormValues, readoutFieldIds, validateFormValues, validateReadout
 import type { ReadoutValues } from './plugin-form';
 import { validateFormSchema } from './plugin-manifest';
 import { validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
+import type { NormalizedPluginData } from './plugin-reading';
 import { APP_VERSION, PROGRESS_INTERVAL_MS, hasPluginFeature } from './plugin-api';
 import { validatePluginProgress } from './plugin-results';
 import type { PluginProgress } from './plugin-results';
@@ -64,7 +64,7 @@ export interface DeviceRunnerOptions {
     onLost: (reason: string) => void,
     signal: AbortSignal,
   ) => Promise<OpenedLink>;
-  readonly onReading: (reading: DeviceReading) => Promise<void> | void;
+  readonly onReading: (reading: NormalizedPluginData) => Promise<void> | void;
   readonly onStatus: (status: DeviceStatus) => void;
   readonly onSettingsErrors?: (errors: Readonly<Record<string, string>>) => void;
   /** True while an asynchronous session.check() for the latest settings is running. */

@@ -8,7 +8,7 @@ import type {
 } from '../types/display';
 import type { RawFileRecord } from '../types/file';
 import type { TouchstoneNetwork, TouchstoneParameterType, NetworkSource } from '../types/touchstone';
-import type { RawTrace, Trace } from '../types/trace';
+import type { DataPoint, RawTrace, Trace } from '../types/trace';
 import { makeTraceId, makeTouchstoneTraceLabel, makeTouchstoneTraceName } from './trace-model';
 import { mixedModeCellLabel } from './touchstone/mixed-mode';
 
@@ -25,6 +25,22 @@ function findSeries(dataset: Dataset, seriesId: string): ScalarSeries | null {
 
 function makeLegacyData(points: readonly { x: number; y: number }[]) {
   return points.map((point) => ({ freq: point.x, amp: point.y }));
+}
+
+// Renames, pane changes and repeated trace views can share an immutable series projection.
+const seriesDataCache = new WeakMap<ScalarDisplayTrace['points'], readonly DataPoint[]>();
+
+function legacySeriesData(points: ScalarDisplayTrace['points']): readonly DataPoint[] {
+  const cached = seriesDataCache.get(points);
+  if (cached) return cached;
+  const data = new Array<DataPoint>(points.length);
+  for (let i = 0; i < points.length; i += 1) {
+    const point = points[i];
+    if (!point) throw new Error('Scalar series has a missing sample.');
+    data[i] = { freq: point.x, amp: point.y };
+  }
+  seriesDataCache.set(points, data);
+  return data;
 }
 
 function makeLegacyMagnitudeData(points: readonly { x: number; re: number; im: number }[]) {
@@ -142,7 +158,7 @@ function adaptSeriesTrace(
     detector: '',
     family: dataset.family,
     domain: dataset.family === 'waveform' ? 'time' : 'frequency',
-    data: makeLegacyData(points),
+    data: legacySeriesData(points),
     file: file?.fileName ?? dataset.fileName ?? null,
     dn: getLegacyDisplayName(displayTrace),
     isUniform: displayTrace.isUniform ?? dataset.isUniform ?? false,

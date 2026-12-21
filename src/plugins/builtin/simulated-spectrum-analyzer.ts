@@ -1,0 +1,87 @@
+import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition } from '../../types/plugin';
+import { MAX_PLUGIN_TRACE_POINTS } from '../../domain/plugin-reading';
+
+const NAME = 'Simulated Spectrum Analyzer';
+const CARRIER_HZ = 75e6;
+const PANEL = {
+  start: { kind: 'frequency', title: 'Start', defaultValue: 50e6, min: 0, max: 6e9 },
+  stop: { kind: 'frequency', title: 'Stop', defaultValue: 250e6, min: 0, max: 6e9 },
+  points: { kind: 'number', title: 'Points', defaultValue: 1001, min: 2, max: MAX_PLUGIN_TRACE_POINTS, integer: true },
+  reference: { kind: 'number', title: 'Reference level', unit: 'dBm', defaultValue: 0, min: -130, max: 30 },
+  rbw: { kind: 'choice', title: 'RBW', defaultValue: '100 kHz', options: ['1 kHz', '10 kHz', '100 kHz', '1 MHz'] },
+} satisfies FormSchema;
+
+function check(settings: FormValues): string | null {
+  const start = Number(settings['start']);
+  const stop = Number(settings['stop']);
+  const points = Number(settings['points']);
+  if (!Number.isFinite(start) || !Number.isFinite(stop) || start < 0 || stop > PANEL.stop.max || stop <= start) {
+    return 'Stop frequency must be greater than start frequency and within the tuning range.';
+  }
+  if (!Number.isInteger(points) || points < 2 || points > MAX_PLUGIN_TRACE_POINTS) {
+    return 'Enter between 2 and 1,000,000 points.';
+  }
+  if ((stop - start) / (points - 1) < stop * Number.EPSILON) {
+    return 'Widen the frequency span or use fewer points.';
+  }
+  return null;
+}
+
+export function createSimulatedSpectrumAnalyzerDevice(seed = 1): DeviceDefinition {
+  return {
+    id: 'simulated-spectrum-analyzer',
+    name: NAME,
+    note: 'Synthetic data, no hardware',
+    transport: { kind: 'none' },
+    panel: PANEL,
+    async connect(ctx: DeviceContext<null>): Promise<DeviceSession> {
+      let noiseState = seed >>> 0;
+      ctx.log(`Connected to ${NAME}.`);
+      return {
+        identify: async () => ({ model: NAME, firmware: '1.0' }),
+        check,
+        async read(settings: FormValues): Promise<DeviceReading> {
+          ctx.signal.throwIfAborted();
+          const error = check(settings);
+          if (error) throw new Error(error);
+          const start = Number(settings['start']);
+          const stop = Number(settings['stop']);
+          const points = Number(settings['points']);
+          const reference = Number(settings['reference']);
+          const rbwChoice = String(settings['rbw']);
+          if (!Number.isFinite(reference) || !PANEL.rbw.options.includes(rbwChoice)) throw new Error('Invalid reference level or RBW.');
+          const rbw = Number.parseInt(rbwChoice, 10) * (rbwChoice.endsWith('MHz') ? 1e6 : 1e3);
+          const step = (stop - start) / (points - 1);
+          const floor = -165 + 10 * Math.log10(rbw);
+          const width = Math.max(rbw, step);
+          const y = new Float32Array(points);
+          for (let i = 0; i < y.length; i += 1) {
+            const frequency = start + i * step;
+            noiseState = (Math.imul(noiseState, 1664525) + 1013904223) >>> 0;
+            const noise = floor + 6 * (noiseState / 2 ** 32 - 0.5);
+            const carrier = -22 - 12 * ((frequency - CARRIER_HZ) / width) ** 2;
+            const second = -49 - 12 * ((frequency - 2 * CARRIER_HZ) / width) ** 2;
+            const third = -62 - 12 * ((frequency - 3 * CARRIER_HZ) / width) ** 2;
+            y[i] = Math.min(reference, Math.max(noise, carrier, second, third));
+          }
+          return {
+            kind: 'traces', name: NAME,
+            traces: [{ id: 'spectrum', name: 'Spectrum', domain: 'frequency', x: { start, step }, y, yUnit: 'dBm' }],
+            meta: { 'Resolution bandwidth': rbwChoice, 'Reference level': `${reference} dBm` },
+          };
+        },
+        close: async () => ctx.log(`Disconnected ${NAME}.`),
+      };
+    },
+  };
+}
+
+export const simulatedSpectrumAnalyzerPlugin: PluginDefinition = {
+  id: 'builtin-simulated-spectrum-analyzer',
+  name: NAME,
+  version: '1.0.0',
+  apiVersion: 1,
+  author: 'Mergen Scope',
+  description: 'Synthetic carrier, harmonics and noise for demos and testing.',
+  contributes: { devices: [createSimulatedSpectrumAnalyzerDevice()] },
+};
