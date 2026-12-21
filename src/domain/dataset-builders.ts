@@ -69,7 +69,11 @@ export function buildSeriesDatasetFromTrace(
   };
 }
 
-export function buildScalarDisplayTraceFromSeriesDataset(dataset: SpectrumDataset | WaveformDataset, series: ScalarSeries, trace: Trace): ScalarDisplayTrace {
+export function buildScalarDisplayTraceFromSeriesDataset(
+  dataset: SpectrumDataset | WaveformDataset,
+  series: ScalarSeries,
+  trace: Pick<Trace, 'id' | 'name' | 'dn' | 'envelopeOf' | 'interpolation'>,
+): ScalarDisplayTrace {
   const semantics = dataset.family === 'waveform' ? 'time-amplitude' : 'magnitude';
   const points: readonly ScalarDisplayPoint[] = series.samples;
   const envelopeOf = trace.envelopeOf ?? dataset.envelopeOf;

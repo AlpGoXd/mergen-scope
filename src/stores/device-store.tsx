@@ -1,8 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { ParsedFile } from '../types/file';
+import type { FileMetadata, ParsedFile } from '../types/file';
 import type {
   DeviceDefinition,
-  DeviceReading,
   FormValues,
   PluginDefinition,
 } from '../types/plugin';
@@ -12,7 +11,9 @@ import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
 import type { ReadoutValues } from '../domain/plugin-form';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 import { defaultFormValues } from '../domain/plugin-form';
+import { pluginTracesToFile } from '../domain/plugin-conversion';
 import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
+import type { NormalizedPluginData } from '../domain/plugin-reading';
 import { findDevice, listDevices } from '../plugins/registry';
 import { openLink } from '../plugins/links/open-link';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
@@ -59,7 +60,7 @@ interface LiveFileTracker {
   readonly fileId: string;
   readonly shapeKey: string;
   readonly baseName: string;
-  lastNetwork: TouchstoneNetwork;
+  lastReading: { kind: 'network'; network: TouchstoneNetwork; meta: FileMetadata } | Extract<NormalizedPluginData, { kind: 'traces' }>;
   seenInState: boolean;
   readonly dispatchedAtRevision: number;
 }
@@ -99,10 +100,10 @@ function formatLocalCaptureTime(now: Date): string {
   return `${hh}-${mm}-${ss}`;
 }
 
-/** "name.s2p", or "name (2).s2p" when taken: the number goes before the extension, which names the file's format. */
-function freeFileName(stem: string, ports: number, used: ReadonlySet<string>): string {
-  let name = `${stem}.s${ports}p`;
-  for (let n = 2; used.has(name); n++) name = `${stem} (${n}).s${ports}p`;
+/** The number goes before the extension, if any. */
+function freeFileName(stem: string, extension: string, used: ReadonlySet<string>): string {
+  let name = `${stem}${extension}`;
+  for (let n = 2; used.has(name); n++) name = `${stem} (${n})${extension}`;
   return name;
 }
 
@@ -382,32 +383,37 @@ export function DeviceProvider({
         statusRef.current = nextStatus;
         setStatus(nextStatus);
       },
-      onReading: (reading: DeviceReading) => {
+      onReading: (reading) => {
         if (runnerRef.current !== runner || pausedByMissingFileRef.current) {
           return;
         }
 
-        if (reading.kind === 'traces') throw new Error('Trace readings are not available in the device panel yet.');
         const shapeKey = readingShapeKey(reading);
-        const touchstoneNetwork = networkFromReading(reading.network);
+        const latest = reading.kind === 'network'
+          ? { kind: 'network' as const, network: networkFromReading(reading.network), meta: metadataFromReading(reading.network) }
+          : reading;
         const currentTracker = liveFileRef.current;
 
         if (currentTracker && currentTracker.shapeKey === shapeKey) {
+          const fileId = currentTracker.fileId;
           workspaceRef.current.historyDispatch({
             type: 'change',
             command: {
               slice: 'files',
-              action: {
+              action: latest.kind === 'network' ? {
                 type: 'UPDATE_LIVE_NETWORK',
                 payload: {
-                  fileId: currentTracker.fileId,
-                  network: touchstoneNetwork,
-                  meta: metadataFromReading(reading.network),
+                  fileId,
+                  network: latest.network,
+                  meta: latest.meta,
                 },
+              } : {
+                type: 'UPDATE_LIVE_TRACES',
+                payload: { fileId, reading: pluginTracesToFile(latest, fileId) },
               },
             },
           });
-          currentTracker.lastNetwork = touchstoneNetwork;
+          currentTracker.lastReading = latest;
           return;
         }
 
@@ -424,21 +430,21 @@ export function DeviceProvider({
           });
         }
 
-        const baseName = reading.network.name;
+        const baseName = reading.kind === 'network' ? reading.network.name : reading.name;
         const usedNames = new Set([
           ...workspaceRef.current.state.files.files.map((file) => file.fileName),
           ...pendingNamesRef.current,
         ]);
-        const fileName = freeFileName(baseName, reading.network.ports, usedNames);
+        const extension = reading.kind === 'network' ? `.s${reading.network.ports}p` : '';
+        const fileName = freeFileName(baseName, extension, usedNames);
         pendingNamesRef.current.add(fileName);
         const newFileId = allocateFileId('device-live');
-        const dataset = buildNetworkDatasetFromTouchstone(touchstoneNetwork, fileName, newFileId);
-        const parsed: ParsedFile = {
+        const parsed: ParsedFile = latest.kind === 'traces' ? pluginTracesToFile(latest, newFileId, fileName) : {
           format: 'touchstone',
-          meta: metadataFromReading(reading.network),
-          touchstoneNetwork,
+          meta: latest.meta,
+          touchstoneNetwork: latest.network,
           traces: [],
-          datasets: [dataset],
+          datasets: [buildNetworkDatasetFromTouchstone(latest.network, fileName, newFileId)],
           displayTraces: [],
         };
 
@@ -447,7 +453,7 @@ export function DeviceProvider({
           fileId: newFileId,
           shapeKey,
           baseName,
-          lastNetwork: touchstoneNetwork,
+          lastReading: latest,
           seenInState: false,
           dispatchedAtRevision,
         };
@@ -549,34 +555,30 @@ export function DeviceProvider({
     const liveFile = workspaceRef.current.state.files.files.find(
       (file) => String(file.id) === tracker.fileId,
     );
-    const network = liveFile?.touchstoneNetwork ?? tracker.lastNetwork;
-    if (!network) return;
-
     const timestamp = formatLocalCaptureTime(new Date());
     const usedNames = new Set([
       ...workspaceRef.current.state.files.files.map((file) => file.fileName),
       ...pendingNamesRef.current,
     ]);
-    const fileName = freeFileName(`${tracker.baseName} captured ${timestamp}`, network.portCount, usedNames);
+    const latest = tracker.lastReading;
+    const network = liveFile?.touchstoneNetwork ?? (latest.kind === 'network' ? latest.network : undefined);
+    const extension = network ? `.s${network.portCount}p` : '';
+    const fileName = freeFileName(`${tracker.baseName} captured ${timestamp}`, extension, usedNames);
     pendingNamesRef.current.add(fileName);
     const captureFileId = allocateFileId('device-capture');
 
-    const meta = liveFile?.meta
-      ? { ...liveFile.meta }
-      : {
-          Format: 'Live device',
-          'Port Count': String(network.portCount),
-          'Data Format': network.dataFormat,
-          'Frequency Unit': network.freqUnit,
-          Reference: String(network.referenceOhms[0] ?? 50),
-        };
-    const dataset = buildNetworkDatasetFromTouchstone(network, fileName, captureFileId);
-    const parsed: ParsedFile = {
+    const parsed: ParsedFile = latest.kind === 'traces' ? pluginTracesToFile(latest, captureFileId, fileName) : {
       format: 'touchstone',
-      meta,
+      meta: liveFile ? { ...liveFile.meta } : {
+        Format: 'Live device',
+        'Port Count': String(latest.network.portCount),
+        'Data Format': latest.network.dataFormat,
+        'Frequency Unit': latest.network.freqUnit,
+        Reference: String(latest.network.referenceOhms[0] ?? 50),
+      },
       touchstoneNetwork: network,
       traces: [],
-      datasets: [dataset],
+      datasets: [buildNetworkDatasetFromTouchstone(network ?? latest.network, fileName, captureFileId)],
       displayTraces: [],
     };
 

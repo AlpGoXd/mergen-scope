@@ -17,6 +17,8 @@ import { captureWorkspace, restoreWorkspaceMemento, sameValue } from './workspac
 import type { WorkspaceMemento } from './workspace-memento';
 import { workspaceReducer } from './workspace-reducer';
 import type { FileAction } from '../file-store';
+import type { RawFileRecord } from '../../types/file';
+import { PLUGIN_TRACES_FORMAT } from '../../domain/plugin-conversion';
 import { traceReducer } from '../trace-store';
 import { paneName } from '../../domain/line-view';
 
@@ -51,7 +53,7 @@ export function initialWorkspaceEngine(): WorkspaceEngine {
 }
 
 function isLiveFileAction(action: FileAction): boolean {
-  return action.type === 'SET_LIVE_FILE' || action.type === 'UPDATE_LIVE_NETWORK';
+  return action.type === 'SET_LIVE_FILE' || action.type === 'UPDATE_LIVE_NETWORK' || action.type === 'UPDATE_LIVE_TRACES';
 }
 
 function isLiveCommand(command: WorkspaceAction): boolean {
@@ -62,6 +64,17 @@ function isLiveCommand(command: WorkspaceAction): boolean {
   return false;
 }
 
+function liveUpdateToRestore(fileId: string, current: RawFileRecord | undefined, restored: RawFileRecord | undefined): FileAction | null {
+  if (!current || !restored) return null;
+  if (current.touchstoneNetwork && (current.touchstoneNetwork !== restored.touchstoneNetwork || current.meta !== restored.meta)) {
+    return { type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: current.touchstoneNetwork, meta: current.meta } };
+  }
+  if (current.format === PLUGIN_TRACES_FORMAT && (current.datasets !== restored.datasets || current.meta !== restored.meta)) {
+    return { type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: current } };
+  }
+  return null;
+}
+
 function restoreKeepingLive(current: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
   let restored = restoreWorkspaceMemento(current, memento);
   const liveIds = current.files.liveFileIds ?? [];
@@ -69,19 +82,8 @@ function restoreKeepingLive(current: WorkspaceState, memento: WorkspaceMemento):
   for (const fileId of liveIds) {
     const beforeFile = current.files.files.find(file => String(file.id) === fileId);
     const afterFile = restored.files.files.find(file => String(file.id) === fileId);
-    if (
-      beforeFile?.touchstoneNetwork
-      && afterFile
-      && (afterFile.touchstoneNetwork !== beforeFile.touchstoneNetwork || afterFile.meta !== beforeFile.meta)
-    ) {
-      restored = workspaceReducer(restored, {
-        slice: 'files',
-        action: {
-          type: 'UPDATE_LIVE_NETWORK',
-          payload: { fileId, network: beforeFile.touchstoneNetwork, meta: beforeFile.meta },
-        },
-      });
-    }
+    const action = liveUpdateToRestore(fileId, beforeFile, afterFile);
+    if (action) restored = workspaceReducer(restored, { slice: 'files', action });
   }
   return restored;
 }
@@ -92,11 +94,7 @@ function syncMementoWithLive(present: WorkspaceState, memento: WorkspaceMemento)
   const needsSync = liveIds.some(fileId => {
     const presentFile = present.files.files.find(file => String(file.id) === fileId);
     const mementoFile = memento.files.files.find(file => String(file.id) === fileId);
-    return Boolean(
-      presentFile?.touchstoneNetwork
-      && mementoFile
-      && (mementoFile.touchstoneNetwork !== presentFile.touchstoneNetwork || mementoFile.meta !== presentFile.meta)
-    );
+    return liveUpdateToRestore(fileId, presentFile, mementoFile) !== null;
   });
   if (!needsSync) return memento;
   return captureWorkspace(restoreKeepingLive(present, memento));

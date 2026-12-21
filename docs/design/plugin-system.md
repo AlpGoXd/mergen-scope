@@ -162,7 +162,7 @@ interface PluginTraceInput {
 ```
 
 - A **network** shows up exactly like an imported Touchstone file: SWR, return loss, Smith, polar, markers and the existing analyses all work on it with no extra code.
-- **Frequency traces** show up like an imported spectrum file, and **time traces** like an oscilloscope file, so peaks, channel power, FFT, waveform measurements and the eye diagram work on them.
+- **Frequency traces** from devices now open like imported spectrum files, and **time traces** like oscilloscope files, so peaks, channel power, FFT, waveform measurements and the eye diagram work on them. The built-in simulated spectrum analyzer and oscilloscope can be enabled in Settings → Plugins.
 - One reading holds one domain. An instrument that has both returns them in separate readings.
 - One `traces` value may hold 1,000,000 points in total. Text and metadata have the same limits as a network.
 - `yUnit` is shown as written. Units the app knows (`dBm`, `dBV`, `dBuV`, `dB`, `V`, `A`, `W`, `Hz`...) also enable the unit conversions and analyses that need them.
@@ -622,7 +622,7 @@ A theme sets the app's design tokens (the same ones the built-in tints and High 
 
 ## 8. Live data
 
-Done: Live data in place, Capture, Pause and the Live and Paused badges. Average and hold modes come soon after the first release; the pane settings and Pause all come later.
+Done for networks, frequency traces and time traces: live updates in place, Capture, Pause and the Live and Paused badges. Average and hold modes come soon after the first release. The pane settings and Pause all come later.
 
 Live behaviour is split between the trace (what the data does) and the pane (how the view reacts). Live and frozen traces can share a pane: comparing a live sweep against a stored reference is the main use, like *data vs memory* on a VNA or a frozen trace on a spectrum analyzer.
 

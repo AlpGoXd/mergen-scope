@@ -23,6 +23,7 @@ function lastImportConfig(text: string, yCols: readonly number[] | undefined, do
   return { ...detected, xMult: 1, yMult: 1, ...(yCols?.length ? { yCols: yCols.filter(col => col !== detected.xCol) } : {}), ...(domain ? { domain } : {}) };
 }
 import { adaptDisplayTracesToLegacyTraces } from '../domain/display-trace-adapter';
+import { updatePluginTraceFile } from '../domain/plugin-conversion';
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace, buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 
 export interface PendingOpenInput { readonly id:string; readonly name:string; readonly text:string; readonly parsed:ParsedFile | null; readonly error?:string; readonly choice?:OpenChoice; readonly expectedFileId?:string; readonly wizardConfig?:WizardConfig; readonly rawBinary?:ArrayBuffer; readonly binaryConfig?:BinaryImportConfig; readonly binaryWarning?:string }
@@ -95,7 +96,8 @@ export type FileAction =
   | { type: 'ADD_PARSED_FILE'; payload: { id: string; fileName: string; parsed: ParsedFile; text: string } }
   | { type: 'SET_LIVE_FILE'; payload: { fileId: string; live: boolean } }
   /** `meta`, when given, replaces the file's metadata in the same step as the network. */
-  | { type: 'UPDATE_LIVE_NETWORK'; payload: { fileId: string; network: TouchstoneNetwork; meta?: FileMetadata } };
+  | { type: 'UPDATE_LIVE_NETWORK'; payload: { fileId: string; network: TouchstoneNetwork; meta?: FileMetadata } }
+  | { type: 'UPDATE_LIVE_TRACES'; payload: { fileId: string; reading: RawFileRecord } };
 
 export const defaultFileState: FileState = {
   files: [],
@@ -603,8 +605,9 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
       }
       return { ...state, liveFileIds: current.filter(id => id !== fileId) };
     }
-    case 'UPDATE_LIVE_NETWORK': {
-      const { fileId, network, meta } = action.payload;
+    case 'UPDATE_LIVE_NETWORK':
+    case 'UPDATE_LIVE_TRACES': {
+      const { fileId } = action.payload;
       if (!(state.liveFileIds ?? []).includes(fileId)) {
         return state;
       }
@@ -612,11 +615,14 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
       if (!file) {
         return state;
       }
-      const updated = updateNetworkFile(file, network);
+      const updated = action.type === 'UPDATE_LIVE_NETWORK'
+        ? updateNetworkFile(file, action.payload.network)
+        : updatePluginTraceFile(file, action.payload.reading);
       if (updated === file) {
         return state;
       }
       // Network and metadata change together so the file never describes another reading.
+      const meta = action.type === 'UPDATE_LIVE_NETWORK' ? action.payload.meta : undefined;
       const nextFile = meta !== undefined ? { ...updated, meta } : updated;
       return {
         ...state,

@@ -13,6 +13,8 @@ import {
   updateNetworkFile,
 } from '../../src/domain/touchstone/selections';
 import { migrateWorkspaceV5 } from '../../src/domain/workspace-migrate-v5';
+import { pluginTracesToFile } from '../../src/domain/plugin-conversion';
+import { createDerivedTrace } from '../../src/domain/trace-model';
 import {
   initialWorkspaceEngine,
   snapshotFromWorkspace,
@@ -25,6 +27,116 @@ import type { RawFileRecord } from '../../src/types/file';
 import type { PluginNetwork } from '../../src/types/plugin';
 import type { TouchstoneFamily, TouchstoneNetwork, TouchstoneView } from '../../src/types/touchstone';
 import type { Trace } from '../../src/types/trace';
+
+describe('live scalar files in the workspace engine', () => {
+  const fileId = 'live-waveform';
+  function waveform(scale: number, length: number, start = 0, reverse = false) {
+    const x = Float64Array.from({ length }, (_, i) => start + i / 1000);
+    const y = Float64Array.from(x, (_, i) => scale * Math.sin(i * Math.PI / 8));
+    const traces = ['ch1', 'ch2'].map(id => ({ id, name: id, domain: 'time' as const, x, y, yUnit: 'V' }));
+    return pluginTracesToFile({
+      kind: 'traces', name: 'Scope', traces: reverse ? traces.reverse() : traces,
+      meta: start ? { Scale: scale } : { Scale: scale, Original: 'yes' },
+    }, fileId);
+  }
+
+  function change(engine: WorkspaceEngine, command: Parameters<typeof workspaceEngineReducer>[1] & { type: 'change' }) {
+    return workspaceEngineReducer(engine, command);
+  }
+
+  function open() {
+    return change(initialWorkspaceEngine(), { type: 'change',
+      command: { slice: 'open-data', inputs: [{ id: fileId, name: 'Scope', text: '', parsed: waveform(1, 128) }], maxGrid: 4 },
+    });
+  }
+
+  function update(engine: WorkspaceEngine, reading: RawFileRecord) {
+    return change(engine, { type: 'change', command: { slice: 'files', action: { type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading } } } });
+  }
+
+  function activate(engine: WorkspaceEngine) {
+    return change(engine, { type: 'change', command: { slice: 'files', action: { type: 'SET_LIVE_FILE', payload: { fileId, live: true } } } });
+  }
+
+  it('retains stable projections and settings across reordered channels, changed axes and point counts', () => {
+    const opened = open();
+    const original = opened.present.files.files[0];
+    const trace = original?.traces[0];
+    if (!original || !trace) throw new Error('Scope import failed.');
+    let engine = activate(opened);
+    engine = change(engine, { type: 'change', command: { slice: 'ui', action: {
+      type: 'SET', payload: { key: 'traceColors', value: { [trace.name]: '#123456' } },
+    } } });
+    engine = change(engine, { type: 'change', command: { slice: 'files', action: {
+      type: 'SET_DISPLAY_TRACE_INTERPOLATION', payload: { fileId, displayTraceId: trace.id, interpolation: 'linear' },
+    } } });
+    const before = engine;
+    const reading = waveform(2, 129, 0.01, true);
+    engine = update(engine, reading);
+    expect(engine.history).toBe(before.history);
+    expect(engine.present.revision).toBe(before.present.revision);
+    expect(engine.present.panes.tracePaneMap).toEqual(before.present.panes.tracePaneMap);
+    expect(engine.present.ui.traceColors).toBe(before.present.ui.traceColors);
+    expect(engine.present.ui.traceHueSlots).toBe(before.present.ui.traceHueSlots);
+    const updated = engine.present.files.files[0];
+    expect(updated?.id).toBe(fileId);
+    expect(updated?.traces.map(item => item.id)).toEqual(original.traces.map(item => item.id));
+    expect(updated?.datasets?.map(item => item.id)).toEqual(original.datasets?.map(item => item.id));
+    expect(updated?.displayTraces?.map(item => item.id)).toEqual(original.displayTraces?.map(item => item.id));
+    expect(updated?.traces[0]?.data).toBe(reading.traces[1]?.data);
+    expect(updated?.traces[0]?.data[0]?.freq).toBe(0.01);
+    expect(updated?.traces[0]?.data).toHaveLength(129);
+    expect(updated?.traces[0]?.interpolation).toBe('linear');
+    expect(updated?.meta).toEqual({ Scale: '2' });
+  });
+
+  it('refreshes legacy derived samples, FFT output and raw and derived markers, including after undo and redo', () => {
+    let engine = activate(open());
+    const trace = engine.present.files.files[0]?.traces[0];
+    if (!trace) throw new Error('Expected an imported scope trace.');
+    const legacy = createDerivedTrace(trace, 'scale', { scale: 3 }, []);
+    engine = change(engine, { type: 'change', command: { slice: 'traces', action: { type: 'ADD_DERIVED', payload: legacy } } });
+    engine = change(engine, { type: 'change', command: { slice: 'analysis', action: {
+      type: 'ADD_ANALYSIS', payload: { toolId: 'fft', source: { traceId: trace.id } },
+    } } });
+    engine = change(engine, { type: 'change', command: { slice: 'analysis', action: {
+      type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: 'analysis-1' },
+    } } });
+    const output = engine.present.traces.derivedTraces.find(item => item.id !== legacy.id);
+    const scaled = engine.present.traces.derivedTraces.find(item => item.id === legacy.id);
+    if (!output || !scaled) throw new Error('Expected FFT output and scaled trace.');
+    for (const target of [trace, scaled]) {
+      engine = change(engine, { type: 'change', command: { slice: 'markers', action: {
+        type: 'PLACE_MARKER', payload: { trace: target, targetFreq: 0.014 },
+      } } });
+    }
+    const beforeMarkers = engine.present.markers.markers;
+    engine = update(engine, waveform(2, 128, 0.01));
+    expect(engine.present.traces.derivedTraces.find(item => item.id === output.id)?.data).not.toEqual(output.data);
+    expect(engine.present.markers.markers.map(item => item.amp)).toEqual([2, 6]);
+    expect(engine.present.markers.markers.map(item => item.id)).toEqual(beforeMarkers.map(item => item.id));
+    engine = workspaceEngineReducer(engine, { type: 'undo' });
+    expect(engine.present.markers.markers.map(item => item.amp)).toEqual([2]);
+    engine = workspaceEngineReducer(engine, { type: 'redo' });
+    expect(engine.present.markers.markers.map(item => item.amp)).toEqual([2, 6]);
+    expect(engine.present.files.files[0]?.meta).toEqual({ Scale: '2' });
+  });
+
+  it('ignores missing and non-live files and never restores the live flag from a saved workspace', () => {
+    const empty = initialWorkspaceEngine();
+    const reading = waveform(2, 129, 0.01);
+    expect(update(empty, reading)).toBe(empty);
+    const ordinary = open();
+    expect(update(ordinary, reading)).toBe(ordinary);
+    const live = update(activate(ordinary), reading);
+    const snapshot = snapshotFromWorkspace(live.present);
+    if (!snapshot) throw new Error('Expected a valid scope snapshot.');
+    const loaded = change(live, { type: 'change', command: { slice: 'load', snapshot, legacy: false } });
+    expect(loaded.present.files.liveFileIds).toBeUndefined();
+    expect(loaded.present.files.files[0]?.traces[0]?.data).toEqual(reading.traces[0]?.data);
+    expect(update(loaded, waveform(3, 128))).toBe(loaded);
+  });
+});
 
 function findNetworkTrace(
   traces: readonly Trace[],

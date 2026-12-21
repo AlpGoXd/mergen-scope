@@ -7,6 +7,7 @@ import type { OpenData, OpenTrace } from '../types/open-files-plan';
 import type { Trace } from '../types/trace';
 import { buildNetworkDatasetFromTouchstone, buildNetworkDerivedScalarTrace, buildNetworkProjectionDisplayTrace, buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace, convertNetworkDataset } from './dataset-builders';
 import { adaptDisplayTraceToLegacyTrace } from './display-trace-adapter';
+import { PLUGIN_TRACES_FORMAT } from './plugin-conversion';
 
 type Selection = Extract<OpenData['result'], { ok: true }>['selection'];
 export interface PrepareOpenInput {
@@ -187,9 +188,17 @@ export function prepareOpenInput(input: PrepareOpenInput): PreparedOpenInput {
   }
   if (oldDisplays.some(d => d.source.sourceType === 'network-parameter')) return fail('Prior and new source types do not match.');
   if (!indexedChannels && prior && (oldDisplays.length !== 1 || parsed.traces.length !== 1)) return fail('Multi-trace non-tabular replacement has ambiguous source identities.');
+  // Plugin data already has canonical scalar projections with channel-based IDs.
+  const pluginDisplays = parsed.format === PLUGIN_TRACES_FORMAT ? parsed.displayTraces : undefined;
+  if (pluginDisplays && parsed.datasets) datasets.push(...parsed.datasets);
   for (let i = 0; i < parsed.traces.length; i++) {
     const sourceTrace = parsed.traces[i]; if (!sourceTrace) continue;
     const key = indexedChannels ? columnKey(usableColumns ? (parsed.columnIdentities?.[i] as ColumnIdentity) : {index:parsed.columnIdentities?.[i]?.index ?? -1}) : parsed.traces.length === 1 ? JSON.stringify(['single']) : JSON.stringify(['source-trace', i]);
+    if (pluginDisplays) {
+      const display = pluginDisplays[i];
+      if (!display || !add(key, display)) return fail('Plugin trace could not be adapted.');
+      continue;
+    }
     const trace = { ...sourceTrace, id: `${fileId}:${key}`, name: `${fileId}:${key}`, file: fileName };
     const dataset = buildSeriesDatasetFromTrace(trace, trace.domain === 'time' ? 'waveform' : 'spectrum', fileId, fileName);
     const series = dataset.series[0]; if (!series) return fail('Parsed trace has no series.');

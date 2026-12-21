@@ -738,7 +738,8 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
     && next.lines === state.lines
     && next.analysis === state.analysis
     && next.ui === state.ui) return state;
-  const liveFileId = command.slice === 'files' && command.action.type === 'UPDATE_LIVE_NETWORK'
+  const liveFileId = command.slice === 'files'
+    && (command.action.type === 'UPDATE_LIVE_NETWORK' || command.action.type === 'UPDATE_LIVE_TRACES')
     ? command.action.payload.fileId
     : null;
   const isLiveUpdate = liveFileId !== null;

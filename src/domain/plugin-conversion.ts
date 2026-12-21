@@ -1,8 +1,12 @@
-import type { FileMetadata, RawFileRecord } from '../types/file';
+import { makeScalarSeries, makeSpectrumDataset, makeWaveformDataset } from '../types/dataset';
+import type { ScalarSample } from '../types/dataset';
+import type { FileMetadata, ParsedFile, RawFileRecord } from '../types/file';
 import type { PluginComplexArray, PluginNetwork, PluginTraceInput } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
-import type { DataPoint, RawTrace, Trace } from '../types/trace';
-import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from './dataset-builders';
+import type { Trace } from '../types/trace';
+import { buildScalarDisplayTraceFromSeriesDataset } from './dataset-builders';
+import { adaptDisplayTracesToLegacyTraces } from './display-trace-adapter';
+import { isUniformSpacing } from './interpolation';
 import type { NormalizedPluginData } from './plugin-reading';
 import { normalizeUnitName } from './units';
 
@@ -20,43 +24,69 @@ function canonicalUnit(unit: string): string {
 }
 
 /** Build the same source datasets and scalar projections used by ordinary file imports. */
+export const PLUGIN_TRACES_FORMAT = 'plugin-traces';
+
 export function pluginTracesToFile(
   reading: Extract<NormalizedPluginData, { kind: 'traces' }>,
   fileId: string,
   fileName = reading.name,
-): RawFileRecord {
+): RawFileRecord & ParsedFile {
   const meta: FileMetadata = Object.fromEntries(Object.entries(reading.meta ?? {}).map(([key, value]) => [key, String(value)]));
-  const traces: RawTrace[] = [];
   const datasets = [];
   const displayTraces = [];
   for (const input of reading.traces) {
     const name = `${fileId}:plugin:${input.id}`;
     const family = input.domain === 'time' ? 'waveform' : 'spectrum';
-    const data: DataPoint[] = [];
+    const samples = new Array<ScalarSample>(input.x.length);
     for (let i = 0; i < input.x.length; i += 1) {
-      const freq = input.x[i];
-      const amp = input.y[i];
-      if (freq === undefined || amp === undefined) throw new Error('Plugin trace axes no longer match.');
-      data.push({ freq, amp });
+      const x = input.x[i];
+      const y = input.y[i];
+      if (x === undefined || y === undefined) throw new Error('Plugin trace axes no longer match.');
+      samples[i] = { x, y };
     }
-    const trace: RawTrace = {
-      id: name, name, dn: input.name, kind: 'raw', domain: input.domain, family, data,
-      sourceTraceIds: [name], operationType: null, parameters: null, paneId: null, mode: '', detector: '',
-      units: { x: input.domain === 'time' ? 's' : 'Hz', y: canonicalUnit(input.yUnit) },
-      file: fileName, fileId, fileName,
-    };
-    const dataset = buildSeriesDatasetFromTrace(trace, family, fileId, fileName);
-    const series = dataset.series[0];
-    if (!series) throw new Error('Plugin trace has no series.');
-    const display = buildScalarDisplayTraceFromSeriesDataset(dataset, series, trace);
-    datasets.push(dataset);
-    displayTraces.push(display);
-    traces.push({
-      ...trace, id: display.id, sourceTraceIds: [display.id], isUniform: display.isUniform,
-      parameters: { datasetId: dataset.id, displayTraceId: display.id, semantics: display.semantics },
+    const series = makeScalarSeries(`series-${name}`, input.name, samples,
+      input.domain === 'time' ? 's' : 'Hz', canonicalUnit(input.yUnit));
+    const makeDataset = family === 'waveform' ? makeWaveformDataset : makeSpectrumDataset;
+    const dataset = makeDataset(`${family}-${name}`, `${fileName} ${input.name}`, [series], {
+      fileId, fileName, isUniform: isUniformSpacing(input.x),
     });
+    datasets.push(dataset);
+    displayTraces.push(buildScalarDisplayTraceFromSeriesDataset(dataset, series, { id: name, name, dn: input.name }));
   }
-  return { id: fileId, fileName, meta, traces, datasets, displayTraces };
+  const file = { id: fileId, fileName, meta, datasets, displayTraces, format: PLUGIN_TRACES_FORMAT, traces: [] };
+  return { ...file, traces: adaptDisplayTracesToLegacyTraces(datasets, displayTraces, file) };
+}
+
+/** Replace sample payloads while retaining the installed projections and their display settings. */
+export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecord): RawFileRecord {
+  if (file.format !== PLUGIN_TRACES_FORMAT || reading.format !== PLUGIN_TRACES_FORMAT
+    || !file.datasets || !file.displayTraces || !reading.datasets || !reading.displayTraces
+    || file.datasets.length !== reading.datasets.length || file.displayTraces.length !== reading.displayTraces.length) return file;
+
+  const datasets = [];
+  for (const dataset of file.datasets) {
+    const fresh = reading.datasets.find(item => item.id === dataset.id);
+    if (!fresh || (fresh.family !== 'spectrum' && fresh.family !== 'waveform')
+      || (dataset.family !== 'spectrum' && dataset.family !== 'waveform')
+      || dataset.family !== fresh.family) return file;
+    const series = dataset.series[0];
+    const freshSeries = fresh.series[0];
+    if (!series || !freshSeries || series.id !== freshSeries.id
+      || series.xUnit !== freshSeries.xUnit || series.yUnit !== freshSeries.yUnit) return file;
+    datasets.push({ ...dataset, isUniform: fresh.isUniform, series: [{ ...series, samples: freshSeries.samples }] });
+  }
+
+  const displayTraces = [];
+  for (const display of file.displayTraces) {
+    const fresh = reading.displayTraces.find(item => item.id === display.id);
+    if (display.valueType !== 'scalar' || fresh?.valueType !== 'scalar' || fresh.datasetId !== display.datasetId) return file;
+    displayTraces.push({ ...display, points: fresh.points, isUniform: fresh.isUniform });
+  }
+
+  return {
+    ...file, meta: reading.meta, datasets, displayTraces,
+    traces: adaptDisplayTracesToLegacyTraces(datasets, displayTraces.filter(display => !display.hidden), file),
+  };
 }
 
 /** Copy a display trace into the plugin input shape. App sample coordinates are in base units. */
