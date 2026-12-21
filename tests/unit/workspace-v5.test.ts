@@ -17,6 +17,90 @@ import { defaultMaskTemplate } from '../../src/domain/analysis/eye/mask-template
 import { resolveEyeMask } from '../../src/domain/analysis/eye/masks';
 import type { DataPoint } from '../../src/types/trace';
 import { eyeSignal } from './eye-signal';
+import { initialWorkspaceEngine, workspaceEngineReducer } from '../../src/stores/aggregate-workspace-store';
+import type { WorkspaceAction } from '../../src/stores/aggregate-workspace-store';
+
+describe('plugin analysis workspace cards', () => {
+  const result = {
+    values: [{ label: 'Peak', value: 7, unit: 'dB' }],
+    checks: [{ label: 'Within limit', status: 'pass' as const }],
+    traces: [{ id: 'curve', name: 'Independent curve', domain: 'frequency' as const, yUnit: 'dBm',
+      x: new Float64Array([1, 2]), y: new Float64Array([4, 5]) }],
+  };
+  const addPluginCard: WorkspaceAction = { slice: 'analysis', action: {
+    type: 'ADD_PLUGIN_ANALYSIS', payload: {
+      toolId: 'lab/peak', plugin: { name: 'Lab tools', title: 'Bench peak', result },
+      source: { traceId: 'missing-source', secondTraceId: 'missing-reference' },
+      params: { gain: 7, label: 'Bench', checked: true },
+    },
+  } };
+
+  it('round-trips card order, metadata and the result independently of missing sources and plugins', () => {
+    let state = workspaceReducer(initialWorkspaceState(), addPluginCard);
+    state = workspaceReducer(state, { slice: 'analysis', action: {
+      type: 'ADD_ANALYSIS', payload: { toolId: 'peak-table', source: { traceId: null } },
+    } });
+    state = workspaceReducer(state, { slice: 'analysis', action: { type: 'MOVE_ANALYSIS', payload: { id: 'analysis-1', index: 1 } } });
+    state = workspaceReducer(state, { slice: 'analysis', action: { type: 'RENAME_PLUGIN_ANALYSIS', payload: { id: 'analysis-1', name: 'Lab reference' } } });
+    state = workspaceReducer(state, { slice: 'analysis', action: { type: 'SET_ANALYSIS_COLLAPSED', payload: { id: 'analysis-1', collapsed: true } } });
+    state = workspaceReducer(state, { slice: 'analysis', action: { type: 'SET_ANALYSIS_OVERLAY', payload: { id: 'analysis-1', overlay: false } } });
+    const saved = snapshotFromWorkspace(state);
+    expect(saved?.analyses?.map(card => card.toolId)).toEqual(['peak-table']);
+    expect(saved?.pluginAnalyses?.[0]).toMatchObject({ position: 1, analysisId: 'lab/peak', result: { traces: [{ x: [1, 2] }] } });
+    const migrated = migrateWorkspaceV5(JSON.parse(JSON.stringify(saved)));
+    const restored = migrated && workspaceFromSnapshot(initialWorkspaceState(), migrated);
+    expect(restored?.analysis.analyses).toEqual(state.analysis.analyses);
+    expect(restored && snapshotFromWorkspace(restored)?.pluginAnalyses).toEqual(saved?.pluginAnalyses);
+  });
+
+  it('drops malformed plugin cards individually and omits the optional field in older workspaces', () => {
+    const old = snapshotFromWorkspace(initialWorkspaceState());
+    expect(JSON.stringify(old)).not.toContain('pluginAnalyses');
+    expect(migrateWorkspaceV5(old)?.pluginAnalyses).toBeUndefined();
+    const saved = snapshotFromWorkspace(workspaceReducer(initialWorkspaceState(), addPluginCard));
+    const good = saved?.pluginAnalyses?.[0];
+    if (!saved || !good) throw new Error('Missing saved plugin card');
+    const broken = [
+      { ...good, id: 'analysis-2', position: 1, result: { checks: [{ label: 'Overlong'.repeat(40), status: 'pass' }] } },
+      { ...good, id: 'analysis-3', position: 2, params: { gain: ['invalid'] } },
+      { ...good, id: 'analysis-4', position: 3, analysisId: 'not-namespaced' },
+      { ...good, id: 'analysis-5', position: 4, result: { traces: [{ ...good.result?.traces?.[0], y: [9] }] } },
+    ];
+    expect(migrateWorkspaceV5({ ...saved, pluginAnalyses: [good, ...broken] })?.pluginAnalyses).toEqual([good]);
+    expect(migrateWorkspaceV5({ ...saved, pluginAnalyses: { invalid: true } })?.pluginAnalyses).toBeUndefined();
+    expect(migrateWorkspaceV5({ ...saved, analyses: [{ id: 'analysis-1', toolId: 'lab/peak' }] })).toBeNull();
+  });
+
+  it('excludes oversized curves from saved results and keeps compact values', () => {
+    let state = workspaceReducer(initialWorkspaceState(), addPluginCard);
+    const x = Float64Array.from({ length: 20_000 }, (_, index) => index);
+    const traces = [{ id: 'big', name: 'Big', domain: 'frequency' as const, yUnit: 'dB', x, y: x }];
+    state = workspaceReducer(state, { slice: 'analysis', action: {
+      type: 'SET_PLUGIN_ANALYSIS_RUN', payload: { id: 'analysis-1', status: {}, result: { ...result, traces } },
+    } });
+    expect(snapshotFromWorkspace(state)?.pluginAnalyses?.[0]?.result).toEqual({ values: result.values, checks: result.checks });
+    expect(state.analysis.analyses[0]?.plugin?.result?.traces).toEqual(traces);
+  });
+
+  it('captures ordinary independent data in a single undo step and restores removed cards', () => {
+    let engine = initialWorkspaceEngine();
+    const change = (command: WorkspaceAction) => { engine = workspaceEngineReducer(engine, { type: 'change', command }); };
+    change(addPluginCard);
+    change({ slice: 'analysis', action: { type: 'ADD_PLUGIN_ANALYSIS_TRACES', payload: { id: 'analysis-1' } } });
+    expect(engine.history.past).toHaveLength(2);
+    expect(engine.present.files.files).toHaveLength(1);
+    const traces = traceView(engine.present.files, engine.present.traces).allKnownTraces;
+    expect(traces[0]).toMatchObject({ dn: 'Independent curve', kind: 'raw', data: [{ freq: 1, amp: 4 }, { freq: 2, amp: 5 }] });
+    expect(migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(engine.present))))?.files).toHaveLength(1);
+    change({ slice: 'analysis', action: { type: 'REMOVE_ANALYSIS', payload: { id: 'analysis-1' } } });
+    expect(engine.present.files.files).toHaveLength(1);
+    engine = workspaceEngineReducer(engine, { type: 'undo' });
+    expect(engine.present.analysis.analyses[0]?.plugin?.result).toEqual(result);
+    engine = workspaceEngineReducer(engine, { type: 'undo' });
+    expect(engine.present.files.files).toHaveLength(0);
+    expect(engine.present.analysis.analyses).toHaveLength(1);
+  });
+});
 
 function savedEyeWorkspace(shading = 'grey', data?: readonly DataPoint[]): WorkspaceSnapshotV5 {
   const trace = makeTestTrace({ id: 'scope', name: 'scope', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' }, ...(data ? { data } : {}) });

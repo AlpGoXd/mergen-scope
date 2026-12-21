@@ -30,6 +30,7 @@ import { workspaceFromSnapshot } from './workspace-snapshot';
 import { eyePaneSourceCapability, planGridPaneChange, planMerge, planNewEyePane, planShowEyeInPane } from '../../domain/workspace/workspace-pane-removal';
 import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
+import { pluginTracesToFile } from '../../domain/plugin-conversion';
 import { analysisView, placeOnOwnAxis, refreshAnalysisOutputs, refreshRestoredEyeOutputs } from './workspace-analysis';
 
 function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = false, preferred?: string, clearedIndex?: number): WorkspaceState {
@@ -519,6 +520,24 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     }
     case 'analysis': {
       const { action } = command;
+      if (action.type === 'ADD_PLUGIN_ANALYSIS_TRACES') {
+        const card = state.analysis.analyses.find(item => item.id === action.payload.id);
+        const traces = card?.plugin?.result?.traces;
+        if (!card?.plugin || !traces?.length) break;
+        const names = new Set(state.files.files.map(file => file.fileName));
+        const ids = new Set(state.files.files.map(file => String(file.id)));
+        const base = `${card.name ?? card.plugin.title} · traces`;
+        let name = base;
+        for (let i = 2; names.has(name); i += 1) name = `${base} (${i})`;
+        let i = state.revision + 1;
+        while (ids.has(`analysis-capture-${i}`)) i += 1;
+        const id = `analysis-capture-${i}`;
+        const captured = pluginTracesToFile({ kind: 'traces', name, traces }, id);
+        return workspaceReducer(state, {
+          slice: 'open-data', maxGrid: command.maxGrid ?? 4,
+          inputs: [{ id, name, text: '', parsed: { ...captured, format: 'plugin' } }],
+        });
+      }
       if (action.type === 'SHOW_EYE_PANE') {
         next = showEyePane(state, action.payload.id, command.maxGrid ?? 4, action.payload.paneId);
         break;
@@ -563,7 +582,11 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       }
       const analysis = analysisReducer(state.analysis, action);
       if (analysis === state.analysis) break;
+      if (action.type === 'SET_PLUGIN_ANALYSIS_RUN' || action.type === 'RETRY_PLUGIN_ANALYSIS') return { ...state, analysis };
       next = { ...state, analysis };
+      if (action.type === 'ADD_PLUGIN_ANALYSIS') {
+        next = { ...next, ui: { ...next.ui, focusAnalysisId: analysis.analyses.at(-1)?.id ?? null } };
+      }
       if (action.type === 'ADD_ANALYSIS' && action.payload.toolId === 'eye-diagram') {
         const eye = analysis.analyses.at(-1);
         if (eye) {

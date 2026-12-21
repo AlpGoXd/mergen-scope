@@ -23,21 +23,22 @@ function finite(value: unknown): number {
   return value;
 }
 
-function text(value: unknown): string {
-  return typeof value === 'string' ? value : invalid('Expected text.');
+function text(value: unknown, label: string, max = 120): string {
+  if (typeof value !== 'string') return invalid(`${label} must be text.`);
+  return value.length <= max ? value : invalid(`${label} may contain at most ${max} characters.`);
 }
 
-function cell(value: unknown): string | number {
-  return typeof value === 'string' ? value : finite(value);
+function cell(value: unknown, label: string): string | number {
+  return typeof value === 'string' ? text(value, label, 500) : finite(value);
 }
 
 function analysisTable(value: unknown): NonNullable<AnalysisResult['table']> {
   const { columns: headings, rows: entries } = record(value);
-  const columns = list(headings, 20).map(text);
+  const columns = list(headings, 20).map(heading => text(heading, 'Table heading'));
   const rows = list(entries, 1000).map((row) => {
     const cells = list(row, columns.length);
     if (cells.length !== columns.length) invalid('Table rows must match the column count.');
-    return cells.map(cell);
+    return cells.map(value => cell(value, 'Table cell'));
   });
   return { columns, rows };
 }
@@ -48,24 +49,24 @@ export function validateAnalysisResult(input: unknown): PluginResult<NormalizedA
     const result: NormalizedAnalysisResult = {
       ...(values !== undefined ? { values: list(values, 40).map((entry) => {
         const { label, value, unit } = record(entry);
-        return { label: text(label), value: cell(value), ...(unit !== undefined ? { unit: text(unit) } : {}) };
+        return { label: text(label, 'Value label'), value: cell(value, 'Analysis value'), ...(unit !== undefined ? { unit: text(unit, 'Value unit') } : {}) };
       }) } : {}),
       ...(table !== undefined ? { table: analysisTable(table) } : {}),
       ...(marks !== undefined ? { marks: list(marks, 50).map((entry) => {
         const { x, label } = record(entry);
-        return { x: finite(x), ...(label !== undefined ? { label: text(label) } : {}) };
+        return { x: finite(x), ...(label !== undefined ? { label: text(label, 'Mark label') } : {}) };
       }) } : {}),
       ...(bands !== undefined ? { bands: list(bands, 20).map((entry) => {
         const { from, to, label } = record(entry);
         const start = finite(from);
         const end = finite(to);
         if (start > end) invalid('Band start must not exceed its end.');
-        return { from: start, to: end, ...(label !== undefined ? { label: text(label) } : {}) };
+        return { from: start, to: end, ...(label !== undefined ? { label: text(label, 'Band label') } : {}) };
       }) } : {}),
       ...(checks !== undefined ? { checks: list(checks, 20).map((entry) => {
         const { label, status, detail } = record(entry);
         if (status !== 'pass' && status !== 'fail' && status !== 'unknown') return invalid('Invalid check status.');
-        return { label: text(label), status, ...(detail !== undefined ? { detail: text(detail) } : {}) };
+        return { label: text(label, 'Check label'), status, ...(detail !== undefined ? { detail: text(detail, 'Check detail') } : {}) };
       }) } : {}),
       ...(traces !== undefined ? { traces: normalizePluginTraces(traces, 8, 0, false) } : {}),
       ...(note !== undefined ? { note: typeof note === 'string' && note.length <= 500

@@ -11,6 +11,7 @@ import type { EyePaneSettings, PolarSettings } from '../types/pane';
 import type { WorkspacePaneV5, WorkspaceSnapshotV5 } from '../types/workspace-v5';
 import type { RefLine } from '../types/ref-line';
 import type { AnalysisInstance } from '../types/analysis-instance';
+import { mergePluginAnalyses, savePluginAnalyses } from './analysis/plugin-workspace';
 import { EYE_RESULT_GROUPS } from '../types/analysis-instance';
 import type { ParameterSchema } from '../types/registry-contract';
 import { ANALYSIS_TOOLS, getAnalysisTool } from './analysis/tool-registry';
@@ -1131,13 +1132,17 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       };
     }) : body.panes;
     if (!refLines || !validCurrent({ ...body, layout, panes, refLines })) return null;
-    const snapshot = { ...body, layout, panes, refLines } as unknown as WorkspaceSnapshotV5;
+    const { pluginAnalyses: rawPluginAnalyses, ...rest } = body;
+    const snapshot = { ...rest, layout, panes, refLines } as unknown as WorkspaceSnapshotV5;
     // Browser preferences and other transient UI keys are not workspace state.
     const { traceColors, traceInterpolations, noiseFilter, noiseSource, ip3Gain } = snapshot.ui;
     const traceHueSlots = hueSlots(snapshot.ui.traceHueSlots);
     if (traceHueSlots === null) return null;
     const selectedRefLineId = selectedLineId(body.ui, body.refLines, refLines);
-    const migrated = snapshot.analyses === undefined ? legacyAnalyses(snapshot) : {};
+    const migrated = snapshot.analyses === undefined ? legacyAnalyses(snapshot) : undefined;
+    const pluginAnalyses = rawPluginAnalyses === undefined ? [] : savePluginAnalyses(
+      mergePluginAnalyses(snapshot.analyses ?? migrated?.analyses ?? [], rawPluginAnalyses),
+    );
     const typedPanes = snapshot.panes.map(
       pane => ({
         ...pane,
@@ -1150,6 +1155,7 @@ function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {
       ...snapshot,
       panes: typedPanes,
       ...migrated,
+      ...(pluginAnalyses.length ? { pluginAnalyses } : {}),
       ...(snapshot.analyses ? { analyses: withoutLegacyLive(snapshot.analyses, snapshot.derivedTraces) } : {}),
       ui: {
         traceColors,

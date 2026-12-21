@@ -4,6 +4,12 @@ import './kit/analysis.css';
 import { AddAnalysisMenu, AnalysisEmpty, AnalysisPanel } from './kit/Analysis';
 import type { AddMenuItem } from './kit/types';
 import { AnalysisInstanceCard } from './AnalysisInstanceCard';
+import { PluginAnalysisCard } from './PluginAnalysisCard';
+import { listAnalyses } from '../../plugins/registry';
+import { useOptionalPlugins } from '../../stores/plugin-store';
+import { pluginAnalysisReason } from '../../domain/analysis/plugin-analysis';
+import { MAX_PLUGIN_CARDS } from '../../domain/analysis/plugin-workspace';
+import { defaultFormValues } from '../../domain/plugin-form';
 import { PopoverAt } from '../shared/Controls';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
@@ -25,7 +31,7 @@ function writeRecent(ids: string[]): void {
 }
 
 export function AnalysisPanelStack() {
-  const { analyses } = useAnalysisState();
+  const { analyses, pluginRuns } = useAnalysisState();
   const analysisDispatch = useAnalysisDispatch();
   const reorder = useListReorder(ANALYSIS_REORDER_MIME, analyses.map(instance => instance.id), (source, index) => {
     const instance = analyses[source];
@@ -46,11 +52,24 @@ export function AnalysisPanelStack() {
   const [activeId, setActiveId] = useState<string | undefined>(undefined);
   const [recent, setRecent] = useState<string[]>(readRecent);
   const traceId = ctx.targetTrace?.id ?? null;
+  const enabledPlugins = useOptionalPlugins()?.enabled;
+  const plugins = useMemo(() => listAnalyses(enabledPlugins ?? []), [enabledPlugins]);
+  const pluginById = useMemo(() => new Map(plugins.map(item => [item.id, item])), [plugins]);
 
-  const items = useMemo<AddMenuItem[]>(() => listAddableTools({ trace: ctx.targetTrace, inputs: ctx.inputs, analyses }).map(item => ({
-    id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description, aliases: item.aliases,
-    ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.open ? { added: true } : {}),
-  })), [ctx.targetTrace, ctx.inputs, analyses]);
+  const items = useMemo<AddMenuItem[]>(() => {
+    const capped = analyses.filter(card => card.plugin).length >= MAX_PLUGIN_CARDS;
+    return [
+      ...listAddableTools({ trace: ctx.targetTrace, inputs: ctx.inputs, analyses }).map((item): AddMenuItem => ({
+        id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description, aliases: item.aliases,
+        ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.open ? { added: true } : {}),
+      })),
+      ...plugins.map((item): AddMenuItem => ({
+        id: item.id, kind: 'measure', title: item.title, note: item.description, caption: item.pluginName,
+        disabledReason: pluginAnalysisReason(item, ctx.targetTrace) ?? (capped ? `Remove a plugin card to add more (limit ${MAX_PLUGIN_CARDS}).` : undefined),
+        added: analyses.some(card => card.toolId === item.id && card.source.traceId === traceId),
+      })),
+    ];
+  }, [ctx.targetTrace, ctx.inputs, analyses, plugins, traceId]);
   const searching = query.trim() !== '';
   // Browsing: task groups for the selected trace, plus the fold of tools that cannot run on it.
   const grouped = useMemo(() => orderToolGroups(items), [items]);
@@ -59,7 +78,7 @@ export function AnalysisPanelStack() {
     const term = query.trim().toLowerCase();
     if (!term) return [];
     const matching = items.filter(item =>
-      [item.title, item.note, ...(item.aliases ?? [])].some(value => value.toLowerCase().includes(term)));
+      [item.title, item.note, item.caption ?? '', ...(item.aliases ?? [])].some(value => value.toLowerCase().includes(term)));
     const shortcuts = items.flatMap(item => namedTraceOutputs(item.id)
       .filter(output => output.title?.toLowerCase().includes(term))
       .map(output => ({
@@ -80,10 +99,18 @@ export function AnalysisPanelStack() {
     const picked = (searching ? found : items).find(item => item.id === id);
     if (!picked || picked.disabledReason) return;
     const other = ctx.visibleTraces.find(trace => trace.id !== traceId);
-    const [toolId = id, outputKey] = id.split('/');
+    const plugin = pluginById.get(id);
+    const [toolId = id, outputKey] = plugin ? [id] : id.split('/');
     const owners = outputKey ? analyses.filter(card => card.toolId === toolId && card.source.traceId === traceId) : [];
     const owner = outputKey ? owners.find(card => card.outputTraceIds?.[outputKey]) ?? owners[0] : undefined;
-    if (owner) analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: owner.id, key: outputKey } });
+    if (plugin) {
+      const otherAccepted = ctx.visibleTraces.find(trace => trace.id !== traceId && !pluginAnalysisReason(plugin, trace));
+      analysisDispatch({ type: 'ADD_PLUGIN_ANALYSIS', payload: {
+        toolId, source: { traceId, ...(plugin.secondTrace ? { secondTraceId: otherAccepted?.id ?? null } : {}) },
+        plugin: { name: plugin.pluginName, title: plugin.title },
+        params: defaultFormValues(plugin.params ?? {}),
+      } });
+    } else if (owner) analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: owner.id, key: outputKey } });
     else analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId, outputKey, source: { traceId, ...(id === 'trace-math' ? { secondTraceId: other?.id ?? null } : {}) } } });
     uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
     const next = [toolId, ...recent.filter(entry => entry !== toolId)].slice(0, 3);
@@ -120,12 +147,11 @@ export function AnalysisPanelStack() {
           const line = instance.source.lineId != null
             ? ctx.refLines.find(ref => ref.id === instance.source.lineId)
             : undefined;
-          const title = analysisCardTitle(instance, line);
+          const definition = pluginById.get(instance.toolId);
+          const title = instance.name ?? definition?.title ?? instance.plugin?.title ?? analysisCardTitle(instance, line);
           const isEye = instance.toolId === 'eye-diagram';
           const canDropOnPane = isEye || canShowInResultsPane(instance.toolId);
-          return (
-            <AnalysisInstanceCard key={instance.id} instance={instance} dropTarget={reorder.target(instance.id)}
-              dragHandle={<span className="an-card__drag-handle" data-testid={`analysis-drag-handle-${instance.id}`} title={canDropOnPane ? 'Drag to reorder or drop onto a pane' : 'Drag to reorder'} aria-hidden="true" draggable
+          const dragHandle = <span className="an-card__drag-handle" data-testid={`analysis-drag-handle-${instance.id}`} title={canDropOnPane ? 'Drag to reorder or drop onto a pane' : 'Drag to reorder'} aria-hidden="true" draggable
                 onClick={event => event.stopPropagation()}
                 onDragStart={event => {
                   reorder.start(event, instance.id);
@@ -139,8 +165,11 @@ export function AnalysisPanelStack() {
                 onDragEnd={() => {
                   reorder.clear();
                   endAnalysisCardDrag();
-                }} />} />
-          );
+                }} />;
+          const props = { instance, dragHandle, dropTarget: reorder.target(instance.id) };
+          return instance.plugin
+            ? <PluginAnalysisCard key={instance.id} {...props} metadata={instance.plugin} definition={definition} ctx={ctx} status={pluginRuns?.[instance.id]} />
+            : <AnalysisInstanceCard key={instance.id} {...props} />;
         })}
       </AnalysisPanel>
       {anchor ? (

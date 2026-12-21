@@ -6,9 +6,11 @@ import { useAnalysisState } from '../../stores/analysis-store';
 import { usePaneState } from '../../stores/pane-store';
 import { useTraceState } from '../../stores/trace-store';
 import { getAnalysisTool } from '../../domain/analysis/tool-registry';
+import type { AnalysisInstance } from '../../types/analysis-instance';
 
-function toolHasOverlayOutput(toolId: string): boolean {
-  const tool = getAnalysisTool(toolId);
+function toolHasOverlayOutput(instance: AnalysisInstance): boolean {
+  if (instance.plugin) return Boolean(instance.plugin.result?.marks?.length || instance.plugin.result?.bands?.length);
+  const tool = getAnalysisTool(instance.toolId);
   return !!tool?.outputs.some(output => output.type === 'overlay' || output.type === 'shapes');
 }
 
@@ -44,7 +46,7 @@ const ScopedPaneOverlaysLayer = React.memo(function ScopedPaneOverlaysLayer({
   };
 
   const hasOverlayForPane = analyses.some(instance => {
-    if (instance.overlay === false || !toolHasOverlayOutput(instance.toolId)) return false;
+    if (instance.overlay === false || !toolHasOverlayOutput(instance)) return false;
     if (instance.toolId === 'line-crossings') return paneHasVisibleTrace();
     if (!instance.source.traceId) return false;
     const source = allKnownTraces.find(trace => trace.id === instance.source.traceId);
@@ -63,7 +65,7 @@ export const PaneOverlaysLayer = React.memo(function PaneOverlaysLayer({
   offset,
 }: ChartScaleProps & { paneId: string }) {
   const { analyses } = useAnalysisState();
-  const hasOverlay = analyses.some(instance => instance.overlay !== false && toolHasOverlayOutput(instance.toolId));
+  const hasOverlay = analyses.some(instance => instance.overlay !== false && toolHasOverlayOutput(instance));
   if (!hasOverlay) return null;
   return <ScopedPaneOverlaysLayer paneId={paneId} xAxisMap={xAxisMap} yAxisMap={yAxisMap} offset={offset} />;
 });

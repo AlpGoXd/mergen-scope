@@ -9,6 +9,27 @@ import type { IP3Result } from '../domain/analysis/ip3';
 import type { PeakTableRow, RangeStats } from '../domain/analysis/range-stats';
 import type { BandwidthResult } from '../domain/analysis/bandwidth';
 import type { RippleResult } from '../domain/analysis/ripple';
+import type { AnalysisInstance } from './analysis-instance';
+import type { AnalysisResult } from './plugin';
+
+export interface SavedPluginAnalysis {
+  readonly id: string;
+  readonly analysisId: string;
+  readonly pluginName: string;
+  readonly title: string;
+  readonly source: AnalysisInstance['source'];
+  readonly params: AnalysisInstance['params'];
+  readonly collapsed: boolean;
+  readonly position: number;
+  readonly name?: string;
+  readonly overlay?: boolean;
+  readonly result?: Omit<AnalysisResult, 'traces'> & {
+    readonly traces?: readonly {
+      readonly id: string; readonly name: string; readonly domain: 'frequency' | 'time';
+      readonly yUnit: string; readonly x: readonly number[]; readonly y: readonly number[];
+    }[];
+  };
+}
 
 /** Persisted display controls; browser appearance and pane-limit preferences are excluded. */
 export interface WorkspacePaneSettingsV5 extends PaneSettings {
@@ -49,6 +70,7 @@ export interface WorkspaceSessionUiV5 {
 export interface WorkspaceSnapshotV5 extends Omit<WorkspaceSnapshot, 'version' | 'files' | 'panes' | 'paneMode' | 'paneRenderModes' | 'traceAssignments' | 'ui' | 'markers' | 'refLines'> {
   readonly version: 5;
   readonly files: readonly WorkspaceFileV5[];
+  readonly pluginAnalyses?: readonly SavedPluginAnalysis[];
   readonly panes: readonly WorkspacePaneV5[];
   readonly traceAssignments: Readonly<Record<string, readonly string[]>>;
   readonly traceListOrder?: readonly string[];

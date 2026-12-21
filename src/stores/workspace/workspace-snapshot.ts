@@ -10,6 +10,7 @@ import type { WorkspaceSnapshotV5 } from '../../types/workspace-v5';
 import type { RawFileRecord } from '../../types/file';
 import type { WorkspaceState } from './workspace-state';
 import { traceView } from '../../domain/workspace/workspace-trace-view';
+import { mergePluginAnalyses, savePluginAnalyses } from '../../domain/analysis/plugin-workspace';
 
 /** Build a portable v5 snapshot from the actual live slices, never a history memento. */
 export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV5 | null {
@@ -42,7 +43,7 @@ export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV
       selectedRefLineId: lines.selectedRefLineId,
     },
     analysisOpenState: analysis.analysisOpenState,
-    analyses: analysis.analyses,
+    analyses: analysis.analyses.filter(card => !card.plugin),
     analysisResults: {
       noiseResults: analysis.noiseResults,
       ip3Results: analysis.ip3Results,
@@ -61,7 +62,8 @@ export function snapshotFromWorkspace(state: WorkspaceState): WorkspaceSnapshotV
   // Legacy migration fills missing selections; live state can explicitly select none.
   const paneActiveTraceMap = { ...snapshot.paneActiveTraceMap };
   for (const paneId of paneIds) if (panes.paneActiveTraceMap[paneId] === null) paneActiveTraceMap[paneId] = null;
-  return { ...snapshot, paneActiveTraceMap, layout };
+  const pluginAnalyses = savePluginAnalyses(analysis.analyses);
+  return { ...snapshot, paneActiveTraceMap, layout, ...(pluginAnalyses.length ? { pluginAnalyses } : {}) };
 }
 
 /** Build a complete candidate first. Invalid memberships refuse restore without mutation. */
@@ -120,6 +122,7 @@ export function workspaceFromSnapshot(
   };
   return {
     ...current,
+    workspaceIdentity: {},
     files: fileState,
     traces: traceState,
     panes: {
@@ -141,7 +144,11 @@ export function workspaceFromSnapshot(
     },
     analysis: analysisReducer(current.analysis, {
       type: 'RESTORE',
-      payload: { ...snapshot.analysisResults, analysisOpenState: snapshot.analysisOpenState, analyses: [...(snapshot.analyses ?? [])] },
+      payload: {
+        ...snapshot.analysisResults,
+        analysisOpenState: snapshot.analysisOpenState,
+        analyses: mergePluginAnalyses(snapshot.analyses ?? [], snapshot.pluginAnalyses),
+      },
     }),
     ui: {
       ...current.ui,
