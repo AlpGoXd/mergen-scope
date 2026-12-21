@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { DeviceErrorKind } from '../../domain/device-runner';
 import { useDeviceLive, useOptionalDevice } from '../../stores/device-store';
 import type { DeviceDiagnostics } from '../../stores/device-store';
@@ -54,7 +54,8 @@ function DeviceLog({
 
 export function DeviceSection() {
   const device = useOptionalDevice();
-  const { readouts, lastReadMs } = useDeviceLive();
+  const { readouts, lastReadMs, progress } = useDeviceLive();
+  const progressTextId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const [showLog, setShowLog] = useState(false);
   const [showReadingStatus, setShowReadingStatus] = useState(false);
@@ -261,7 +262,7 @@ export function DeviceSection() {
           actionDisabledReason={actionDisabledReason}
           readouts={readouts}
           onChange={setSettings}
-          onAction={action}
+          onAction={(id, values) => action(id, values, status)}
         />
 
         <div className="device-section__actions">
@@ -274,7 +275,18 @@ export function DeviceSection() {
           {!liveFileId ? <Tooltip text="Take a reading first">{captureButton}</Tooltip> : captureButton}
         </div>
 
-        {isReading && showReadingStatus ? (
+        {progress && (isReading || isContinuous || isActing) ? (
+          <div>
+            <progress
+              className="device-section__progress"
+              aria-label={isActing ? 'Action progress' : 'Reading progress'}
+              aria-describedby={progress.text ? progressTextId : undefined}
+              value={progress.fraction ?? undefined}
+              max={1}
+            />
+            {progress.text && <div id={progressTextId} className="t-caption">{progress.text}</div>}
+          </div>
+        ) : isReading && showReadingStatus ? (
           <div className="t-caption" role="status">Reading…</div>
         ) : isActing && showReadingStatus ? (
           <div className="t-caption" role="status">{actionBusyText}</div>

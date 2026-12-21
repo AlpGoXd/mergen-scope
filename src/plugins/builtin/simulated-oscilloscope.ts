@@ -54,7 +54,13 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
           const phaseStep = 2 * Math.PI * SIGNAL_HZ / sampleRate;
           const samplesPerBit = Math.max(2, Math.round(sampleRate / (8 * SIGNAL_HZ)));
           const traces: PluginTrace[] = [];
+          const acquisitionMs = recordLength >= 65_536 ? Math.min(600, 1000 * recordLength / sampleRate) : 0;
           for (let channel = 1; channel <= CHANNEL_COUNT; channel += 1) {
+            if (acquisitionMs > 0) {
+              ctx.setProgress((channel - 1) / CHANNEL_COUNT, 'Acquiring waveform');
+              await new Promise<void>((resolve) => setTimeout(resolve, acquisitionMs / CHANNEL_COUNT));
+              ctx.signal.throwIfAborted();
+            }
             const y = new Float32Array(recordLength);
             const phase = (channel - 1) * Math.PI / 2;
             // PRBS7, with a different nonzero starting state for each channel.

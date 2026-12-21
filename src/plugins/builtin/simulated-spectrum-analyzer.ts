@@ -48,9 +48,15 @@ export function createSimulatedSpectrumAnalyzerDevice(seed = 1): DeviceDefinitio
           const stop = Number(settings['stop']);
           const points = Number(settings['points']);
           const reference = Number(settings['reference']);
-          const rbwChoice = String(settings['rbw']);
+          let rbwChoice = String(settings['rbw']);
           if (!Number.isFinite(reference) || !PANEL.rbw.options.includes(rbwChoice)) throw new Error('Invalid reference level or RBW.');
-          const rbw = Number.parseInt(rbwChoice, 10) * (rbwChoice.endsWith('MHz') ? 1e6 : 1e3);
+          const bandwidth = (choice: string) => Number.parseInt(choice, 10) * (choice.endsWith('MHz') ? 1e6 : 1e3);
+          const span = stop - start;
+          if (bandwidth(rbwChoice) > span) {
+            rbwChoice = [...PANEL.rbw.options].reverse().find((choice) => bandwidth(choice) <= span) ?? '1 kHz';
+            if (rbwChoice !== settings['rbw']) ctx.setSettings({ rbw: rbwChoice });
+          }
+          const rbw = bandwidth(rbwChoice);
           const step = (stop - start) / (points - 1);
           const floor = -165 + 10 * Math.log10(rbw);
           const width = Math.max(rbw, step);

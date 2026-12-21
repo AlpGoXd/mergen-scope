@@ -4,7 +4,7 @@ import { validateDeviceReading } from '../../src/domain/plugin-reading';
 import { createSimulatedOscilloscopeDevice } from '../../src/plugins/builtin/simulated-oscilloscope';
 import { createSimulatedSpectrumAnalyzerDevice } from '../../src/plugins/builtin/simulated-spectrum-analyzer';
 import { BUILTIN_PLUGINS, DEFAULT_ENABLED_PLUGIN_IDS, enabledPlugins, findDevice } from '../../src/plugins/registry';
-import type { DeviceDefinition, DeviceReading, FormValues } from '../../src/types/plugin';
+import type { DeviceContext, DeviceDefinition, DeviceReading, FormValues } from '../../src/types/plugin';
 
 type NoneDevice = Extract<DeviceDefinition, { transport: { kind: 'none' } }>;
 
@@ -12,11 +12,12 @@ function isNoneDevice(device: DeviceDefinition): device is NoneDevice {
   return device.transport.kind === 'none';
 }
 
-async function connect(device: DeviceDefinition) {
+async function connect(device: DeviceDefinition, updates: Partial<Pick<DeviceContext, 'setSettings' | 'setProgress'>> = {}) {
   if (!isNoneDevice(device)) throw new Error('Expected a simulated device with no transport.');
   return device.connect({
     link: null, signal: new AbortController().signal, appVersion: '0.7.0', has: () => false,
     log: vi.fn(), onFailure() {}, setProgress() {}, setReadouts() {}, setSettings() {}, setPanel() {},
+    ...updates,
   });
 }
 
@@ -79,6 +80,28 @@ describe('simulated trace devices', () => {
       const noisy = { ...settings, waveform, noise: 0.1 };
       expect(await read(device, noisy)).toEqual(await read(createSimulatedOscilloscopeDevice(42), noisy));
     }
+  });
+
+  it('coerces RBW only when it exceeds the span and uses the coerced value in the reading', async () => {
+    const device = createSimulatedSpectrumAnalyzerDevice();
+    const setSettings = vi.fn();
+    const session = await connect(device, { setSettings });
+    const settings = { ...defaultFormValues(device.panel ?? {}), start: 70e6, stop: 70.05e6, rbw: '1 MHz' };
+    expect(await session.read(settings)).toMatchObject({ meta: { 'Resolution bandwidth': '10 kHz' } });
+    expect(setSettings).toHaveBeenCalledExactlyOnceWith({ rbw: '10 kHz' });
+    await session.read({ ...settings, rbw: '10 kHz' });
+    expect(setSettings).toHaveBeenCalledOnce();
+  });
+
+  it('reports progress for long records only', async () => {
+    const device = createSimulatedOscilloscopeDevice();
+    const setProgress = vi.fn();
+    const session = await connect(device, { setProgress });
+    const defaults = defaultFormValues(device.panel ?? {});
+    await session.read(defaults);
+    expect(setProgress).not.toHaveBeenCalled();
+    await session.read({ ...defaults, recordLength: 65_536 });
+    expect(setProgress.mock.calls).toEqual([[0, 'Acquiring waveform'], [0.5, 'Acquiring waveform']]);
   });
 
   it('accepts exactly one million scope samples and checks record lengths and sample rates', async () => {

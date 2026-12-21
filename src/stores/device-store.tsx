@@ -9,8 +9,8 @@ import type { TouchstoneNetwork } from '../types/touchstone';
 import { createDeviceRunner } from '../domain/device-runner';
 import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
 import type { ReadoutValues } from '../domain/plugin-form';
+import type { PluginProgress } from '../domain/plugin-results';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
-import { defaultFormValues } from '../domain/plugin-form';
 import { pluginTracesToFile } from '../domain/plugin-conversion';
 import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
 import type { NormalizedPluginData } from '../domain/plugin-reading';
@@ -50,7 +50,7 @@ export interface DeviceContextValue {
    * Run a panel action with the visible settings. Pass the settings seen when the user clicked
    * to refuse the action if they changed while a confirmation was open.
    */
-  action(id: string, settingsAtClick?: FormValues): Promise<void>;
+  action(id: string, settingsAtClick?: FormValues, statusAtClick?: DeviceStatus): Promise<void>;
   capture(): void;
   disconnect(): Promise<void>;
   requestFocusPanel(): void;
@@ -68,6 +68,7 @@ interface LiveFileTracker {
 /** Values that change with every reading. Kept out of the main context so only the panel re-renders. */
 export interface DeviceLiveValue {
   readonly readouts: ReadoutValues;
+  readonly progress?: PluginProgress;
   /** Duration of the last successful read in milliseconds. */
   readonly lastReadMs: number | null;
 }
@@ -340,6 +341,14 @@ export function DeviceProvider({
       onSettingsPending: (pending) => {
         if (runnerRef.current === runner) setSettingsPending(pending);
       },
+      onSettings: (values) => {
+        if (runnerRef.current !== runner) return;
+        settingsRef.current = values;
+        setSettingsState(values);
+      },
+      onProgress: (progress) => {
+        if (runnerRef.current === runner) setLive((prev) => ({ ...prev, progress }));
+      },
       onReadouts: (readouts) => {
         if (runnerRef.current === runner) setLive((prev) => ({ ...prev, readouts }));
       },
@@ -349,13 +358,6 @@ export function DeviceProvider({
       onStatus: (nextStatus: DeviceStatus) => {
         if (runnerRef.current !== runner) return;
         if (nextStatus.phase === 'ready') {
-          let initialDefaults: FormValues | null = null;
-          if (!initializedSettings) {
-            initializedSettings = true;
-            initialDefaults = defaultFormValues(nextStatus.panel ?? {});
-            settingsRef.current = initialDefaults;
-            setSettingsState(initialDefaults);
-          }
           if (pendingNoticeRef.current) {
             const noticedStatus: DeviceStatus = { ...nextStatus, error: pendingNoticeRef.current };
             statusRef.current = noticedStatus;
@@ -364,8 +366,9 @@ export function DeviceProvider({
             statusRef.current = nextStatus;
             setStatus(nextStatus);
           }
-          if (initialDefaults !== null) {
-            runner.updateSettings(initialDefaults);
+          if (!initializedSettings) {
+            initializedSettings = true;
+            runner.updateSettings(settingsRef.current);
           }
           return;
         } else if (nextStatus.phase === 'idle') {
@@ -524,16 +527,18 @@ export function DeviceProvider({
     runnerRef.current?.updateSettings(nextSettings);
   }, []);
 
-  const action = useCallback(async (id: string, settingsAtClick?: FormValues): Promise<void> => {
+  const action = useCallback(async (id: string, settingsAtClick?: FormValues, statusAtClick?: DeviceStatus): Promise<void> => {
     const runner = runnerRef.current;
     if (!runner) return;
     const current = statusRef.current;
     // A confirmation dialog can stay open while settings or the device state change.
     const refusal = current.phase !== 'ready'
       ? 'The device became busy while the action was waiting. Run it again when the device is ready.'
-      : settingsAtClick !== undefined && !sameValues(settingsAtClick, settingsRef.current)
-        ? 'Settings changed while the action was waiting for confirmation. Check them and run it again.'
-        : null;
+      : statusAtClick !== undefined && (statusAtClick.identity !== current.identity || statusAtClick.panel !== current.panel)
+        ? 'The device or panel changed while the action was waiting. Check the action and run it again.'
+        : settingsAtClick !== undefined && !sameValues(settingsAtClick, settingsRef.current)
+          ? 'Settings changed while the action was waiting for confirmation. Check them and run it again.'
+          : null;
     if (refusal) {
       if (current.phase === 'ready') {
         const noticed: DeviceStatus = { ...current, error: refusal };

@@ -1,8 +1,10 @@
 import {
   APP_VERSION, MAX_EXPORT_BYTES, MAX_PROGRESS_TEXT, PLUGIN_CONTRIBUTION_LIMITS, PLUGIN_FEATURES, PROGRESS_INTERVAL_MS,
-  makePluginVersionChecks, makeUtf8Fits,
+  DEVICE_PANEL_WIRE_BYTES, DEVICE_SETTINGS_WIRE_BYTES, DEVICE_UPDATE_INTERVAL_MS,
+  makeDeviceUpdateLimit, makePluginVersionChecks, makeUtf8Fits,
 } from '../../domain/plugin-api';
 import { makeTypedArrayInspector } from '../../domain/plugin-data-fields';
+import { makeDeviceSettingsCopy } from '../../domain/plugin-form';
 import type { DeviceContext, DeviceSession, MessageLink, PluginContext } from '../../types/plugin';
 import {
   ANALYSIS_WIRE_BYTES, EXPORT_WIRE_BYTES, MAX_ERROR_LENGTH, MAX_LINK_REQUESTS, MAX_LOG_LENGTH, MAX_MESSAGE_BYTES,
@@ -18,6 +20,12 @@ function workerBootstrap(
   logLimit: number,
   linkLimit: number,
   copyReadouts: ReturnType<typeof makeWireCopy>,
+  copySettings: ReturnType<typeof makeDeviceSettingsCopy>,
+  copyPanel: ReturnType<typeof makeWireCopy>,
+  copyPanelField: ReturnType<typeof makeWireCopy>,
+  withinDeviceUpdateLimit: ReturnType<typeof makeDeviceUpdateLimit>,
+  copyBinary: ReturnType<typeof makeWireCopy>,
+  maxMessageBytes: number,
   copyReading: ReturnType<typeof makeWireCopy>,
   copyAnalysis: ReturnType<typeof makeWireCopy>,
   copyExport: ReturnType<typeof makeWireCopy>,
@@ -48,6 +56,7 @@ function workerBootstrap(
   const abort = AbortController.prototype.abort;
   const slice = String.prototype.slice;
   const isArray = Array.isArray;
+  const isView = ArrayBuffer.isView;
   const WasError = Error;
   const WasPromise = Promise;
   const controller = new AbortController();
@@ -60,6 +69,12 @@ function workerBootstrap(
   let calls = 0;
   let sealed = false;
   let session: DeviceSession | undefined;
+  let binary = false;
+  let closed = false;
+  // Only the call into check(): a read may overlap an asynchronous check.
+  let callingCheck = false;
+  let warnedCheck = false;
+  let warnedRate = false;
   let send: ((message: WorkerMessage, transfer?: Iterable<ArrayBuffer>) => void) | undefined;
   let nextLinkId = 0;
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -102,7 +117,7 @@ function workerBootstrap(
     return clean;
   }
 
-  function projectPanel(value: unknown): unknown {
+  function projectPanel(value: unknown, copyField?: ReturnType<typeof makeWireCopy>): unknown {
     if (!record(value)) return value;
     const fields = keys(value);
     if (fields.length > 40) throw new WasError('Device panel may contain at most 40 fields.');
@@ -110,26 +125,31 @@ function workerBootstrap(
     for (let i = 0; i < fields.length; i += 1) {
       const id = fields[i];
       if (id === undefined) continue;
-      const raw = field(value, id);
-      if (!record(raw)) {
-        projected[id] = raw;
-        continue;
+      try {
+        const raw = field(value, id);
+        if (!record(raw)) {
+          if (copyField) throw new WasError('Field must be an object.');
+          projected[id] = raw;
+          continue;
+        }
+        const kind = field(raw, 'kind');
+        const common = ['kind', 'title', 'help', 'shownWhen', 'step'];
+        let extras: readonly string[] = [];
+        switch (kind) {
+          case 'number': extras = ['defaultValue', 'min', 'max', 'integer', 'unit']; break;
+          case 'frequency': extras = ['defaultValue', 'min', 'max']; break;
+          case 'choice': extras = ['defaultValue', 'options']; break;
+          case 'boolean': extras = ['defaultValue']; break;
+          case 'readout': extras = ['unit']; break;
+          case 'action': extras = ['danger']; break;
+          case 'text': extras = ['defaultValue', 'maxLength']; break;
+        }
+        const data = { ...project(raw, common), ...project(raw, extras) };
+        if (record(data.shownWhen)) data.shownWhen = project(data.shownWhen, ['field', 'values']);
+        projected[id] = copyField ? copyField(data) : data;
+      } catch (error) {
+        throw new WasError(`Invalid device panel field "${apply(slice, id, [0, 64])}": ${errorText(error)}`);
       }
-      const kind = field(raw, 'kind');
-      const common = ['kind', 'title', 'help', 'shownWhen', 'step'];
-      let extras: readonly string[] = [];
-      switch (kind) {
-        case 'number': extras = ['defaultValue', 'min', 'max', 'integer', 'unit']; break;
-        case 'frequency': extras = ['defaultValue', 'min', 'max']; break;
-        case 'choice': extras = ['defaultValue', 'options']; break;
-        case 'boolean': extras = ['defaultValue']; break;
-        case 'readout': extras = ['unit']; break;
-        case 'action': extras = ['danger']; break;
-        case 'text': extras = ['defaultValue', 'maxLength']; break;
-      }
-      const data = { ...project(raw, common), ...project(raw, extras) };
-      if (record(data.shownWhen)) data.shownWhen = project(data.shownWhen, ['field', 'values']);
-      projected[id] = data;
     }
     return projected;
   }
@@ -239,10 +259,30 @@ function workerBootstrap(
         return;
       }
       const id = ++nextLinkId;
-      const message: WorkerMessage = request.op === 'send'
-        ? { type: 'link', id, op: 'send', value: copy(request.value, true) }
-        : { type: 'link', id, ...request };
-      send(message);
+      if (request.op === 'send' && isView(request.value)) {
+        const view = inspectTypedArray(request.value);
+        if (view?.tag !== 'Uint8Array') throw new WasError('WebSocket binary messages must be a Uint8Array.');
+        if (!binary) throw new WasError('Binary WebSocket messages require binary: true in the transport.');
+        if (view.bytes > maxMessageBytes) throw new WasError('A WebSocket message exceeded 16 MiB.');
+        let buffer: ArrayBuffer | undefined;
+        const value = copyBinary(request.value, false, (copied) => { buffer = copied; });
+        send({ type: 'link', id, op: 'send', value }, {
+          [iterator]() {
+            return {
+              next() {
+                const value = buffer;
+                buffer = undefined;
+                return value === undefined ? { done: true, value } : { done: false, value };
+              },
+            };
+          },
+        });
+      } else {
+        const message: WorkerMessage = request.op === 'send'
+          ? { type: 'link', id, op: 'send', value: copy(request.value, true) }
+          : { type: 'link', id, ...request };
+        send(message);
+      }
       setPending(id, { resolve, reject });
       linkRequests += 1;
     });
@@ -284,6 +324,31 @@ function workerBootstrap(
     };
   }
 
+  function deviceUpdate(type: 'settings' | 'panel', raw: unknown, log: PluginContext['log']): void {
+    if (closed) return;
+    if (callingCheck) {
+      if (!warnedCheck) log('Ignored device settings or panel updates during check.');
+      warnedCheck = true;
+      return;
+    }
+    if (!withinDeviceUpdateLimit()) {
+      if (!warnedRate) log('Ignored device updates sent too often.');
+      warnedRate = true;
+      return;
+    }
+    try {
+      if (type === 'panel' && !record(raw)) throw new WasError('Device panel must be an object.');
+      let rejected = '';
+      const values = type === 'settings'
+        ? copySettings(raw, (id) => { rejected += ` "${id}"`; })
+        : copyPanel(projectPanel(raw, copyPanelField));
+      if (rejected) log(`Ignored invalid device settings:${rejected}.`);
+      send?.({ type, values });
+    } catch (error) {
+      log(`Ignored device ${type} update: ${errorText(error)}`);
+    }
+  }
+
   async function call(request: HostRequest, callSignal: AbortSignal): Promise<unknown> {
     if (request.op === 'ping') return undefined;
     if (invalid !== undefined) throw invalid;
@@ -303,11 +368,12 @@ function workerBootstrap(
       const device = functions.devices?.[request.deviceId];
       if (!device) throw new WasError('Plugin no longer defines the installed device.');
       const context = setupContext(signal);
+      binary = request.binary === true;
       const ctx: DeviceContext<null | MessageLink> = {
         ...context,
         link: request.withLink ? link : null,
-        setSettings() { context.log('setSettings is not available yet.'); },
-        setPanel() { context.log('setPanel is not available yet.'); },
+        setSettings(values) { deviceUpdate('settings', values, context.log); },
+        setPanel(panel) { deviceUpdate('panel', panel, context.log); },
         onFailure(reason) {
           fatal(typeof reason === 'string' && reason.length > 0 ? reason : 'The device plugin reported a failure.');
         },
@@ -336,10 +402,16 @@ function workerBootstrap(
     if (!session) throw new WasError('Plugin session is not connected.');
     switch (request.op) {
       case 'identify': return session.identify();
-      case 'check': return session.check?.(request.settings) ?? null;
+      case 'check':
+        callingCheck = true;
+        try {
+          return session.check?.(request.settings) ?? null;
+        } finally {
+          callingCheck = false;
+        }
       case 'read': return session.read(request.settings);
       case 'action': await session.action?.(request.actionId, request.settings); return undefined;
-      case 'close': await session.close(); return undefined;
+      case 'close': closed = true; await session.close(); return undefined;
     }
   }
 
@@ -347,6 +419,7 @@ function workerBootstrap(
     if (!getData) return;
     const message = apply(getData, event, []) as HostMessage;
     if (message.type === 'abort') {
+      closed = true;
       apply(abort, controller, []);
       if (activeCall?.controller) apply(abort, activeCall.controller, []);
     } else if (message.type === 'link-result') {
@@ -434,6 +507,10 @@ const __mergenSealDefinition = (() => {
   return (${workerBootstrap.toString()})(
     makeCopy(${MAX_MESSAGE_BYTES}, inspect), ${MAX_ERROR_LENGTH}, ${MAX_LOG_LENGTH}, ${MAX_LINK_REQUESTS},
     makeCopy(${MAX_READOUT_BYTES}, inspect),
+    (${makeDeviceSettingsCopy.toString()})(${DEVICE_SETTINGS_WIRE_BYTES}),
+    makeCopy(${DEVICE_PANEL_WIRE_BYTES}, inspect), makeCopy(64 * 1024, inspect),
+    (${makeDeviceUpdateLimit.toString()})(${DEVICE_UPDATE_INTERVAL_MS}, 6),
+    makeCopy(${MAX_MESSAGE_BYTES + 8}, inspect), ${MAX_MESSAGE_BYTES},
     makeCopy(${READING_WIRE_BYTES}, inspect, ${TRACE_WIRE_NODES}),
     makeCopy(${ANALYSIS_WIRE_BYTES}, inspect, ${TRACE_WIRE_NODES}),
     makeCopy(${EXPORT_WIRE_BYTES}, inspect),

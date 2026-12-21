@@ -1,14 +1,17 @@
 import { MessageChannel as NodeMessageChannel, Worker } from 'node:worker_threads';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_PARSER_HEAD_BYTES, MAX_PARSER_INPUT_BYTES } from '../../src/domain/plugin-api';
+import { createDeviceRunner } from '../../src/domain/device-runner';
+import type { DeviceStatus } from '../../src/domain/device-runner';
 import { validatePluginManifest } from '../../src/domain/plugin-manifest';
 import { openPluginRunner, stopPluginRunners } from '../../src/plugins/plugin-runner';
 import type { PluginRunner } from '../../src/plugins/plugin-runner';
-import { readPluginManifest } from '../../src/plugins/sandbox';
+import { externalDevice, readPluginManifest } from '../../src/plugins/sandbox';
 import { createSandboxPeer } from '../../src/plugins/sandbox/peer';
 import type { PeerCallbacks } from '../../src/plugins/sandbox/peer';
 import { makeWorkerSource } from '../../src/plugins/sandbox/worker-bootstrap';
-import type { AnalysisInput, PluginDefinition, PluginSource, PluginTraceInput } from '../../src/types/plugin';
+import { MAX_MESSAGE_BYTES } from '../../src/plugins/sandbox/protocol';
+import type { AnalysisInput, MessageLink, PluginDefinition, PluginSource, PluginTraceInput } from '../../src/types/plugin';
 
 const harness = vi.hoisted(() => ({ started: 0, stopped: 0, exits: [] as Promise<number>[] }));
 
@@ -57,8 +60,8 @@ definePlugin({
           ctx.log('blocked');
           while (true) {}
         }
-        return input.head[0] === 7 && ctx.has('parsers') && !ctx.has('binary-messages')
-          && !ctx.has('settings') && !ctx.signal.aborted;
+        return input.head[0] === 7 && ctx.has('parsers') && ctx.has('binary-messages')
+          && ctx.has('settings') && ctx.has('panel') && !ctx.signal.aborted;
       },
       parse(input) {
         input.bytes[0] += 1;
@@ -104,6 +107,7 @@ if (!manifest.ok) throw new Error(manifest.reason);
 const record: PluginSource = { source, manifest: manifest.manifest };
 
 let runners: PluginRunner[] = [];
+let devices: ReturnType<typeof createDeviceRunner>[] = [];
 function open(log?: (message: string) => void) {
   const runner = openPluginRunner(record, { log });
   runners.push(runner);
@@ -116,10 +120,228 @@ beforeEach(() => {
   harness.exits = [];
 });
 afterEach(async () => {
+  await Promise.all(devices.map((device) => device.disconnect()));
+  devices = [];
   for (const runner of runners) runner.dispose();
   runners = [];
   await Promise.all(harness.exits);
   vi.useRealTimers();
+});
+
+const readingSource = `{ kind: 'traces', name: 'Bench', traces: [{
+  id: 'ch1', name: 'Channel 1', domain: 'time', x: { start: 0, step: 1 }, y: [1, 2], yUnit: 'V'
+}] }`;
+
+async function openWorkerDevice(
+  body: string,
+  link: MessageLink | null = null,
+  binary = true,
+) {
+  const transport = link ? { kind: 'websocket', defaultPort: 8765, binary } : { kind: 'none' };
+  const source = `
+    const gain = { kind: 'number', title: 'Gain', defaultValue: 1, min: 0, max: 10 };
+    const panel = { gain, offset: { ...gain, title: 'Offset' }, old: { kind: 'readout', title: 'Old' },
+      run: { kind: 'action', title: 'Run' } };
+    definePlugin({ id: 'bench', name: 'Bench', version: '1.0.0', apiVersion: 1, author: 'Lab', description: 'Tests',
+      contributes: { devices: [{ id: 'scope', name: 'Scope', transport: ${JSON.stringify(transport)}, panel,
+        async connect(ctx) { ${body} }
+      }] }
+    });`;
+  const result = await readPluginManifest(source, 40_000);
+  if (!result.ok) throw new Error(result.reason);
+  const declaration = result.manifest.contributes.devices?.[0];
+  if (!declaration) throw new Error('No device in worker manifest.');
+  const onSettings = vi.fn();
+  const onLog = vi.fn();
+  const onReadouts = vi.fn();
+  const onProgress = vi.fn();
+  const onReading = vi.fn();
+  const statuses: DeviceStatus[] = [];
+  const runner = createDeviceRunner({
+    device: externalDevice({ manifest: result.manifest, source }, declaration, 40_000),
+    openLink: async () => ({ link, close: async () => {} }),
+    onStatus: status => statuses.push(status), onSettings, onLog, onReadouts, onProgress, onReading,
+  });
+  devices.push(runner);
+  await runner.connect();
+  expect(statuses.at(-1)).toMatchObject({ phase: 'ready' });
+  return { runner, statuses, onSettings, onLog, onReadouts, onProgress, onReading };
+}
+
+describe('serialized device worker', () => {
+  it('checks setup updates and applies a queued panel after a binary read with progress', async () => {
+    const samples = Uint8Array.of(3, 4);
+    const reading = Promise.withResolvers<Uint8Array>();
+    const send = vi.fn(async (_message: unknown) => {});
+    const receive = vi.fn()
+      .mockResolvedValueOnce({ count: 2 })
+      .mockReturnValueOnce(reading.promise);
+    const h = await openWorkerDevice(`
+      for (const feature of ['settings', 'panel', 'binary-messages']) {
+        if (!ctx.has(feature)) throw new Error('Missing feature ' + feature);
+      }
+      ctx.setSettings({ gain: 2 });
+      return {
+        async identify() {
+          ctx.setReadouts({ old: 'Ready' });
+          ctx.setSettings({ offset: 3, unknown: 1 });
+          return { model: 'Worker scope' };
+        },
+        async check(settings) {
+          ctx.setSettings({ offset: 9 });
+          ctx.setPanel({});
+          await Promise.resolve();
+          return settings.gain === 10 ? 'Gain refused.' : null;
+        },
+        async read(settings) {
+          const command = new Uint8Array([0, settings.gain, 0]);
+          await ctx.link.send(command.subarray(1, 2));
+          if (command.length !== 3) throw new Error('Command buffer was detached.');
+          const header = await ctx.link.receive();
+          if (header.count !== 2) throw new Error('Header was out of order.');
+          ctx.setProgress(null, 'Waiting for frame');
+          ctx.setPanel({ gain, offset: { ...gain, title: 'New offset', max: 2 } });
+          const bytes = await ctx.link.receive();
+          const result = ${readingSource};
+          if (!(bytes instanceof Uint8Array)) throw new Error('Expected byte view.');
+          result.traces[0].y = Array.from(bytes);
+          bytes[0] = 0;
+          return result;
+        },
+        async close() {
+          ctx.setSettings({ gain: 9 });
+          ctx.setPanel({});
+        },
+      };
+    `, { send, receive });
+    expect(h.onSettings).toHaveBeenLastCalledWith({ gain: 2, offset: 3 });
+    expect(h.onReadouts).toHaveBeenLastCalledWith({ old: 'Ready' });
+    expect(h.onLog).toHaveBeenCalledWith(expect.stringContaining('"unknown"'));
+    expect(h.onLog.mock.calls.filter(([line]) => line.includes('during check'))).toHaveLength(1);
+    const read = h.runner.readOnce();
+    await vi.waitFor(() => expect(h.onProgress).toHaveBeenCalledWith({ fraction: null, text: 'Waiting for frame' }));
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'reading', panel: { old: { kind: 'readout' } } });
+    expect(send).toHaveBeenCalledExactlyOnceWith(Uint8Array.of(2));
+    reading.resolve(samples);
+    await read;
+    expect(samples).toEqual(Uint8Array.of(3, 4));
+    expect(h.onReading).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'traces', traces: [expect.objectContaining({ y: new Float64Array([3, 4]) })],
+    }));
+    expect(h.onProgress).toHaveBeenLastCalledWith(undefined);
+    expect(h.onSettings).toHaveBeenLastCalledWith({ gain: 2, offset: 1 });
+    expect(h.onReadouts).toHaveBeenLastCalledWith({});
+    expect(h.statuses.at(-1)?.panel).not.toHaveProperty('old');
+    h.onSettings.mockClear();
+    await h.runner.disconnect();
+    expect(h.onSettings).not.toHaveBeenCalled();
+  });
+
+  it('rejects getters, invalid views and excessive updates while applying valid siblings', async () => {
+    const h = await openWorkerDevice(`
+      let getterRan = false;
+      ctx.setPanel({ ...panel, bad: { ...gain, get title() { getterRan = true; return 'Bad'; } } });
+      ctx.setSettings({ gain: 4, get offset() { getterRan = true; return 7; } });
+      ctx.setSettings({ offset: new DataView(new ArrayBuffer(2)) });
+      ctx.setSettings({ offset: 'x'.repeat(50000) });
+      for (let i = 0; i < 2500; i += 1) ctx.setSettings({ offset: 2 });
+      return {
+        async identify() {
+          if (getterRan) throw new Error('A getter ran.');
+          return { model: 'Worker scope' };
+        },
+        async check(settings) {
+          return settings.offset === 2 ? 'Offset refused.' : null;
+        },
+        async read() { return ${readingSource}; },
+        async close() {},
+      };
+    `);
+    expect(h.onSettings).toHaveBeenLastCalledWith({ gain: 4, offset: 1 });
+    expect(h.onLog).toHaveBeenCalledWith(expect.stringContaining('field "bad"'));
+    expect(h.onLog).toHaveBeenCalledWith(expect.stringContaining('"offset"'));
+    expect(h.onLog).toHaveBeenCalledWith(expect.stringContaining('too large'));
+    expect(h.onLog).toHaveBeenCalledWith(expect.stringContaining('Offset refused.'));
+    expect(h.onLog.mock.calls.filter(([line]) => line.includes('too often'))).toHaveLength(1);
+    expect(h.onReading).not.toHaveBeenCalled();
+  });
+
+  it('keeps a newer user edit while an action-originated update waits on a worker check', async () => {
+    const oldCheck = Promise.withResolvers<null>();
+    const send = vi.fn(async (_message: unknown) => {});
+    const h = await openWorkerDevice(`
+      return {
+        async identify() { return { model: 'Worker scope' }; },
+        async check(settings) {
+          if (settings.gain === 5) {
+            await ctx.link.send({ checking: true });
+            await ctx.link.receive();
+          }
+          return null;
+        },
+        async action() {
+          ctx.setProgress(0.4, 'Working');
+          ctx.setSettings({ gain: 5, offset: 4 });
+        },
+        async read() { return ${readingSource}; },
+        async close() {},
+      };
+    `, { send, receive: () => oldCheck.promise });
+    const action = h.runner.action('run');
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ checking: true }));
+    h.runner.updateSettings({ gain: 8, offset: 1 });
+    oldCheck.resolve(null);
+    await action;
+    await vi.waitFor(() => expect(h.onSettings).toHaveBeenLastCalledWith({ gain: 8, offset: 4 }));
+    expect(h.onProgress.mock.calls).toEqual([[{ fraction: 0.4, text: 'Working' }], [undefined]]);
+    expect(h.onReading).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('enforces the declared binary mode (%s) and the exact worker copy limit', async (binary) => {
+    const send = vi.fn(async (_message: unknown) => {});
+    const bytes = new Uint8Array(MAX_MESSAGE_BYTES);
+    const receive = vi.fn(async () => bytes);
+    await openWorkerDevice(`
+      async function refuses(promise, reason) {
+        try { await promise; } catch (error) {
+          if (error.message.includes(reason)) return;
+          throw error;
+        }
+        throw new Error('Accepted unsafe byte view.');
+      }
+      return {
+        async identify() {
+          await refuses(ctx.link.send(new Float32Array(1)), 'must be a Uint8Array');
+          await refuses(ctx.link.send(new Uint8Array(new SharedArrayBuffer(1))), 'must be a Uint8Array');
+          await refuses(ctx.link.send(new DataView(new ArrayBuffer(1))), 'must be a Uint8Array');
+          if (${binary}) {
+            const source = new Uint8Array(${MAX_MESSAGE_BYTES} + 1);
+            source[1] = 12;
+            await refuses(ctx.link.send(source), 'exceeded 16 MiB');
+            await ctx.link.send(source.subarray(1));
+            if (source[1] !== 12) throw new Error('Original buffer was detached.');
+            const reply = await ctx.link.receive();
+            if (!(reply instanceof Uint8Array) || reply.length !== ${MAX_MESSAGE_BYTES}) throw new Error('Invalid reply.');
+            reply[0] = 77;
+          } else {
+            await refuses(ctx.link.send(new Uint8Array(1)), 'require binary: true');
+            await refuses(ctx.link.receive(), 'require binary: true');
+          }
+          return { model: 'Worker scope' };
+        },
+        async read() { return ${readingSource}; },
+        async close() {},
+      };
+    `, { send, receive }, binary);
+    if (binary) {
+      expect(send).toHaveBeenCalledOnce();
+      expect(send.mock.calls[0]?.[0]).toBeInstanceOf(Uint8Array);
+      const sent = send.mock.calls[0]?.[0] as Uint8Array;
+      expect(sent.byteLength).toBe(MAX_MESSAGE_BYTES);
+      expect(sent[0]).toBe(12);
+      expect(bytes[0]).toBe(0);
+    } else expect(send).not.toHaveBeenCalled();
+  });
 });
 
 describe('non-device sandbox and runner', () => {

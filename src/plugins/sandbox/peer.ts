@@ -1,9 +1,10 @@
-import { PROGRESS_INTERVAL_MS } from '../../domain/plugin-api';
+import { DEVICE_SETTINGS_WIRE_BYTES, PROGRESS_INTERVAL_MS } from '../../domain/plugin-api';
 import { validatePluginProgress } from '../../domain/plugin-results';
 import type { PluginProgress } from '../../domain/plugin-results';
-import { validateReadoutValues } from '../../domain/plugin-form';
-import { isPlainRecord } from '../../domain/plugin-manifest';
-import type { MessageLink } from '../../types/plugin';
+import { makeDeviceSettingsCopy, validateReadoutValues } from '../../domain/plugin-form';
+import { isPlainRecord, validateFormSchema } from '../../domain/plugin-manifest';
+import { inspectPluginTypedArray, pluginValidationError } from '../../domain/plugin-data-fields';
+import type { FormSchema, FormValues, MessageLink } from '../../types/plugin';
 import {
   MAX_ERROR_LENGTH, MAX_LINK_REQUESTS, MAX_LINK_TIMEOUT_MS, MAX_LOG_LENGTH, MAX_MESSAGE_BYTES,
   STARTUP_TIMEOUT_MS, errorText, makeWireCopy,
@@ -31,15 +32,20 @@ export function makeMessageRateLimit(limit: number): () => boolean {
 }
 const MAX_PENDING_CALLS = 128;
 const copyWireValue = makeWireCopy(MAX_MESSAGE_BYTES);
+const copyBinary = makeWireCopy(MAX_MESSAGE_BYTES + 8);
+const copySettings = makeDeviceSettingsCopy(DEVICE_SETTINGS_WIRE_BYTES);
 const encoder = new TextEncoder();
 
 export interface PeerCallbacks {
   readonly link: MessageLink | null;
+  readonly binary?: boolean;
   readonly log: (message: string) => void;
   readonly onFailure: (reason: string) => void;
   /** Structurally valid readout updates; the runner checks them against the panel. */
   readonly onReadouts?: (values: Readonly<Record<string, string | number | boolean | null>>) => void;
   readonly onProgress?: (progress: PluginProgress) => void;
+  readonly onSettings?: (values: FormValues) => void;
+  readonly onPanel?: (panel: FormSchema) => void;
 }
 
 interface PendingCall {
@@ -175,23 +181,44 @@ export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { 
       return;
     }
     linkRequests += 1;
+    function checkBinary(data: ArrayBufferView): void {
+      const view = inspectPluginTypedArray(data);
+      if (view?.tag !== 'Uint8Array') throw new Error('WebSocket binary messages must be a Uint8Array.');
+      if (!options.binary) throw new Error('Binary WebSocket messages require binary: true in the transport.');
+      if (view.bytes > MAX_MESSAGE_BYTES) throw new Error('A WebSocket message exceeded 16 MiB.');
+    }
     try {
       let value: unknown;
+      const transfer: Transferable[] = [];
       if (message.op === 'send') {
-        const data = copyWireValue(message.value, true);
-        if (encoder.encode(JSON.stringify(data)).length > MAX_MESSAGE_BYTES) {
-          throw new Error('Plugin link message is larger than 16 MiB.');
+        const data = message.value;
+        if (ArrayBuffer.isView(data)) {
+          // The worker transferred an independent copy. Nothing else can mutate this view.
+          checkBinary(data);
+          await options.link.send(data);
+        } else {
+          const json = copyWireValue(data, true);
+          if (encoder.encode(JSON.stringify(json)).length > MAX_MESSAGE_BYTES) {
+            throw new Error('Plugin link message is larger than 16 MiB.');
+          }
+          await options.link.send(json);
         }
-        await options.link.send(data);
       } else {
         const timeout = message.timeoutMs;
         if (timeout !== undefined && (typeof timeout !== 'number' || !Number.isInteger(timeout)
           || timeout < 1 || timeout > MAX_LINK_TIMEOUT_MS)) {
           throw new Error('Invalid plugin receive timeout.');
         }
-        value = copyWireValue(await options.link.receive(timeout === undefined ? undefined : { timeoutMs: timeout }), true);
+        const data = await options.link.receive(timeout === undefined ? undefined : { timeoutMs: timeout });
+        if (stopped || (closing && calls.size === 0)) return;
+        if (ArrayBuffer.isView(data)) {
+          checkBinary(data);
+          value = copyBinary(data, false, (buffer) => transfer.push(buffer));
+        } else {
+          value = copyWireValue(data, true);
+        }
       }
-      send({ type: 'link-result', id, ok: true, value });
+      send({ type: 'link-result', id, ok: true, value }, transfer);
     } catch (error) {
       replyError(error);
     } finally {
@@ -219,6 +246,17 @@ export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { 
       const checked = validateReadoutValues(message.values);
       if (checked.ok) options.onReadouts?.(checked.values);
       else options.log(`Ignored readout update: ${checked.reason}`);
+    } else if (message.type === 'settings' && !closing && options.onSettings && Object.hasOwn(message, 'values')) {
+      try {
+        const checked = copySettings(message.values, (id) => options.log(`Ignored invalid device setting "${id}".`));
+        options.onSettings(checked);
+      } catch (error) {
+        options.log(`Ignored device settings update: ${pluginValidationError(error, 'Invalid settings.')}`);
+      }
+    } else if (message.type === 'panel' && !closing && options.onPanel && Object.hasOwn(message, 'values')) {
+      const checked = validateFormSchema(message.values);
+      if (checked.ok) options.onPanel(checked.schema);
+      else options.log(`Ignored device panel update: ${checked.reason}`);
     } else if (typeof message.id === 'number' && Number.isSafeInteger(message.id) && message.id > 0) {
       const { id } = message;
       if (message.type === 'result') {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { makePluginVersionChecks, MAX_EXPORT_BYTES } from '../../src/domain/plugin-api';
+import { hasPluginFeature, makePluginVersionChecks, MAX_EXPORT_BYTES, PLUGIN_FEATURES } from '../../src/domain/plugin-api';
 import { pluginTracesToFile, touchstoneToPluginNetwork, traceToPluginInput } from '../../src/domain/plugin-conversion';
 import { defaultFormValues, validateFormValues } from '../../src/domain/plugin-form';
 import { validateFormSchema, validatePluginManifest } from '../../src/domain/plugin-manifest';
@@ -197,7 +197,7 @@ describe('first public manifest and form rules', () => {
     expect(validatePluginManifest({ ...manifestInput, permissions: undefined }).ok).toBe(false);
   });
 
-  it('names invalid analysis and exporter contributions and refuses binary until it is supported', () => {
+  it('names invalid analysis and exporter contributions and validates the binary transport flag', () => {
     const { contributes } = manifestInput;
     expect(validatePluginManifest({ ...manifestInput, contributes: { analyses: [{
       ...contributes.analyses[0], params: { value: { kind: 'readout', title: 'Value' } },
@@ -207,10 +207,20 @@ describe('first public manifest and form rules', () => {
         exporters: [{ ...contributes.exporters[0], fileExtension }],
       } })).toMatchObject({ ok: false, reason: expect.stringMatching(/^Exporter "report"/) });
     }
-    expect(validatePluginManifest({ ...manifestInput, contributes: {
-      devices: [{ id: 'scope', name: 'Scope', transport: { kind: 'websocket', defaultPort: 1024, binary: true } }],
-    } })).toMatchObject({ ok: false, reason: expect.stringContaining('Binary WebSocket') });
+    const scope = { id: 'scope', name: 'Scope', transport: { kind: 'websocket', defaultPort: 1024, binary: true } };
+    expect(validatePluginManifest({ ...manifestInput, contributes: { devices: [scope] } }))
+      .toMatchObject({ ok: true, manifest: { contributes: { devices: [scope] } } });
+    const invalid = { ...scope, transport: { ...scope.transport, binary: 'true' } };
+    expect(validatePluginManifest({ ...manifestInput, contributes: { devices: [invalid] } }))
+      .toMatchObject({ ok: false, reason: expect.stringContaining('WebSocket binary must be true or false.') });
     expect(validatePluginManifest({ ...manifestInput, contributes: { parsers: [] } }).ok).toBe(false);
+  });
+
+  it('advertises exactly the v1 feature names', () => {
+    expect(PLUGIN_FEATURES).toEqual(['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages',
+      'parsers', 'analyses', 'exporters']);
+    expect(PLUGIN_FEATURES.every(hasPluginFeature)).toBe(true);
+    expect(hasPluginFeature('unknown')).toBe(false);
   });
 
   it('checks limits and uniqueness per contribution list', () => {

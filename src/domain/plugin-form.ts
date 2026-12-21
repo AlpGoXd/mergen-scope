@@ -23,6 +23,40 @@ export type ValidateFormValuesResult =
   | { readonly ok: true; readonly values: FormValues }
   | { readonly ok: false; readonly errors: Readonly<Record<string, string>> };
 
+/** Serialized into the worker as well as used by the host. Accessors are refused per field. */
+export function makeDeviceSettingsCopy(maxBytes: number) {
+  const { create, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, keys, prototype } = Object;
+  const { apply } = Reflect;
+  const { slice } = String.prototype;
+  const { isFinite } = Number;
+  const WasError = Error;
+  return (raw: unknown, onRejected: (id: string) => void): FormValues => {
+    if (typeof raw !== 'object' || raw === null) throw new WasError('Settings must be an object.');
+    const proto: unknown = getPrototypeOf(raw);
+    if (proto !== null && proto !== prototype) throw new WasError('Settings must be a plain object.');
+    const ids = keys(raw);
+    if (ids.length > 40) throw new WasError('At most 40 settings can be updated at once.');
+    let bytes = 0;
+    const values = create(null) as Record<string, FormValue>;
+    for (let i = 0; i < ids.length; i += 1) {
+      const id = ids[i];
+      if (id === undefined) continue;
+      const descriptor = getOwnPropertyDescriptor(raw, id);
+      const value: unknown = descriptor && hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+      bytes += id.length * 2 + 8 + (typeof value === 'string' ? value.length * 2 : 0);
+      if (bytes > maxBytes) throw new WasError('Settings update is too large.');
+      if (id.length > 64 || id === '__proto__' || id === 'constructor' || id === 'prototype'
+        || !(typeof value === 'boolean' || (typeof value === 'number' && isFinite(value))
+          || (typeof value === 'string' && value.length <= 500))) {
+        onRejected(apply(slice, id, [0, 64]) as string);
+        continue;
+      }
+      values[id] = value;
+    }
+    return values;
+  };
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;

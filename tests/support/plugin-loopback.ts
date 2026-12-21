@@ -35,12 +35,14 @@ export async function listenOnLoopback(
 
 interface WebSocketPeer {
   reply(message: unknown): void;
+  replyBinary(bytes: Uint8Array): void;
 }
 
 interface WebSocketFixture {
   request?: RequestListener;
   onUpgrade?(path: string | undefined): void;
   onText?(text: string, peer: WebSocketPeer): void;
+  onBinary?(bytes: Uint8Array, peer: WebSocketPeer): void;
 }
 
 function frame(opcode: number, payload: Buffer): Buffer {
@@ -52,7 +54,7 @@ function frame(opcode: number, payload: Buffer): Buffer {
   return Buffer.concat([header, payload]);
 }
 
-/** Chromium sends short, unfragmented masked text/control frames for these fixtures. */
+/** Chromium sends short, unfragmented masked frames for these fixtures. */
 export async function startLoopbackWebSocket(fixture: WebSocketFixture) {
   let connections = 0;
   const errors: Error[] = [];
@@ -78,6 +80,7 @@ export async function startLoopbackWebSocket(fixture: WebSocketFixture) {
 
       const peer: WebSocketPeer = {
         reply: message => socket.write(frame(1, Buffer.from(JSON.stringify(message)))),
+        replyBinary: bytes => socket.write(frame(2, Buffer.from(bytes))),
       };
       let pending = Buffer.alloc(0);
       const receive = (chunk: Buffer) => {
@@ -107,6 +110,7 @@ export async function startLoopbackWebSocket(fixture: WebSocketFixture) {
             }
             if (opcode === 9) socket.write(frame(10, payload));
             else if (opcode === 1) fixture.onText?.(payload.toString('utf8'), peer);
+            else if (opcode === 2 && fixture.onBinary) fixture.onBinary(payload, peer);
             else if (opcode !== 10) throw new Error(`Unexpected test WebSocket opcode ${opcode}.`);
           }
         } catch (error) {
