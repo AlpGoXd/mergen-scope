@@ -162,4 +162,12 @@ describe('IndexedDB plugin storage', () => {
     vi.stubGlobal('indexedDB', { open: () => { throw new Error('SecurityError'); } });
     await expect(openPluginStorage(new Set(), new AbortController().signal)).resolves.toBeNull();
   });
+
+  it('preserves install order (sorted by installedAt) when reloading from IndexedDB', async () => {
+    const older = { ...record('z-first'), installedAt: 100 };
+    const newer = { ...record('a-second'), installedAt: 200 };
+    fakeDatabase({ 'a-second': newer, 'z-first': older });
+    const storage = await openPluginStorage(new Set(), new AbortController().signal);
+    expect(storage?.records.map((entry) => entry.id)).toEqual(['z-first', 'a-second']);
+  });
 });

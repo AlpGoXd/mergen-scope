@@ -192,6 +192,8 @@ function cleanFormSchema(value: unknown, form: string): FormSchemaResult {
 
 const { validVersion, versionError } = makePluginVersionChecks(APP_VERSION);
 const EXTENSION = /^\.[a-z0-9][a-z0-9_-]{0,19}$/i;
+const PARSER_EXTENSION = /^(?:\.[a-z0-9][a-z0-9_-]{0,19})+$/i;
+const MAX_PARSER_EXTENSION_LENGTH = 32;
 const BLOCKED_EXTENSIONS = new Set([
   '.apk', '.app', '.application', '.appref-ms', '.asp', '.aspx', '.bash', '.bat', '.cgi', '.cmd', '.com', '.command',
   '.cpl', '.csh', '.desktop', '.dll', '.dmg', '.exe', '.gadget', '.hta', '.htm', '.html', '.htc', '.inf', '.ins',
@@ -243,7 +245,12 @@ function cleanParser(parser: Record<string, unknown>, id: string): PluginManifes
   const { name, detect } = parser;
   if (!text(name, 60)) return reject('Name must contain 1 to 60 characters.');
   const extensions = dataList(parser.extensions, 16);
-  if (!extensions?.length || !extensions.every((entry): entry is string => typeof entry === 'string' && EXTENSION.test(entry))) {
+  if (
+    !extensions?.length
+    || !extensions.every(
+      (entry): entry is string => typeof entry === 'string' && entry.length <= MAX_PARSER_EXTENSION_LENGTH && PARSER_EXTENSION.test(entry),
+    )
+  ) {
     return reject('Expected 1 to 16 file extensions starting with a dot.');
   }
   const canonical = extensions.map((entry) => entry.toLowerCase());

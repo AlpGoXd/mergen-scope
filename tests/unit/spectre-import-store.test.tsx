@@ -287,4 +287,34 @@ describe('SpectreImportProvider multi-file/multi-folder opening, race safety, an
     expect(result.current.actions).toBe(initialActions);
     expect(result.current.actions?.openSpectreDirectoryEntries).toBe(initialDirHandler);
   });
+
+  it('combines loose Spectre files and dropped results folders into one session and reports failures without losing items', async () => {
+    const { result } = renderHook(
+      () => ({
+        actions: useOptionalSpectreImportActions(),
+        session: useOptionalSpectreImportSession(),
+        workspace: useAggregateWorkspace(),
+      }),
+      { wrapper: makeWrapper() },
+    );
+
+    const looseAc = fixtureFile('rc-filter/binary/myac.ac', 'myac.ac');
+    const dirGood = makeFakeDirEntry('runA', [fixtureFile('rc-filter/binary/tran1.tran.tran', 'tran1.tran.tran')]);
+    const dirEmpty = makeFakeDirEntry('not-spectre', [new File(['hello'], 'notes.txt')]);
+
+    await act(async () => {
+      await result.current.actions?.openSpectreMixed([looseAc], [dirGood, dirEmpty], undefined, true, true);
+    });
+
+    const session = result.current.session;
+    expect(session).not.toBeNull();
+    expect(session?.sourceLabel).toBe('1 file and 1 folder');
+    expect(session?.entries).toHaveLength(2);
+    expect(new Set(session?.entries.map((e) => e.id)).size).toBe(2);
+    expect(session?.entries[0]?.displayName).toContain('myac.ac');
+    expect(session?.entries[1]?.displayName).toContain('runA/');
+    expect(result.current.workspace.state.files.importErrors).toContainEqual(
+      expect.objectContaining({ fileName: 'not-spectre' }),
+    );
+  });
 });
