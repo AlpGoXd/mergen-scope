@@ -12,7 +12,7 @@ import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
 import type { ReadoutValues } from '../domain/plugin-form';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 import { defaultFormValues } from '../domain/plugin-form';
-import { metadataFromReading, networkFromReading } from '../domain/plugin-reading';
+import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
 import { findDevice, listDevices } from '../plugins/registry';
 import { openLink } from '../plugins/links/open-link';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
@@ -104,10 +104,6 @@ function freeFileName(stem: string, ports: number, used: ReadonlySet<string>): s
   let name = `${stem}.s${ports}p`;
   for (let n = 2; used.has(name); n++) name = `${stem} (${n}).s${ports}p`;
   return name;
-}
-
-function readingShapeKey(reading: DeviceReading): string {
-  return `${reading.network.ports}:${Object.keys(reading.network.s).sort().join(',')}`;
 }
 
 function clearReadyError(prev: DeviceStatus): DeviceStatus {
@@ -391,6 +387,7 @@ export function DeviceProvider({
           return;
         }
 
+        if (reading.kind === 'traces') throw new Error('Trace readings are not available in the device panel yet.');
         const shapeKey = readingShapeKey(reading);
         const touchstoneNetwork = networkFromReading(reading.network);
         const currentTracker = liveFileRef.current;

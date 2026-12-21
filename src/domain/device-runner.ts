@@ -16,12 +16,17 @@ import type {
   FormSchema,
   FormValues,
   MessageLink,
+  OpenedLink,
+  PluginContext,
   SerialLink,
 } from '../types/plugin';
 import { defaultFormValues, readoutFieldIds, validateFormValues, validateReadoutValues } from './plugin-form';
 import type { ReadoutValues } from './plugin-form';
 import { validateFormSchema } from './plugin-manifest';
 import { validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
+import { APP_VERSION, PROGRESS_INTERVAL_MS, hasPluginFeature } from './plugin-api';
+import { validatePluginProgress } from './plugin-results';
+import type { PluginProgress } from './plugin-results';
 
 export type DeviceRunnerPhase = 'idle' | 'connecting' | 'ready' | 'reading' | 'continuous' | 'action' | 'error';
 
@@ -43,10 +48,7 @@ export interface DeviceStatus {
 
 export type DeviceLink = null | SerialLink | MessageLink;
 
-export interface OpenedLink {
-  readonly link: DeviceLink;
-  close(): Promise<void>;
-}
+export type { OpenedLink } from '../types/plugin';
 
 // Host adapters can abandon an overtaken check without changing the plugin API.
 export const checkWithSignal = Symbol('checkWithSignal');
@@ -72,6 +74,7 @@ export interface DeviceRunnerOptions {
   /** Duration of each successful read, measured from the call to read() until validation. */
   readonly onReadComplete?: (durationMs: number) => void;
   readonly onLog?: (message: string) => void;
+  readonly onProgress?: (progress: PluginProgress | undefined) => void;
   readonly minIntervalMs?: number;
 }
 
@@ -184,12 +187,7 @@ function withCloseTimeout(closeFn: () => Promise<void>): Promise<void> {
   });
 }
 
-interface HostContextParts {
-  readonly signal: AbortSignal;
-  log(message: string): void;
-  onFailure(reason: string): void;
-  setReadouts(values: unknown): void;
-}
+type HostContextParts = PluginContext & Pick<DeviceContext, 'onFailure' | 'setReadouts' | 'setSettings' | 'setPanel'>;
 
 async function connectDeviceSession(
   device: DeviceDefinition,
@@ -239,6 +237,14 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let checkPending = false;
   let pauseRequested = false;
   let readingInFlight = false;
+  let hasProgress = false;
+  let lastProgress = -Infinity;
+
+  function clearProgress(): void {
+    if (hasProgress) options.onProgress?.(undefined);
+    hasProgress = false;
+    lastProgress = -Infinity;
+  }
   let intervalTimer: ReturnType<typeof setTimeout> | null = null;
   let intervalResolve: (() => void) | null = null;
 
@@ -486,6 +492,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       return false;
     } finally {
       if (onAbort) signal.removeEventListener('abort', onAbort);
+      if (myEpoch === epoch) clearProgress();
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
         timeoutId = null;
@@ -570,6 +577,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       }
     } finally {
       if (onAbort) signal.removeEventListener('abort', onAbort);
+      if (myEpoch === epoch) clearProgress();
       if (timeoutId !== null) clearTimeout(timeoutId);
     }
   }
@@ -631,6 +639,19 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         step = 'plugin';
         const connectedSession = await connectDeviceSession(options.device, opened.link, {
           signal,
+          appVersion: APP_VERSION,
+          has: hasPluginFeature,
+          setSettings: () => options.onLog?.('setSettings is not available yet.'),
+          setPanel: () => options.onLog?.('setPanel is not available yet.'),
+          setProgress(fraction, text) {
+            if (myEpoch !== epoch || signal.aborted || !readingInFlight) return;
+            const value = validatePluginProgress(fraction, text);
+            const time = performance.now();
+            if (!value || time - lastProgress < PROGRESS_INTERVAL_MS) return;
+            lastProgress = time;
+            hasProgress = true;
+            options.onProgress?.(value);
+          },
           log: (message) => {
             if (myEpoch === epoch && !signal.aborted) {
               options.onLog?.(message);
@@ -793,6 +814,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     },
 
     async disconnect(): Promise<void> {
+      clearProgress();
       epoch += 1;
       const disconnectEpoch = epoch;
       runSeq += 1;

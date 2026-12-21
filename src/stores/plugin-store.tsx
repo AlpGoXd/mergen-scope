@@ -4,6 +4,7 @@ import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginM
 import { MAX_INSTALLED_PLUGINS, openPluginStorage } from '../plugins/plugin-storage';
 import type { PluginStorage } from '../plugins/plugin-storage';
 import { BUILTIN_PLUGINS, DEFAULT_ENABLED_PLUGIN_IDS, enabledPlugins, externalPluginDefinition, pluginChoiceKey, pluginIsEnabled } from '../plugins/registry';
+import { stopPluginRunners } from '../plugins/plugin-runner';
 import { readPluginManifest } from '../plugins/sandbox';
 import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES } from '../plugins/plugin-source';
 import { readRememberedPluginFile } from '../plugins/plugin-file';
@@ -87,9 +88,10 @@ const NO_INCLUDED_PLUGINS: readonly PluginSource[] = [];
 const STALE_INSTALLATION = 'This installation changed. Check the installed version and try again.';
 
 function sameDeviceAccess(previous: PluginManifest, next: PluginManifest): boolean {
-  const devices = previous.contributes.devices;
-  return previous.id === next.id && devices.length === next.contributes.devices.length
-    && next.contributes.devices.every(({ id, transport }) => {
+  const devices = previous.contributes.devices ?? [];
+  const nextDevices = next.contributes.devices ?? [];
+  return previous.id === next.id && devices.length === nextDevices.length
+    && nextDevices.every(({ id, transport }) => {
       const before = devices.find((device) => device.id === id)?.transport;
       return before?.kind === transport.kind && (transport.kind === 'none'
         || (before.kind === 'websocket' && before.defaultPort === transport.defaultPort));
@@ -195,6 +197,7 @@ export function PluginProvider({
   }, []);
 
   const disconnectPlugin = useCallback(async (id: string) => {
+    stopPluginRunners(id);
     const results = await Promise.allSettled([...listeners.current].map(async (listener) => listener(id)));
     for (const result of results) {
       if (result.status === 'rejected') console.error(`Could not finish disconnecting plugin "${id}".`, result.reason);

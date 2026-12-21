@@ -28,6 +28,13 @@ async function connectSimulated(
   const ctx: DeviceContext<null> = {
     link: null,
     signal,
+    appVersion: '0.7.0',
+    has: () => false,
+    setProgress() {},
+    onFailure() {},
+    setReadouts() {},
+    setSettings() {},
+    setPanel() {},
     log: (msg) => {
       logs.push(msg);
     },

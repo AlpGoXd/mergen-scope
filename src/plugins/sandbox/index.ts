@@ -73,10 +73,13 @@ async function connectExternal(
     log: ctx.log,
     onFailure(reason) {
       cleanup();
-      ctx.onFailure?.(reason);
+      ctx.onFailure(reason);
+    },
+    onProgress({ fraction, text }) {
+      ctx.setProgress(fraction, text);
     },
     onReadouts(values) {
-      ctx.setReadouts?.(values);
+      ctx.setReadouts(values);
     },
   });
 
@@ -140,7 +143,7 @@ async function connectExternal(
 
 /** Adapt external source without running it. The runner owns each connected session. */
 export function externalDevice(record: PluginSource, manifestDevice: PluginManifestDevice, maxBytes: number): DeviceDefinition {
-  const stored = record.manifest.contributes.devices.find((device) => device.id === manifestDevice.id);
+  const stored = record.manifest.contributes.devices?.find((device) => device.id === manifestDevice.id);
   if (!stored) throw new Error('Device is missing from the installed plugin manifest.');
   const { id, transport, ...declaration } = stored;
   const deviceId = `${record.manifest.id}/${id}`;

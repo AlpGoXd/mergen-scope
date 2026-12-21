@@ -1,4 +1,9 @@
-﻿import type { FormField, FormSchema, PluginManifest, PluginManifestDevice } from '../types/plugin';
+import type {
+  FormCondition, FormField, FormSchema, PluginManifest, PluginManifestAnalysis, PluginManifestDevice,
+  PluginManifestExporter, PluginManifestParser,
+} from '../types/plugin';
+import { APP_VERSION, PLUGIN_CONTRIBUTION_LIMITS, makePluginVersionChecks } from './plugin-api';
+import { dataField, dataList, dataRecord, pluginValidationError } from './plugin-data-fields';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FIELD_ID = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/;
@@ -40,14 +45,26 @@ function optionalBoolean(value: unknown): value is boolean | undefined {
 
 type FieldResult = { readonly field: FormField } | { readonly reason: string };
 
-const KNOWN_KINDS = 'number, frequency, choice, boolean, readout or action';
+const KNOWN_KINDS = 'number, frequency, choice, boolean, text, section, readout or action';
 
 function cleanField(value: unknown): FieldResult {
-  if (!isPlainRecord(value)) return { reason: 'must be an object.' };
-  const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger } = value;
+  const record = dataRecord(value);
+  if (!record) return { reason: 'must be an object.' };
+  const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger, maxLength } = record;
   if (!text(title, 60)) return { reason: 'title must contain 1 to 60 characters.' };
   if (!optionalText(help, 200)) return { reason: 'help may contain at most 200 characters.' };
-  const common = { title, ...(help !== undefined ? { help } : {}) };
+  let shownWhen: FormCondition | undefined;
+  if (record.shownWhen !== undefined) {
+    const condition = dataRecord(record.shownWhen);
+    const values = dataList(condition?.values, 100);
+    if (typeof condition?.field !== 'string' || !values?.length
+      || !values.every((item) => typeof item === 'string' || typeof item === 'boolean')) {
+      return { reason: 'shownWhen must name a field and list its matching values.' };
+    }
+    shownWhen = { field: condition.field, values };
+  }
+  const common = { title, ...(help !== undefined ? { help } : {}), ...(shownWhen ? { shownWhen } : {}) };
+  if (kind !== 'number' && step !== undefined) return { reason: 'step is only supported for number fields.' };
 
   switch (kind) {
     case 'frequency':
@@ -80,12 +97,13 @@ function cleanField(value: unknown): FieldResult {
       };
     }
     case 'choice': {
-      if (!Array.isArray(options) || options.length < 1 || options.length > 100) {
+      const choices = dataList(options, 100);
+      if (!choices?.length) {
         return { reason: 'options must list 1 to 100 choices.' };
       }
       if (typeof defaultValue !== 'string') return { reason: 'defaultValue must be one of the options.' };
       const clean = new Set<string>();
-      for (const option of options) {
+      for (const option of choices) {
         if (!text(option, 120)) return { reason: 'each option must contain 1 to 120 characters.' };
         if (clean.has(option)) return { reason: 'options must be distinct.' };
         clean.add(option);
@@ -98,6 +116,17 @@ function cleanField(value: unknown): FieldResult {
       return typeof defaultValue === 'boolean'
         ? { field: { kind, ...common, defaultValue } }
         : { reason: 'defaultValue must be true or false.' };
+    case 'section':
+      return { field: { kind, ...common } };
+    case 'text': {
+      if (maxLength !== undefined && (!finite(maxLength) || !Number.isInteger(maxLength) || maxLength < 1 || maxLength > 500)) {
+        return { reason: 'maxLength must be an integer from 1 to 500.' };
+      }
+      if (typeof defaultValue !== 'string' || defaultValue.length > (maxLength ?? 120)) {
+        return { reason: 'defaultValue must be text within maxLength.' };
+      }
+      return { field: { kind, ...common, defaultValue, ...(maxLength !== undefined ? { maxLength } : {}) } };
+    }
     case 'readout':
       return optionalText(unit, 40)
         ? { field: { kind, ...common, ...(unit !== undefined ? { unit } : {}) } }
@@ -115,83 +144,204 @@ function cleanField(value: unknown): FieldResult {
   }
 }
 
-export function validateFormSchema(value: unknown): FormSchemaResult {
-  if (!isPlainRecord(value)) return { ok: false, reason: 'Device panel must be an object.' };
+export function validateFormSchema(value: unknown, form = 'device panel'): FormSchemaResult {
+  try {
+    return cleanFormSchema(value, form);
+  } catch (error) {
+    return { ok: false, reason: pluginValidationError(error, 'Invalid plugin form.') };
+  }
+}
+
+function cleanFormSchema(value: unknown, form: string): FormSchemaResult {
+  const title = form === 'device panel' ? 'Device panel' : 'Form';
+  if (!isPlainRecord(value)) return { ok: false, reason: `${title} must be an object.` };
   const schema: Record<string, FormField> = {};
   const ids = Object.keys(value);
-  if (ids.length > 40) return { ok: false, reason: 'Device panel may contain at most 40 fields.' };
+  if (ids.length > 40) return { ok: false, reason: `${title} may contain at most 40 fields.` };
+  const fieldError = (id: string, reason: string): FormSchemaResult =>
+    ({ ok: false, reason: `Invalid ${form} field "${id}": ${reason}` });
   for (const id of ids) {
     if (!FIELD_ID.test(id) || RESERVED_FIELDS.has(id)) {
       return { ok: false, reason: `Invalid device panel field ID "${id.slice(0, 64)}".` };
     }
-    const checked = cleanField(value[id]);
-    if ('reason' in checked) return { ok: false, reason: `Invalid device panel field "${id}": ${checked.reason}` };
-    schema[id] = checked.field;
+    try {
+      const checked = cleanField(dataField(value, id));
+      if ('reason' in checked) return fieldError(id, checked.reason);
+      if (form !== 'device panel' && (checked.field.kind === 'readout' || checked.field.kind === 'action')) {
+        return fieldError(id, `${checked.field.kind} is only supported in device panels.`);
+      }
+      schema[id] = checked.field;
+    } catch (error) {
+      return fieldError(id, pluginValidationError(error, 'invalid field.'));
+    }
+  }
+  for (const [id, field] of Object.entries(schema)) {
+    const condition = field.shownWhen;
+    if (!condition) continue;
+    const target = Object.hasOwn(schema, condition.field) ? schema[condition.field] : undefined;
+    if (condition.field === id || !target || target.shownWhen || (target.kind !== 'choice' && target.kind !== 'boolean')) {
+      return fieldError(id, 'shownWhen must refer to an unconditional choice or boolean in the same form.');
+    }
+    if (!condition.values.every((value) => target.kind === 'boolean' ? typeof value === 'boolean'
+      : typeof value === 'string' && target.options.includes(value))) {
+      return fieldError(id, 'shownWhen values must be possible values of its target field.');
+    }
   }
   return { ok: true, schema };
 }
 
-export function validatePluginManifest(value: unknown): PluginManifestResult {
-  if (!isPlainRecord(value)) return { ok: false, reason: 'Plugin definition must be an object.' };
-  const { id, name, version, apiVersion, author, description, contributes } = value;
-  if (apiVersion !== 1) return { ok: false, reason: 'This plugin needs a newer Mergen Scope.' };
-  if (typeof id !== 'string' || !ID.test(id)) return { ok: false, reason: 'Invalid plugin ID.' };
-  if (!text(name, 60)) return { ok: false, reason: 'Plugin name must contain 1 to 60 characters.' };
-  if (typeof version !== 'string' || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version) || version.length > 64) {
-    return { ok: false, reason: 'Plugin version must use x.y.z.' };
+const { validVersion, versionError } = makePluginVersionChecks(APP_VERSION);
+const EXTENSION = /^\.[a-z0-9][a-z0-9_-]{0,19}$/i;
+const BLOCKED_EXTENSIONS = new Set([
+  '.apk', '.app', '.application', '.appref-ms', '.asp', '.aspx', '.bash', '.bat', '.cgi', '.cmd', '.com', '.command',
+  '.cpl', '.csh', '.desktop', '.dll', '.dmg', '.exe', '.gadget', '.hta', '.htm', '.html', '.htc', '.inf', '.ins',
+  '.iso', '.jar', '.js', '.jse', '.ksh', '.lnk', '.mht', '.mhtml', '.mjs', '.msc', '.msi', '.msp', '.mst',
+  '.ocx', '.php', '.pif', '.pl', '.ps1', '.ps1xml', '.ps2', '.psc1', '.py', '.rb', '.reg', '.scf', '.scr',
+  '.sct', '.sh', '.svg', '.svgz', '.url', '.vb', '.vbe', '.vbs', '.website', '.ws', '.wsc', '.wsf',
+  '.wsh', '.xht', '.xhtml', '.xml', '.xsl', '.xslt', '.zsh',
+]);
+
+function reject(reason: string): never { throw new Error(reason); }
+
+function cleanDevice(device: Record<string, unknown>, id: string): PluginManifestDevice {
+  const { name, note, transport: rawTransport, panel, readTimeoutMs } = device;
+  const transport = dataRecord(rawTransport);
+  if (!text(name, 60)) return reject('Device name must contain 1 to 60 characters.');
+  if (!optionalText(note, 80)) return reject('Device note may contain at most 80 characters.');
+  if (readTimeoutMs !== undefined && (!finite(readTimeoutMs) || readTimeoutMs < 1_000 || readTimeoutMs > 600_000)) {
+    return reject('Device read timeout must be from 1000 to 600000 ms.');
   }
-  if (!text(author, 80)) return { ok: false, reason: 'Plugin author must contain 1 to 80 characters.' };
-  if (!text(description, 200)) return { ok: false, reason: 'Plugin description must contain 1 to 200 characters.' };
-  if (!isPlainRecord(contributes)) return { ok: false, reason: 'Plugin contributions must be an object.' };
-  const unsupported = Object.keys(contributes).find((kind) => kind !== 'devices');
-  if (unsupported !== undefined) {
-    return { ok: false, reason: `Unsupported plugin contribution "${unsupported.slice(0, 120)}".` };
-  }
-  if (!Array.isArray(contributes.devices) || contributes.devices.length < 1 || contributes.devices.length > 8) {
-    return { ok: false, reason: 'A plugin must contribute 1 to 8 devices.' };
+  let cleanTransport: PluginManifestDevice['transport'];
+  if (transport?.kind === 'none') {
+    cleanTransport = { kind: 'none' };
+  } else if (transport?.kind === 'websocket') {
+    const port = transport.defaultPort;
+    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535) {
+      return reject('WebSocket port must be an integer from 1024 to 65535.');
+    }
+    if (!optionalBoolean(transport.binary)) return reject('WebSocket binary must be true or false.');
+    if (transport.binary) return reject('Binary WebSocket messages are not available yet.');
+    cleanTransport = { kind: 'websocket', defaultPort: port, ...(transport.binary === false ? { binary: false } : {}) };
+  } else {
+    return reject(transport?.kind === 'serial'
+      ? 'USB serial devices are not supported yet.'
+      : "Unsupported device transport; use { kind: 'none' } or { kind: 'websocket', defaultPort }.");
   }
 
-  const devices: PluginManifestDevice[] = [];
+  const checkedPanel = panel === undefined ? undefined : validateFormSchema(panel);
+  if (checkedPanel && !checkedPanel.ok) return reject(checkedPanel.reason);
+  return {
+    id, name, transport: cleanTransport,
+    ...(note !== undefined ? { note } : {}),
+    ...(readTimeoutMs !== undefined ? { readTimeoutMs } : {}),
+    ...(checkedPanel ? { panel: checkedPanel.schema } : {}),
+  };
+}
+
+
+function cleanParser(parser: Record<string, unknown>, id: string): PluginManifestParser {
+  const { name, detect } = parser;
+  if (!text(name, 60)) return reject('Name must contain 1 to 60 characters.');
+  const extensions = dataList(parser.extensions, 16);
+  if (!extensions?.length || !extensions.every((entry): entry is string => typeof entry === 'string' && EXTENSION.test(entry))) {
+    return reject('Expected 1 to 16 file extensions starting with a dot.');
+  }
+  const canonical = extensions.map((entry) => entry.toLowerCase());
+  if (new Set(canonical).size !== canonical.length) return reject('File extensions must be distinct.');
+  if (!optionalBoolean(detect)) return reject('Invalid detect capability.');
+  return { id, name, extensions: canonical, ...(detect !== undefined ? { detect } : {}) };
+}
+
+function cleanAnalysis(analysis: Record<string, unknown>, id: string): PluginManifestAnalysis {
+  const { title, description, secondTrace, params } = analysis;
+  if (!text(title, 60)) return reject('Title must contain 1 to 60 characters.');
+  if (!text(description, 200)) return reject('Description must contain 1 to 200 characters.');
+  const accepts = dataList(analysis.accepts, 3);
+  if (!accepts?.length || !accepts.every((entry) => entry === 'spectrum' || entry === 'waveform' || entry === 'network')
+    || new Set(accepts).size !== accepts.length) return reject('Accepts must list distinct spectrum, waveform or network kinds.');
+  const secondTitle = secondTrace === undefined ? undefined : dataRecord(secondTrace)?.title;
+  if (secondTrace !== undefined && !text(secondTitle, 60)) return reject('Second trace needs a title of 1 to 60 characters.');
+  const checked = params === undefined ? undefined : validateFormSchema(params, 'analysis parameter');
+  if (checked && !checked.ok) return reject(checked.reason);
+  return { id, title, description, accepts, ...(typeof secondTitle === 'string' ? { secondTrace: { title: secondTitle } } : {}),
+    ...(checked ? { params: checked.schema } : {}) };
+}
+
+function cleanExporter(exporter: Record<string, unknown>, id: string): PluginManifestExporter {
+  const { title, fileExtension, options } = exporter;
+  if (!text(title, 60)) return reject('Title must contain 1 to 60 characters.');
+  if (typeof fileExtension !== 'string' || !EXTENSION.test(fileExtension)) return reject('Invalid file extension.');
+  const extension = fileExtension.toLowerCase();
+  if (BLOCKED_EXTENSIONS.has(extension)) return reject(`File extension "${fileExtension}" is not allowed.`);
+  const checked = options === undefined ? undefined : validateFormSchema(options, 'export option');
+  if (checked && !checked.ok) return reject(checked.reason);
+  return { id, title, fileExtension: extension, ...(checked ? { options: checked.schema } : {}) };
+}
+
+function cleanContributions<T>(
+  value: unknown, kind: keyof typeof PLUGIN_CONTRIBUTION_LIMITS, label: string,
+  clean: (record: Record<string, unknown>, id: string) => T,
+): T[] | undefined {
+  if (value === undefined) return undefined;
+  const limit = PLUGIN_CONTRIBUTION_LIMITS[kind];
+  const list = dataList(value, limit);
+  if (!list) return reject(`A plugin may contribute at most ${limit} ${kind} in an array.`);
   const ids = new Set<string>();
-  for (const [index, device] of contributes.devices.entries()) {
-    if (!isPlainRecord(device)) return { ok: false, reason: `Plugin device ${index + 1} must be an object.` };
-    const { id, name, note, transport, panel, readTimeoutMs } = device;
+  return list.map((entry, index) => {
+    if (!isPlainRecord(entry)) return reject(`Plugin ${label.toLowerCase()} ${index + 1} must be an object.`);
+    const id = dataField(entry, 'id');
     if (typeof id !== 'string' || !ID.test(id)) {
-      return { ok: false, reason: `Plugin device ${index + 1} needs an ID of lower-case letters, digits and hyphens.` };
+      return reject(`Plugin ${label.toLowerCase()} ${index + 1} needs an ID of lower-case letters, digits and hyphens.`);
     }
-    if (ids.has(id)) return { ok: false, reason: `Plugin device ID "${id}" is used twice.` };
-    // Name the device so authors of multi-device plugins can find the problem.
-    const fail = (reason: string): PluginManifestResult => ({ ok: false, reason: `Device "${id}": ${reason}` });
-    if (!text(name, 60)) return fail('Device name must contain 1 to 60 characters.');
-    if (!optionalText(note, 80)) return fail('Device note may contain at most 80 characters.');
-    if (readTimeoutMs !== undefined && (!finite(readTimeoutMs) || readTimeoutMs < 1_000 || readTimeoutMs > 600_000)) {
-      return fail('Device read timeout must be from 1000 to 600000 ms.');
-    }
-    let cleanTransport: PluginManifestDevice['transport'];
-    if (isPlainRecord(transport) && transport.kind === 'none') {
-      cleanTransport = { kind: 'none' };
-    } else if (isPlainRecord(transport) && transport.kind === 'websocket') {
-      const port = transport.defaultPort;
-      if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535) {
-        return fail('WebSocket port must be an integer from 1024 to 65535.');
-      }
-      cleanTransport = { kind: 'websocket', defaultPort: port };
-    } else {
-      return fail(isPlainRecord(transport) && transport.kind === 'serial'
-        ? 'USB serial devices are not supported yet.'
-        : "Unsupported device transport; use { kind: 'none' } or { kind: 'websocket', defaultPort }.");
-    }
-
-    const checkedPanel = panel === undefined ? undefined : validateFormSchema(panel);
-    if (checkedPanel && !checkedPanel.ok) return fail(checkedPanel.reason);
+    if (ids.has(id)) return reject(label === 'Device'
+      ? `Plugin device ID "${id}" is used twice.` : `${label} "${id}": ID is used twice.`);
     ids.add(id);
-    devices.push({
-      id, name, transport: cleanTransport,
-      ...(note !== undefined ? { note } : {}),
-      ...(readTimeoutMs !== undefined ? { readTimeoutMs } : {}),
-      ...(checkedPanel ? { panel: checkedPanel.schema } : {}),
-    });
-  }
+    try {
+      return clean(dataRecord(entry) ?? {}, id);
+    } catch (error) {
+      return reject(`${label} "${id}": ${pluginValidationError(error, 'Invalid contribution.')}`);
+    }
+  });
+}
 
-  return { ok: true, manifest: { id, name, version, apiVersion, author, description, contributes: { devices } } };
+export function validatePluginManifest(value: unknown): PluginManifestResult {
+  try {
+    if (!isPlainRecord(value)) return reject('Plugin definition must be an object.');
+    const apiVersion = dataField(value, 'apiVersion');
+    if (apiVersion !== 1) return reject('This plugin needs a newer Mergen Scope.');
+    const minAppVersion = dataField(value, 'minAppVersion');
+    const incompatible = versionError(apiVersion, minAppVersion);
+    if (incompatible) return reject(incompatible);
+    if (Object.hasOwn(value, 'permissions')) return reject('Plugin permissions are not supported yet.');
+    const id = dataField(value, 'id');
+    const version = dataField(value, 'version');
+    const name = dataField(value, 'name');
+    const author = dataField(value, 'author');
+    const description = dataField(value, 'description');
+    const contributes = dataField(value, 'contributes');
+    if (typeof id !== 'string' || !ID.test(id)) return reject('Invalid plugin ID.');
+    if (!text(name, 60)) return reject('Plugin name must contain 1 to 60 characters.');
+    if (!validVersion(version)) return reject('Plugin version must use x.y.z.');
+    if (!text(author, 80)) return reject('Plugin author must contain 1 to 80 characters.');
+    if (!text(description, 200)) return reject('Plugin description must contain 1 to 200 characters.');
+    const lists = dataRecord(contributes);
+    if (!lists) return reject('Plugin contributions must be an object.');
+    const unsupported = Object.keys(lists).find((kind) => !Object.hasOwn(PLUGIN_CONTRIBUTION_LIMITS, kind));
+    if (unsupported !== undefined) return reject(`Unsupported plugin contribution "${unsupported.slice(0, 120)}".`);
+
+    const devices = cleanContributions(lists.devices, 'devices', 'Device', cleanDevice);
+    const parsers = cleanContributions(lists.parsers, 'parsers', 'Parser', cleanParser);
+    const analyses = cleanContributions(lists.analyses, 'analyses', 'Analysis', cleanAnalysis);
+    const exporters = cleanContributions(lists.exporters, 'exporters', 'Exporter', cleanExporter);
+    if (!devices?.length && !parsers?.length && !analyses?.length && !exporters?.length) {
+      return reject('A plugin must provide at least one contribution.');
+    }
+    return { ok: true, manifest: { id, name, version, apiVersion, author, description,
+      ...(typeof minAppVersion === 'string' ? { minAppVersion } : {}),
+      contributes: { ...(devices ? { devices } : {}), ...(parsers ? { parsers } : {}),
+        ...(analyses ? { analyses } : {}), ...(exporters ? { exporters } : {}) },
+    } };
+  } catch (error) {
+    return { ok: false, reason: pluginValidationError(error, 'Invalid plugin definition.') };
+  }
 }

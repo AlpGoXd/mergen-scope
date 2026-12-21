@@ -1,7 +1,7 @@
 // ============================================================================
-// Mergen Scope — Device Plugin Contract Types
+// Mergen Scope — Plugin Contract Types
 // ============================================================================
-// Public contract implemented by built-in and external device plugins.
+// Public contract implemented by built-in and external plugins.
 // Keep this file React-free and types-only.
 // ============================================================================
 
@@ -11,7 +11,7 @@ export interface PluginComplexArray {
   readonly im: readonly number[];
 }
 
-/** Complex S-parameter network data returned by a device plugin. */
+/** Complex S-parameter network data exchanged with plugins. */
 export interface PluginNetwork {
   /** Human-readable name for the measurement (1 to 120 characters). */
   readonly name: string;
@@ -27,11 +27,38 @@ export interface PluginNetwork {
   readonly meta?: Readonly<Record<string, string | number>>;
 }
 
-/** A single reading returned by a device session. */
-export interface DeviceReading {
-  readonly kind: 'network';
-  readonly network: PluginNetwork;
+/** Numbers in a trace. Typed arrays are cheaper for long waveforms. */
+export type PluginNumbers = readonly number[] | Float32Array | Float64Array;
+
+/** One curve over frequency (Hz) or time (seconds). */
+export interface PluginTrace {
+  /** Stable ID, unique within a reading. */
+  readonly id: string;
+  /** User-visible name, up to 120 characters. */
+  readonly name: string;
+  readonly domain: 'frequency' | 'time';
+  /** Strictly increasing values, or a start and a positive uniform step. */
+  readonly x: PluginNumbers | { readonly start: number; readonly step: number };
+  /** Finite values, at least two. */
+  readonly y: PluginNumbers;
+  /** Unit as shown to the user, up to 20 characters. */
+  readonly yUnit: string;
 }
+
+/** Trace passed to a plugin with independent, explicit Float64Array axes. */
+export interface PluginTraceInput extends Omit<PluginTrace, 'x' | 'y'> {
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+}
+
+/** What a device reads and what a parser returns. A trace reading has 1–16 curves and up to 1,000,000 points in one domain. */
+export type PluginData =
+  | { readonly kind: 'network'; readonly network: PluginNetwork }
+  | { readonly kind: 'traces'; readonly name: string; readonly traces: readonly PluginTrace[];
+      readonly meta?: Readonly<Record<string, string | number>> };
+
+/** Data returned by a device session. */
+export type DeviceReading = PluginData;
 
 /** A single scalar value stored in a device form. */
 export type FormValue = number | string | boolean;
@@ -43,7 +70,7 @@ export type FormValues = Readonly<Record<string, FormValue>>;
 export type ReadoutValue = string | number | boolean;
 
 /** Declarative field descriptor rendered by the host for a device panel. */
-export type FormField =
+export type FormField = { readonly shownWhen?: FormCondition } & (
   | {
       readonly kind: 'number';
       readonly title: string;
@@ -92,7 +119,28 @@ export type FormField =
       readonly help?: string;
       /** When true, the host asks the user to confirm before running the action. */
       readonly danger?: boolean;
-    };
+    }
+  | {
+      /** Free text. The default maximum is 120 characters. */
+      readonly kind: 'text';
+      readonly title: string;
+      readonly help?: string;
+      readonly defaultValue: string;
+      readonly maxLength?: number;
+    }
+  | {
+      /** Heading for the fields that follow. Has no settings value. */
+      readonly kind: 'section';
+      readonly title: string;
+      readonly help?: string;
+    }
+);
+
+/** Show a field while a choice or boolean in the same form has a matching value. */
+export interface FormCondition {
+  readonly field: string;
+  readonly values: readonly (string | boolean)[];
+}
 
 /** Schema of controls, readouts, and actions for a device panel. */
 export type FormSchema = Readonly<Record<string, FormField>>;
@@ -111,6 +159,8 @@ export type DeviceTransport =
       /** Host only ever connects to the loopback address. */
       readonly kind: 'websocket';
       readonly defaultPort: number;
+      /** Allow binary frames alongside JSON when the host supports them. */
+      readonly binary?: boolean;
     };
 
 /** Options for sending a shell-style command on a serial link. */
@@ -141,22 +191,42 @@ export interface MessageLink {
   receive(options?: { readonly timeoutMs?: number }): Promise<unknown>;
 }
 
-/** Context passed to `DeviceDefinition.connect` by the host. */
-export interface DeviceContext<Link = null | SerialLink | MessageLink> {
-  readonly link: Link;
-  /** Aborted when the user disconnects or a read times out. */
+/** Capabilities and lifetime of a plugin operation. */
+export interface PluginContext {
+  readonly appVersion: string;
+  /** Returns false for unknown or unavailable capabilities. */
+  has(feature: string): boolean;
+  /** Aborted when the host stops waiting. */
   readonly signal: AbortSignal;
-  /** Append a diagnostic line to the device panel log. */
   log(message: string): void;
+  /** Report a fraction from 0 to 1, or null for indeterminate progress. */
+  setProgress(fraction: number | null, text?: string): void;
+}
+
+/** Link supplied to a connection, narrowed by its transport. */
+export type DeviceLink = null | SerialLink | MessageLink;
+
+/** Host-owned transport and its cleanup action. */
+export interface OpenedLink {
+  readonly link: DeviceLink;
+  close(): Promise<void>;
+}
+
+/** Context passed to `DeviceDefinition.connect` by the host. */
+export interface DeviceContext<Link = DeviceLink> extends PluginContext {
+  readonly link: Link;
   /** Report a fatal background failure to the host, even when no session call is pending. */
-  onFailure?(reason: string): void;
+  onFailure(reason: string): void;
   /**
    * Publish values for the panel's `readout` fields, for example `{ temperature: 23.5 }`.
    * Keys not listed keep their value; `null` clears one. Every key must be a readout field of
    * the active panel. Values shown before the device is ready are kept until the panel is known.
-   * Optional so plugins can call `ctx.setReadouts?.(…)` and still run on Mergen Scope 0.7.0.
    */
-  setReadouts?(values: Readonly<Record<string, ReadoutValue | null>>): void;
+  setReadouts(values: Readonly<Record<string, ReadoutValue | null>>): void;
+  /** Update displayed settings. Unlisted fields keep their values. */
+  setSettings(values: FormValues): void;
+  /** Replace the form, preserving still-valid values. */
+  setPanel(panel: FormSchema): void;
 }
 
 /** Identity information reported by a connected device. */
@@ -206,13 +276,108 @@ export type DeviceDefinition =
       connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
-      readonly transport: { readonly kind: 'websocket'; readonly defaultPort: number };
+      readonly transport: Extract<DeviceTransport, { readonly kind: 'websocket' }>;
       connect(ctx: DeviceContext<MessageLink>): Promise<DeviceSession>;
     });
+
+/** File name and at most the first 64 KiB for format detection. */
+export interface ParserDetectInput {
+  readonly fileName: string;
+  readonly head: Uint8Array;
+}
+
+/** File name and complete bytes, up to 100 MiB. */
+export interface ParserInput {
+  readonly fileName: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Recognises and imports a file format. */
+export interface ParserDefinition {
+  readonly id: string;
+  readonly name: string;
+  /** One to sixteen file extensions beginning with a dot. */
+  readonly extensions: readonly string[];
+  /** Optionally inspect the file header before parsing. The deadline is 2 seconds. */
+  detect?(input: ParserDetectInput, ctx: PluginContext): boolean | Promise<boolean>;
+  /** Parse the complete file within 60 seconds. */
+  parse(input: ParserInput, ctx: PluginContext): PluginData | Promise<PluginData>;
+}
+
+/** Declares an analysis card and computes its results. */
+export interface AnalysisDefinition {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly accepts: readonly ('spectrum' | 'waveform' | 'network')[];
+  /** Request a second trace of an accepted kind. */
+  readonly secondTrace?: { readonly title: string };
+  /** Settings fields. Readouts and actions require a device panel. */
+  readonly params?: FormSchema;
+  /** Compute a result within 10 seconds. */
+  compute(input: AnalysisInput, params: FormValues, ctx: PluginContext): AnalysisResult | Promise<AnalysisResult>;
+}
+
+/** Snapshot of the source trace and its analysis context. */
+export interface AnalysisInput {
+  readonly trace: PluginTraceInput;
+  readonly secondTrace?: PluginTraceInput;
+  /** Complete source network and the displayed parameter, when available. */
+  readonly network?: PluginNetwork;
+  readonly parameter?: string;
+  readonly markers: readonly { readonly x: number; readonly y: number; readonly label?: string }[];
+  readonly visibleRange?: { readonly start: number; readonly stop: number };
+}
+
+/** Values are plain text and numbers. Marks and bands refer to the source x-axis. */
+export interface AnalysisResult {
+  /** Up to 40 scalar readouts. */
+  readonly values?: readonly { readonly label: string; readonly value: number | string; readonly unit?: string }[];
+  /** At most 20 columns and 1,000 rows. */
+  readonly table?: { readonly columns: readonly string[]; readonly rows: readonly (readonly (string | number)[])[] };
+  /** Up to 50 points marked on the source trace. */
+  readonly marks?: readonly { readonly x: number; readonly label?: string }[];
+  /** Up to 20 shaded ranges on the source axis. */
+  readonly bands?: readonly { readonly from: number; readonly to: number; readonly label?: string }[];
+  /** Up to 20 pass, fail or unknown results. */
+  readonly checks?: readonly { readonly label: string; readonly status: 'pass' | 'fail' | 'unknown'; readonly detail?: string }[];
+  /** Up to eight new curves the user can add as ordinary data. */
+  readonly traces?: readonly PluginTrace[];
+  /** Up to 500 characters. */
+  readonly note?: string;
+}
+
+/** Adds a file export format to the target pane. */
+export interface ExporterDefinition {
+  readonly id: string;
+  readonly title: string;
+  /** The download extension, including its leading dot. */
+  readonly fileExtension: string;
+  /** Settings fields. Readouts and actions require a device panel. */
+  readonly options?: FormSchema;
+  /** Produce a download within 60 seconds. */
+  export(input: ExportInput, options: FormValues, ctx: PluginContext): ExportResult | Promise<ExportResult>;
+}
+
+/** Snapshot of the pane and the source networks for its visible traces. */
+export interface ExportInput {
+  readonly name: string;
+  readonly traces: readonly PluginTraceInput[];
+  readonly networks: readonly PluginNetwork[];
+}
+
+/** Download content (up to 64 MiB) and an optional base file name. */
+export interface ExportResult {
+  readonly data: string | Uint8Array;
+  readonly fileName?: string;
+}
 
 /** Capabilities contributed by a plugin. */
 export interface PluginContributions {
   readonly devices?: readonly DeviceDefinition[];
+  readonly parsers?: readonly ParserDefinition[];
+  readonly analyses?: readonly AnalysisDefinition[];
+  readonly exporters?: readonly ExporterDefinition[];
 }
 
 /** Top-level plugin manifest and contribution entry point. */
@@ -221,6 +386,8 @@ export interface PluginDefinition {
   readonly name: string;
   readonly version: string;
   readonly apiVersion: 1;
+  /** Earliest supported app version, in x.y.z form. */
+  readonly minAppVersion?: string;
   readonly author: string;
   readonly description: string;
   readonly contributes: PluginContributions;
@@ -231,9 +398,28 @@ export interface PluginManifestDevice extends DeviceDefinitionBase {
   readonly transport: Extract<DeviceTransport, { readonly kind: 'none' | 'websocket' }>;
 }
 
+/** Parser declaration with an optional detection capability flag. */
+export interface PluginManifestParser extends Omit<ParserDefinition, 'detect' | 'parse'> {
+  readonly detect?: boolean;
+}
+
+/** Data-only analysis declaration. */
+export type PluginManifestAnalysis = Omit<AnalysisDefinition, 'compute'>;
+
+/** Data-only exporter declaration. */
+export type PluginManifestExporter = Omit<ExporterDefinition, 'export'>;
+
+/** Function-free declarations available without running plugin code. */
+export interface PluginManifestContributions {
+  readonly devices?: readonly PluginManifestDevice[];
+  readonly parsers?: readonly PluginManifestParser[];
+  readonly analyses?: readonly PluginManifestAnalysis[];
+  readonly exporters?: readonly PluginManifestExporter[];
+}
+
 /** Data-only copy of the supported external plugin declaration. */
 export interface PluginManifest extends Omit<PluginDefinition, 'contributes'> {
-  readonly contributes: { readonly devices: readonly PluginManifestDevice[] };
+  readonly contributes: PluginManifestContributions;
 }
 
 /** External source and its validated declarations. */

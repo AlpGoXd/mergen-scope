@@ -6,9 +6,10 @@
 // ============================================================================
 
 import type { FileMetadata } from '../types/file';
-import type { DeviceIdentity, DeviceReading, PluginComplexArray, PluginNetwork } from '../types/plugin';
+import type { DeviceIdentity, DeviceReading, PluginComplexArray, PluginNetwork, PluginTraceInput } from '../types/plugin';
 import type { TouchstoneNetwork, TouchstoneSample } from '../types/touchstone';
 import { makeComplexMatrix } from './touchstone-math';
+import { dataArrayLength, dataField, dataList, dataRecord, inspectPluginTypedArray, pluginValidationError } from './plugin-data-fields';
 
 const MIN_POINTS = 2;
 const MAX_POINTS = 20001;
@@ -17,34 +18,160 @@ const MAX_META_ENTRIES = 50;
 const MAX_META_KEY_LENGTH = 120;
 const MAX_META_TEXT_LENGTH = 500;
 const S_PARAM_KEY_RE = /^S([1-4])([1-4])$/;
+const TRACE_ID = /^[a-zA-Z0-9_-]{1,40}$/;
 
 export type ValidateDeviceReadingResult =
-  | { readonly ok: true; readonly reading: DeviceReading }
+  | { readonly ok: true; readonly reading: NormalizedPluginData }
   | { readonly ok: false; readonly reason: string };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+export const MAX_PLUGIN_TRACE_POINTS = 1_000_000;
+
+type PluginMetadata = Readonly<Record<string, string | number>>;
+export type NormalizedPluginData =
+  | Extract<DeviceReading, { kind: 'network' }>
+  | (Omit<Extract<DeviceReading, { kind: 'traces' }>, 'traces'> & { readonly traces: readonly PluginTraceInput[] });
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
-/** Validate an untrusted reading returned by a device plugin or bridge. */
+function validName(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_NAME_LENGTH && value.trim().length > 0;
+}
+
+function cleanMetadata(value: unknown): PluginMetadata | undefined {
+  if (value === undefined) return undefined;
+  const record = dataRecord(value);
+  if (!record) throw new Error('Reading metadata must be an object.');
+  const entries = Object.entries(record);
+  if (entries.length > MAX_META_ENTRIES) throw new Error('Reading metadata may contain at most 50 entries.');
+  const result: Record<string, string | number> = {};
+  for (const [key, entry] of entries) {
+    if (key.length === 0 || key.length > MAX_META_KEY_LENGTH) {
+      throw new Error('Metadata keys must contain 1 to 120 characters.');
+    }
+    if (typeof entry === 'string' && entry.length > MAX_META_TEXT_LENGTH) {
+      throw new Error(`Metadata entry '${key}' may contain at most 500 characters.`);
+    }
+    if (typeof entry === 'string' || finite(entry)) {
+      result[key] = entry;
+    } else {
+      throw new Error(`Metadata entry '${key}' must be a finite number or text up to 500 characters.`);
+    }
+  }
+  return result;
+}
+
+function normalizeNumbers(value: unknown, min: number, max: number, increasing: boolean): Float64Array {
+  const view = inspectPluginTypedArray(value);
+  if (view?.tag === 'Uint8Array') throw new Error('Trace arrays must contain floating-point numbers.');
+  const length = view?.length ?? dataArrayLength(value);
+  if (length === undefined || length < min || length > max) {
+    throw new Error('Trace array length is out of bounds or does not match the other axis.');
+  }
+  const result = new Float64Array(length);
+  let previous = -Infinity;
+  if (view) {
+    const values = value as Float64Array | Float32Array;
+    for (let i = 0; i < length; i += 1) {
+      const n = values[i];
+      if (!finite(n) || (increasing && n <= previous)) throw new Error('Trace values must be finite and x must increase.');
+      result[i] = n;
+      previous = n;
+    }
+  } else if (Array.isArray(value)) {
+    for (let i = 0; i < length; i += 1) {
+      const n = dataField(value, i);
+      if (!finite(n) || (increasing && n <= previous)) throw new Error('Trace values must be finite and x must increase.');
+      result[i] = n;
+      previous = n;
+    }
+  }
+  return result;
+}
+
+/** Validate curves sharing a domain and the reading-wide point budget. */
+export function normalizePluginTraces(value: unknown, maxTraces = 16, minTraces = 1, sharedDomain = true): PluginTraceInput[] {
+  const list = dataList(value, maxTraces);
+  if (!list || list.length < minTraces) throw new Error(`Expected ${minTraces} to ${maxTraces} traces.`);
+  const traces: PluginTraceInput[] = [];
+  const ids = new Set<string>();
+  let remaining = MAX_PLUGIN_TRACE_POINTS;
+  for (const raw of list) {
+    const trace = dataRecord(raw);
+    if (!trace) throw new Error('Trace must be an object.');
+    const { id, name, domain, yUnit } = trace;
+    if (typeof id !== 'string' || !TRACE_ID.test(id) || ids.has(id)) {
+      throw new Error('Trace IDs must be unique and contain 1 to 40 letters, digits, hyphens or underscores.');
+    }
+    if (!validName(name)) throw new Error(`Trace "${id}" needs a name of 1 to 120 characters.`);
+    if ((domain !== 'frequency' && domain !== 'time') || (sharedDomain && traces[0] && traces[0].domain !== domain)) {
+      throw new Error('All traces must share one frequency or time domain.');
+    }
+    if (typeof yUnit !== 'string' || yUnit.length > 20) throw new Error('Trace yUnit may contain at most 20 characters.');
+    const y = normalizeNumbers(trace.y, 2, remaining, false);
+    const uniform = dataRecord(trace.x);
+    let x: Float64Array;
+    if (uniform) {
+      const { start, step } = uniform;
+      if (!finite(start) || !finite(step) || step <= 0 || !Number.isFinite(start + (y.length - 1) * step)) {
+        throw new Error('Uniform x needs a finite start, positive step and finite last value.');
+      }
+      x = new Float64Array(y.length);
+      for (let i = 0, previous = -Infinity; i < y.length; i += 1) {
+        const point = start + i * step;
+        if (point <= previous) throw new Error('Uniform x values must be strictly increasing.');
+        x[i] = point;
+        previous = point;
+      }
+    } else {
+      x = normalizeNumbers(trace.x, y.length, y.length, true);
+    }
+    ids.add(id);
+    remaining -= y.length;
+    traces.push({ id, name, domain, x, y, yUnit });
+  }
+  return traces;
+}
+
+/** Validate untrusted plugin data, normalizing trace arrays to Float64Array. */
 export function validateDeviceReading(value: unknown): ValidateDeviceReadingResult {
-  if (!isPlainObject(value)) {
+  try {
+    return validateReading(value);
+  } catch (error) {
+    return { ok: false, reason: pluginValidationError(error, 'Invalid plugin reading.') };
+  }
+}
+
+export const validatePluginData = validateDeviceReading;
+
+/** Match continuous readings by their measured channels and units. */
+export function readingShapeKey(reading: DeviceReading): string {
+  if (reading.kind === 'network') return `${reading.network.ports}:${Object.keys(reading.network.s).sort().join(',')}`;
+  return JSON.stringify([reading.traces[0]?.domain, reading.traces.map(({ id, yUnit }) => ({ id, yUnit }))
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)]);
+}
+
+function validateReading(input: unknown): ReturnType<typeof validateDeviceReading> {
+  const value = dataRecord(input);
+  if (!value) {
     return { ok: false, reason: 'Device reading must be an object.' };
   }
 
+  if (value.kind === 'traces') {
+    if (!validName(value.name)) return { ok: false, reason: 'Reading name must contain 1 to 120 characters.' };
+    const traces = normalizePluginTraces(value.traces);
+    const meta = cleanMetadata(value.meta);
+    return { ok: true, reading: { kind: 'traces', name: value.name, traces, ...(meta ? { meta } : {}) } };
+  }
   if (value.kind !== 'network') {
-    return { ok: false, reason: "Reading kind must be 'network'." };
+    return { ok: false, reason: "Reading kind must be 'network' or 'traces'." };
   }
 
-  if (!isPlainObject(value.network)) {
+  const rawNetwork = dataRecord(value.network);
+  if (!rawNetwork) {
     return { ok: false, reason: 'Device reading is missing a network object.' };
   }
-
-  const rawNetwork = value.network;
 
   if (
     typeof rawNetwork.name !== 'string'
@@ -69,14 +196,15 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
   }
 
   const rawFreqHz = rawNetwork.freqHz;
-  if (!Array.isArray(rawFreqHz) || rawFreqHz.length < MIN_POINTS || rawFreqHz.length > MAX_POINTS) {
+  const frequencyCount = dataArrayLength(rawFreqHz);
+  if (!Array.isArray(rawFreqHz) || frequencyCount === undefined || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
     return { ok: false, reason: 'Frequency array must contain between 2 and 20,001 points.' };
   }
 
   const freqHz: number[] = [];
   let prevFreq = -Infinity;
-  for (let i = 0; i < rawFreqHz.length; i++) {
-    const f = rawFreqHz[i];
+  for (let i = 0; i < frequencyCount; i++) {
+    const f = dataField(rawFreqHz, i);
     if (typeof f !== 'number' || !Number.isFinite(f) || f < 0 || (i > 0 && f <= prevFreq)) {
       return {
         ok: false,
@@ -87,8 +215,8 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
     freqHz.push(f);
   }
 
-  const rawS = rawNetwork.s;
-  if (!isPlainObject(rawS) || Object.keys(rawS).length < 1) {
+  const rawS = dataRecord(rawNetwork.s);
+  if (!rawS || Object.keys(rawS).length < 1) {
     return {
       ok: false,
       reason: 'Network reading must include at least one S-parameter entry.',
@@ -96,7 +224,8 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
   }
 
   const normalizedS: Record<string, PluginComplexArray> = {};
-  for (const [key, entry] of Object.entries(rawS)) {
+  for (const [key, rawEntry] of Object.entries(rawS)) {
+    const entry = dataRecord(rawEntry);
     const match = S_PARAM_KEY_RE.exec(key);
     const row = match ? Number(match[1]) : 0;
     const col = match ? Number(match[2]) : 0;
@@ -108,11 +237,11 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
     }
 
     if (
-      !isPlainObject(entry)
+      !entry
       || !Array.isArray(entry.re)
       || !Array.isArray(entry.im)
-      || entry.re.length !== freqHz.length
-      || entry.im.length !== freqHz.length
+      || dataArrayLength(entry.re) !== freqHz.length
+      || dataArrayLength(entry.im) !== freqHz.length
     ) {
       return {
         ok: false,
@@ -123,8 +252,8 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
     const re: number[] = [];
     const im: number[] = [];
     for (let i = 0; i < freqHz.length; i++) {
-      const reVal = entry.re[i];
-      const imVal = entry.im[i];
+      const reVal = dataField(entry.re, i);
+      const imVal = dataField(entry.im, i);
       if (
         typeof reVal !== 'number'
         || !Number.isFinite(reVal)
@@ -143,38 +272,7 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
     normalizedS[key] = { re, im };
   }
 
-  let normalizedMeta: Record<string, string | number> | undefined;
-  if (rawNetwork.meta !== undefined) {
-    if (!isPlainObject(rawNetwork.meta)) {
-      return { ok: false, reason: 'Network metadata must be an object.' };
-    }
-    const entries = Object.entries(rawNetwork.meta);
-    if (entries.length > MAX_META_ENTRIES) {
-      return { ok: false, reason: 'Network metadata may contain at most 50 entries.' };
-    }
-    normalizedMeta = {};
-    for (const [key, val] of entries) {
-      // Same bounds for built-in and external plugins.
-      if (key.length === 0 || key.length > MAX_META_KEY_LENGTH) {
-        return { ok: false, reason: 'Metadata keys must contain 1 to 120 characters.' };
-      }
-      if (typeof val === 'string' && val.length > MAX_META_TEXT_LENGTH) {
-        return { ok: false, reason: `Metadata entry '${key}' may contain at most 500 characters.` };
-      }
-      if (typeof val !== 'string' && (typeof val !== 'number' || !Number.isFinite(val))) {
-        return {
-          ok: false,
-          reason: `Metadata entry '${key}' must be a string or finite number.`,
-        };
-      }
-      Object.defineProperty(normalizedMeta, key, {
-        value: val,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    }
-  }
+  const normalizedMeta = cleanMetadata(rawNetwork.meta);
 
   const network: PluginNetwork = {
     name,
@@ -196,8 +294,14 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
 
 /** Validate an untrusted identity: a model of 1 to 120 characters, optional firmware and serial up to 120. */
 export function validateDeviceIdentity(value: unknown): DeviceIdentity | null {
-  if (!isPlainObject(value)) return null;
-  const { model, firmware, serialNumber } = value;
+  let record: ReturnType<typeof dataRecord>;
+  try {
+    record = dataRecord(value);
+  } catch {
+    return null;
+  }
+  if (!record) return null;
+  const { model, firmware, serialNumber } = record;
   if (typeof model !== 'string' || model.length > 120 || !model.trim()
     || (firmware !== undefined && (typeof firmware !== 'string' || firmware.length > 120))
     || (serialNumber !== undefined && (typeof serialNumber !== 'string' || serialNumber.length > 120))) {

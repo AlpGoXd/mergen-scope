@@ -294,7 +294,7 @@ describe('installed plugins', () => {
     const checked = declaration('bridge', '1.0.0', true);
     if (!checked.ok) throw new Error(checked.reason);
     const original = { ...stored('bridge'), manifest: checked.manifest };
-    const device = original.manifest.contributes.devices[0];
+    const device = original.manifest.contributes.devices?.[0];
     if (!device) throw new Error('Expected a device');
     const { data, write } = installStorage([original]);
     const manifest = {

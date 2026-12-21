@@ -1,4 +1,4 @@
-﻿import { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react';
 import './settings-sheet.css';
 import { displayTraceColor, isColourBlindPalette } from '../../domain/trace-colors';
@@ -67,12 +67,12 @@ function SegmentRow<T extends string>({ label, value, options, onChange, caption
 }
 
 function installDetails(manifest: PluginManifest): string[] {
-  const { devices } = manifest.contributes;
+  const { devices = [] } = manifest.contributes;
   const ports = new Set(devices.flatMap(({ transport }) =>
     transport.kind === 'websocket' ? [transport.defaultPort] : []));
   return [
     `Version ${manifest.version} · ${manifest.author}`,
-    `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}: ${devices.map(device => device.name).join(', ')}`,
+    ...(devices.length ? [`${devices.length} ${devices.length === 1 ? 'device' : 'devices'}: ${devices.map(device => device.name).join(', ')}`] : []),
     ...(ports.size ? [...ports].map(port => `Connects to a program on this computer, port ${port}`) : ['No connections']),
     'Not reviewed by Mergen Scope',
   ];

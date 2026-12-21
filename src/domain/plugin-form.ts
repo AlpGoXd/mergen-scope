@@ -4,6 +4,7 @@
 // React-free, no mutable module-level state.
 // ============================================================================
 
+import { dataField, dataRecord } from './plugin-data-fields';
 import type { FormSchema, FormValue, FormValues, ReadoutValue } from '../types/plugin';
 
 /** Readout values the host shows; null in an update clears a value. */
@@ -34,7 +35,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function defaultFormValues(schema: FormSchema): Record<string, FormValue> {
   const values: Record<string, FormValue> = {};
   for (const [key, field] of Object.entries(schema)) {
-    if (field.kind === 'readout' || field.kind === 'action') continue;
+    if (field.kind === 'readout' || field.kind === 'action' || field.kind === 'section') continue;
     if (key === '__proto__') continue;
     values[key] = field.defaultValue;
   }
@@ -46,22 +47,28 @@ export function defaultFormValues(schema: FormSchema): Record<string, FormValue>
  * Unknown keys are dropped, missing keys receive defaults, and readout/action fields are excluded.
  */
 export function validateFormValues(schema: FormSchema, values: unknown): ValidateFormValuesResult {
-  if (values !== undefined && !isPlainObject(values)) {
+  let supplied: Record<string, unknown>;
+  try {
+    if (values !== undefined && !isPlainObject(values)) throw new Error();
+    supplied = values ?? {};
+  } catch {
     return { ok: false, errors: { _form: 'Form settings must be an object.' } };
   }
-
-  const supplied: Record<string, unknown> = values ?? {};
   const clean: Record<string, FormValue> = {};
   const errors: Record<string, string> = {};
 
   for (const [key, field] of Object.entries(schema)) {
-    if (field.kind === 'readout' || field.kind === 'action') continue;
+    if (field.kind === 'readout' || field.kind === 'action' || field.kind === 'section') continue;
     if (key === '__proto__') continue;
 
-    const raw =
-      Object.hasOwn(supplied, key) && supplied[key] !== undefined
-        ? supplied[key]
-        : field.defaultValue;
+    let raw: unknown;
+    try {
+      const stored = dataField(supplied, key);
+      raw = stored === undefined ? field.defaultValue : stored;
+    } catch {
+      errors[key] = `${field.title} must be a plain value.`;
+      continue;
+    }
 
     switch (field.kind) {
       case 'number': {
@@ -111,6 +118,15 @@ export function validateFormValues(schema: FormSchema, values: unknown): Validat
         break;
       }
 
+      case 'text': {
+        const max = field.maxLength ?? 120;
+        if (typeof raw !== 'string' || raw.length > max) {
+          errors[key] = `${field.title} must be text up to ${max} characters.`;
+          break;
+        }
+        clean[key] = raw;
+        break;
+      }
       case 'boolean': {
         if (typeof raw !== 'boolean') {
           errors[key] = `${field.title} must be true or false.`;
@@ -139,8 +155,14 @@ export function readoutFieldIds(schema: FormSchema): string[] {
  * fields; without one (before the panel is known) keys only need to be valid field IDs.
  */
 export function validateReadoutValues(value: unknown, schema?: FormSchema): ValidateReadoutsResult {
-  if (!isPlainObject(value)) return { ok: false, reason: 'Readouts must be an object.' };
-  const keys = Object.keys(value);
+  let record: ReturnType<typeof dataRecord>;
+  try {
+    record = dataRecord(value);
+  } catch {
+    return { ok: false, reason: 'Readouts must contain plain values and valid IDs.' };
+  }
+  if (!record) return { ok: false, reason: 'Readouts must be an object.' };
+  const keys = Object.keys(record);
   if (keys.length > MAX_READOUT_ENTRIES) {
     return { ok: false, reason: `At most ${MAX_READOUT_ENTRIES} readouts can be set at once.` };
   }
@@ -152,7 +174,7 @@ export function validateReadoutValues(value: unknown, schema?: FormSchema): Vali
       const field = Object.hasOwn(schema, key) ? schema[key] : undefined;
       if (field?.kind !== 'readout') return { ok: false, reason: `"${shown}" is not a readout field in the panel.` };
     }
-    const entry = value[key];
+    const entry = record[key];
     if (entry === null || typeof entry === 'boolean' || (typeof entry === 'number' && Number.isFinite(entry))) {
       clean[key] = entry;
     } else if (typeof entry === 'string' && entry.length <= MAX_READOUT_TEXT) {

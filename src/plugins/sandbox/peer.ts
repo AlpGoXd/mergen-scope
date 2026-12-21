@@ -1,3 +1,6 @@
+import { PROGRESS_INTERVAL_MS } from '../../domain/plugin-api';
+import { validatePluginProgress } from '../../domain/plugin-results';
+import type { PluginProgress } from '../../domain/plugin-results';
 import { validateReadoutValues } from '../../domain/plugin-form';
 import { isPlainRecord } from '../../domain/plugin-manifest';
 import type { MessageLink } from '../../types/plugin';
@@ -30,21 +33,22 @@ const MAX_PENDING_CALLS = 128;
 const copyWireValue = makeWireCopy(MAX_MESSAGE_BYTES);
 const encoder = new TextEncoder();
 
-interface PeerOptions {
+export interface PeerCallbacks {
   readonly link: MessageLink | null;
   readonly log: (message: string) => void;
   readonly onFailure: (reason: string) => void;
   /** Structurally valid readout updates; the runner checks them against the panel. */
   readonly onReadouts?: (values: Readonly<Record<string, string | number | boolean | null>>) => void;
-  readonly remove: () => void;
+  readonly onProgress?: (progress: PluginProgress) => void;
 }
 
 interface PendingCall {
+  progress(fraction: unknown, text: unknown): void;
   receive(reply: Reply): void;
   reject(error: Error): void;
 }
 
-export function createSandboxPeer(port: MessagePort, options: PeerOptions) {
+export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { readonly remove: () => void }) {
   let stopped: Error | undefined;
   let closing = false;
   let nextId = 0;
@@ -70,18 +74,21 @@ export function createSandboxPeer(port: MessagePort, options: PeerOptions) {
     options.onFailure(reason);
   }
 
-  function send(message: HostMessage): void {
-    if (!stopped) port.postMessage(message);
+  function send(message: HostMessage, transfer: Transferable[] = []): void {
+    if (!stopped) port.postMessage(message, transfer);
   }
 
   function call<T>(
     request: Call, decode: Decode<T>, timeoutMs = STARTUP_TIMEOUT_MS, signal?: AbortSignal,
+    onProgress = options.onProgress, transfer?: Transferable[],
   ): Promise<T> {
     if (stopped) return Promise.reject(stopped);
     if (signal?.aborted) return Promise.reject(new Error('Plugin operation cancelled.'));
     if (calls.size >= MAX_PENDING_CALLS) return Promise.reject(new Error('Too many pending plugin calls.'));
     const id = ++nextId;
+    const killOnCancel = request.op === 'detect' || request.op === 'parse' || request.op === 'compute' || request.op === 'export';
     return new Promise((resolve, reject) => {
+      let lastProgress = -Infinity;
       const finish = () => {
         clearTimeout(timer);
         calls.delete(id);
@@ -89,9 +96,19 @@ export function createSandboxPeer(port: MessagePort, options: PeerOptions) {
       };
       const timer = setTimeout(() => {
         finish();
-        reject(new Error(`Plugin ${request.op} timed out after ${timeoutMs} ms.`));
+        const reason = `Plugin ${request.op} timed out after ${timeoutMs} ms.`;
+        reject(new Error(reason));
+        if (killOnCancel) dispose(reason);
       }, timeoutMs);
       const pending: PendingCall = {
+        progress(fraction, text) {
+          if (!onProgress || closing) return;
+          const value = validatePluginProgress(fraction, text);
+          const now = performance.now();
+          if (!value || now - lastProgress < PROGRESS_INTERVAL_MS) return;
+          lastProgress = now;
+          onProgress(value);
+        },
         receive(reply) {
           if (!reply.ok) {
             pending.reject(new Error(reply.error));
@@ -115,11 +132,21 @@ export function createSandboxPeer(port: MessagePort, options: PeerOptions) {
           reject(error);
         },
       };
-      const cancel = () => pending.reject(new Error('Plugin operation cancelled.'));
+      const cancel = () => {
+        const reason = 'Plugin operation cancelled.';
+        pending.reject(new Error(reason));
+        if (killOnCancel) {
+          try {
+            send({ type: 'abort' });
+          } finally {
+            dispose(reason);
+          }
+        }
+      };
       calls.set(id, pending);
       signal?.addEventListener('abort', cancel, { once: true });
       try {
-        send({ ...request, type: 'call', id });
+        send({ ...request, type: 'call', id }, transfer);
       } catch (error) {
         pending.reject(new Error(errorText(error)));
       }
@@ -203,6 +230,8 @@ export function createSandboxPeer(port: MessagePort, options: PeerOptions) {
           && message.error.length > 0 && message.error.length <= MAX_ERROR_LENGTH) {
           pending.receive({ type: 'result', id, ok: false, error: message.error });
         }
+      } else if (message.type === 'progress') {
+        calls.get(id)?.progress(message.fraction, message.text);
       } else if (message.type === 'link' && (!closing || calls.size > 0)) {
         void handleLink(message, id);
       }

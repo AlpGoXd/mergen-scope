@@ -46,6 +46,27 @@ describe('plugin sandbox private port protocol', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('drops late and malformed progress and replies after a non-device abort', async () => {
+    const h = harness();
+    const controller = new AbortController();
+    const progress = vi.fn();
+    const request = { op: 'detect' as const, contributionId: 'test', input: { fileName: 'sample', head: new Uint8Array(2) } };
+    const result = h.sandbox.call(request, decodeNumber, 2000, controller.signal, progress);
+    h.deliver({ type: 'progress', id: 100, fraction: 0.5 });
+    h.deliver({ type: 'progress', id: 1, fraction: '0.5' });
+    h.deliver({ type: 'progress', id: 1, fraction: 0.5, text: 'x'.repeat(121) });
+    h.deliver({ type: 'progress', id: 1, fraction: 0.5, text: 'valid' });
+    h.deliver({ type: 'progress', id: 1, fraction: 0.7 });
+    expect(progress).toHaveBeenCalledExactlyOnceWith({ fraction: 0.5, text: 'valid' });
+    const deliverLate = h.port.onmessage;
+    controller.abort();
+    deliverLate?.({ data: { type: 'result', id: 1, ok: true, value: 2 } });
+    deliverLate?.({ data: { type: 'progress', id: 1, fraction: 1 } });
+    expect(progress).toHaveBeenCalledTimes(1);
+    expect(h.remove).toHaveBeenCalledTimes(1);
+    await expect(result).rejects.toThrow('Plugin operation cancelled.');
+  });
+
   it('rejects an invalid result for a pending call and ignores any second answer', async () => {
     const h = harness();
     const call = h.sandbox.call({ op: 'identify' }, decodeNumber);
