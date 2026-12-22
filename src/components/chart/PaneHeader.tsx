@@ -1,12 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import type { ChartTypeChipFit } from '../panes/PaneTypeChip';
+import { LiveMark } from '../shared/LiveMark';
+import type { LiveState } from '../shared/LiveMark';
 import './pane-chrome.css';
 
 /**
  * What the header has given up to fit, in this order:
  * 1 scale text, 2 trace count, 3 the "Chart type" prefix, 4 the type name (icon stays), 5 Samples as an icon.
- * The pane name is always first. Settings and Close never hide.
+ * The pane name is always first. Settings and Close never hide. The Live mark loses its word after the scale text
+ * but its tile never hides.
  */
 const STANDARD_STEPS = ['scale', 'count', 'chip-prefix', 'chip-label', 'samples-label'] as const;
 
@@ -44,6 +47,8 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
   readonly chip: (fit: ChartTypeChipFit) => ReactNode;
   /** Optional chip rendered immediately after the type chip (e.g. Results source chip). */
   readonly afterChip?: ReactNode;
+  /** Set while the pane shows data of a connected device. */
+  readonly live?: LiveState | null;
   /** "1 trace", or null when the pane has none. */
   readonly count: ReactNode;
   /** Eye panes shorten the type chip before giving up the density key or overlay controls. */
@@ -65,11 +70,11 @@ export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'c
 }
 
 /**
- * Pane header: Pane N · [Chart type │ icon Chart] · "1 trace" · (spacer) · scale · [link Hz] · [Samples] · [settings].
+ * Pane header: Pane N · (Live) · [Chart type │ icon Chart] · "1 trace" · (spacer) · scale · [link Hz] · [Samples] · [settings].
  * It never wraps and never overlaps. A measured priority list decides what shows: after each change of
  * width or content the header starts from everything and drops one step at a time until its content fits.
  */
-export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSourceName, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, closeButton, className = '', ...rest }: PaneHeaderProps) {
+export function PaneHeader({ name, target, chip, afterChip = null, live = null, count, eyeSourceName, legend, overlayToggles, scale, onScaleClick = null, scaleOpen = false, link = null, samples, children, closeButton, className = '', ...rest }: PaneHeaderProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState('');
   const [fit, setFit] = useState<{ key: string; step: number }>({ key: '', step: 0 });
@@ -77,15 +82,15 @@ export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSou
     ...(eyeSourceName !== undefined ? ['chip-source'] as const : []),
     ...(legend ? ['legend'] as const : []),
     ...(overlayToggles ? ['overlay-toggles'] as const : []),
-    ...STANDARD_STEPS,
+    ...STANDARD_STEPS.flatMap(item => (item === 'scale' && live ? [item, 'live-word'] as const : [item])),
   ];
   const key = JSON.stringify([
     size, name, typeof count === 'string' ? count : Boolean(count), scale, Boolean(samples), Boolean(link), Boolean(afterChip),
-    eyeSourceName, eyeSourceName === undefined ? null : target, Boolean(closeButton), priority,
+    eyeSourceName, eyeSourceName === undefined ? null : target, Boolean(closeButton), live, priority,
   ]);
   const step = fit.key === key ? fit.step : 0;
   const dropped = priority.slice(0, step);
-  const level = Math.max(0, step - (priority.length - STANDARD_STEPS.length));
+  const level = STANDARD_STEPS.filter(item => dropped.includes(item)).length;
   const chipFit = dropped.includes('chip-label') ? 'icon'
     : dropped.includes('chip-prefix') || dropped.includes('chip-source') ? 'value' : 'full';
 
@@ -107,6 +112,7 @@ export function PaneHeader({ name, target, chip, afterChip = null, count, eyeSou
   return (
     <div ref={ref} {...rest} className={`ph${target ? ' is-target' : ''} ${className}`.trim()} data-level={level}>
       <span className="ph-title t-card-title" title={eyeSourceName === undefined ? name : rest.title ?? name}>{name}</span>
+      {live && <LiveMark state={live} compact={dropped.includes('live-word')} />}
       {chip(chipFit)}
       {afterChip}
       {count && !dropped.includes('count') && <span className="ph-count t-caption">{count}</span>}

@@ -11,7 +11,7 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 
 ## Files
 
-- Row: format badge · name (middle-shortened) · optional `Live`/`Paused` badge · **Matrix** (network files) or **Columns** (multi-column tables) · ⋯ · remove.
+- Row: format badge · name (middle-shortened) · optional Live mark · **Matrix** (network files) or **Columns** (multi-column tables) · ⋯ · remove.
 - ⋯: Info · Import settings (where a wizard applies) · Rename · Show all / Hide all · Remove.
 - A single-trace file whose trace was removed turns dashed and offers Plot.
 - Section menu: Close all files · Try a demo · Clear workspace (danger, undoable). Close all also removes the cards and created traces that depend on the files; **frozen** copies stay.

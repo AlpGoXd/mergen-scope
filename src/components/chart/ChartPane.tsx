@@ -1908,7 +1908,6 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     : !ResultsRenderer && shownCount > 0
       ? `${shownCount} ${shownCount === 1 ? 'trace' : 'traces'}`
       : null;
-  const headerCountText = baseCountText && hasLiveTrace ? `${baseCountText} · ${liveWord}` : baseCountText;
   const closeButton = (canClose || isEye) && (
     <button type="button" className="lp-icon-btn ph-close" aria-label={closeLabel} title={closeLabel}
       onClick={event => {
@@ -1951,7 +1950,8 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
           name={paneDisplayTitle} target={isActive} closeButton={closeButton}
           afterChip={ResultsRenderer ? <ResultsSourceChip paneId={paneId} sourceId={pane.resultsSource ?? null} /> : null}
           eyeSourceName={isEye ? eyeSourceName : undefined}
-          count={headerCountText}
+          live={hasLiveTrace ? liveWord : null}
+          count={baseCountText}
           legend={eyeChrome?.legend}
           overlayToggles={eyeChrome?.overlayToggles}
           scale={isEye ? eyeChrome?.scale ?? null : !ResultsRenderer && axes ? `X ${axes.x} · Y ${axes.y}` : null}

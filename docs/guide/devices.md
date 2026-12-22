@@ -25,7 +25,7 @@ Plugins marked **Included** ship with this copy of the app. They start **On** an
 ## Taking readings
 
 - **Read:** runs a single reading with the current panel settings. The data (a network, a spectrum sweep, or time waveforms) appears at the bottom of the device's card and in a pane. It is not listed in **Files** while the device is connected.
-- **Continuous / Pause:** updates the same data in place, without filling your undo history. While streaming, the card shows a **Live** badge and pane headers show `· live`; pausing switches both to **Paused** / `· paused`. If a device changes its domain, trace IDs, units or measured S-parameter set, the new shape starts new data and the previous data moves to **Files**.
+- **Continuous / Pause:** updates the same data in place, without filling your undo history. While streaming, the card and every pane with this data show a **Live** mark in the theme's colour; pausing changes it to an outlined **Paused** mark. In small panes only the symbol shows. If a device changes its domain, trace IDs, units or measured S-parameter set, the new shape starts new data and the previous data moves to **Files**.
 - **Capture:** saves a static snapshot (`… captured …`) in **Files** that you can compare against live readings or undo with **Ctrl+Z**.
 
 All normal tools work on live traces: Smith and S-parameter tools on live networks, spectrum tools (Peak table, Bandwidth, Channel power) on live frequency traces, and time-domain tools (Waveform, FFT, Eye diagram) on live time traces.

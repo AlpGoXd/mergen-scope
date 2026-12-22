@@ -18,7 +18,7 @@ The Cartesian plot (Recharts).
 - **Right-drag** box zooms; a flat horizontal drag zooms X and fits Y. Backspace steps back one zoom.
 - **Double-click** fits both axes, except while a tool is armed or over a line.
 - **Right-click** on empty chart cancels an armed tool.
-- **Live data:** when a pane shows a live device trace without a manual Y zoom, the Y range only grows across sweeps and resets on fit (double-click, Space, Fit all) or trace/unit/scale/X-zoom changes; the header trace count appends `· live` or `· paused`.
+- **Live data:** when a pane shows a live device trace without a manual Y zoom, the Y range only grows across sweeps and resets on fit (double-click, Space, Fit all) or trace/unit/scale/X-zoom changes. The header shows the Live mark ([devices](../features/devices.md)).
 
 ## Overlays drawn on a chart
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaneHeader } from '../../src/components/chart/PaneHeader';
 import { PaneTypeChip } from '../../src/components/panes/PaneTypeChip';
@@ -7,11 +7,11 @@ import { PaneTypeChip } from '../../src/components/panes/PaneTypeChip';
 const source = 'eye-prbs7-nrz-noisy';
 const fullEyeLabel = 'Eye · eye-prbs7-nrz-n…';
 
-function renderHeader(width: number, eye: boolean) {
+function renderHeader(width: number, eye: boolean, live?: 'live' | 'paused') {
   // JSDOM has no layout. Supply widths for the visible pieces and let the header measure each step.
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
   render(
-    <PaneHeader name="Pane 2" target={false} eyeSourceName={eye ? source : undefined}
+    <PaneHeader name="Pane 2" target={false} live={live} eyeSourceName={eye ? source : undefined}
       chip={fit => <PaneTypeChip fit={fit} icon={eye ? 'eye' : 'chart'} label={eye ? 'Eye' : 'Chart'}
         sourceName={eye ? source : undefined} locked={eye} open={false} onClick={() => {}} />}
       count={eye ? '2 050 UI folded' : '1 trace'}
@@ -36,7 +36,8 @@ beforeEach(() => {
       + (this.querySelector('[data-testid="legend"]') ? 100 : 0)
       + (this.querySelector('.ph-scale') ? 200 : 0)
       + (this.textContent?.includes('Opening') ? 165 : 0)
-      + (samples ? samples.textContent ? 80 : 22 : 0);
+      + (samples ? samples.textContent ? 80 : 22 : 0)
+      + (this.querySelector('.live-mark') ? 22 : 0) + (this.querySelector('.live-mark__word') ? 30 : 0);
   });
 });
 
@@ -62,6 +63,28 @@ describe('pane header fit', () => {
     expect(screen.queryByText('X 0.25 UI/div') !== null).toBe(scale);
     expect(screen.queryByText('2 050 UI folded') !== null).toBe(count);
     expect(screen.getByRole('button', { name: 'Pane settings' })).toBeVisible();
+  });
+
+  it.each([
+    [640, true, true, true],
+    [430, false, true, true],
+    [400, false, false, true],
+    [250, false, false, false],
+    [120, false, false, false],
+  ])('keeps the Live mark at %i px and drops only its word', (width, scale, word, count) => {
+    renderHeader(width, false, 'live');
+    expect(screen.getByRole('img', { name: 'Live' })).toHaveAttribute('title', 'Live: updates with every reading');
+    expect(screen.queryByText('X 0.25 UI/div') !== null).toBe(scale);
+    expect(screen.queryByText('Live') !== null).toBe(word);
+    expect(screen.queryByText('1 trace') !== null).toBe(count);
+  });
+
+  it('marks paused data, and shows no mark without a device', () => {
+    renderHeader(800, false, 'paused');
+    expect(screen.getByRole('img', { name: 'Paused' })).toHaveClass('live-mark--paused');
+    cleanup();
+    renderHeader(800, false);
+    expect(screen.queryByRole('img')).toBeNull();
   });
 
   it.each([

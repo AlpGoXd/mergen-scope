@@ -106,10 +106,6 @@
   border: 1px solid var(--border); border-radius: 3px; color: var(--text-soft);
   font-family: var(--font-mono); font-size: var(--font-caption);
 }
-.lp-badge--live,
-.lp-badge--paused { width: auto; padding: 0 5px; }
-.lp-badge--live { background: var(--success-fill); border-color: var(--success-line); color: var(--success-ink); }
-.lp-badge--paused { color: var(--text-muted); }
 .lp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-name.is-strong { font-weight: var(--fw-semibold); }
 /* Reserve the pencil and its gap outside the content box the observer measures. */

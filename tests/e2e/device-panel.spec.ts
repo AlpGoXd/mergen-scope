@@ -38,7 +38,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(files).toHaveCount(1);
     await expect(deviceData(page, 'Simulated VNA.s2p')).toContainText('2 ports');
     await expect(deviceSection.locator('.lp-file')).toHaveCount(1);
-    await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
+    await expect(files.first().locator('.live-mark--paused')).toHaveText('Paused');
     await expect(deviceSection.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled();
 
     // 2) Continuous shows Live, Pause shows Paused
@@ -46,13 +46,13 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     const pauseButton = deviceSection.getByRole('button', { name: 'Pause', exact: true });
     await expect(pauseButton).toBeVisible();
     await expect(pauseButton).toHaveAttribute('aria-pressed', 'true');
-    await expect(files.first().locator('.lp-badge--live')).toHaveText('Live');
-    await expect(page.getByTestId('chart-pane-header-pane-1').locator('.ph-count')).toContainText('live');
+    await expect(files.first().locator('.live-mark--live')).toHaveText('Live');
+    await expect(page.getByTestId('chart-pane-header-pane-1').locator('.live-mark')).toHaveText('Live');
 
     await pauseButton.click();
     await expect(deviceSection.getByRole('button', { name: 'Continuous', exact: true })).toBeVisible();
-    await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
-    await expect(page.getByTestId('chart-pane-header-pane-1').locator('.ph-count')).toContainText('paused');
+    await expect(files.first().locator('.live-mark--paused')).toHaveText('Paused');
+    await expect(page.getByTestId('chart-pane-header-pane-1').locator('.live-mark')).toHaveText('Paused');
 
     // 3) Capture adds a file and one undo removes it
     await deviceSection.getByRole('button', { name: 'Capture', exact: true }).click();
@@ -94,7 +94,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
     await expect(files).toHaveCount(1);
     await expect(files.first()).toContainText('Simulated VNA.s2p');
-    await expect(files.first().locator('.lp-badge--live, .lp-badge--paused')).toHaveCount(0);
+    await expect(files.first().locator('.live-mark--live, .live-mark--paused')).toHaveCount(0);
   });
 
   test('removing the live data pauses measurement with a status message', async ({ page }) => {
@@ -103,7 +103,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await deviceSection.getByRole('button', { name: 'Continuous', exact: true }).click();
     const liveFileCard = page.locator('.lp-file').first();
     await expect(liveFileCard).toBeVisible();
-    await expect(liveFileCard.locator('.lp-badge--live')).toHaveText('Live');
+    await expect(liveFileCard.locator('.live-mark--live')).toHaveText('Live');
 
     await liveFileCard.getByRole('button', { name: 'Data actions' }).click();
     await page.getByRole('menuitem', { name: 'Remove data…' }).click();
@@ -198,5 +198,5 @@ test('turning Simulated VNA on in Settings → Plugins shows Connect across relo
   await expect(page.getByRole('button', { name: 'Simulated VNA', exact: true })).toHaveCount(0);
   await expect(files).toHaveCount(1);
   await expect(files.first()).toContainText('Simulated VNA.s2p');
-  await expect(files.first().locator('.lp-badge--live, .lp-badge--paused')).toHaveCount(0);
+  await expect(files.first().locator('.live-mark--live, .live-mark--paused')).toHaveCount(0);
 });

@@ -5,7 +5,7 @@
  */
 
 /* ---------- header ----------
- * Pane N · [Chart type │ icon Chart] · "1 trace" · (spacer) · scale · [link Hz] · [Samples] · [settings]
+ * Pane N · (Live) · [Chart type │ icon Chart] · "1 trace" · (spacer) · scale · [link Hz] · [Samples] · [settings]
  * One line, never wraps. Children do not shrink, so "does it fit" is simply scrollWidth vs clientWidth;
  * PaneHeader drops items by priority (data-level) until it does.
  */

@@ -683,7 +683,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
         onRemove={() => undefined}
       />,
     );
-    expect(screen.getByText('Live')).toHaveClass('lp-badge--live');
+    expect(screen.getByText('Live').parentElement).toHaveClass('live-mark--live');
     rerender(
       <FileRow
         format="S2P"
@@ -695,7 +695,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
         onRemove={() => undefined}
       />,
     );
-    expect(screen.getByText('Paused')).toHaveClass('lp-badge--paused');
+    expect(screen.getByText('Paused').parentElement).toHaveClass('live-mark--paused');
     unmount();
 
     // Full Sidebar + DeviceProvider check with Simulated VNA measuring S11 + S21 (leaving S12, S22 unmeasured)
@@ -735,17 +735,17 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     });
 
     await waitFor(() => expect(getWorkspace().state.files.files).toHaveLength(1));
-    expect(screen.getByText('Paused')).toHaveClass('lp-badge--paused');
+    expect(screen.getByText('Paused').parentElement).toHaveClass('live-mark--paused');
 
     // Continuous run flips badge to Live
     act(() => {
       getDevice().start();
     });
-    await waitFor(() => expect(screen.getByText('Live')).toHaveClass('lp-badge--live'));
+    await waitFor(() => expect(screen.getByText('Live').parentElement).toHaveClass('live-mark--live'));
     act(() => {
       getDevice().pause();
     });
-    await waitFor(() => expect(screen.getByText('Paused')).toHaveClass('lp-badge--paused'));
+    await waitFor(() => expect(screen.getByText('Paused').parentElement).toHaveClass('live-mark--paused'));
 
     // Open Matrix if not open, verify S12 & S22 disabled with "S12 was not measured" / "S22 was not measured"
     const matrixBtn = screen.getByRole('button', { name: 'Matrix' });

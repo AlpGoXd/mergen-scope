@@ -25,18 +25,18 @@ test('installs the example, restores it after reload, reads, streams, captures a
   const files = page.locator('.lp-file');
   await expect(files).toHaveCount(1);
   await expect(deviceData(page, 'Bench VNA.s2p')).toBeVisible();
-  await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
+  await expect(files.first().locator('.live-mark--paused')).toHaveText('Paused');
   expect(vna.requests.slice(0, 2)).toEqual([
     { id: 1, op: 'identify' },
     { id: 2, op: 'read', startHz: 800e6, stopHz: 1200e6, points: 101, measure: 'S11 + S21' },
   ]);
 
   await panel.getByRole('button', { name: 'Continuous', exact: true }).click();
-  await expect(files.first().locator('.lp-badge--live')).toHaveText('Live');
+  await expect(files.first().locator('.live-mark--live')).toHaveText('Live');
   await expect.poll(() => vna.requests.filter(request => request.op === 'read').length).toBeGreaterThanOrEqual(3);
   await expect(files).toHaveCount(1);
   await panel.getByRole('button', { name: 'Pause', exact: true }).click();
-  await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
+  await expect(files.first().locator('.live-mark--paused')).toHaveText('Paused');
   await panel.getByRole('button', { name: 'Capture', exact: true }).click();
   const capture = files.filter({ hasText: 'Bench VNA captured' });
   await expect(files).toHaveCount(2);
@@ -54,7 +54,7 @@ test('installs the example, restores it after reload, reads, streams, captures a
   await expect(files).toHaveCount(2);
   await expect(files.filter({ hasText: 'Bench VNA.s2p' })).toBeVisible();
   await expect(capture).toBeVisible();
-  await expect(files.locator('.lp-badge--live, .lp-badge--paused')).toHaveCount(0);
+  await expect(files.locator('.live-mark--live, .live-mark--paused')).toHaveCount(0);
 });
 
 test('shows a useful error when the bridge is not running', async ({ page }) => {
