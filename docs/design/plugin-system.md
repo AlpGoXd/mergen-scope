@@ -168,7 +168,7 @@ interface PluginTraceInput {
 - `yUnit` is shown as written. Units the app knows (`dBm`, `dBV`, `dBuV`, `dB`, `V`, `A`, `W`, `Hz`...) also enable the unit conversions and analyses that need them.
 - A trace `id` has 1 to 40 letters, digits, hyphens and underscores.
 - More domains, such as angle or distance, may come later. A plugin only ever receives the kinds of data it declared, so a new domain can't surprise an old plugin.
-- In Continuous, a reading with the same domain, trace IDs and units updates the device's data in place. Any other reading starts new data, and the previous data moves to Files.
+- A trace reading updates the device's data in place while the domain stays the same, it shares at least one trace ID with the last one, and shared IDs keep their unit. Trace IDs it no longer has disappear, and new ones join the pane of the others. Any other reading starts new data, and the previous data moves to Files.
 
 ---
 
@@ -397,7 +397,7 @@ interface DeviceContext<Link = null | SerialLink | MessageLink> extends PluginCo
 
 What the user gets for free from the host:
 
-- **Read** (single) and **Continuous** buttons. In Continuous, the host calls `read()` again and again and **updates the same traces in place** (section 8). The plugin never writes a loop.
+- **Read** (single) and **Continuous** buttons. In Continuous, the host calls `read()` again and again and **updates the same traces in place** (section 8). The plugin never writes a loop. Between readings the host waits at least as long as showing the last one took, so the app stays responsive with many traces.
 - Pause, Capture, disconnect handling, error messages, a busy state for reads and actions, and `Live`/`Paused` badges.
 - Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings. While an async check runs, Continuous still uses the last accepted settings, and only the latest validation result can update them. Actions never use those last accepted settings: they wait for the visible settings to pass (section 6). A check that throws or takes more than 2 s transitions to `error` and closes the session and link. Disconnect cancels in-flight checks.
 - Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work. A later reading with the same port count and measured S-parameters updates the device's network and its metadata (reference impedance, plugin `meta`, *Not measured*) in one step, without undo entries; keys the new reading no longer sends disappear. Capture copies both, and earlier captures never change.

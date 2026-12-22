@@ -15,17 +15,25 @@ test('network matrix and info remain open together', async ({ page }) => {
   await expect(page.getByText('Port Count', { exact: true })).toBeVisible();
 });
 
-test('multi-column CSV exposes individual column toggles', async ({ page }) => {
+test('a table offers each column as a signal cell', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles({ name: 'channels.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V),CH2 (V)\n0,1,2\n1,3,4\n2,5,6\n') });
   await acceptImport(page);
-  const columns = page.getByRole('button', { name: 'Columns', exact: true });
-  await expect(columns).toBeVisible();
-  await columns.click();
-  const checks = page.locator('label').filter({ has: page.locator('input[type=checkbox]') }).filter({ hasText: /ch/i });
-  await expect(checks).toHaveCount(2);
-  await checks.first().locator('input').uncheck();
-  await expect(checks.first()).toContainText('not plotted');
-  await checks.first().locator('input').check();
+  const open = page.getByRole('button', { name: 'Signals', exact: true });
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
+  await open.click();
+  const cells = page.getByRole('grid', { name: 'Signals' }).getByRole('gridcell');
+  await expect(cells).toHaveCount(2);
+  await expect(cells.first()).toHaveAttribute('aria-selected', 'true');
+  const rows = page.locator('[data-testid^="trace-row-"]');
+  await rows.first().getByRole('button', { name: /^Remove trace/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(cells.first()).not.toHaveAttribute('aria-selected', 'true');
+  await cells.first().click();
+  await expect(rows).toHaveCount(2);
+  await expect(cells.first()).toHaveAttribute('aria-selected', 'true');
+  // A second click only points to the row, like the matrix.
+  await cells.first().click();
+  await expect(rows).toHaveCount(2);
 });
 

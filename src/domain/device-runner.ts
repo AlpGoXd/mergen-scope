@@ -260,6 +260,8 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let measuring = false;
   let nextPartialAt = -Infinity;
   let warnedPartial = false;
+  /** How long the last complete reading kept the app busy. */
+  let drawMs = 0;
   let hasProgress = false;
   let lastProgress = -Infinity;
   let progressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -709,7 +711,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       }
       options.onReadComplete?.(Date.now() - startedAt);
 
-      await options.onReading(checked.reading);
+      const shownAt = performance.now();
+      const shown = options.onReading(checked.reading);
+      drawMs = performance.now() - shownAt;
+      await shown;
       if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
         return false;
       }
@@ -772,15 +777,21 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
           return;
         }
 
-        const delay = Math.max(0, minIntervalMs - (Date.now() - startedAt));
-        await new Promise<void>((resolve) => {
+        const pause = (ms: number) => new Promise<void>((resolve) => {
           intervalResolve = resolve;
           intervalTimer = setTimeout(() => {
             intervalTimer = null;
             intervalResolve = null;
             resolve();
-          }, delay);
+          }, ms);
         });
+        // Many or long traces take time to draw: leave at least as much for everything else, such as the Pause button.
+        const delay = Math.max(0, minIntervalMs - (Date.now() - startedAt), drawMs);
+        const dueAt = performance.now() + delay;
+        await pause(delay);
+        // The app may only draw once this loop waits, which then shows as a late timer.
+        const late = performance.now() - dueAt;
+        if (late > 50 && myEpoch === epoch && myRunSeq === runSeq && !signal.aborted && phase === 'continuous' && !pauseRequested) await pause(late);
 
         if (myEpoch !== epoch || myRunSeq !== runSeq || signal.aborted || phase !== 'continuous' || pauseRequested) {
           return;

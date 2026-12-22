@@ -1,14 +1,13 @@
 import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition, PluginTrace } from '../../types/plugin';
-import { MAX_PLUGIN_TRACE_POINTS } from '../../domain/plugin-reading';
+import { MAX_PLUGIN_TRACE_POINTS, MAX_PLUGIN_TRACES } from '../../domain/plugin-reading';
 import { measureOverTime } from './measure-over-time';
 
 const NAME = 'Simulated Oscilloscope';
-const CHANNEL_COUNT = 2;
-const MAX_RECORD_LENGTH = MAX_PLUGIN_TRACE_POINTS / CHANNEL_COUNT;
 const SIGNAL_HZ = 1000;
 const PANEL = {
+  channels: { kind: 'number', title: 'Channels', help: `Channels in each capture. They share ${MAX_PLUGIN_TRACE_POINTS.toLocaleString('en-US')} points, so more channels allow a shorter record.`, defaultValue: 2, min: 1, max: MAX_PLUGIN_TRACES, integer: true },
   sampleRate: { kind: 'frequency', title: 'Sample rate', help: 'Samples per second.', defaultValue: 1e6, min: 10e3, max: 1e9 },
-  recordLength: { kind: 'number', title: 'Record length', help: 'Samples per channel in one reading. Capture time is record length divided by sample rate.', defaultValue: 2048, min: 2, max: MAX_RECORD_LENGTH, integer: true },
+  recordLength: { kind: 'number', title: 'Record length', help: 'Samples per channel in one reading. Capture time is record length divided by sample rate.', defaultValue: 2048, min: 2, max: MAX_PLUGIN_TRACE_POINTS, integer: true },
   trigger: { kind: 'number', title: 'Trigger position', help: 'Where time zero sits in the capture: 0 % is the left edge, 50 % the middle, 100 % the right edge.', unit: '%', defaultValue: 50, min: 0, max: 100, marker: 'trigger-position' },
   level: { kind: 'number', title: 'Trigger level', help: 'Channel 1 voltage at time zero. Outside the signal nothing triggers, and the scope captures anyway (Auto).', unit: 'V', defaultValue: 0, min: -10, max: 10, marker: 'trigger-level' },
   edge: { kind: 'choice', title: 'Trigger edge', help: 'Direction in which channel 1 crosses the level at time zero.', defaultValue: 'Rising', options: ['Rising', 'Falling'] },
@@ -27,11 +26,20 @@ function prbs7(start: number): number[] {
   });
 }
 
+function channelCount(settings: FormValues): number {
+  return Number(settings['channels'] ?? PANEL.channels.defaultValue);
+}
+
 function check(settings: FormValues): string | null {
   const recordLength = Number(settings['recordLength']);
   const sampleRate = Number(settings['sampleRate']);
-  if (!Number.isInteger(recordLength) || recordLength < 2 || recordLength > MAX_RECORD_LENGTH) {
-    return 'Enter between 2 and 500,000 points per channel.';
+  const channels = channelCount(settings);
+  if (!Number.isInteger(channels) || channels < 1 || channels > MAX_PLUGIN_TRACES) {
+    return `Enter between 1 and ${MAX_PLUGIN_TRACES} channels.`;
+  }
+  const longest = Math.floor(MAX_PLUGIN_TRACE_POINTS / channels);
+  if (!Number.isInteger(recordLength) || recordLength < 2 || recordLength > longest) {
+    return `Enter between 2 and ${longest.toLocaleString('en-US')} points per channel${channels > 1 ? ` with ${channels} channels` : ''}.`;
   }
   if (!Number.isFinite(sampleRate) || sampleRate < PANEL.sampleRate.min || sampleRate > PANEL.sampleRate.max) {
     return 'Sample rate must be between 10 kHz and 1 GHz.';
@@ -46,7 +54,7 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
     note: 'Synthetic data, no hardware',
     transport: { kind: 'none' },
     panel: PANEL,
-    // The longest capture is 50 s: 500,000 samples at 10 kHz.
+    // The longest capture is 100 s: 1,000,000 samples of one channel at 10 kHz.
     readTimeoutMs: 120_000,
     async connect(ctx: DeviceContext<null>): Promise<DeviceSession> {
       let noiseState = seed >>> 0;
@@ -58,6 +66,7 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
           ctx.signal.throwIfAborted();
           const error = check(settings);
           if (error) throw new Error(error);
+          const channelTotal = channelCount(settings);
           const recordLength = Number(settings['recordLength']);
           const sampleRate = Number(settings['sampleRate']);
           const waveform = String(settings['waveform']);
@@ -85,9 +94,10 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
           // Phase of channel 1 at time zero. Without a trigger each capture starts anywhere, so the signal jumps around.
           const rising = waveform === 'Sine' ? Math.asin(triggered ? level / amplitude : 0) : 0;
           const phaseAtZero = !triggered ? 2 * Math.PI * nextRandom() : falling ? Math.PI - rising + 1e-9 : rising;
-          const channels = Array.from({ length: CHANNEL_COUNT }, (_, index) => ({
+          const channels = Array.from({ length: channelTotal }, (_, index) => ({
             y: new Float32Array(recordLength),
-            phase: phaseAtZero + index * Math.PI / 2,
+            // Quarter turns up to four channels, then evenly spread so no two lie on each other.
+            phase: phaseAtZero + index * 2 * Math.PI / Math.max(4, channelTotal),
             // A different pattern for each channel.
             bits: prbs7(((seed + index + 1) & 0x7f) || 1),
           }));
@@ -138,6 +148,6 @@ export const simulatedOscilloscopePlugin: PluginDefinition = {
   version: '1.0.0',
   apiVersion: 1,
   author: 'Mergen Scope',
-  description: 'Synthetic two-channel waveforms for demos and testing.',
+  description: 'Synthetic waveforms on 1 to 64 channels for demos and testing.',
   contributes: { devices: [createSimulatedOscilloscopeDevice()] },
 };

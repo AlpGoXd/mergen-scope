@@ -84,13 +84,13 @@ describe('plugin data and conversions', () => {
     expect(key([a, b])).not.toBe(key([a]));
   });
 
-  it('accepts exactly one million points and no more than sixteen curves', () => {
+  it('accepts exactly one million points and no more than sixty-four curves', () => {
     const y = new Float64Array(1_000_000);
     expect(validatePluginData(curves({ ...curve, y })).ok).toBe(true);
     expect(validatePluginData(curves({ ...curve, y }, { ...curve, id: 'over' })).ok).toBe(false);
-    const sixteen = Array.from({ length: 16 }, (_, i) => ({ ...curve, id: `ch${i}` }));
-    expect(validatePluginData(curves(...sixteen)).ok).toBe(true);
-    expect(validatePluginData(curves(...sixteen, { ...curve, id: 'extra' })).ok).toBe(false);
+    const most = Array.from({ length: 64 }, (_, i) => ({ ...curve, id: `ch${i}` }));
+    expect(validatePluginData(curves(...most)).ok).toBe(true);
+    expect(validatePluginData(curves(...most, { ...curve, id: 'extra' })).ok).toBe(false);
   });
 
   it.each([

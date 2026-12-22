@@ -762,6 +762,7 @@ function networkParameterKey(family, row, col) {
   return `${family}${row}${row > 9 || col > 9 ? "_" : ""}${col}`;
 }
 const MAX_PLUGIN_TRACE_POINTS = 1e6;
+const MAX_PLUGIN_TRACES = 64;
 function finite$1(value) {
   return typeof value === "number" && Number.isFinite(value);
 }
@@ -817,7 +818,7 @@ function normalizeNumbers(value, min, max, increasing) {
   }
   return result;
 }
-function normalizePluginTraces(value, maxTraces = 16, minTraces = 1, sharedDomain = true) {
+function normalizePluginTraces(value, maxTraces = MAX_PLUGIN_TRACES, minTraces = 1, sharedDomain = true) {
   const list2 = dataList(value, maxTraces);
   if (!list2 || list2.length < minTraces) throw new Error(`Expected ${minTraces} to ${maxTraces} traces.`);
   const traces = [];
@@ -1215,6 +1216,7 @@ function createDeviceRunner(options) {
   let measuring = false;
   let nextPartialAt = -Infinity;
   let warnedPartial = false;
+  let drawMs = 0;
   let hasProgress = false;
   let lastProgress = -Infinity;
   let progressTimer;
@@ -1611,7 +1613,10 @@ function createDeviceRunner(options) {
         return false;
       }
       options.onReadComplete?.(Date.now() - startedAt);
-      await options.onReading(checked.reading);
+      const shownAt = performance.now();
+      const shown = options.onReading(checked.reading);
+      drawMs = performance.now() - shownAt;
+      await shown;
       if (myEpoch !== epoch || signal.aborted || getPhase() === "error") {
         return false;
       }
@@ -1670,15 +1675,19 @@ function createDeviceRunner(options) {
           emitStatus(readyStatus());
           return;
         }
-        const delay = Math.max(0, minIntervalMs - (Date.now() - startedAt));
-        await new Promise((resolve2) => {
+        const pause = (ms) => new Promise((resolve2) => {
           intervalResolve = resolve2;
           intervalTimer = setTimeout(() => {
             intervalTimer = null;
             intervalResolve = null;
             resolve2();
-          }, delay);
+          }, ms);
         });
+        const delay = Math.max(0, minIntervalMs - (Date.now() - startedAt), drawMs);
+        const dueAt = performance.now() + delay;
+        await pause(delay);
+        const late = performance.now() - dueAt;
+        if (late > 50 && myEpoch === epoch && myRunSeq === runSeq && !signal.aborted && phase === "continuous" && !pauseRequested) await pause(late);
         if (myEpoch !== epoch || myRunSeq !== runSeq || signal.aborted || phase !== "continuous" || pauseRequested) {
           return;
         }

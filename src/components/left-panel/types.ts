@@ -59,7 +59,8 @@ export interface InfoProps {
   onClose: () => void;
 }
 
-export type FileState = 'ready' | 'parsing' | 'error' | 'traceRemoved';
+/** `closed`: none of its traces is plotted. */
+export type FileState = 'ready' | 'parsing' | 'error' | 'closed';
 
 export interface FileRowProps {
   format?: FileFormat;
@@ -73,10 +74,9 @@ export interface FileRowProps {
   progressPct?: number;
   errorReason?: string;
   matrix?: { open: boolean; onToggle: () => void; props?: MatrixProps };
-  /** `label` is 'Columns' unless given. */
-  columns?: { label?: string; open: boolean; onToggle: () => void; items: { name: string; plotted: boolean; onToggle: () => void }[] };
+  /** What a file without a matrix offers instead: one cell per trace it holds. */
+  signals?: { open: boolean; onToggle: () => void };
   info?: InfoProps;
-  onPlot?: () => void;
   onFix?: () => void;
   onMenu: (anchor: HTMLElement) => void;
   menuOpen?: boolean;

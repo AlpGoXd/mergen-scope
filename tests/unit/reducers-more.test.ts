@@ -40,8 +40,8 @@ describe("additional reducer behavior", () => {
     expect(hidden.vis[legacyName!]).toBeUndefined();
 
     const shown = fileReducer(hidden, {
-      type: "SHOW_ALL_DISPLAY_TRACES",
-      payload: { fileId: "known" },
+      type: "SHOW_DISPLAY_TRACES",
+      payload: { fileId: "known", displayTraceIds: [displayTraceId!] },
     });
     expect(shown.vis[legacyName!]).toBe(true);
   });

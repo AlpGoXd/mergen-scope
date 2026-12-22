@@ -46,38 +46,75 @@ test('draws a long capture from left to right over the previous one without movi
   await expect.poll(top).toBe(before);
 });
 
-test('a closed channel can be plotted again from the device card, from Files, or by reading again', async ({ page }) => {
+for (const { id, name, traces, cell } of [
+  { id: 'simulated-vna', name: 'Simulated VNA', traces: 2, cell: /^Add S11/ },
+  { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer', traces: 1, cell: /^Add Spectrum/ },
+  { id: 'simulated-oscilloscope', name: 'Simulated Oscilloscope', traces: 2, cell: /^Add Channel 1/ },
+]) {
+  test(`${name}: a closed trace comes back from its cell or by reading again`, async ({ page }) => {
+    await page.addInitScript(pluginId => {
+      localStorage.setItem('mergen-plugins', JSON.stringify({ [`builtin-${pluginId}`]: true }));
+    }, id);
+    await page.goto('/app.html');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('menuitem', { name: new RegExp(name) }).click();
+    const device = page.getByRole('group', { name, exact: true });
+    const read = device.getByRole('button', { name: 'Read', exact: true });
+    const curves = page.locator('.recharts-line-curve');
+    const rows = page.locator('[data-testid^="trace-row-"]');
+    const closeFirst = async () => {
+      const count = await rows.count();
+      await rows.first().getByRole('button', { name: /^Remove trace/ }).click();
+      await expect(rows).toHaveCount(count - 1);
+    };
+    await read.click();
+    await expect(curves).toHaveCount(traces);
+
+    await closeFirst();
+    await expect(curves).toHaveCount(traces - 1);
+    await device.getByLabel(cell).click();
+    await expect(curves).toHaveCount(traces);
+
+    for (let i = 0; i < traces; i += 1) await closeFirst();
+    await expect(curves).toHaveCount(0);
+    await read.click();
+    await expect(curves).toHaveCount(traces);
+
+    // The cells stay with the data when it moves to Files.
+    for (let i = 0; i < traces; i += 1) await closeFirst();
+    await device.getByRole('button', { name: 'Device actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+    await expect(device).toHaveCount(0);
+    await page.getByLabel(cell).click();
+    await expect(curves).toHaveCount(1);
+  });
+}
+
+test('a scope with 64 channels plots 16, adds the rest on request and drops them in place', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
   await page.goto('/app.html');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
   const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
-  const curves = page.getByTestId('chart-plot-pane-1').locator('.recharts-line-curve');
-  const closeFirst = () => page.locator('[data-testid^="trace-row-"]').first().getByRole('button', { name: /^Remove trace/ }).click();
-  const read = device.getByRole('button', { name: 'Read', exact: true });
-  await read.click();
-  await expect(curves).toHaveCount(2);
-
-  await closeFirst();
-  await expect(curves).toHaveCount(1);
-  await expect(device.getByText('1 of 2 traces')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toContainText('Channel 2');
-  await device.getByRole('button', { name: 'Channels', exact: true }).click();
-  await device.getByRole('checkbox', { name: /Channel 1/ }).check();
-  await expect(curves).toHaveCount(2);
-
-  await closeFirst();
-  await closeFirst();
-  await expect(curves).toHaveCount(0);
-  await read.click();
-  await expect(curves).toHaveCount(2);
-
-  await closeFirst();
-  await device.getByRole('button', { name: 'Device actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
-  await expect(device).toHaveCount(0);
-  await page.locator('.lp-file').first().locator('..').getByRole('checkbox', { name: /Channel 1/ }).check();
-  await expect(curves).toHaveCount(2);
+  const curves = page.locator('.recharts-line-curve');
+  const read = async (channels: string) => {
+    await device.getByLabel('Channels', { exact: true }).click();
+    const box = device.getByRole('textbox', { name: 'Channels', exact: true });
+    await box.fill(channels);
+    await box.press('Enter');
+    await device.getByRole('button', { name: 'Read', exact: true }).click();
+  };
+  await read('64');
+  await expect(curves).toHaveCount(16);
+  await expect(device.getByText('16 of 64 traces')).toBeVisible();
+  await device.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(curves).toHaveCount(64);
+  await page.getByTestId('chart-plot-pane-1').hover();
+  await expect(page.getByTestId('hover-legend-pane-1')).toContainText('48 more');
+  await read('3');
+  await expect(curves).toHaveCount(3);
+  await expect(device.getByText('3 traces', { exact: true })).toBeVisible();
+  await expect(page.locator('.lp-file')).toHaveCount(1);
 });
 
 test('trigger marks move time zero and the level by dragging and by keyboard', async ({ page }) => {

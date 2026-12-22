@@ -249,6 +249,24 @@ describe('built-in device updates', () => {
     expect(h.onProgress).toHaveBeenLastCalledWith(undefined);
   });
 
+  it('leaves as much time between continuous readings as showing one takes', async () => {
+    vi.useFakeTimers();
+    const h = testDevice(() => ({}));
+    // Each reading blocks the app for 400 ms.
+    let busy = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + busy);
+    h.onReading.mockImplementation(() => { busy += 400; });
+    await h.runner.connect();
+    h.runner.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    // At 0, 400 and 800 ms; at the usual pace there would be ten.
+    expect(h.onReading).toHaveBeenCalledTimes(3);
+    h.runner.pause();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.status.at(-1)?.phase).toBe('ready');
+    clock.mockRestore();
+  });
+
   it('shows points of a running read at most ten times a second and ignores bad or late ones', async () => {
     vi.useFakeTimers();
     let context: DeviceContext<null> | undefined;

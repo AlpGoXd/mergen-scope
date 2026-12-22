@@ -1,5 +1,6 @@
 import { makeScalarSeries, makeSpectrumDataset, makeWaveformDataset } from '../types/dataset';
 import type { ScalarSample, SpectrumDataset, WaveformDataset } from '../types/dataset';
+import type { ScalarDisplayTrace } from '../types/display';
 import type { FileMetadata, ParsedFile, RawFileRecord } from '../types/file';
 import type { PluginComplexArray, PluginNetwork, PluginTraceInput } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
@@ -28,10 +29,15 @@ function canonicalUnit(unit: string): string {
 /** Build the same source datasets and scalar projections used by ordinary file imports. */
 export const PLUGIN_TRACES_FORMAT = 'plugin-traces';
 
+/** More would hide each other, and slow a live chart down. The rest wait under Signals. */
+export const MAX_AUTO_PLOTTED_TRACES = 16;
+
+/** `closed` says which traces start off the chart, by position. */
 export function pluginTracesToFile(
   reading: Extract<NormalizedPluginData, { kind: 'traces' }>,
   fileId: string,
   fileName = reading.name,
+  closed: (index: number) => boolean = (index) => index >= MAX_AUTO_PLOTTED_TRACES,
 ): RawFileRecord & ParsedFile {
   const meta: FileMetadata = Object.fromEntries(Object.entries(reading.meta ?? {}).map(([key, value]) => [key, String(value)]));
   const datasets = [];
@@ -53,38 +59,54 @@ export function pluginTracesToFile(
       fileId, fileName, isUniform: isUniformSpacing(input.x),
     });
     datasets.push(dataset);
-    displayTraces.push(buildScalarDisplayTraceFromSeriesDataset(dataset, series, { id: name, name, dn: input.name }));
+    const display = buildScalarDisplayTraceFromSeriesDataset(dataset, series, { id: name, name, dn: input.name });
+    displayTraces.push(closed(displayTraces.length) ? { ...display, hidden: true } : display);
   }
   const file = { id: fileId, fileName, meta, datasets, displayTraces, format: PLUGIN_TRACES_FORMAT, traces: [] };
-  return { ...file, traces: adaptDisplayTracesToLegacyTraces(datasets, displayTraces, file) };
+  return { ...file, traces: adaptDisplayTracesToLegacyTraces(datasets, displayTraces.filter((display) => !display.hidden), file) };
 }
 
 /** Replace sample payloads while retaining the installed projections and their display settings. */
 export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecord): RawFileRecord {
   if (file.format !== PLUGIN_TRACES_FORMAT || reading.format !== PLUGIN_TRACES_FORMAT
-    || !file.datasets || !file.displayTraces || !reading.datasets
-    || file.datasets.length !== reading.datasets.length) return file;
+    || !file.datasets || !file.displayTraces || !reading.datasets) return file;
 
-  const datasets: (SpectrumDataset | WaveformDataset)[] = [];
-  for (const dataset of file.datasets) {
-    const fresh = reading.datasets.find(item => item.id === dataset.id);
-    if (!fresh || (fresh.family !== 'spectrum' && fresh.family !== 'waveform')
-      || (dataset.family !== 'spectrum' && dataset.family !== 'waveform')
-      || dataset.family !== fresh.family) return file;
+  const updated = new Map<string, SpectrumDataset | WaveformDataset>();
+  const added = new Set<string>();
+  for (const fresh of reading.datasets) {
+    if (fresh.family !== 'spectrum' && fresh.family !== 'waveform') return file;
+    const dataset = file.datasets.find(item => item.id === fresh.id);
+    if (!dataset) {
+      // A channel that was turned on since the last reading.
+      added.add(fresh.id);
+      updated.set(fresh.id, fresh);
+      continue;
+    }
+    if ((dataset.family !== 'spectrum' && dataset.family !== 'waveform') || dataset.family !== fresh.family) return file;
     const series = dataset.series[0];
     const freshSeries = fresh.series[0];
     if (!series || !freshSeries || series.id !== freshSeries.id
       || series.xUnit !== freshSeries.xUnit || series.yUnit !== freshSeries.yUnit) return file;
-    datasets.push({ ...dataset, isUniform: fresh.isUniform, series: [{ ...series, samples: freshSeries.samples }] });
+    updated.set(fresh.id, { ...dataset, isUniform: fresh.isUniform, series: [{ ...series, samples: freshSeries.samples }] });
   }
+  // Known channels keep their order, whatever order the device sends.
+  const datasets = [...file.datasets.map(({ id }) => id), ...added].flatMap(id => updated.get(id) ?? []);
 
-  // The user may have deleted some of the traces, so take the samples from the datasets.
-  const displayTraces = [];
+  // The user may have deleted some of the traces, so take the samples from the datasets. A channel that was turned off is gone.
+  const displayTraces: ScalarDisplayTrace[] = [];
   for (const display of file.displayTraces) {
     const dataset = datasets.find(item => item.id === display.datasetId);
-    const series = dataset?.series[0];
-    if (display.valueType !== 'scalar' || !dataset || !series) return file;
+    if (!dataset) continue;
+    const series = dataset.series[0];
+    if (display.valueType !== 'scalar' || !series) return file;
     displayTraces.push({ ...display, points: series.samples, isUniform: dataset.isUniform ?? false });
+  }
+  let plotted = displayTraces.filter(display => !display.hidden).length;
+  for (const display of reading.displayTraces ?? []) {
+    if (display.valueType !== 'scalar' || !added.has(display.datasetId)) continue;
+    const hidden = plotted >= MAX_AUTO_PLOTTED_TRACES;
+    if (!hidden) plotted += 1;
+    displayTraces.push({ ...display, hidden });
   }
 
   return {

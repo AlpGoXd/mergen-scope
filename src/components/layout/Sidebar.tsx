@@ -29,7 +29,6 @@ import { appendTouchstoneDisplayTrace, effectiveMixedModeConfig, makeDefaultTouc
 import { canInvertMixedModeOrder } from '../../domain/touchstone/mixed-mode';
 import { hasUnmeasuredCells, isCellUnmeasured, unmeasuredCellLabel } from '../../domain/touchstone/unmeasured';
 import { adaptDisplayTracesToLegacyTraces } from '../../domain/display-trace-adapter';
-import { PLUGIN_TRACES_FORMAT } from '../../domain/plugin-conversion';
 import { useTouchstoneState } from '../../hooks/use-touchstone-state';
 import { useTraceActions } from '../../hooks/use-trace-actions';
 import { useClearWorkspace } from '../../hooks/use-clear-workspace';
@@ -47,6 +46,8 @@ import type { FileMetadata, MetadataEntry, RawFileRecord } from '../../types/fil
 import type { MixedModeConfig, TouchstoneView } from '../../types/touchstone';
 import type { Trace } from '../../types/trace';
 import type { InterpolationStrategy } from '../../types/interpolation';
+import { SignalPicker } from '../sidebar/SignalPicker';
+import type { SignalCell } from '../sidebar/SignalPicker';
 import { TouchstoneMatrixPicker } from '../sidebar/TouchstoneMatrixPicker';
 import { MixedModePairsControl } from '../sidebar/MixedModePairsControl';
 import { TraceRow } from '../sidebar/LiveTraceRow';
@@ -199,7 +200,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
   });
 
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
-  const [expandedByFileId, setExpandedByFileId] = useState<Record<string, { columns?: boolean; meta?: boolean }>>({});
+  const [expandedByFileId, setExpandedByFileId] = useState<Record<string, { signals?: boolean; meta?: boolean }>>({});
   const compactSidebar = files.length <= 1 && allTraces.length <= 1 && markers.length === 0 && refLines.length === 0;
   const effectiveWidth = width;
   const fileCardRadius = '6px';
@@ -278,7 +279,6 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
   const renderFile = (file: RawFileRecord) => {
     const fileId = String(file.id);
     const isMatrixTab = !!file.matrixOpen;
-    const isColumnsTab = !!expandedByFileId[fileId]?.columns;
     const isMetaTab = !!expandedByFileId[fileId]?.meta;
     const touchstoneState = touchstoneStateByFileId[fileId] ?? makeDefaultTouchstoneState(file);
     const activeFamily = touchstoneState.activeFamily;
@@ -344,9 +344,47 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
       }
     };
     const hiddenViewCount = (file.displayTraces ?? []).filter((displayTrace) => displayTrace.hidden).length;
-    const traceSummary = file.format === PLUGIN_TRACES_FORMAT && hiddenViewCount
-      ? `${file.traces.length} of ${file.traces.length + hiddenViewCount} ${file.traces.length + hiddenViewCount === 1 ? 'trace' : 'traces'}`
-      : `${file.traces.length} ${file.traces.length === 1 ? 'trace' : 'traces'}`;
+    const totalTraces = file.traces.length + hiddenViewCount;
+    const traceSummary = `${hiddenViewCount ? `${file.traces.length} of ` : ''}${totalTraces} ${totalTraces === 1 ? 'trace' : 'traces'}`;
+    const showTraceRow = (traceName: string): void => {
+      selectTrace(traceName);
+      const rowElement = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="trace-row-"]')).find(
+        element => element.dataset.testid === `trace-row-${traceName}`
+      );
+      rowElement?.scrollIntoView({ block: 'nearest' });
+      rowElement?.classList.add('matrix-highlight');
+      window.setTimeout(() => rowElement?.classList.remove('matrix-highlight'), 1000);
+    };
+
+    // Everything that is not a network has Signals: always for a device, else when there is something to choose.
+    const displays = file.touchstoneNetwork ? [] : file.displayTraces ?? [];
+    const allClosed = displays.length > 0 && hiddenViewCount === displays.length;
+    const hasSignals = device ? displays.length > 0 : displays.length > 1 || allClosed;
+    const signalsOpen = hasSignals && (expandedByFileId[fileId]?.signals ?? (Boolean(device) || allClosed));
+    const targetPaneId = targetPane?.id ?? 'pane-1';
+    const signals = signalsOpen ? displays.map((display, index): SignalCell & { readonly traceName: string } => {
+      const traceName = display.compat?.legacyTraceName ?? display.id;
+      const paneIds = display.hidden ? [] : tracePaneMap[traceName] ?? [];
+      const trace = allKnownTraces.find(item => item.name === traceName);
+      const inTarget = paneIds.includes(targetPaneId);
+      const placement = !trace || inTarget ? null : canPlaceMembership({ trace, paneIds: [], displayTrace: display }, targetPaneId, panes,
+        allTraces.map(item => ({ trace: item, paneIds: tracePaneMap[item.name] ?? [] })));
+      return {
+        id: display.id, traceName, inTarget,
+        name: file.columnIdentities?.[index]?.header || (display.compat?.legacyDisplayName ?? display.label).replace(`${file.fileName} `, ''),
+        panes: paneIds.map(id => paneName(panes, id)),
+        ...(placement && !placement.allowed ? { reason: placement.reason } : {}),
+      };
+    }) : [];
+    const plotSignals = (displayTraceIds: readonly string[]): void => {
+      aggregate?.historyDispatch({ type: 'change', command: { slice: 'plotTraces', fileId, displayTraceIds, paneId: targetPaneId } });
+    };
+    const plotSignal = (id: string): void => {
+      const signal = signals.find(item => item.id === id);
+      if (!signal) return;
+      if (signal.inTarget) { showTraceRow(signal.traceName); return; }
+      plotSignals([id]);
+    };
 
     const toggleMatrix = (row: number, col: number, view: TouchstoneView) => {
                 view = smithTarget ? matrixView : view;
@@ -363,13 +401,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                 );
                 if (plan.kind === 'refused') return;
                 if (plan.kind === 'duplicate') {
-                  selectTrace(plan.traceName);
-                  const rowElement = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="trace-row-"]')).find(
-                    element => element.dataset.testid === `trace-row-${plan.traceName}`
-                  );
-                  rowElement?.scrollIntoView({ block: 'nearest' });
-                  rowElement?.classList.add('matrix-highlight');
-                  window.setTimeout(() => rowElement?.classList.remove('matrix-highlight'), 1000);
+                  showTraceRow(plan.traceName);
                   return;
                 }
                 const component = ({
@@ -440,7 +472,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
         key={fileId}
         data-device-data={device ? '' : undefined}
         style={device ? undefined : {
-          border: `1px ${!file.touchstoneNetwork && file.displayTraces?.length === 1 && hiddenViewCount ? 'dashed' : 'solid'} ${file.error ? 'var(--danger-line)' : 'var(--border)'}`,
+          border: `1px ${allClosed ? 'dashed' : 'solid'} ${file.error ? 'var(--danger-line)' : 'var(--border)'}`,
           color: file.error ? 'var(--danger-ink)' : undefined,
           borderRadius: fileCardRadius,
           padding: '0 5px',
@@ -485,12 +517,11 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
           onInfo={() => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], meta: !prev[fileId]?.meta } }))}
           compact={compactSidebar}
           showSummary={isMatrixTab || isMetaTab}
-          columnsOpen={isColumnsTab}
-          columnsLabel={file.format === PLUGIN_TRACES_FORMAT ? 'Channels' : undefined}
-          onColumns={!file.touchstoneNetwork && (file.format === 'tabular' || file.format === PLUGIN_TRACES_FORMAT) && (file.displayTraces?.length ?? 0) > 1
-            ? () => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], columns: !prev[fileId]?.columns } }))
+          signalsOpen={signalsOpen}
+          onSignals={hasSignals
+            ? () => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], signals: !signalsOpen } }))
             : undefined}
-          onPlot={!file.touchstoneNetwork && file.displayTraces?.length === 1 && hiddenViewCount ? () => fileDispatch({ type: 'SHOW_ALL_DISPLAY_TRACES', payload: { fileId } }) : undefined}
+          allClosed={allClosed && !device}
           multiTrace={(file.displayTraces?.length ?? file.traces.length) > 1}
           onRemove={async () => {
             const names = new Set([...file.traces.map(trace => trace.name), ...(file.displayTraces ?? []).map(display => display.compat?.legacyTraceName ?? display.id)]);
@@ -811,25 +842,9 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
           </div>
         )}
 
-        {isColumnsTab
-          && <div style={{ display: 'grid', padding: '0 0 5px 35px', fontSize: 'var(--font-caption)' }}>
-            {(file.displayTraces ?? []).map(
-              (display, index) => <label key={display.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <input
-                  type="checkbox"
-                  checked={!display.hidden}
-                  onChange={event => fileDispatch(
-                    {
-                      type: 'SET_DISPLAY_TRACE_HIDDEN',
-                      payload: { fileId, displayTraceId: display.id, hidden: !event.target.checked }
-                    }
-                  )}
-                />
-                {file.columnIdentities?.[index]?.header || display.label.replace(`${file.fileName} `, '')}
-                {display.hidden ? ' \u00b7 not plotted' : ''}
-              </label>
-            )}
-          </div>}
+        {signalsOpen && (
+          <SignalPicker signals={signals} targetPaneTitle={targetPane ? paneName(panes, targetPane.id) : 'Pane 1'} onPick={plotSignal} onPickAll={plotSignals} />
+        )}
 
         {isMetaTab
           && <MetadataPanel
@@ -1315,7 +1330,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
 
 function FileTitleRow({
   inDevice, fileName, fileFormat, liveStatus, error, summary, shortSummary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
-  columnsOpen, columnsLabel, onColumns, onPlot, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
+  signalsOpen, onSignals, allClosed, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
 }: {
   /** Shown in a device card: names the data by its contents and has no file badge. */
   inDevice: boolean;
@@ -1331,10 +1346,9 @@ function FileTitleRow({
   compact?: boolean;
   showSummary: boolean;
   multiTrace: boolean;
-  columnsOpen?: boolean;
-  columnsLabel?: string;
-  onColumns?: () => void;
-  onPlot?: () => void;
+  signalsOpen: boolean;
+  onSignals?: () => void;
+  allClosed: boolean;
   onRemove: () => void;
   onInfo: () => void;
   onReplace?: () => void;
@@ -1376,13 +1390,13 @@ function FileTitleRow({
     name={inDevice && !editing ? shortSummary : fileName}
     liveStatus={liveStatus}
     title={inDevice ? `${summary}. Moves to Files as ${fileName} when you disconnect.` : `${fileName} \u00b7 ${summary}`}
-    state={error ? 'error' : onPlot ? 'traceRemoved' : 'ready'}
+    state={error ? 'error' : allClosed ? 'closed' : 'ready'}
     errorReason={error}
     summary={showSummary && !inDevice ? summary : undefined}
     matrix={onMatrix ? { open: !!matrixOpen, onToggle: onMatrix } : undefined}
-    columns={onColumns ? { ...(columnsLabel ? { label: columnsLabel } : {}), open: !!columnsOpen, onToggle: onColumns, items: [] } : undefined}
+    signals={onSignals ? { open: signalsOpen, onToggle: onSignals } : undefined}
     editingName={editing} onCommitName={value => { setEditing(false); if (value.trim() && value.trim() !== fileName) onRename(value); }} onCancelName={() => setEditing(false)}
-    onPlot={onPlot} onFix={onEdit ?? onReplace} onMenu={() => {}} onRemove={inDevice ? undefined : onRemove}
+    onFix={onEdit ?? onReplace} onMenu={() => {}} onRemove={inDevice ? undefined : onRemove}
     menuControl={<ActionMenu label={inDevice ? 'Data actions' : `Actions for ${fileName}`} title={inDevice ? 'Info, rename or remove this data' : undefined} actions={actions} />} />;
 }
 

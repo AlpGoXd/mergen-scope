@@ -101,10 +101,10 @@ Set optional `minAppVersion: 'x.y.z'` at the top level if your manifest uses fie
 
 ## Devices
 
-A device returns either a `network` (`PluginNetwork`) or `traces` (`kind: 'traces'`, 1–16 frequency or time curves sharing one domain, with `Float32Array`/`Float64Array` or plain arrays and optional uniform `x: { start, step }`).
+A device returns either a `network` (`PluginNetwork`) or `traces` (`kind: 'traces'`, 1–64 frequency or time curves sharing one domain, with `Float32Array`/`Float64Array` or plain arrays and optional uniform `x: { start, step }`).
 
 - `session.check(settings)` validates cross-field rules. Return `null` to accept or a short reason to refuse while keeping the connection open.
-- `session.read(settings)` returns one reading. **Continuous** calls it repeatedly and updates the device's data in place while the domain, trace IDs and units (or network ports and measured keys) stay the same.
+- `session.read(settings)` returns one reading. **Continuous** calls it repeatedly and updates the device's data in place while the domain and units (or network ports and measured keys) stay the same. A trace reading may add or drop channels between readings: use a stable `id` per channel.
 - `session.action(id, settings)` handles panel buttons. The host runs it only when idle and only with validated, checked visible settings.
 - `ctx.setReadouts?.(values)` updates `readout` fields (`string`, finite `number`, `boolean`, or `null` to clear).
 - `ctx.setSettings(values)` pushes instrument-side setting edits to the panel (validated like user edits; newer user edits win).
@@ -221,7 +221,7 @@ import {
 | IDs | Plugin and contribution IDs: `^[a-z0-9][a-z0-9-]{0,63}$`. Field IDs: `^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `^[a-zA-Z0-9_-]{1,40}$` |
 | Forms | At most 40 fields; `text.maxLength` 1–500 (default 120); `choice.options` 1–100 distinct (1–120 chars each); `shownWhen.values` 1–100 |
 | Network reading | 1–16 ports, `z0 > 0`, 2–100,001 strictly increasing non-negative Hz, points × S-parameters up to 1,000,000, at least 1 entry named `S11`, `S21`, … (`S10_1` when a port has two digits); up to 50 metadata entries (key 1–120 chars, string up to 500 chars or finite number) |
-| Trace reading | 1–16 traces in one domain, at least 2 points each, at most 1,000,000 points total; `yUnit` up to 20 chars |
+| Trace reading | 1–64 traces in one domain, at least 2 points each, at most 1,000,000 points total; `yUnit` up to 20 chars |
 | WebSocket link | Loopback `127.0.0.1`, port 1024–65535; 5 s open timeout; 30 s default receive timeout; 16 MiB max message (JSON: up to 700,000 values and about 8 million text characters); 100 messages / 64 MiB unread queue; 16 MiB send buffer |
 | Parser | 1–16 distinct extensions, up to 32 characters each (multi-part such as `.a.xyz` is allowed); `detect` 64 KiB head / 2 s; `parse` 100 MiB / 60 s |
 | Analysis | `compute` 10 s; up to 40 values, 20 × 1,000 table, 50 marks, 20 bands, 20 checks, 8 traces, 500-char note; labels/units/headings/details up to 120 chars, text values/cells up to 500 chars; 64 plugin cards per workspace |

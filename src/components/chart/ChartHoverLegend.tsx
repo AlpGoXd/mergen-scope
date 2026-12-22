@@ -4,6 +4,9 @@ import type { useChartHover } from '../../hooks/use-chart-hover';
 import type { LegendCorner } from '../../domain/chart/legend-placement';
 import type { XAxisFormat } from '../../domain/format';
 
+/** More rows would cover the chart and run past its edge. */
+const MAX_ROWS = 16;
+
 interface ChartHoverLegendProps {
   paneId: string;
   hoverFreq: number | null;
@@ -24,7 +27,7 @@ export function ChartHoverLegend({
       <div style={{ fontSize: 'var(--font-label)', fontWeight: 'var(--fw-semibold)', color: 'var(--text)' }}>
         {formatAdaptiveXAxisValue(hoverFreq, visibleXSpan, xFormat)}
       </div>
-      {hoverRows.map(({ trace, placement, color, resolutionLabel }) => (
+      {hoverRows.slice(0, MAX_ROWS).map(({ trace, placement, color, resolutionLabel }) => (
         <div key={trace.name} style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto auto', gap: '8px', alignItems: 'center' }}>
           <span style={{ width: '9px', height: '9px', borderRadius: '999px', background: color, boxShadow: '0 0 0 1px #333333' }} />
           <span title={trace.dn || trace.name} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-label)', color: 'var(--text)' }}>{trace.dn || trace.name}</span>
@@ -32,6 +35,7 @@ export function ChartHoverLegend({
           <span style={{ fontSize: 'var(--font-caption)', color: 'var(--dim)', whiteSpace: 'nowrap' }}>{resolutionLabel}</span>
         </div>
       ))}
+      {hoverRows.length > MAX_ROWS ? <div style={{ fontSize: 'var(--font-caption)', color: 'var(--dim)' }}>{hoverRows.length - MAX_ROWS} more</div> : null}
     </div>
   );
 }

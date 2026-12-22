@@ -184,6 +184,78 @@ describe('live trace devices', () => {
     expect(panesOf(name)).toEqual(placed);
   });
 
+  it('plots the first 16 of many channels, and a capture shows what the device shows', async () => {
+    const plugin: PluginDefinition = {
+      id: 'many', name: 'Many', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Many channels',
+      contributes: { devices: [{
+        id: 'many-dev', name: 'Many channels', transport: { kind: 'none' },
+        connect: async () => ({
+          identify: async () => ({ model: 'Many' }), close: async () => undefined,
+          read: async () => ({ kind: 'traces', name: 'Many', traces: Array.from({ length: 40 }, (_, i) => ({
+            id: `ch${i + 1}`, name: `Channel ${i + 1}`, domain: 'time' as const, yUnit: 'V', x: { start: 0, step: 1 }, y: [i, i],
+          })) }),
+        }),
+      }] },
+    };
+    const { result } = renderHook(() => ({ device: useDevice(), workspace: useAggregateWorkspace() }), { wrapper: makeWrapper([plugin]) });
+    await act(async () => { await result.current.device.connect('many-dev'); });
+    await act(async () => { await result.current.device.readOnce(); });
+    const files = () => result.current.workspace.state.files.files;
+    const shown = (index: number) => files()[index]?.traces.map(trace => trace.dn);
+    const first = Array.from({ length: 16 }, (_, i) => `Channel ${i + 1}`);
+    expect(files()[0]?.displayTraces).toHaveLength(40);
+    expect(shown(0)).toEqual(first);
+    const last = files()[0]?.displayTraces?.[39];
+    if (!last) throw new Error('Expected 40 channels.');
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: {
+      slice: 'plotTraces', fileId: String(files()[0]?.id), displayTraceIds: [last.id], paneId: 'pane-1',
+    } }));
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(shown(0)).toEqual([...first, 'Channel 40']);
+    act(() => result.current.device.capture());
+    expect(shown(1)).toEqual([...first, 'Channel 40']);
+    expect(files()[1]?.displayTraces).toHaveLength(40);
+  });
+
+  it('adds and drops channels in place, keeping the pane, name and undo history of the others', async () => {
+    let channels = ['ch1', 'ch2'];
+    let unit = 'V';
+    const plugin: PluginDefinition = {
+      id: 'some', name: 'Some', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Channels on and off',
+      contributes: { devices: [{
+        id: 'some-dev', name: 'Some channels', transport: { kind: 'none' },
+        connect: async () => ({
+          identify: async () => ({ model: 'Some' }), close: async () => undefined,
+          read: async () => ({ kind: 'traces', name: 'Some', traces: channels.map((id, i) => ({
+            id, name: id, domain: 'time' as const, yUnit: unit, x: { start: 0, step: 1 }, y: [i, i],
+          })) }),
+        }),
+      }] },
+    };
+    const { result } = renderHook(() => ({ device: useDevice(), workspace: useAggregateWorkspace() }), { wrapper: makeWrapper([plugin]) });
+    const state = () => result.current.workspace.state;
+    const names = () => state().files.files[0]?.traces.map(trace => trace.dn);
+    const read = () => act(async () => { await result.current.device.readOnce(); });
+    await act(async () => { await result.current.device.connect('some-dev'); });
+    await read();
+    const past = result.current.workspace.history.past.length;
+    channels = ['ch1', 'ch2', 'ch3', 'ch4'];
+    await read();
+    expect(state().files.files).toHaveLength(1);
+    expect(names()).toEqual(['ch1', 'ch2', 'ch3', 'ch4']);
+    for (const trace of state().files.files[0]?.traces ?? []) expect(state().panes.tracePaneMap[trace.name]).toEqual(['pane-1']);
+    expect(result.current.workspace.history.past).toHaveLength(past);
+
+    channels = ['ch2', 'ch3'];
+    await read();
+    expect(names()).toEqual(['ch2', 'ch3']);
+    expect(Object.keys(state().panes.tracePaneMap)).toHaveLength(2);
+    // Another unit is other data.
+    unit = 'A';
+    await read();
+    expect(state().files.files).toHaveLength(2);
+  });
+
   it('stops marking the file live when the device fails, and clears the log on disconnect', async () => {
     const { result, read } = mountTraceDevice();
     await act(async () => { await result.current.device.connect('test-trace-device'); });

@@ -30,7 +30,7 @@ import { workspaceFromSnapshot } from './workspace-snapshot';
 import { eyePaneSourceCapability, planGridPaneChange, planMerge, planNewEyePane, planShowEyeInPane } from '../../domain/workspace/workspace-pane-removal';
 import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
-import { PLUGIN_TRACES_FORMAT, pluginTracesToFile } from '../../domain/plugin-conversion';
+import { MAX_AUTO_PLOTTED_TRACES, pluginTracesToFile } from '../../domain/plugin-conversion';
 import { analysisView, placeOnOwnAxis, refreshAnalysisOutputs, refreshRestoredEyeOutputs } from './workspace-analysis';
 
 function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = false, preferred?: string, clearedIndex?: number): WorkspaceState {
@@ -185,6 +185,30 @@ function editLayout(state: WorkspaceState, action: LayoutAction): WorkspaceState
 }
 
 /** One reducer owns every workspace slice. Reconciliation runs inside the same transition. */
+/** Channels a device turned on join the pane that shows its other channels. */
+function placeNewChannels(state: WorkspaceState, next: WorkspaceState, fileId: string): WorkspaceState {
+  const displaysOf = (workspace: WorkspaceState) => workspace.files.files.find(file => String(file.id) === fileId)?.displayTraces ?? [];
+  const before = displaysOf(state);
+  if (before.length === 0 || before === displaysOf(next)) return next;
+  const earlier = new Set(before.map(display => display.id));
+  const names = new Set(displaysOf(next).filter(display => !display.hidden && !earlier.has(display.id)).map(display => display.compat?.legacyTraceName ?? display.id));
+  if (names.size === 0) return next;
+  const paneIds = before.map(display => next.panes.tracePaneMap[display.compat?.legacyTraceName ?? display.id]?.[0]
+    ?? state.panes.tracePaneMap[display.compat?.legacyTraceName ?? display.id]?.[0]);
+  const targetPaneId = paneIds.find(id => id !== undefined) ?? next.panes.activePaneId;
+  if (targetPaneId === null) return next;
+  const view = traceView(next.files, next.traces);
+  const panes = view.allTraces.filter(trace => names.has(trace.name)).reduce((result, trace) => paneReducer(result, {
+    type: 'ADD_MEMBERSHIP', payload: { trace, targetPaneId, allTraces: view.allTraces, displayTraces: view.allDisplayTraces },
+  }), next.panes);
+  return { ...next, panes };
+}
+
+function withoutMemberships(panes: WorkspaceState['panes'], traceName: string): WorkspaceState['panes'] {
+  return (panes.tracePaneMap[traceName] ?? []).reduce(
+    (next, paneId) => paneReducer(next, { type: 'REMOVE_MEMBERSHIP', payload: { traceName, paneId } }), panes);
+}
+
 export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
   if (command.slice === 'eye-output-result') {
     if (!state.deferLargeEyes || !state.analysis.analyses.includes(command.instance)) return state;
@@ -386,13 +410,18 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       || item.displayTraces?.some(display => display.id === trace.id || display.compat?.legacyTraceName === trace.name));
     if (!file) return state;
     const display = file.displayTraces?.find(item => item.id === trace.id || item.compat?.legacyTraceName === trace.name);
-    // A device or plugin channel stays in its file, where Channels can plot it again: there is no original to reopen.
-    if (display && file.format === PLUGIN_TRACES_FORMAT) {
-      const closed = workspaceReducer(state, {
+    // A network view can be made again from the Matrix. Any other trace stays in its file, where Signals can plot it again.
+    if (display && display.source.sourceType !== 'network-parameter') {
+      const closed = display.hidden ? state : workspaceReducer(state, {
         slice: 'files',
         action: { type: 'SET_DISPLAY_TRACE_HIDDEN', payload: { fileId: String(file.id), displayTraceId: display.id, hidden: true } },
       });
-      return { ...closed, markers: markerReducer(closed.markers, { type: 'REMOVE_MARKERS_FOR_TRACES', payload: [trace.name] }) };
+      return {
+        ...closed,
+        markers: markerReducer(closed.markers, { type: 'REMOVE_MARKERS_FOR_TRACES', payload: [trace.name] }),
+        panes: withoutMemberships(closed.panes, trace.name),
+        revision: state.revision + 1,
+      };
     }
     return workspaceReducer(state, {
       slice: 'files',
@@ -400,6 +429,38 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
         ? { type: 'DELETE_DISPLAY_TRACE', payload: { fileId: String(file.id), displayTraceId: display.id } }
         : { type: 'DELETE_RAW_TRACE', payload: { fileId: String(file.id), traceId: trace.id } },
     });
+  }
+  if (command.slice === 'plotTraces') {
+    const { fileId, displayTraceIds, paneId } = command;
+    const before = state.files.files.find(item => String(item.id) === fileId);
+    const wasHidden = new Set((before?.displayTraces ?? []).filter(display => display.hidden).map(display => display.id));
+    const wanted = displayTraceIds ?? before?.displayTraces?.slice(0, MAX_AUTO_PLOTTED_TRACES).map(display => display.id) ?? [];
+    const shown = workspaceReducer(state, { slice: 'files', action: { type: 'SHOW_DISPLAY_TRACES', payload: { fileId, displayTraceIds: wanted } } });
+    // A network without views got new ones, so nothing was wanted by id.
+    const displays = (shown.files.files.find(item => String(item.id) === fileId)?.displayTraces ?? [])
+      .filter(display => wanted.length === 0 || wanted.includes(display.id));
+    let { panes } = shown;
+    const view = traceView(shown.files, shown.traces);
+    for (const display of displays) {
+      const name = display.compat?.legacyTraceName ?? display.id;
+      const trace = view.allTraces.find(item => item.name === name);
+      if (!trace) continue;
+      if (wasHidden.has(display.id)) panes = withoutMemberships(panes, name);
+      else if (displayTraceIds === undefined && (panes.tracePaneMap[name]?.length ?? 0) > 0) continue;
+      const order = paneId !== undefined ? [paneId]
+        : [panes.activePaneId, ...panes.panes.map(pane => pane.id)].filter(id => id !== null);
+      for (const targetPaneId of order) {
+        const placed = paneReducer(panes, { type: 'ADD_MEMBERSHIP', payload: {
+          trace, targetPaneId, allTraces: view.allTraces, displayTraces: view.allDisplayTraces,
+        } });
+        if (placed === panes) continue;
+        panes = placed;
+        break;
+      }
+    }
+    // The pane they were meant for refused all of them: leave everything as it was.
+    if (paneId !== undefined && panes === shown.panes) return state;
+    return panes === shown.panes ? shown : { ...shown, panes, revision: state.revision + 1 };
   }
   if (command.slice === 'restore') return refreshRestoredEyeOutputs({
     ...command.state,
@@ -886,6 +947,7 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       }
     }
     next = { ...next, panes: paneReducer(next.panes, { type: 'RECONCILE', payload: known }) };
+    if (liveFileId !== null) next = placeNewChannels(state, next, liveFileId);
     const visible = traceView(next.files, next.traces).allTraces;
     if (next.ui.selectedTraceName
       && !visible.some(trace => trace.name === next.ui.selectedTraceName

@@ -152,22 +152,21 @@ export function Info(p: InfoProps): ReactElement {
 }
 
 export function FileRow(p: FileRowProps): ReactElement {
-  const cls = ['lp-file', p.state === 'traceRemoved' ? 'is-dashed' : '', p.state === 'error' ? 'is-error' : '', p.state === 'parsing' ? 'is-parsing' : '', p.headerOnly ? 'lp-file--header' : ''].join(' ').trim();
+  const cls = ['lp-file', p.state === 'closed' ? 'is-dashed' : '', p.state === 'error' ? 'is-error' : '', p.state === 'parsing' ? 'is-parsing' : '', p.headerOnly ? 'lp-file--header' : ''].join(' ').trim();
   const open = Boolean(p.matrix?.open);
   return (
     <div className={cls}>
       <div className="lp-row" title={p.state === 'error' ? p.errorReason : p.title}>
         {p.format ? <span className="lp-badge">{p.format}</span> : null}
-        {p.editingName ? <input className="lp-name" aria-label="File name" defaultValue={p.name} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : <span title={p.title} className={`lp-name${open ? ' is-strong' : ''}`} style={p.state === 'traceRemoved' ? { color: 'var(--text-muted)' } : undefined}>{p.name}</span>}
+        {p.editingName ? <input className="lp-name" aria-label="File name" defaultValue={p.name} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : <span title={p.title} className={`lp-name${open ? ' is-strong' : ''}`} style={p.state === 'closed' ? { color: 'var(--text-muted)' } : undefined}>{p.name}</span>}
         {p.liveStatus ? <LiveMark state={p.liveStatus} /> : null}
         {p.state === 'parsing' ? <span className="lp-file__pct">{p.progressPct ?? 0}%</span> : null}
         {p.state === 'error' && p.onFix ? <button type="button" className="lp-file__fix" onClick={p.onFix}>Fix…</button> : null}
-        {p.state === 'traceRemoved' && p.onPlot ? <button type="button" className="lp-toggle" style={{ fontWeight: 'var(--fw-semibold)', borderColor: 'var(--border-strong)' }} onClick={p.onPlot}>Plot</button> : null}
         {p.matrix && p.state === 'ready' ? (
           <button type="button" className="lp-toggle" aria-label="Matrix" title={open ? 'Hide the parameter grid' : 'Choose which parameters to plot'} aria-pressed={open} aria-expanded={open} onClick={p.matrix.onToggle}>Matrix {open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
         ) : null}
-        {p.columns && p.state === 'ready' ? (
-          <button type="button" className="lp-toggle" aria-label={p.columns.label ?? 'Columns'} title={`Choose which ${(p.columns.label ?? 'Columns').toLowerCase()} to plot`} aria-pressed={p.columns.open} aria-expanded={p.columns.open} onClick={p.columns.onToggle}>{p.columns.label ?? 'Columns'} {p.columns.open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
+        {p.signals && (p.state === 'ready' || p.state === 'closed') ? (
+          <button type="button" className="lp-toggle" aria-label="Signals" title={p.signals.open ? 'Hide the list of signals' : 'Choose which signals to plot'} aria-pressed={p.signals.open} aria-expanded={p.signals.open} onClick={p.signals.onToggle}>Signals {p.signals.open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
         ) : null}
         {p.state !== 'parsing' && p.state !== 'error' ? (
           p.menuControl ?? <button type="button" className="lp-icon-btn lp-icon-btn--more" aria-label={`More actions for ${p.name}`} aria-haspopup="menu" aria-expanded={Boolean(p.menuOpen)}
@@ -178,16 +177,6 @@ export function FileRow(p: FileRowProps): ReactElement {
       {p.state === 'parsing' ? <div className="lp-file__progress" style={{ width: `${p.progressPct ?? 0}%` }} /> : null}
       {open && p.summary ? <div className="lp-file__summary">{p.summary}</div> : null}
       {open && p.matrix?.props ? <Matrix {...p.matrix.props} /> : null}
-      {p.columns?.open ? (
-        <div className="lp-columns">
-          {p.columns.items.map((c) => (
-            <label key={c.name} className={c.plotted ? undefined : 'is-off'}>
-              <input type="checkbox" checked={c.plotted} onChange={c.onToggle} />
-              {c.name}{c.plotted ? '' : ' · not plotted'}
-            </label>
-          ))}
-        </div>
-      ) : null}
       {p.info ? <Info {...p.info} /> : null}
     </div>
   );

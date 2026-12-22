@@ -113,6 +113,7 @@ function recordable(command: WorkspaceAction): boolean {
     || command.slice === 'transaction'
     || command.slice === 'restore'
     || command.slice === 'deleteTrace'
+    || command.slice === 'plotTraces'
     || command.slice === 'load') return true;
   if (command.slice === 'files') return true;
   if (command.slice === 'traces') return command.action.type !== 'RECONCILE';
