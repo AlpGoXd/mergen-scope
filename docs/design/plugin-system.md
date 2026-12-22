@@ -115,10 +115,10 @@ interface PluginComplexArray {
 /** Complex S-parameter network data returned by a device plugin. */
 interface PluginNetwork {
   readonly name: string;                       // 1 to 120 characters
-  readonly ports: number;                      // integer 1 to 4
+  readonly ports: number;                      // integer 1 to 16
   readonly z0: number;                         // reference impedance, ohms (> 0)
-  readonly freqHz: readonly number[];          // strictly increasing, 2 to 20,001 points
-  /** Keyed 'S11', 'S21', …; missing entries mean not measured. */
+  readonly freqHz: readonly number[];          // strictly increasing, 2 to 100,001 points; points x S-parameters up to 1,000,000
+  /** Keyed 'S11', 'S21', …; 'S10_1' when a port has two digits. Missing entries mean not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;
   readonly meta?: Readonly<Record<string, string | number>>;
 }
@@ -235,7 +235,7 @@ interface OpenedLink {
 
 The host opens each transport via `openLink` and gives the runner an `OpenedLink`. On disconnect, error, failed `connect`/`identify`, or `onLost(reason)` in any active phase (including `ready`), the runner calls `session.close()` then `openedLink.close()`, at most once each with a 1.5 s timeout per step.
 
-The WebSocket link sends and receives messages in order. It has a 5 s connection timeout and a 30 s default receive timeout. Each message may be at most 16 MiB, measured as UTF-8 bytes for JSON or as raw bytes for a binary frame. The largest valid JSON reading (4 ports, all 16 S-parameters, 20,001 points at full precision) is about 13 MiB. Messages the plugin has not received yet are limited to 100 and to 64 MiB together (four maximum-size readings). Outgoing data the browser still holds for the bridge (`bufferedAmount`) is limited to 16 MiB. Invalid JSON, undeclared incoming binary frames, and exceeding a link limit close the link with an error. The host reports link loss even when the device is idle.
+The WebSocket link sends and receives messages in order. It has a 5 s connection timeout and a 30 s default receive timeout. Each message may be at most 16 MiB, measured as UTF-8 bytes for JSON or as raw bytes for a binary frame. A JSON sweep of 4 ports, all 16 S-parameters and 20,001 points at full precision is about 13 MiB; send larger sweeps as binary. Messages the plugin has not received yet are limited to 100 and to 64 MiB together (four maximum-size readings). Outgoing data the browser still holds for the bridge (`bufferedAmount`) is limited to 16 MiB. Invalid JSON, undeclared incoming binary frames, and exceeding a link limit close the link with an error. The host reports link loss even when the device is idle.
 
 **Binary messages (implemented).** With `binary: true` in the transport, `receive()` returns a `Uint8Array` for a binary frame and `send()` accepts a `Uint8Array`. Text frames stay JSON. A plugin usually sends a small JSON request and gets a JSON header followed by one binary frame with the samples. Without `binary: true`, the link refuses outgoing bytes and closes on an incoming binary frame.
 

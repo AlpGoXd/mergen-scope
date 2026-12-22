@@ -5,6 +5,7 @@ import type { OverlayShape } from '../../types/registry-contract';
 import type { TouchstoneNetwork } from '../../types/touchstone';
 import { defaultFormValues, validateFormValues } from '../plugin-form';
 import { touchstoneToPluginNetwork, traceToPluginInput } from '../plugin-conversion';
+import { networkParameterKey } from '../plugin-reading';
 import type { NormalizedAnalysisResult } from '../plugin-results';
 import { resolveValue } from '../interpolation';
 import { formatCrossingValue, significantStep } from './crossing-rows';
@@ -56,7 +57,7 @@ export function pluginAnalysisParameter(trace: Trace): string | undefined {
   const { parameterLabel, family, parameterType, basis, row, col } = trace.networkSource;
   if (parameterLabel || basis === 'mixed-mode') return parameterLabel;
   const shownType = family ?? parameterType;
-  return shownType && row !== undefined && col !== undefined ? `${shownType}${row + 1}${col + 1}` : undefined;
+  return shownType && row !== undefined && col !== undefined ? networkParameterKey(shownType, row + 1, col + 1) : undefined;
 }
 
 export function buildPluginAnalysisInput(

@@ -4,7 +4,7 @@ import { inspectPluginTypedArray } from '../../domain/plugin-data-fields';
 const CONNECT_TIMEOUT_MS = 5_000;
 const RECEIVE_TIMEOUT_MS = 30_000;
 const MiB = 1024 * 1024;
-/** One message. The largest valid reading (4 ports, 16 S-parameters, 20,001 points) is about 13 MiB of JSON. */
+/** One message. A 4-port sweep of 20,001 points is about 13 MiB of JSON; larger sweeps go in binary frames. */
 const MAX_MESSAGE_BYTES = 16 * MiB;
 const MAX_WAITING_MESSAGES = 100;
 /**

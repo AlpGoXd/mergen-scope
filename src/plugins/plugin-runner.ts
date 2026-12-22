@@ -13,7 +13,7 @@ import type {
 } from '../types/plugin';
 import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES, pluginSourceError } from './plugin-source';
 import { openSandbox } from './sandbox/frame';
-import { MAX_LOG_LENGTH, PLUGIN_CALL_TIMEOUTS, READING_WIRE_BYTES, makeWireCopy } from './sandbox/protocol';
+import { INPUT_WIRE_NODES, MAX_LOG_LENGTH, PLUGIN_CALL_TIMEOUTS, makeWireCopy } from './sandbox/protocol';
 import type { Call, NonDeviceOperation } from './sandbox/protocol';
 
 type RunRequest = Extract<Call, { op: NonDeviceOperation }>;
@@ -89,8 +89,8 @@ function copyCall(request: RunRequest, transfer: Transferable[]): RunRequest {
   // Input budgets include bounded envelope overhead in addition to the supplied bytes.
   const budget = request.op === 'detect' ? MAX_PARSER_HEAD_BYTES + 4096
     : request.op === 'parse' ? MAX_PARSER_INPUT_BYTES + 4096
-      : request.op === 'compute' ? READING_WIRE_BYTES : 128 * 1024 * 1024;
-  const copy = makeWireCopy(budget);
+      : request.op === 'compute' ? 64 * 1024 * 1024 : 128 * 1024 * 1024;
+  const copy = makeWireCopy(budget, undefined, INPUT_WIRE_NODES);
   return copy(request, false, (buffer) => transfer.push(buffer)) as RunRequest;
 }
 

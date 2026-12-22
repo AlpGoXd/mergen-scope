@@ -7,6 +7,7 @@ import type { Trace } from '../types/trace';
 import { buildScalarDisplayTraceFromSeriesDataset } from './dataset-builders';
 import { adaptDisplayTracesToLegacyTraces } from './display-trace-adapter';
 import { isUniformSpacing } from './interpolation';
+import { networkParameterKey, pluginNetworkFits } from './plugin-reading';
 import type { NormalizedPluginData } from './plugin-reading';
 import { normalizeUnitName } from './units';
 
@@ -106,8 +107,8 @@ export function traceToPluginInput(trace: Trace): PluginTraceInput {
 export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: string): PluginNetwork | null {
   const ports = network.portCount;
   const z0 = network.referenceOhms[0];
-  if (network.parameterType !== 'S' || ports < 1 || ports > 4 || !Number.isInteger(ports) || network.mixedModeOrder
-    || network.samples.length < 2 || network.samples.length > 20_001 || z0 === undefined || !Number.isFinite(z0) || z0 <= 0
+  if (network.parameterType !== 'S' || !pluginNetworkFits(ports, network.samples.length, ports * ports) || network.mixedModeOrder
+    || z0 === undefined || !Number.isFinite(z0) || z0 <= 0
     || network.referenceOhms.length !== ports || network.referenceOhms.some((ohms) => ohms !== z0)) return null;
   const freqHz = network.samples.map((sample) => sample.freq);
   const s: Record<string, PluginComplexArray> = {};
@@ -121,7 +122,7 @@ export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: stri
         re.push(cell.re);
         im.push(cell.im);
       }
-      s[`S${row + 1}${col + 1}`] = { re, im };
+      s[networkParameterKey('S', row + 1, col + 1)] = { re, im };
     }
   }
   return { name, ports, z0, freqHz, s };

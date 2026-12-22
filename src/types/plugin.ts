@@ -15,13 +15,13 @@ export interface PluginComplexArray {
 export interface PluginNetwork {
   /** Human-readable name for the measurement (1 to 120 characters). */
   readonly name: string;
-  /** Number of network ports (1 to 4). */
+  /** Number of network ports (1 to 16). */
   readonly ports: number;
   /** Reference impedance in ohms (positive finite number). */
   readonly z0: number;
-  /** Strictly increasing non-negative frequencies in Hz (2 to 20,001 points). */
+  /** Strictly increasing non-negative frequencies in Hz (2 to 100,001 points). Points times S-parameters: up to 1,000,000. */
   readonly freqHz: readonly number[];
-  /** Keyed 'S11', 'S21', ...; a missing key means not measured. */
+  /** Keyed 'S11', 'S21', ...; with a two-digit port 'S10_1', 'S1_12'. A missing key means not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;
   /** Optional key-value metadata (up to 50 string or finite number entries). */
   readonly meta?: Readonly<Record<string, string | number>>;

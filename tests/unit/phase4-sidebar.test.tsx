@@ -12,8 +12,8 @@ describe('Phase 4 sidebar controls', () => {
     render(<TouchstoneMatrixPicker portCount={12} family="S" view="dB" onToggle={onToggle} />);
     fireEvent.click(screen.getByRole('button', { name: /Grid/ }));
     expect(screen.getByRole('dialog', { name: 'Full parameter grid' })).toBeVisible();
-    expect(screen.getByTestId('touchstone-cell-S123')).not.toHaveAttribute('aria-pressed');
-    fireEvent.click(screen.getByTestId('touchstone-cell-S123'));
+    expect(screen.getByTestId('touchstone-cell-S12,3')).not.toHaveAttribute('aria-pressed');
+    fireEvent.click(screen.getByTestId('touchstone-cell-S12,3'));
     expect(onToggle).toHaveBeenCalledWith(11, 2, 'dB');
     fireEvent.click(screen.getByRole('button', { name: 'Close grid' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
