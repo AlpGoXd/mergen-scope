@@ -4,6 +4,8 @@ import { findDevice, listDevices } from '../plugins/registry';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
 import { createDeviceConnection, EMPTY_DEVICE_LIVE } from './device-connection';
 import type { DeviceConnection, DeviceConnectionState, DeviceLiveValue } from './device-connection';
+import { createLivePreviewStore } from '../domain/live-preview';
+import type { LivePreview, LivePreviews, LivePreviewStore } from '../domain/live-preview';
 import { usePaneLimit } from './pane-store';
 import { useOptionalPlugins } from './plugin-store';
 
@@ -35,6 +37,7 @@ const emptyLive = () => EMPTY_DEVICE_LIVE;
 
 const DevicesContext = createContext<DevicesContextValue | null>(null);
 const RunningFilesContext = createContext<readonly string[]>(NO_FILES);
+const LivePreviewContext = createContext<LivePreviewStore>(createLivePreviewStore());
 
 export function DeviceProvider({
   children,
@@ -67,6 +70,7 @@ export function DeviceProvider({
   const closingRef = useRef(new Map<string, { readonly pluginId: string | null; readonly done: Promise<unknown> }>());
   const fileCounterRef = useRef(0);
   const pendingNamesRef = useRef<Set<string>>(new Set());
+  const [previews] = useState(createLivePreviewStore);
 
   const publish = useCallback((): void => {
     setConnections((previous) => {
@@ -126,6 +130,7 @@ export function DeviceProvider({
           return candidate;
         },
         pendingNames: pendingNamesRef.current,
+        previews,
         isAvailable: (item) => findDevice(available(), item.id) === item,
         onChange: () => { if (openRef.current.get(deviceId) === created) publish(); },
         onEnded: () => { if (openRef.current.get(deviceId) === created) void disconnect(deviceId); },
@@ -134,7 +139,7 @@ export function DeviceProvider({
       open.set(deviceId, created);
     }
     await connection.open(closingRef.current.get(deviceId)?.done);
-  }, [connectablePlugins, disconnect, isDeviceConnectionBlocked, publish, release]);
+  }, [connectablePlugins, disconnect, isDeviceConnectionBlocked, previews, publish, release]);
 
   useEffect(() => onPluginDisconnect?.(async (pluginId) => {
     const ids = [...openRef.current].filter(([, connection]) => connection.pluginId === pluginId).map(([id]) => id);
@@ -177,12 +182,14 @@ export function DeviceProvider({
   );
 
   // Charts only need to know which files are updating, so they do not re-render with every device change.
-  const runningKey = connections.flatMap((item) => (item.status.phase === 'continuous' && item.liveFileId !== null ? [item.liveFileId] : [])).join('\n');
+  const runningKey = connections.flatMap((item) => ((item.status.phase === 'continuous' || item.drawing) && item.liveFileId !== null ? [item.liveFileId] : [])).join('\n');
   const runningFiles = useMemo(() => (runningKey ? runningKey.split('\n') : NO_FILES), [runningKey]);
 
   return (
     <DevicesContext.Provider value={value}>
-      <RunningFilesContext.Provider value={runningFiles}>{children}</RunningFilesContext.Provider>
+      <RunningFilesContext.Provider value={runningFiles}>
+        <LivePreviewContext.Provider value={previews}>{children}</LivePreviewContext.Provider>
+      </RunningFilesContext.Provider>
     </DevicesContext.Provider>
   );
 }
@@ -192,9 +199,24 @@ export function useDeviceLive(connection: Pick<ConnectedDevice, 'getLive' | 'sub
   return useSyncExternalStore(connection?.subscribeLive ?? noSubscription, connection?.getLive ?? emptyLive);
 }
 
-/** Files that a device is updating continuously now. */
+/** Files that a device is updating now: continuously, or point by point during one long read. */
 export function useRunningDeviceFiles(): readonly string[] {
   return useContext(RunningFilesContext);
+}
+
+/** Readings still being measured into these files, or null. Re-renders only when one of them changes. */
+export function useLivePreviews(fileIds: readonly string[]): LivePreviews | null {
+  const store = useContext(LivePreviewContext);
+  const version = useSyncExternalStore(store.subscribe, () => store.version(fileIds));
+  return useMemo(() => {
+    const found = new Map<string, LivePreview>();
+    for (const fileId of fileIds) {
+      const preview = store.get(fileId);
+      if (preview) found.set(fileId, preview);
+    }
+    return found.size ? found : null;
+    // `version` stands for the store's content.
+  }, [store, fileIds, version]);
 }
 
 export function useOptionalDevices(): DevicesContextValue | null {

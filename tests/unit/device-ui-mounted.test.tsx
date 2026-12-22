@@ -566,7 +566,9 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     expect(screen.queryByRole('combobox', { name: 'Updated range' })).toBeNull();
     await act(async () => { finish.resolve(); });
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Updated range' })).toHaveValue('High'));
+    // Gone for the user, but its space stays so the card does not move with every reading.
     expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(document.querySelector('.device-section__progress')).not.toBeVisible();
     expect(undo.current).toBe(initialUndo);
     await act(async () => { await device.current?.disconnect(); });
   });

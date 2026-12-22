@@ -34,7 +34,7 @@ Before writing code, ask for missing details rather than guessing:
 
 1. The host runs external plugins inside a sandboxed Web Worker. It never runs plugin code on the main thread.
 2. All UI is declarative (`FormSchema`). The app draws forms in every theme and validates values before passing them to the plugin.
-3. **Devices** appear under **Connect** in the top bar and open in the left panel's **Device** section. Lifecycle: `connect(ctx)` → `identify()` → `check(settings)` → **Read** / **Continuous** (`read(settings)`) or panel buttons (`action(id, settings)`) → `close()`. A device returns a `network` or `traces` (`frequency` or `time`) reading. It can update readouts with `ctx.setReadouts?.({ id: value })`, adjust settings with `ctx.setSettings(values)`, replace its panel with `ctx.setPanel(schema)`, report progress with `ctx.setProgress(fraction, text)`, and report fatal background errors with `ctx.onFailure(reason)`.
+3. **Devices** appear under **Connect** in the top bar and open in the left panel's **Device** section. Lifecycle: `connect(ctx)` → `identify()` → `check(settings)` → **Read** / **Continuous** (`read(settings)`) or panel buttons (`action(id, settings)`) → `close()`. A device returns a `network` or `traces` (`frequency` or `time`) reading. It can update readouts with `ctx.setReadouts?.({ id: value })`, adjust settings with `ctx.setSettings(values)`, replace its panel with `ctx.setPanel(schema)`, report progress with `ctx.setProgress(fraction, text)`, show the points measured so far during a long `read` with `ctx.setPartialReading?.(reading, endX)` (same shape as the finished reading, from its first point, at least two points; `read` still returns the finished reading), and report fatal background errors with `ctx.onFailure(reason)`.
 4. **Parsers** run automatically from **Open** (`Ctrl+O`) or drag-and-drop after built-in formats, for enabled parsers whose `extensions` match (in install order), before the import wizard. Optional `detect({ fileName, head }, ctx)` inspects up to 64 KiB; `parse({ fileName, bytes }, ctx)` returns `PluginData` (`network` or `traces`).
 5. **Analyses** appear in **+ Add analysis** with the plugin name as a caption. `compute(input, params, ctx)` returns values, a table, marks, shaded bands, pass/fail/unknown checks, derived traces (added via **Add traces**), and a note. On live sources the card samples at most once a second (**Updates every 1 s**).
 6. **Exporters** appear under **Export… → Plugin formats** and export **This pane** (visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**. `export(input, options, ctx)` returns `{ data, fileName? }`.
@@ -270,6 +270,14 @@ export interface DeviceContext<Link = DeviceLink> extends PluginContext {
   setSettings(values: FormValues): void;
   /** Replace the form, preserving still-valid values. */
   setPanel(panel: FormSchema): void;
+  /**
+   * Show the points measured so far while `read` runs, for long captures and slow sweeps. Send
+   * the same shape as the finished reading, always from its first point and with at least two points.
+   * The chart draws it over the previous reading with a line at the newest point. `endX` is the
+   * last x of the finished reading (Hz or seconds) and keeps the axis still. The host shows at
+   * most ten a second, skips the rest, and replaces them with what `read` returns.
+   */
+  setPartialReading(reading: DeviceReading, endX?: number): void;
 }
 
 /** Identity information reported by a connected device. */
@@ -446,11 +454,12 @@ declare function definePlugin(definition: PluginDefinition): void;
 | --- | --- |
 | Plugin source | 1 MiB (UTF-8) per installed plugin; up to 20 installed plugins. Bundled source total: 20 MiB. |
 | Contributions | At least 1 entry total; at most 8 `devices`, 8 `parsers`, 16 `analyses`, 8 `exporters`. `permissions` is refused until implemented. |
-| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`. Unknown names return `false`. |
+| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`. Unknown names return `false`. |
 | IDs | Plugin and contribution IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/` (unique per list). Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `/^[a-zA-Z0-9_-]{1,40}$/` (unique per reading/result). |
 | Text | Plugin/device/parser name, analysis/secondTrace/exporter/field title: 1–60 chars (nonblank). Author: 1–80. Device note: up to 80. Plugin/analysis description: 1–200. Field `help`: up to 200. Version and `minAppVersion`: `x.y.z` (digits, up to 64 chars). Number/readout `unit`: up to 40. Trace `yUnit`: up to 20. |
 | Forms | At most 40 fields. `readout` and `action` are device-panel only. `step` is positive finite and `number` only. `choice` has 1–100 distinct options (1–120 chars each) containing `defaultValue`. `text.maxLength` is integer 1–500 (default 120). `shownWhen` lists 1–100 matching values for an unconditional `choice` or `boolean` in the same form. |
 | Device updates | `ctx.setReadouts?.(values)`: up to 40 keys (each a `readout` field), text up to 120 chars, finite number, boolean or `null` (16 KiB wire budget). `ctx.setSettings`: up to 40 keys, strings up to 500 chars (48 KiB wire budget). `ctx.setPanel`: up to 2 MiB wire budget. Settings/panel updates are rate-limited (100 ms interval, short burst) and ignored during `check`. |
+| Partial readings | `ctx.setPartialReading?.(reading, endX?)` only while `read` runs: same limits and shape as the finished reading, from its first point. At most 10 a second are shown; the first refused one is logged. |
 | Transport & WebSocket | `none` or `websocket` (integer `defaultPort` 1024–65535, optional `binary?: boolean`). External `serial` is refused. Loopback `ws://127.0.0.1:<port>/` only; 5 s open timeout; 30 s default `receive` timeout (caller `timeoutMs` integer 1–600,000 ms); 16 MiB max message (UTF-8 JSON or `Uint8Array`); one JSON message holds up to 700,000 values and about 8 million text characters, so send more as binary; 100 messages / 64 MiB unread queue; 16 MiB send buffer. |
 | Identity | `model` 1–120 chars (nonblank); optional `firmware` and `serialNumber` up to 120 chars. |
 | Network data | `kind: 'network'`; `name` 1–120 chars (nonblank); `ports` integer 1–16; `z0` positive finite; `freqHz` 2–100,001 finite, non-negative, strictly increasing; points × S-parameters up to 1,000,000; at least 1 key within `ports` with finite `re`/`im` matching `freqHz.length`. Keys are `S<row><col>` (`S11`, `S21`); when either port has two digits write `_` between them (`S10_1`, `S1_12`), and only then; optional `meta` up to 50 entries (key 1–120 chars, string up to 500 chars or finite number). |

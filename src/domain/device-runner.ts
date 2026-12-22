@@ -70,6 +70,8 @@ export interface DeviceRunnerOptions {
     signal: AbortSignal,
   ) => Promise<OpenedLink>;
   readonly onReading: (reading: NormalizedPluginData) => Promise<void> | void;
+  /** The points of the running read so far. onReading follows with the finished reading, or the read fails. */
+  readonly onPartialReading?: (reading: NormalizedPluginData, endX: number | undefined) => void;
   readonly onStatus: (status: DeviceStatus) => void;
   readonly onSettingsErrors?: (errors: Readonly<Record<string, string>>) => void;
   /** True while an asynchronous session.check() for the latest settings is running. */
@@ -110,6 +112,7 @@ const CLOSE_TIMEOUT_MS = 1_500;
 const CHECK_TIMEOUT_MS = 2_000;
 const CONTINUOUS_PROGRESS_DELAY_MS = 300;
 const MAX_PENDING_UPDATES = 8;
+const PARTIAL_INTERVAL_MS = 100;
 const copyDeviceSettings = makeDeviceSettingsCopy(DEVICE_SETTINGS_WIRE_BYTES);
 
 type SettingsErrors = Readonly<Record<string, string>>;
@@ -201,7 +204,7 @@ function withCloseTimeout(closeFn: () => Promise<void>): Promise<void> {
   });
 }
 
-type HostContextParts = PluginContext & Pick<DeviceContext, 'onFailure' | 'setReadouts' | 'setSettings' | 'setPanel'>;
+type HostContextParts = PluginContext & Pick<DeviceContext, 'onFailure' | 'setReadouts' | 'setSettings' | 'setPanel' | 'setPartialReading'>;
 
 async function connectDeviceSession(
   device: DeviceDefinition,
@@ -253,6 +256,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let checkPending = false;
   let pauseRequested = false;
   let readingInFlight = false;
+  // Only session.read(): readingInFlight also covers actions.
+  let measuring = false;
+  let nextPartialAt = -Infinity;
+  let warnedPartial = false;
   let hasProgress = false;
   let lastProgress = -Infinity;
   let progressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -276,6 +283,16 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     hasProgress = false;
     lastProgress = -Infinity;
   }
+
+  /** Between continuous readings the bar stays, so it does not blink. A reading without progress removes it. */
+  function endReadProgress(): void {
+    if (phase !== 'continuous' || !hasProgress || !latestProgress) {
+      clearProgress();
+      return;
+    }
+    latestProgress = undefined;
+    lastProgress = -Infinity;
+  }
   let intervalTimer: ReturnType<typeof setTimeout> | null = null;
   let intervalResolve: (() => void) | null = null;
 
@@ -284,6 +301,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   }
 
   function emitStatus(next: DeviceStatus): void {
+    if (phase === 'continuous' && next.phase !== 'continuous') clearProgress();
     phase = next.phase;
     options.onStatus(next);
   }
@@ -661,6 +679,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     const startedAt = Date.now();
     readStartedAt = performance.now();
     try {
+      measuring = true;
       const readPromise = session.read(settingsSnapshot);
       // Avoid unhandled rejection if the underlying read rejects after timeout wins the race.
       readPromise.catch(() => undefined);
@@ -678,6 +697,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         if (signal.aborted) onAbort();
       });
       const rawReading = await Promise.race([readPromise, timeoutPromise, abortPromise]);
+      if (myEpoch === epoch) measuring = false;
       if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
         return false;
       }
@@ -706,7 +726,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       return false;
     } finally {
       if (onAbort) signal.removeEventListener('abort', onAbort);
-      if (myEpoch === epoch) clearProgress();
+      if (myEpoch === epoch) {
+        measuring = false;
+        endReadProgress();
+      }
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
         timeoutId = null;
@@ -897,6 +920,24 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
             }
             hasProgress = true;
             options.onProgress?.(value);
+          },
+          setPartialReading(reading, endX) {
+            if (myEpoch !== epoch || signal.aborted || !measuring || callingCheck || !options.onPartialReading) return;
+            const shownAt = performance.now();
+            if (shownAt < nextPartialAt) return;
+            const checked = validateDeviceReading(reading);
+            if (!checked.ok) {
+              if (!warnedPartial) options.onLog?.(`Ignored partial reading: ${checked.reason}`);
+              warnedPartial = true;
+              return;
+            }
+            nextPartialAt = Infinity;
+            // A long capture takes time to draw: leave at least as much for everything else.
+            setTimeout(() => {
+              const now = performance.now();
+              nextPartialAt = shownAt + Math.max(PARTIAL_INTERVAL_MS, 2 * (now - shownAt));
+            }, 0);
+            options.onPartialReading(checked.reading, typeof endX === 'number' && Number.isFinite(endX) ? endX : undefined);
           },
           log: (message) => {
             if (myEpoch === epoch && !signal.aborted) {

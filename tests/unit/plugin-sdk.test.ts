@@ -182,6 +182,10 @@ describe('plugin-sdk device, fake link, parser, analysis, exporter and samples',
                 await ctx.link.send(new Uint8Array([settings.gain]));
                 const bytes = await ctx.link.receive({ timeoutMs: 2000 });
                 if (!(bytes instanceof Uint8Array)) throw new Error('Expected Uint8Array');
+                ctx.setPartialReading({
+                  kind: 'traces', name: 'Frame',
+                  traces: [{ id: 'ch1', name: 'CH1', domain: 'time', x: { start: 0, step: 1 }, y: Array.from(bytes.slice(0, 2)), yUnit: 'V' }],
+                }, 2);
                 return {
                   kind: 'traces', name: 'Frame',
                   traces: [{ id: 'ch1', name: 'CH1', domain: 'time', x: { start: 0, step: 1 }, y: Array.from(bytes), yUnit: 'V' }],
@@ -216,6 +220,7 @@ describe('plugin-sdk device, fake link, parser, analysis, exporter and samples',
       expect(Array.from(reading.traces[0]?.y ?? [])).toEqual([10, 20, 30]);
     }
     expect(device.progress.some((p) => p?.fraction === 0.5 && p.text === 'Reading bytes')).toBe(true);
+    expect(device.partialReadings).toMatchObject([{ endX: 2, reading: { kind: 'traces', traces: [{ id: 'ch1' }] } }]);
     link.assertDone();
 
     // Simulate a lost connection while idle.

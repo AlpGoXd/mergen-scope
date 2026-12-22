@@ -31,6 +31,7 @@ export type WorkerMessage = Reply
   | { readonly type: 'log' | 'fatal'; readonly text: string }
   | { readonly type: 'readouts' | 'settings' | 'panel'; readonly values: unknown }
   | { readonly type: 'progress'; readonly id: number; readonly fraction: number | null; readonly text?: string }
+  | { readonly type: 'partial'; readonly id: number; readonly value: unknown; readonly endX?: number }
   | { readonly type: 'link'; readonly id: number; readonly op: 'send'; readonly value: unknown }
   | { readonly type: 'link'; readonly id: number; readonly op: 'receive'; readonly timeoutMs?: number };
 

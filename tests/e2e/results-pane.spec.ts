@@ -19,6 +19,8 @@ test.describe('Results pane', () => {
   });
 
   test('Show in pane from the card menu, replace, removed state + Undo, save and reopen, and file open isolation', async ({ page }) => {
+    // A long walk through the whole pane life cycle: a busy computer needs more than the usual 30 s.
+    test.setTimeout(60_000);
     await setGrid(page, 2, 1);
 
     // Add two Measure cards: Peak Table and Bandwidth.

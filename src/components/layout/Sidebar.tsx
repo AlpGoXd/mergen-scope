@@ -293,7 +293,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
     const device = deviceByFileId.get(fileId);
     const isLiveFile = (liveFileIds ?? []).includes(fileId);
     const liveStatus: 'live' | 'paused' | undefined = isLiveFile
-      ? (device?.status.phase === 'continuous' ? 'live' : 'paused')
+      ? (device && (device.status.phase === 'continuous' || device.drawing) ? 'live' : 'paused')
       : undefined;
     const expectedParameterFamily = activeFamily === 'MM' ? 'S' : activeFamily;
     const expectedBasis = activeFamily === 'MM' ? 'mixed-mode' : 'single-ended';

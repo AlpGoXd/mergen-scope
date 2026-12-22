@@ -80,6 +80,10 @@ async function connectExternal(
     onProgress({ fraction, text }) {
       ctx.setProgress(fraction, text);
     },
+    onPartialReading(value, endX) {
+      // Unchecked worker data: the runner validates both arguments before use.
+      ctx.setPartialReading(value as DeviceReading, endX as number | undefined);
+    },
     onReadouts(values) {
       ctx.setReadouts(values);
     },

@@ -63,7 +63,7 @@ function workerBootstrap(
   const signal = controller.signal;
 
   const functions = create(null) as Record<string, Record<string, { target: object; run: CallableFunction; detect?: CallableFunction }>>;
-  let activeCall: { readonly id: number; at: number; readonly controller?: AbortController } | undefined;
+  let activeCall: { readonly id: number; at: number; partialAt: number; readonly reading: boolean; readonly controller?: AbortController } | undefined;
   let manifest: unknown;
   let invalid: unknown;
   let calls = 0;
@@ -75,6 +75,7 @@ function workerBootstrap(
   let callingCheck = false;
   let warnedCheck = false;
   let warnedRate = false;
+  let warnedPartial = false;
   let send: ((message: WorkerMessage, transfer?: Iterable<ArrayBuffer>) => void) | undefined;
   let nextLinkId = 0;
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -324,6 +325,25 @@ function workerBootstrap(
     };
   }
 
+  /** Send a message whose arrays move to the host instead of being copied again. */
+  function sendMoved(build: (move: (buffer: ArrayBuffer) => void) => WorkerMessage): void {
+    const buffers = create(null) as Record<number, ArrayBuffer>;
+    let count = 0;
+    const transfer: Iterable<ArrayBuffer> = {
+      [iterator]() {
+        let i = 0;
+        return {
+          next() {
+            const buffer = buffers[i++];
+            return buffer === undefined ? { done: true, value: undefined } : { value: buffer, done: false };
+          },
+        };
+      },
+    };
+    const message = build((buffer) => { buffers[count++] = buffer; });
+    send?.(message, count ? transfer : undefined);
+  }
+
   function deviceUpdate(type: 'settings' | 'panel', raw: unknown, log: PluginContext['log']): void {
     if (closed) return;
     if (callingCheck) {
@@ -389,6 +409,22 @@ function workerBootstrap(
           }
           send?.({ type: 'readouts', values: copied });
         },
+        setPartialReading(reading, endX) {
+          const call = activeCall;
+          if (!call?.reading || callingCheck || closed) return;
+          const time = now();
+          if (time - call.partialAt < progressInterval) return;
+          call.partialAt = time;
+          try {
+            sendMoved((move) => ({
+              type: 'partial', id: call.id, value: copyReading(reading, false, move),
+              endX: typeof endX === 'number' && isFinite(endX) ? endX : undefined,
+            }));
+          } catch (error) {
+            if (!warnedPartial) context.log(`Ignored partial reading: ${errorText(error)}`);
+            warnedPartial = true;
+          }
+        },
       };
       session = await apply(device.run, device.target, [ctx]) as DeviceSession;
       if (!session || typeof session.identify !== 'function' || typeof session.read !== 'function'
@@ -434,7 +470,9 @@ function workerBootstrap(
         try {
           const op = message.op;
           const local = op === 'detect' || op === 'parse' || op === 'compute' || op === 'export' ? new WasAbortController() : undefined;
-          if (local || op === 'read' || op === 'action') activeCall = { id: message.id, at: -Infinity, controller: local };
+          if (local || op === 'read' || op === 'action') {
+            activeCall = { id: message.id, at: -Infinity, partialAt: -Infinity, reading: op === 'read', controller: local };
+          }
           const callSignal = local && getSignal ? apply(getSignal, local, []) as AbortSignal : signal;
           const result = await call(message, callSignal);
           if (op === 'detect' && typeof result !== 'boolean') throw new WasError('Parser detection must return true or false.');
@@ -450,23 +488,11 @@ function workerBootstrap(
           }
           const resultCopy = op === 'read' || op === 'parse' ? copyReading : op === 'compute' ? copyAnalysis
             : op === 'export' ? copyExport : copy;
-          const buffers = create(null) as Record<number, ArrayBuffer>;
-          let count = 0;
-          const transfer: Iterable<ArrayBuffer> = {
-            [iterator]() {
-              let i = 0;
-              return {
-                next() {
-                  const buffer = buffers[i++];
-                  return buffer === undefined ? { done: true, value: undefined } : { value: buffer, done: false };
-                },
-              };
-            },
-          };
-          const value = op === 'check' && typeof result === 'string'
-            ? apply(slice, result, [0, errorLimit]) as string
-            : resultCopy(result, false, (buffer) => { buffers[count++] = buffer; });
-          send?.({ type: 'result', id: message.id, ok: true, value }, count ? transfer : undefined);
+          sendMoved((move) => ({
+            type: 'result', id: message.id, ok: true,
+            value: op === 'check' && typeof result === 'string'
+              ? apply(slice, result, [0, errorLimit]) as string : resultCopy(result, false, move),
+          }));
         } catch (error) {
           send?.({ type: 'result', id: message.id, ok: false, error: errorText(error) });
         } finally {

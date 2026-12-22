@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 const APP_VERSION = "0.7.0";
-const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters"];
+const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings"];
 const DEVICE_UPDATE_INTERVAL_MS = 100;
 const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
 function makeDeviceUpdateLimit(interval, capacity) {
@@ -1083,6 +1083,7 @@ const CLOSE_TIMEOUT_MS = 1500;
 const CHECK_TIMEOUT_MS = 2e3;
 const CONTINUOUS_PROGRESS_DELAY_MS = 300;
 const MAX_PENDING_UPDATES = 8;
+const PARTIAL_INTERVAL_MS = 100;
 const copyDeviceSettings = makeDeviceSettingsCopy(DEVICE_SETTINGS_WIRE_BYTES);
 function checkErrors(error) {
   return error !== null && error.trim() !== "" ? { _form: error } : {};
@@ -1196,6 +1197,9 @@ function createDeviceRunner(options) {
   let checkPending = false;
   let pauseRequested = false;
   let readingInFlight = false;
+  let measuring = false;
+  let nextPartialAt = -Infinity;
+  let warnedPartial = false;
   let hasProgress = false;
   let lastProgress = -Infinity;
   let progressTimer;
@@ -1218,12 +1222,21 @@ function createDeviceRunner(options) {
     hasProgress = false;
     lastProgress = -Infinity;
   }
+  function endReadProgress() {
+    if (phase !== "continuous" || !hasProgress || !latestProgress) {
+      clearProgress();
+      return;
+    }
+    latestProgress = void 0;
+    lastProgress = -Infinity;
+  }
   let intervalTimer = null;
   let intervalResolve = null;
   function getPhase() {
     return phase;
   }
   function emitStatus(next) {
+    if (phase === "continuous" && next.phase !== "continuous") clearProgress();
     phase = next.phase;
     options.onStatus(next);
   }
@@ -1558,6 +1571,7 @@ function createDeviceRunner(options) {
     const startedAt = Date.now();
     readStartedAt = performance.now();
     try {
+      measuring = true;
       const readPromise = session.read(settingsSnapshot);
       readPromise.catch(() => void 0);
       const timeoutPromise = new Promise((_resolve, reject2) => {
@@ -1572,6 +1586,7 @@ function createDeviceRunner(options) {
         if (signal.aborted) onAbort();
       });
       const rawReading = await Promise.race([readPromise, timeoutPromise, abortPromise]);
+      if (myEpoch === epoch) measuring = false;
       if (myEpoch !== epoch || signal.aborted || getPhase() === "error") {
         return false;
       }
@@ -1598,7 +1613,10 @@ function createDeviceRunner(options) {
       return false;
     } finally {
       if (onAbort) signal.removeEventListener("abort", onAbort);
-      if (myEpoch === epoch) clearProgress();
+      if (myEpoch === epoch) {
+        measuring = false;
+        endReadProgress();
+      }
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
         timeoutId = null;
@@ -1766,6 +1784,23 @@ function createDeviceRunner(options) {
             }
             hasProgress = true;
             options.onProgress?.(value);
+          },
+          setPartialReading(reading, endX) {
+            if (myEpoch !== epoch || signal.aborted || !measuring || callingCheck || !options.onPartialReading) return;
+            const shownAt = performance.now();
+            if (shownAt < nextPartialAt) return;
+            const checked = validateDeviceReading(reading);
+            if (!checked.ok) {
+              if (!warnedPartial) options.onLog?.(`Ignored partial reading: ${checked.reason}`);
+              warnedPartial = true;
+              return;
+            }
+            nextPartialAt = Infinity;
+            setTimeout(() => {
+              const now = performance.now();
+              nextPartialAt = shownAt + Math.max(PARTIAL_INTERVAL_MS, 2 * (now - shownAt));
+            }, 0);
+            options.onPartialReading(checked.reading, typeof endX === "number" && Number.isFinite(endX) ? endX : void 0);
           },
           log: (message) => {
             if (myEpoch === epoch && !signal.aborted) {
@@ -2647,6 +2682,7 @@ async function connectDevice(file, options = {}) {
   const has = makeHas(options.features);
   const logs = [];
   const readings = [];
+  const partialReadings = [];
   const statuses = [];
   const panels = [];
   const settingsHistory = [];
@@ -2702,6 +2738,13 @@ async function connectDevice(file, options = {}) {
             ctx.setPanel(fromVm(panel, evaluated.realm));
           } catch (error) {
             ctx.log(`Ignored device panel update: ${pluginValidationError(error, "Invalid panel.")}`);
+          }
+        },
+        setPartialReading(reading, endX) {
+          try {
+            ctx.setPartialReading(fromVm(reading, evaluated.realm), endX);
+          } catch (error) {
+            ctx.log(`Ignored partial reading: ${pluginValidationError(error, "Invalid reading.")}`);
           }
         }
       };
@@ -2766,6 +2809,9 @@ async function connectDevice(file, options = {}) {
     onReading(reading) {
       readings.push(reading);
     },
+    onPartialReading(reading, endX) {
+      partialReadings.push({ reading, ...endX !== void 0 ? { endX } : {} });
+    },
     onStatus(status) {
       lastStatus = status;
       statuses.push(status);
@@ -2820,6 +2866,7 @@ async function connectDevice(file, options = {}) {
     progress,
     logs,
     readings,
+    partialReadings,
     get status() {
       return currentStatus();
     },

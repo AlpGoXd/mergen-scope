@@ -5,9 +5,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSimulatedVnaPlugin } from '../../src/plugins/builtin/simulated-vna';
 import { StoreRoot } from '../../src/stores/StoreRoot';
 import { AggregateWorkspaceProvider, snapshotFromWorkspace, useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
-import { DeviceProvider } from '../../src/stores/device-store';
+import { DeviceProvider, useDevices, useLivePreviews } from '../../src/stores/device-store';
 import { useDevice } from './device-test-helpers';
-import type { DeviceReading, DeviceSession, PluginDefinition } from '../../src/types/plugin';
+import type { DeviceContext, DeviceReading, DeviceSession, PluginDefinition } from '../../src/types/plugin';
+
+const NO_FILES: readonly string[] = [];
 
 function makeWrapper(plugins?: readonly PluginDefinition[]) {
   return ({ children }: { children: React.ReactNode }) => (
@@ -149,6 +151,73 @@ describe('live trace devices', () => {
     expect(result.current.device.logs.join()).toContain('Cable removed.');
     await act(async () => { await result.current.device.disconnect(); });
     expect(result.current.device.logs).toEqual([]);
+  });
+
+  it('keeps the last complete reading while the next one is drawn, and the points of a first reading that is cut off', async () => {
+    const finish: (() => void)[] = [];
+    let context: DeviceContext<null> | undefined;
+    const reading = (points: number): DeviceReading => ({ kind: 'traces', name: 'Slow scope', traces: [{
+      id: 'ch1', name: 'Channel 1', domain: 'time', yUnit: 'V', x: { start: -2, step: 1 }, y: new Float32Array(points).fill(finish.length),
+    }] });
+    const plugin: PluginDefinition = {
+      id: 'slow-plugin', name: 'Slow plugin', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Slow captures',
+      contributes: { devices: [{
+        id: 'slow-scope', name: 'Slow scope', transport: { kind: 'none' },
+        connect: async (ctx: DeviceContext<null>) => {
+          context = ctx;
+          return {
+            identify: async () => ({ model: 'Slow scope' }),
+            read: () => new Promise<DeviceReading>((resolve) => { finish.push(() => resolve(reading(5))); }),
+            close: async () => undefined,
+          };
+        },
+      }] },
+    };
+    const { result } = renderHook(() => {
+      const workspace = useAggregateWorkspace();
+      const device = useDevice();
+      return { device, workspace, hub: useDevices(), previews: useLivePreviews(workspace.state.files.liveFileIds ?? NO_FILES) };
+    }, { wrapper: makeWrapper([plugin]) });
+    const file = () => result.current.workspace.state.files.files[0];
+    const state = () => result.current.hub.connections[0];
+
+    await act(async () => { await result.current.device.connect('slow-scope'); });
+    act(() => { void result.current.device.readOnce(); });
+    act(() => { context?.setPartialReading(reading(2), 2); });
+    expect(file()?.meta).toMatchObject({ Capture: 'Incomplete' });
+    expect(state()).toMatchObject({ hasReading: false, drawing: true });
+    act(() => result.current.device.capture());
+    expect(result.current.workspace.state.files.files).toHaveLength(1);
+    await act(async () => { finish[0]?.(); });
+    await waitFor(() => expect(state()).toMatchObject({ hasReading: true, drawing: false }));
+    expect(file()?.meta).toEqual({});
+    expect(file()?.traces[0]?.data).toHaveLength(5);
+    expect(result.current.previews).toBeNull();
+
+    // The next reading is only drawn: the file and a capture of it stay complete.
+    const complete = file();
+    await new Promise((resolve) => { setTimeout(resolve, 120); });
+    act(() => { void result.current.device.readOnce(); });
+    act(() => { context?.setPartialReading(reading(3), 2); });
+    const name = complete?.traces[0]?.name ?? '';
+    const [preview] = [...result.current.previews?.values() ?? []];
+    expect(preview).toMatchObject({ cursorX: 0, endX: 2, overPrevious: true });
+    expect(preview?.curves.get(name)?.x).toHaveLength(3);
+    expect(file()).toBe(complete);
+    act(() => result.current.device.capture());
+    expect(result.current.workspace.state.files.files[1]?.traces[0]?.data).toHaveLength(5);
+    await act(async () => { await result.current.device.disconnect(); });
+    expect(file()?.traces[0]?.data).toEqual(complete?.traces[0]?.data);
+    expect(result.current.previews).toBeNull();
+
+    // A first reading that never finishes keeps what it measured.
+    await act(async () => { await result.current.device.connect('slow-scope'); });
+    act(() => { void result.current.device.readOnce(); });
+    act(() => { context?.setPartialReading(reading(3), 2); });
+    await act(async () => { await result.current.device.disconnect(); });
+    const cut = result.current.workspace.state.files.files.at(-1);
+    expect(cut?.traces[0]?.data).toHaveLength(3);
+    expect(cut?.meta).toMatchObject({ Capture: 'Incomplete' });
   });
 
   it.each(['remove', 'open workspace', 'undo import'] as const)('pauses streaming on %s and only starts a new live file on request', async operation => {

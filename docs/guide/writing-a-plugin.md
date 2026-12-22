@@ -92,7 +92,7 @@ Give every field a one-line `help`: it is the explanation shown when the user po
 Every handler receives a `PluginContext` (`ctx`):
 
 - `ctx.appVersion`: host version string (`x.y.z`).
-- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`.
+- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`.
 - `ctx.signal`: `AbortSignal` aborted when the user cancels, disconnects or a deadline expires. Check `ctx.signal.throwIfAborted()` in long loops.
 - `ctx.log(message)`: diagnostic line (shown in the device panel's **Log**).
 - `ctx.setProgress(fraction, text?)`: report `0` to `1` or `null` (indeterminate) with optional text, throttled to 10 updates per second.
@@ -109,7 +109,35 @@ A device returns either a `network` (`PluginNetwork`) or `traces` (`kind: 'trace
 - `ctx.setReadouts?.(values)` updates `readout` fields (`string`, finite `number`, `boolean`, or `null` to clear).
 - `ctx.setSettings(values)` pushes instrument-side setting edits to the panel (validated like user edits; newer user edits win).
 - `ctx.setPanel(schema)` replaces the panel, keeping still-valid values of fields whose kind stayed the same.
+- `ctx.setPartialReading?.(reading, endX?)` shows the points measured so far while `read` runs: see below.
 - `ctx.onFailure(reason)` reports a fatal background failure even while idle.
+
+### Long captures and slow sweeps
+
+When a reading takes more than about half a second, send the points you already have. The chart draws them from left to right with a line at the newest point, over the dimmed previous reading:
+
+```js
+async read(settings) {
+  const y = new Float32Array(settings.points);
+  const reading = (count) => ({
+    kind: 'traces', name: 'Scope',
+    traces: [{ id: 'ch1', name: 'Channel 1', domain: 'time', x: { start: 0, step }, y: y.subarray(0, count), yUnit: 'V' }],
+  });
+  for (let count = 0; count < y.length;) {
+    count = await receiveBlock(y, count);
+    ctx.setProgress(count / y.length, 'Capturing');
+    if (count >= 2) ctx.setPartialReading?.(reading(count), (y.length - 1) * step);
+  }
+  return reading(y.length);
+}
+```
+
+- Send the same shape as the finished reading (same trace IDs and units, or the same S-parameters), always from its first point and with at least two points.
+- `endX` is the last x of the finished reading, in seconds or hertz. It keeps the axis still. Leave it out if you do not know it.
+- Call it as often as you like: the app shows at most ten updates a second and skips the rest.
+- `read` must still return the finished reading. Only that one is saved, analysed and copied by **Capture**.
+- Set `readTimeoutMs` if a reading can take longer than the default, and stop when `ctx.signal` is aborted.
+- Keep the `?.` if the plugin should also load on versions without this call.
 
 ### Talking to a local bridge
 

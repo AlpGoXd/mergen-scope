@@ -2,6 +2,50 @@ import { expect, test } from '@playwright/test';
 import { deviceData } from '../support/plugin-fixtures';
 import { addAnalysis } from './analysis-helpers';
 
+test('draws a long capture from left to right over the previous one without moving the card', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  for (const [label, value] of [['Sample rate', '10k'], ['Record length', '15000']] as const) {
+    await device.getByLabel(label, { exact: true }).click();
+    const box = device.getByRole('textbox', { name: label, exact: true });
+    await box.fill(value);
+    await box.press('Enter');
+  }
+  const cursor = page.getByTestId('chart-capture-cursor');
+  const previous = page.getByTestId('chart-capture-previous');
+  const capture = device.getByRole('button', { name: 'Capture', exact: true });
+  const cursorX = async () => Number(await cursor.getAttribute('x1'));
+
+  await device.getByRole('button', { name: 'Read', exact: true }).click();
+  // A vertical line has no width, so Playwright never calls it visible.
+  await expect(cursor).toHaveCount(1);
+  await expect(previous).toHaveCount(0);
+  await expect(capture).toBeDisabled();
+  const first = await cursorX();
+  await expect.poll(cursorX).toBeGreaterThan(first + 50);
+  await expect(capture).toBeEnabled();
+  await expect(cursor).toHaveCount(0);
+
+  // In Continuous the bar stays between captures, so what is below it does not move.
+  const top = async () => Math.round((await deviceData(page, 'Simulated Oscilloscope').boundingBox())?.y ?? 0);
+  const before = await top();
+  await device.getByRole('button', { name: 'Continuous', exact: true }).click();
+  await expect(previous).toBeVisible();
+  const tops = new Set([before]);
+  for (let i = 0; i < 25; i += 1) {
+    tops.add(await top());
+    await page.waitForTimeout(100);
+  }
+  expect([...tops]).toEqual([before]);
+  await device.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(cursor).toHaveCount(0);
+  await expect.poll(top).toBe(before);
+});
+
 for (const { id, name, scope } of [
   { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer', scope: false },
   { id: 'simulated-oscilloscope', name: 'Simulated Oscilloscope', scope: true },
