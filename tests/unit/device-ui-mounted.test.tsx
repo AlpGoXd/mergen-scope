@@ -14,7 +14,8 @@ import { stabilityTool } from '../../src/domain/analysis/tools/stability';
 import { createSimulatedVnaPlugin } from '../../src/plugins/builtin/simulated-vna';
 import { AnalysisCacheProvider } from '../../src/stores/analysis-cache-store';
 import { AggregateWorkspaceProvider, traceView, useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
-import { DeviceProvider, useDevice } from '../../src/stores/device-store';
+import { DeviceProvider, useDevices } from '../../src/stores/device-store';
+import { useDevice } from './device-test-helpers';
 import { DialogProvider } from '../../src/stores/dialog-store';
 import { PaneViewProvider } from '../../src/stores/pane-view-store';
 import { PointerReadoutProvider } from '../../src/stores/pointer-readout-store';
@@ -594,9 +595,11 @@ describe('Device UI mounted components (Section 5 #4)', () => {
       },
     };
 
+    let focusedDevice: string | undefined;
     let deviceRef: ReturnType<typeof useDevice> | undefined;
     let workspaceRef: ReturnType<typeof useAggregateWorkspace> | undefined;
     function Probe() {
+      focusedDevice = useDevices().focus?.deviceId;
       deviceRef = useDevice();
       workspaceRef = useAggregateWorkspace();
       return null;
@@ -631,7 +634,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     const connectingBtn = await screen.findByRole('button', { name: 'Connecting…' });
     await user.click(connectingBtn);
     const connectingMenu = screen.getByRole('menu', { name: 'Connect' });
-    const cancelItem = within(connectingMenu).getByRole('menuitem', { name: 'Cancel' });
+    const cancelItem = within(connectingMenu).getByRole('menuitem', { name: 'Cancel Bench VNA' });
     await user.click(cancelItem);
     await waitFor(() => expect(getDevice().status.phase).toBe('idle'));
     expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
@@ -642,29 +645,25 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     const connectedBtn = await screen.findByRole('button', { name: 'Simulated VNA' });
     expect(connectedBtn.querySelector('.connect-status-dot')).not.toBeNull();
 
-    // Hide sidebar first, then click "Show device panel"
+    // Hide sidebar first, then show the device from the menu
     act(() => {
       getWorkspace().dispatch({ slice: 'ui', action: { type: 'SET', payload: { key: 'showSidebar', value: false } } });
     });
     expect(getWorkspace().state.ui.showSidebar).toBe(false);
-    const focusBefore = getDevice().panelFocusSeq;
-
     await user.click(connectedBtn);
     const connectedMenu = screen.getByRole('menu', { name: 'Connect' });
-    const showPanelItem = within(connectedMenu).getByRole('menuitem', { name: 'Show device panel' });
-    const disconnectItem = within(connectedMenu).getByRole('menuitem', { name: 'Disconnect' });
-    const disabledOther = within(connectedMenu).getByRole('menuitem', { name: /Bench VNA/ });
-    expect(disabledOther).toHaveAttribute('aria-disabled', 'true');
-    expect(disabledOther).toHaveAttribute('title', 'Disconnect Simulated VNA first');
+    const showPanelItem = within(connectedMenu).getByRole('menuitem', { name: 'Show Simulated VNA' });
+    const disconnectItem = within(connectedMenu).getByRole('menuitem', { name: 'Disconnect Simulated VNA' });
+    expect(within(connectedMenu).getByRole('menuitem', { name: /Bench VNA/ })).not.toHaveAttribute('aria-disabled');
     expect(disconnectItem).toBeEnabled();
 
     await user.click(showPanelItem);
     expect(getWorkspace().state.ui.showSidebar).toBe(true);
-    expect(getDevice().panelFocusSeq).toBeGreaterThan(focusBefore);
+    expect(focusedDevice).toBe('simulated-vna');
 
     // Disconnect via menu returns to idle
     await user.click(screen.getByRole('button', { name: 'Simulated VNA' }));
-    await user.click(within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: 'Disconnect' }));
+    await user.click(within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: 'Disconnect Simulated VNA' }));
     await waitFor(() => expect(getDevice().status.phase).toBe('idle'));
     expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
   });

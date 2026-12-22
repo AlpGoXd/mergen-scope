@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choosePlugin, connectDevice, pluginSettings, settingsSheet, test } from '../support/plugin-fixtures';
+import { choosePlugin, connectDevice, deviceData, pluginSettings, settingsSheet, test } from '../support/plugin-fixtures';
 import { startLoopbackWebSocket } from '../support/plugin-loopback';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -84,8 +84,7 @@ test('an installed loopback scope streams a binary trace and updates its control
     await expect(trigger).toHaveCount(0);
     pendingSamples.shift()?.();
 
-    const capture = page.locator('.lp-file').filter({ hasText: 'Binary capture' });
-    await expect(capture).toBeVisible();
+    await expect(deviceData(page, 'Binary capture')).toBeVisible();
     await expect(page.getByTestId(/^trace-row-device-live-\d+:plugin:ch1$/)).toBeVisible();
     await expect(progress).toHaveCount(0);
     await expect(trigger).toHaveText('On');

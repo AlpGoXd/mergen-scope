@@ -13,7 +13,7 @@ import { useUiState, useUiDispatch } from '../../stores/ui-store';
 import type { UiAction } from '../../stores/ui-store';
 import { useTraceState } from '../../stores/trace-store';
 import { useFileState } from '../../stores/file-store';
-import { useOptionalDevice } from '../../stores/device-store';
+import { useRunningDeviceFiles } from '../../stores/device-store';
 import { isTraceFromLiveFiles } from '../../domain/live-traces';
 import { useChartHover } from '../../hooks/use-chart-hover';
 import { useLegendDodge } from '../../hooks/use-legend-dodge';
@@ -2173,8 +2173,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const importFiles = useFileImport();
   const { allTraces, allKnownTraces, allDisplayTraces, vis } = useTraceState();
   const { files, liveFileIds } = useFileState();
-  const device = useOptionalDevice();
-  const liveWord: 'live' | 'paused' = device?.status.phase === 'continuous' ? 'live' : 'paused';
+  const runningFileIds = useRunningDeviceFiles();
   const rawTableView = useTableView(paneId);
   const { colors } = useTheme();
 
@@ -2365,16 +2364,20 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
     : undefined;
   const eyeSource = eyeOwner && allKnownTraces.find(trace => trace.id === eyeOwner.source.traceId);
   const traceById = useMemo(() => new Map(allKnownTraces.map(trace => [trace.id, trace])), [allKnownTraces]);
-  const hasLiveTrace = useMemo(() => {
-    if (!pane || !liveFileIds || liveFileIds.length === 0) return false;
-    if (pane.renderMode === 'table' && tableView) {
-      return tableView.traces.some(trace => isTraceFromLiveFiles(trace, files, liveFileIds, traceById));
-    }
-    if (pane.renderMode === 'eye') {
-      return Boolean(eyeSource && isTraceFromLiveFiles(eyeSource, files, liveFileIds, traceById));
-    }
-    return sourceTraces.some(trace => isTraceFromLiveFiles(trace, files, liveFileIds, traceById));
-  }, [pane, tableView, eyeSource, sourceTraces, files, liveFileIds, traceById]);
+  const liveWord = useMemo((): 'live' | 'paused' | null => {
+    if (!pane || !liveFileIds || liveFileIds.length === 0) return null;
+    const showsAny = (fileIds: readonly string[]): boolean => {
+      if (pane.renderMode === 'table' && tableView) {
+        return tableView.traces.some(trace => isTraceFromLiveFiles(trace, files, fileIds, traceById));
+      }
+      if (pane.renderMode === 'eye') {
+        return Boolean(eyeSource && isTraceFromLiveFiles(eyeSource, files, fileIds, traceById));
+      }
+      return sourceTraces.some(trace => isTraceFromLiveFiles(trace, files, fileIds, traceById));
+    };
+    if (!showsAny(liveFileIds)) return null;
+    return runningFileIds.length > 0 && showsAny(runningFileIds) ? 'live' : 'paused';
+  }, [pane, tableView, eyeSource, sourceTraces, files, liveFileIds, runningFileIds, traceById]);
 
   if (!pane) return null;
 
@@ -2422,8 +2425,8 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       hoveredPaneRefLineType={hoveredPaneRefLineType}
       selectedPaneTraceName={selectedPaneTraceName}
       paneDropWarning={paneDropWarning}
-      hasLiveTrace={hasLiveTrace}
-      liveWord={liveWord}
+      hasLiveTrace={liveWord !== null}
+      liveWord={liveWord ?? 'paused'}
       huePalette={huePalette}
       paneColorMap={paneColorMap}
       paneSymbolMap={paneSymbolMap}

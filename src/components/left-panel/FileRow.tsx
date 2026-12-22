@@ -144,7 +144,7 @@ export function FileRow(p: FileRowProps): ReactElement {
   return (
     <div className={cls}>
       <div className="lp-row" title={p.state === 'error' ? p.errorReason : p.title}>
-        <span className="lp-badge">{p.format}</span>
+        {p.format ? <span className="lp-badge">{p.format}</span> : null}
         {p.editingName ? <input className="lp-name" aria-label="File name" defaultValue={p.name} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : <span title={p.title} className={`lp-name${open ? ' is-strong' : ''}`} style={p.state === 'traceRemoved' ? { color: 'var(--text-muted)' } : undefined}>{p.name}</span>}
         {p.liveStatus === 'live' ? <span className="lp-badge lp-badge--live">Live</span> : p.liveStatus === 'paused' ? <span className="lp-badge lp-badge--paused">Paused</span> : null}
         {p.state === 'parsing' ? <span className="lp-file__pct">{p.progressPct ?? 0}%</span> : null}
@@ -160,7 +160,7 @@ export function FileRow(p: FileRowProps): ReactElement {
           p.menuControl ?? <button type="button" className="lp-icon-btn lp-icon-btn--more" aria-label={`More actions for ${p.name}`} aria-haspopup="menu" aria-expanded={Boolean(p.menuOpen)}
             onClick={(e) => p.onMenu(e.currentTarget)}>⋯</button>
         ) : null}
-        <button type="button" className="lp-icon-btn" aria-label={`Remove ${p.name}`} title="Remove file" onClick={p.onRemove}><CloseIcon /></button>
+        {p.onRemove ? <button type="button" className="lp-icon-btn" aria-label={`Remove ${p.name}`} title="Remove file" onClick={p.onRemove}><CloseIcon /></button> : null}
       </div>
       {p.state === 'parsing' ? <div className="lp-file__progress" style={{ width: `${p.progressPct ?? 0}%` }} /> : null}
       {open && p.summary ? <div className="lp-file__summary">{p.summary}</div> : null}

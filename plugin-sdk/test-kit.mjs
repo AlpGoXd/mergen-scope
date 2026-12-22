@@ -1480,13 +1480,19 @@ function createDeviceRunner(options) {
     if (otherSettingsDiffer) await gateSettings(requestedSettings);
     else options.onSettingsErrors?.({});
   }
-  function replacePanel(next) {
+  function carrySettings(next, earlier) {
     const values = defaultFormValues(next);
     for (const [id, field] of Object.entries(next)) {
-      const value = requestedSettings[id];
-      if (!Object.hasOwn(values, id) || value === void 0 || panel?.[id]?.kind !== field.kind) continue;
+      const value = Object.hasOwn(earlier, id) ? earlier[id] : void 0;
+      if (!Object.hasOwn(values, id) || value === void 0) continue;
       if (validateFormValues({ [id]: field }, { [id]: value }).ok) values[id] = value;
     }
+    return values;
+  }
+  function replacePanel(next) {
+    const values = carrySettings(next, Object.fromEntries(
+      Object.entries(requestedSettings).filter(([id]) => panel?.[id]?.kind === next[id]?.kind)
+    ));
     panel = next;
     panelNeedsCheck = true;
     requestedSettings = values;
@@ -1803,8 +1809,8 @@ function createDeviceRunner(options) {
           panel = checkedPanel.schema;
         }
         currentSettings = defaultFormValues(panel ?? {});
-        requestedSettings = currentSettings;
-        options.onSettings?.(currentSettings);
+        requestedSettings = carrySettings(panel ?? {}, options.earlierSettings ?? {});
+        options.onSettings?.(requestedSettings);
         panelKnown = true;
         const pendingUpdates = flushUpdates();
         if (pendingUpdates) await pendingUpdates;

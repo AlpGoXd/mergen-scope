@@ -104,7 +104,7 @@ Set optional `minAppVersion: 'x.y.z'` at the top level if your manifest uses fie
 A device returns either a `network` (`PluginNetwork`) or `traces` (`kind: 'traces'`, 1–16 frequency or time curves sharing one domain, with `Float32Array`/`Float64Array` or plain arrays and optional uniform `x: { start, step }`).
 
 - `session.check(settings)` validates cross-field rules. Return `null` to accept or a short reason to refuse while keeping the connection open.
-- `session.read(settings)` returns one reading. **Continuous** calls it repeatedly and updates the live file in place while the domain, trace IDs and units (or network ports and measured keys) stay the same.
+- `session.read(settings)` returns one reading. **Continuous** calls it repeatedly and updates the device's data in place while the domain, trace IDs and units (or network ports and measured keys) stay the same.
 - `session.action(id, settings)` handles panel buttons. The host runs it only when idle and only with validated, checked visible settings.
 - `ctx.setReadouts?.(values)` updates `readout` fields (`string`, finite `number`, `boolean`, or `null` to clear).
 - `ctx.setSettings(values)` pushes instrument-side setting edits to the panel (validated like user edits; newer user edits win).

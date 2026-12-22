@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  connectDevice, examplePluginSource, fixturePluginSource, installExample,
+  connectDevice, deviceData, examplePluginSource, fixturePluginSource, installExample,
   pluginSettings, settingsButton, settingsSheet, test as pluginTest,
 } from '../support/plugin-fixtures';
 import { listenOnLoopback } from '../support/plugin-loopback';
@@ -98,7 +98,7 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
       const panel = await connectDevice(page);
       await expect(panel).toContainText('Fixture VNA');
       await panel.getByRole('button', { name: 'Read', exact: true }).click();
-      await expect(page.locator('.lp-file')).toContainText('Bench VNA.s2p');
+      await expect(deviceData(page, 'Bench VNA.s2p')).toBeVisible();
       expect(vna.upgrades).toEqual(['/']);
       expect(vna.requests.map(request => request.op)).toEqual(['identify', 'read']);
     });
@@ -145,7 +145,7 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
       const panel = await connectDevice(page);
       await expect(panel).toContainText('Fixture VNA');
       await panel.getByRole('button', { name: 'Read', exact: true }).click();
-      await expect(page.locator('.lp-file').filter({ hasText: 'Bench VNA.s2p' })).toBeVisible();
+      await expect(deviceData(page, 'Bench VNA.s2p')).toBeVisible();
       expect(vna.upgrades).toEqual(['/']);
       expect(vna.requests.map(request => request.op)).toEqual(['identify', 'read']);
     });

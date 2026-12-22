@@ -10,7 +10,7 @@ import { PopoverAt } from '../shared/Controls';
 import { ConnectMenu } from './ConnectMenu';
 import { ExportMenu } from './ExportMenu';
 import { ToolGroups } from './ToolGroups';
-import { useOptionalDevice } from '../../stores/device-store';
+import { useOptionalDevices } from '../../stores/device-store';
 import { useShortcut } from '../../stores/shortcut-store';
 import { shortcutText } from '../../domain/shortcuts';
 import { usePaneImageExport } from '../chart/export/export-context';
@@ -43,16 +43,16 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
   const exportButton = React.useRef<HTMLButtonElement | null>(null);
   const [connectMenu, setConnectMenu] = React.useState<HTMLElement | null>(null);
   const connectButton = React.useRef<HTMLButtonElement | null>(null);
-  const device = useOptionalDevice();
-  const showConnect = Boolean(device && device.devices.length > 0);
+  const deviceHub = useOptionalDevices();
+  const showConnect = Boolean(deviceHub && deviceHub.devices.length > 0);
   const saveExportLabelClass = showConnect ? 'topbar-action-label is-wide-only' : 'topbar-action-label';
-  const devicePhase = device?.status.phase ?? 'idle';
-  const connectLabel = devicePhase === 'idle'
-    ? 'Connect'
-    : devicePhase === 'connecting'
-      ? 'Connecting…'
-      : (device?.activeDevice?.name ?? 'Device');
-  const showConnectDot = devicePhase !== 'idle' && devicePhase !== 'connecting';
+  const connections = deviceHub?.connections ?? [];
+  const onlyDevice = connections.length === 1 ? connections[0] : undefined;
+  const connectLabel = onlyDevice
+    ? (onlyDevice.status.phase === 'connecting' ? 'Connecting…' : onlyDevice.device.name)
+    : connections.length ? `${connections.length} devices` : 'Connect';
+  const showConnectDot = connections.some(({ status }) => status.phase !== 'connecting');
+  const hasDeviceError = connections.some(({ status }) => status.phase === 'error');
   React.useEffect(() => {
     if (!showConnect && connectMenu !== null) {
       setConnectMenu(null);
@@ -110,11 +110,11 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
         {icon(<><path d="M9 7H6a5 5 0 0 0 0 10h3" /><path d="M15 7h3a5 5 0 0 1 0 10h-3" /><path d="M8 12h8" /></>)}
         {showConnectDot && (
           <span
-            className={`connect-status-dot${devicePhase === 'error' ? ' connect-status-dot--error' : ''}`}
+            className={`connect-status-dot${hasDeviceError ? ' connect-status-dot--error' : ''}`}
             aria-hidden="true"
           />
         )}
-        <span className={`topbar-action-label${devicePhase === 'idle' ? '' : ' is-wide-only'}`}>{connectLabel}</span>
+        <span className={`topbar-action-label${connections.length === 0 ? '' : ' is-wide-only'}`}>{connectLabel}</span>
       </Btn>
     )}
     {connectMenu && showConnect && (

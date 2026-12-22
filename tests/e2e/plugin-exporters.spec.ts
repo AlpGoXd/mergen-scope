@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
-  choosePlugin, connectDevice, pluginSettings, settingsSheet, test,
+  choosePlugin, connectDevice, deviceData, pluginSettings, settingsSheet, test,
 } from '../support/plugin-fixtures';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -232,7 +232,7 @@ test('supports text, section, shownWhen, and step in a device panel', async ({ p
   await panel.getByLabel('Mode').selectOption('CW');
   await expect(panel.getByRole('heading', { name: 'Pulse settings' })).toHaveCount(0);
   await panel.getByRole('button', { name: 'Read', exact: true }).click();
-  await expect(page.locator('.lp-file')).toContainText('Sweep antenna-a.s1p');
+  await expect(deviceData(page, 'Sweep antenna-a.s1p')).toBeVisible();
 
   // Step number field by 0.2 without floating-point leftovers.
   await panel.getByRole('button', { name: 'Gain step', exact: true }).click();

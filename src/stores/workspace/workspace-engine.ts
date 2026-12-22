@@ -256,9 +256,9 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     toastMessage = opened || failed || action.command.workspace
       ? [
         action.command.workspace ? 'Opened workspace' : '',
-        opened ? `Opened ${opened} file${opened === 1 ? '' : 's'}` : '',
+        opened ? openedMessage(action.command.source, opened) : '',
         failed ? `${failed} failed` : '',
-      ].filter(Boolean).join(' - ')
+      ].filter(Boolean).join(' - ') || undefined
       : undefined;
   }
   if (command.slice === 'remove-pane') {
@@ -283,6 +283,12 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     toastMessage: nextToast ?? (engine.paneSessionUndo ? engine.toastMessage : undefined),
     paneSessionUndo: nextToast ? undefined : engine.paneSessionUndo,
   };
+}
+
+/** A device's first reading shows in its card, so it is not announced as an opened file. */
+function openedMessage(source: 'device' | 'capture' | undefined, count: number): string {
+  if (source) return source === 'capture' ? 'Captured to Files' : '';
+  return `Opened ${count} file${count === 1 ? '' : 's'}`;
 }
 
 function historyNotice(result: RecordTransactionResult<WorkspaceMemento>): WorkspaceEngine['historyNotice'] {

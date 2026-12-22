@@ -18,7 +18,8 @@ import {
 import { createSimulatedVnaPlugin } from '../../src/plugins/builtin/simulated-vna';
 import { StoreRoot } from '../../src/stores/StoreRoot';
 import { AggregateWorkspaceProvider, useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
-import { DeviceProvider, useDevice } from '../../src/stores/device-store';
+import { DeviceProvider } from '../../src/stores/device-store';
+import { useDevice } from './device-test-helpers';
 import { DialogProvider } from '../../src/stores/dialog-store';
 import { PaneViewProvider } from '../../src/stores/pane-view-store';
 import { PLUGIN_STORAGE_KEY, PluginProvider, readPluginChoices, usePlugins } from '../../src/stores/plugin-store';

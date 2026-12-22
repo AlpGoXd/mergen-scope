@@ -76,6 +76,8 @@ export interface DeviceRunnerOptions {
   readonly onSettingsPending?: (pending: boolean) => void;
   /** Visible settings initialized or changed by the device. */
   readonly onSettings?: (values: FormValues) => void;
+  /** Settings of an earlier connection to this device. Those that still fit the form replace its defaults. */
+  readonly earlierSettings?: FormValues;
   /** Validated readout values for the active panel; called only when they change. */
   readonly onReadouts?: (values: ReadoutValues) => void;
   /** Duration of each successful read, measured from the call to read() until validation. */
@@ -570,13 +572,21 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     else options.onSettingsErrors?.({});
   }
 
-  function replacePanel(next: FormSchema): Promise<void> | void {
+  /** The form's defaults, with every earlier value that still fits its field. */
+  function carrySettings(next: FormSchema, earlier: FormValues): FormValues {
     const values = defaultFormValues(next);
     for (const [id, field] of Object.entries(next)) {
-      const value = requestedSettings[id];
-      if (!Object.hasOwn(values, id) || value === undefined || panel?.[id]?.kind !== field.kind) continue;
+      const value = Object.hasOwn(earlier, id) ? earlier[id] : undefined;
+      if (!Object.hasOwn(values, id) || value === undefined) continue;
       if (validateFormValues({ [id]: field }, { [id]: value }).ok) values[id] = value;
     }
+    return values;
+  }
+
+  function replacePanel(next: FormSchema): Promise<void> | void {
+    const values = carrySettings(next, Object.fromEntries(
+      Object.entries(requestedSettings).filter(([id]) => panel?.[id]?.kind === next[id]?.kind),
+    ));
     panel = next;
     panelNeedsCheck = true;
     requestedSettings = values;
@@ -935,8 +945,8 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
           panel = checkedPanel.schema;
         }
         currentSettings = defaultFormValues(panel ?? {});
-        requestedSettings = currentSettings;
-        options.onSettings?.(currentSettings);
+        requestedSettings = carrySettings(panel ?? {}, options.earlierSettings ?? {});
+        options.onSettings?.(requestedSettings);
         panelKnown = true;
         const pendingUpdates = flushUpdates();
         if (pendingUpdates) await pendingUpdates;

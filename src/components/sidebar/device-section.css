@@ -9,6 +9,25 @@
   gap: var(--space-2);
 }
 
+.device-section__card + .device-section__card {
+  margin-top: var(--space-2);
+}
+
+/* The device's own data: a row under the controls, not a second card. */
+.device-section__card > [data-device-data] {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-1);
+  min-width: 0;
+}
+
+.device-section__fold svg {
+  transition: transform 120ms ease-out;
+}
+
+.device-section__fold[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
 .device-section__title-row {
   display: flex;
   align-items: center;
@@ -53,4 +72,10 @@
 .device-section__progress {
   display: block;
   width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device-section__fold svg {
+    transition: none;
+  }
 }

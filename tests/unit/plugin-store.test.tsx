@@ -6,7 +6,7 @@ import { validatePluginManifest } from '../../src/domain/plugin-manifest';
 import * as storageModule from '../../src/plugins/plugin-storage';
 import * as sandbox from '../../src/plugins/sandbox';
 import { StoreRoot } from '../../src/stores/StoreRoot';
-import { useDevice } from '../../src/stores/device-store';
+import { useDevice } from './device-test-helpers';
 import { PLUGIN_STORAGE_KEY, PluginProvider, usePlugins } from '../../src/stores/plugin-store';
 import type { InstalledPluginRecord } from '../../src/types/plugin';
 

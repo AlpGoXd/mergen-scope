@@ -101,6 +101,11 @@ export async function installFixturePlugin(page: Page, readBody: string) {
   await installChosenPlugin(page, 'Sandbox fixture', 'No connections');
 }
 
+/** The data shown in a connected device's card. Its title names the file it becomes on disconnect. */
+export function deviceData(page: Page, fileName: string) {
+  return page.locator('[data-device-data] .lp-name').and(page.getByTitle(`Moves to Files as ${fileName}`));
+}
+
 export async function connectDevice(page: Page, name = 'Bench VNA') {
   await connectButton(page).click();
   await page.getByRole('menu', { name: 'Connect' }).getByRole('menuitem', { name }).click();

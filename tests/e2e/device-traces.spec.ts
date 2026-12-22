@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { deviceData } from '../support/plugin-fixtures';
 import { addAnalysis } from './analysis-helpers';
 
 for (const { id, name, scope } of [
@@ -22,7 +23,7 @@ for (const { id, name, scope } of [
     await expect(capture).toBeDisabled();
     await device.getByRole('button', { name: 'Read', exact: true }).click();
     await expect(files).toHaveCount(1);
-    await expect(files.first()).toContainText(name);
+    await expect(deviceData(page, name)).toBeVisible();
     await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
 
     await device.getByRole('button', { name: 'Continuous', exact: true }).click();
