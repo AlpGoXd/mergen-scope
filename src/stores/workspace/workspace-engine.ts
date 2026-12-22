@@ -17,6 +17,8 @@ import { captureWorkspace, restoreWorkspaceMemento, sameValue } from './workspac
 import type { WorkspaceMemento } from './workspace-memento';
 import { workspaceReducer } from './workspace-reducer';
 import type { FileAction } from '../file-store';
+import type { RawFileRecord } from '../../types/file';
+import { PLUGIN_TRACES_FORMAT } from '../../domain/plugin-conversion';
 import { traceReducer } from '../trace-store';
 import { paneName } from '../../domain/line-view';
 
@@ -51,7 +53,7 @@ export function initialWorkspaceEngine(): WorkspaceEngine {
 }
 
 function isLiveFileAction(action: FileAction): boolean {
-  return action.type === 'SET_LIVE_FILE' || action.type === 'UPDATE_LIVE_NETWORK';
+  return action.type === 'SET_LIVE_FILE' || action.type === 'UPDATE_LIVE_NETWORK' || action.type === 'UPDATE_LIVE_TRACES';
 }
 
 function isLiveCommand(command: WorkspaceAction): boolean {
@@ -62,6 +64,17 @@ function isLiveCommand(command: WorkspaceAction): boolean {
   return false;
 }
 
+function liveUpdateToRestore(fileId: string, current: RawFileRecord | undefined, restored: RawFileRecord | undefined): FileAction | null {
+  if (!current || !restored) return null;
+  if (current.touchstoneNetwork && (current.touchstoneNetwork !== restored.touchstoneNetwork || current.meta !== restored.meta)) {
+    return { type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: current.touchstoneNetwork, meta: current.meta } };
+  }
+  if (current.format === PLUGIN_TRACES_FORMAT && (current.datasets !== restored.datasets || current.meta !== restored.meta)) {
+    return { type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: current } };
+  }
+  return null;
+}
+
 function restoreKeepingLive(current: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
   let restored = restoreWorkspaceMemento(current, memento);
   const liveIds = current.files.liveFileIds ?? [];
@@ -69,19 +82,8 @@ function restoreKeepingLive(current: WorkspaceState, memento: WorkspaceMemento):
   for (const fileId of liveIds) {
     const beforeFile = current.files.files.find(file => String(file.id) === fileId);
     const afterFile = restored.files.files.find(file => String(file.id) === fileId);
-    if (
-      beforeFile?.touchstoneNetwork
-      && afterFile
-      && (afterFile.touchstoneNetwork !== beforeFile.touchstoneNetwork || afterFile.meta !== beforeFile.meta)
-    ) {
-      restored = workspaceReducer(restored, {
-        slice: 'files',
-        action: {
-          type: 'UPDATE_LIVE_NETWORK',
-          payload: { fileId, network: beforeFile.touchstoneNetwork, meta: beforeFile.meta },
-        },
-      });
-    }
+    const action = liveUpdateToRestore(fileId, beforeFile, afterFile);
+    if (action) restored = workspaceReducer(restored, { slice: 'files', action });
   }
   return restored;
 }
@@ -92,14 +94,15 @@ function syncMementoWithLive(present: WorkspaceState, memento: WorkspaceMemento)
   const needsSync = liveIds.some(fileId => {
     const presentFile = present.files.files.find(file => String(file.id) === fileId);
     const mementoFile = memento.files.files.find(file => String(file.id) === fileId);
-    return Boolean(
-      presentFile?.touchstoneNetwork
-      && mementoFile
-      && (mementoFile.touchstoneNetwork !== presentFile.touchstoneNetwork || mementoFile.meta !== presentFile.meta)
-    );
+    return liveUpdateToRestore(fileId, presentFile, mementoFile) !== null;
   });
   if (!needsSync) return memento;
   return captureWorkspace(restoreKeepingLive(present, memento));
+}
+
+function isPluginRunCommand(command: WorkspaceAction): boolean {
+  return command.slice === 'analysis'
+    && (command.action.type === 'SET_PLUGIN_ANALYSIS_RUN' || command.action.type === 'RETRY_PLUGIN_ANALYSIS');
 }
 
 function recordable(command: WorkspaceAction): boolean {
@@ -208,6 +211,10 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   }
   if (action.type !== 'change') return engine;
   const { command } = action;
+  if (isPluginRunCommand(command)) {
+    const present = workspaceReducer(engine.present, command);
+    return present === engine.present ? engine : { ...engine, present };
+  }
   if (engine.paneSession && armsPlacementTool(command)) engine = finishPaneSession(engine);
   const maxGrid = workspaceLoadLimit(engine.present, command);
   const changed = workspaceReducer(engine.present, command);
@@ -232,6 +239,9 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const result = recordTransaction(engine.history, captureWorkspace(engine.present), captureWorkspace(next), sameValue);
   // A toast is raised only for the kinds in the toast policy; any other change stays silent.
   let toastMessage = action.toastKind ? action.toastMessage : undefined;
+  if (command.slice === 'analysis' && command.action.type === 'ADD_PLUGIN_ANALYSIS_TRACES' && next.files.files.length > engine.present.files.files.length) {
+    toastMessage = 'Added analysis traces';
+  }
   if (created) {
     const paneId = next.panes.tracePaneMap[created.name]?.[0];
     const inNewPane = paneId && !engine.present.panes.panes.some(pane => pane.id === paneId);

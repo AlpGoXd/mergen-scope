@@ -5,9 +5,14 @@ Open button, drop on a pane, drop elsewhere and the empty app all follow **one p
 ## Rules
 
 - Content decides the format where it can; the extension is a hint.
+- The app's own formats come first, including Spectre. Files the app recognises, `.json` files and the workspace route never go to a plugin.
+- For files that would otherwise fail or open the import wizard, enabled plugin parsers matching the file's suffix (case-insensitive, whole suffix such as `.a.xyz`) are asked in install order before the import wizard, up to 100 MiB (`detect` 2 s on the first 64 KiB, `parse` 60 s). A failing parser stops asking other parsers, names the plugin and its reason, and still offers **Import wizard…**.
+- While a plugin parses, the app stays usable with a status toast showing the plugin, file, optional progress and **Cancel** (skipping only that file). Turning off, removing or replacing the plugin stops the parse and says so. If another workspace is opened during the wait, the late result is dropped with a message.
+- Dropping loose Spectre files and results folders together opens one **Open simulation results** session; nothing dropped disappears without a message.
 - Files are untrusted input: bounds are checked, and a file that fails stays listed with its reason.
 - Large files warn at 50 MB and are refused at 500 MB.
 - Drop feedback is local to what would receive the drop.
+- The file picker accepts enabled parser plugin extensions in addition to the built-in formats.
 
 ## Decisions asked of the user
 
@@ -28,12 +33,12 @@ Dropped on a pane: that pane, or the drop is refused with the reason. Otherwise:
 
 ## Formats
 
-R&S `.dat`, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol, LeCroy, Siglent, Tektronix, OWON), WAV, NumPy, raw samples and I/Q, Cadence Spectre results (PSF binary, PSF ASCII, Nutmeg `.raw` — time and frequency sweeps; PSFXL and LTspice `.raw` are refused with a clear reason), and saved workspaces. Decoders are our own, written from public specifications.
+R&S `.dat`, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol, LeCroy, Siglent, Tektronix, OWON), WAV, NumPy, raw samples and I/Q, Cadence Spectre results (PSF binary, PSF ASCII, Nutmeg `.raw` — time and frequency sweeps; PSFXL and LTspice `.raw` are refused with a clear reason), enabled plugin file parsers (networks and frequency/time traces), and saved workspaces. Decoders are our own, written from public specifications.
 
 ## Code
 
-`src/hooks/use-file-import.ts`, `src/hooks/drop-transfer.ts`, `src/stores/spectre-import-store.tsx`, `src/components/spectre/SpectreImportDialog.tsx`, `src/domain/open-files-plan.ts`, `open-file-read.ts`, `prepare-open-input.ts`, `file-size-policy.ts`, `parsers/`, `parsers/spectre/`
+`src/hooks/use-file-import.ts`, `src/hooks/drop-transfer.ts`, `src/stores/spectre-import-store.tsx`, `src/stores/plugin-parse-store.tsx`, `src/components/shared/PluginParseToast.tsx`, `src/components/spectre/SpectreImportDialog.tsx`, `src/domain/open-files-plan.ts`, `open-file-read.ts`, `prepare-open-input.ts`, `plugin-parser.ts`, `file-size-policy.ts`, `parsers/`, `parsers/spectre/`
 
 ## Tests
 
-`open-files-plan`, `open-file-read`, `prepare-open-input`, `file-size-policy`, `parser-hostile-input`, `parsers`, `spectre-parsers`, `spectre-dialog` (unit) · `workflows`, `large-files`, `spectre-import` (e2e)
+`open-files-plan`, `open-file-read`, `prepare-open-input`, `file-size-policy`, `parser-hostile-input`, `parsers`, `spectre-parsers`, `spectre-dialog`, `spectre-import-store`, `plugin-parsers`, `plugin-parsers-worker` (unit) · `workflows`, `large-files`, `spectre-import`, `plugin-parsers` (e2e)

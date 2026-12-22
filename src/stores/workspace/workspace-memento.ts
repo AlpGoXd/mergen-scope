@@ -13,6 +13,7 @@ import { refreshRestoredEyeOutputs } from './workspace-analysis';
 
 /** A history entry retains real immutable slices, without browser preferences or transient tools. */
 export interface WorkspaceMemento {
+  readonly workspaceIdentity?: object;
   readonly files: FileState;
   readonly traces: TraceState;
   readonly panes: PaneState;
@@ -31,13 +32,19 @@ function transientWizard(entry: FileState['wizardQueue'][number]): boolean {
 export function captureWorkspace(state: WorkspaceState): WorkspaceMemento {
   const { traceColors, traceHueSlots, traceInterpolations, noiseFilter, noiseSource, ip3Gain, selectedTraceName } = state.ui;
   const { liveFileIds: _liveFileIds, ...restFiles } = state.files;
+  const { pluginRuns: _pluginRuns, ...analysis } = state.analysis;
   return {
-    files: { ...restFiles, wizardQueue: state.files.wizardQueue.filter(entry => !transientWizard(entry)) },
+    files: {
+      ...restFiles,
+      importErrors: state.files.importErrors.map(({ wizardFallback: _wf, ...error }) => error),
+      wizardQueue: state.files.wizardQueue.filter(entry => !transientWizard(entry)),
+    },
     traces: state.traces,
     panes: state.panes,
     markers: state.markers.markers,
     lines: state.lines.refLines,
-    analysis: { ...state.analysis, highlightedPeak: null },
+    analysis: { ...analysis, highlightedPeak: null },
+    workspaceIdentity: state.workspaceIdentity,
     layout: state.layout,
     ui: { traceColors, traceHueSlots, traceInterpolations, noiseFilter, noiseSource, ip3Gain, selectedTraceName },
   };
@@ -62,8 +69,20 @@ export function sameWorkspaceMemento(a: WorkspaceMemento, b: WorkspaceMemento): 
 export function restoreWorkspaceMemento(state: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
   const restoredIds = new Set(memento.files.files.map(file => String(file.id)));
   const liveFileIds = (state.files.liveFileIds ?? []).filter(id => restoredIds.has(id));
+  const sameWorkspace = state.workspaceIdentity === memento.workspaceIdentity;
+  const currentPluginCards = new Map(state.analysis.analyses.filter(card => card.plugin).map(card => [card.id, card]));
+  const analyses = sameWorkspace ? memento.analysis.analyses.map(card => {
+    const result = currentPluginCards.get(card.id)?.plugin?.result;
+    return card.plugin && result ? { ...card, plugin: { ...card.plugin, result } } : card;
+  }) : memento.analysis.analyses;
+  const pluginRuns = sameWorkspace && state.analysis.pluginRuns
+    ? Object.fromEntries(analyses.flatMap(card => {
+      const status = state.analysis.pluginRuns?.[card.id];
+      return card.plugin && status ? [[card.id, status]] : [];
+    })) : undefined;
   return refreshRestoredEyeOutputs({
     ...state,
+    workspaceIdentity: memento.workspaceIdentity,
     files: {
       ...memento.files,
       ...(liveFileIds.length ? { liveFileIds } : {}),
@@ -81,7 +100,7 @@ export function restoreWorkspaceMemento(state: WorkspaceState, memento: Workspac
       refMode: null,
       selectedRefLineId: null,
     },
-    analysis: analysisReducer(state.analysis, { type: 'RESTORE', payload: memento.analysis }),
+    analysis: analysisReducer(state.analysis, { type: 'RESTORE', payload: { ...memento.analysis, analyses, pluginRuns } }),
     ui: {
       ...state.ui,
       ...memento.ui,
@@ -98,6 +117,7 @@ export function restoreWorkspaceMemento(state: WorkspaceState, memento: Workspac
 /** Recursive comparison short-circuits structurally shared samples and handles no-op wrapper copies. */
 export function sameValue(a: unknown, b: unknown, seen = new WeakMap<object, object>()): boolean {
   if (Object.is(a, b)) return true;
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) return false;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   if (seen.has(a)) return seen.get(a) === b;
   seen.set(a, b);

@@ -141,7 +141,7 @@ export function TouchstoneMatrixPicker({
                 return (
                   <Tooltip key={key} text={tooltip}>
                     <button
-                      data-testid={isMixed ? `touchstone-cell-${cellCode}` : `touchstone-cell-${family}${r + 1}${c + 1}`}
+                      data-testid={`touchstone-cell-${cellCode}`}
                       type="button"
                       role="gridcell"
                       onClick={() => onToggle(r, c, view)}

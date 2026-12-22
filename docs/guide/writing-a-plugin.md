@@ -1,0 +1,196 @@
+# Writing a plugin
+
+For AI-assisted plugin work, start with the [plugin reference for AI assistants](plugin-reference-for-ai.md).
+
+A Mergen Scope plugin is one classic JavaScript `.js` file with no `import` or `export`. Call the global `definePlugin(definition)` once, synchronously, at the top level. Set `apiVersion: 1` and give the plugin its own `x.y.z` `version`. Keep the plugin `id` stable so later files can replace it.
+
+One plugin can contribute any mix of four kinds:
+
+- **Devices** (`contributes.devices`): stream S-parameter networks, frequency traces or time waveforms into a live workspace file.
+- **Parsers** (`contributes.parsers`): open custom file formats from **Open** (`Ctrl+O`) or drag-and-drop.
+- **Analyses** (`contributes.analyses`): add cards to **+ Add analysis** with values, tables, marks, shaded bands, pass/fail checks and derived traces.
+- **Exporters** (`contributes.exporters`): add download formats under **Export… → Plugin formats**.
+
+## Authoring kit and examples
+
+- Type definitions: [`plugin-sdk/mergen-plugin.d.ts`](../../plugin-sdk/mergen-plugin.d.ts) (generated from [`src/types/plugin.ts`](../../src/types/plugin.ts)). Add these two lines at the top of a plain `.js` file for full checking without imports:
+  ```js
+  /// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+  // @ts-check
+  ```
+  For a device's `connect`, add `/** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */` (or `DeviceContext<MessageLink>` for WebSocket) so TypeScript narrows `ctx.link` and checks `read()` return shapes in JavaScript.
+- Test kit: [`plugin-sdk/test-kit.mjs`](../../plugin-sdk/test-kit.mjs) (zero dependencies, Node 20+). Validate a manifest from the command line or drive devices, parsers, analyses and exporters from tests.
+- Complete examples in [`examples/plugins/`](../../examples/plugins/):
+  - [`bridge-vna.plugin.js`](../../examples/plugins/bridge-vna.plugin.js) — VNA device over a local WebSocket bridge
+  - [`simulated-spectrum.plugin.js`](../../examples/plugins/simulated-spectrum.plugin.js) — simulated spectrum analyzer with trace readings, readouts, an action and `ctx.setSettings`
+  - [`simulated-scope.plugin.js`](../../examples/plugins/simulated-scope.plugin.js) — simulated two-channel oscilloscope with `section` headings and `shownWhen`
+  - [`text-log-parser.plugin.js`](../../examples/plugins/text-log-parser.plugin.js) and [`sample-logger.mlog`](../../examples/plugins/sample-logger.mlog) — text file parser with `detect`
+  - [`antenna-swr-bandwidth.plugin.js`](../../examples/plugins/antenna-swr-bandwidth.plugin.js) — network analysis with marks, bands and checks
+  - [`csv-report-exporter.plugin.js`](../../examples/plugins/csv-report-exporter.plugin.js) — configurable CSV report exporter
+
+## Smallest working example
+
+Save this as `demo-sweep.plugin.js`. It adds a synthetic one-port sweep.
+
+```js
+/// <reference path="./mergen-plugin.d.ts" />
+// @ts-check
+definePlugin({
+  id: 'demo-sweep',
+  name: 'Demo sweep',
+  version: '1.0.0',
+  apiVersion: 1,
+  author: 'Example',
+  description: 'A two-point synthetic S11 sweep.',
+  contributes: {
+    devices: [{
+      id: 'sweep',
+      name: 'Demo sweep',
+      transport: { kind: 'none' },
+      /** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */
+      async connect(ctx) {
+        return {
+          async identify() { return { model: 'Demo sweep' }; },
+          async read() {
+            ctx.signal.throwIfAborted();
+            return {
+              kind: 'network',
+              network: {
+                name: 'Demo sweep', ports: 1, z0: 50,
+                freqHz: [100e6, 200e6],
+                s: { S11: { re: [0.1, 0.2], im: [0, 0] } },
+              },
+            };
+          },
+          async close() {},
+        };
+      },
+    }],
+  },
+});
+```
+
+Open **App settings → Plugins → Install from file…**, pick the file, review the details and click **Install**. Close Settings, choose **Demo sweep** from **Connect** in the top bar, and click **Read** in the **Device** section. Installation works offline. See [Live devices](devices.md) for **Continuous**, **Capture**, and removal.
+
+## Forms
+
+Plugins never write HTML or CSS. Declare a `FormSchema` keyed by field ID and the app renders it natively in every theme.
+
+- `number`: numeric input (`defaultValue`, optional `unit`, `min`, `max`, `step`, `integer`). `step` sets arrow-key increment.
+- `frequency`: frequency input in Hz that accepts engineering suffixes (`defaultValue`, optional `min`, `max`).
+- `choice`: dropdown (`options`, `defaultValue`).
+- `boolean`: toggle (`defaultValue`).
+- `text`: single-line text input (`defaultValue`, optional `maxLength` 1–500, default 120).
+- `section`: heading for the fields that follow. Carries no setting value and hides automatically if every field under it is hidden.
+- `readout` *(device panels only)*: read-only value published with `ctx.setReadouts?.({ id: value })`. Shows **—** until set.
+- `action` *(device panels only)*: button handled by `session.action(id, settings)`. Set `danger: true` to ask before running.
+
+Every field accepts an optional one-line `help` tooltip and `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Hidden fields keep their value, are still validated and are still passed to your code.
+
+## Context and compatibility
+
+Every handler receives a `PluginContext` (`ctx`):
+
+- `ctx.appVersion`: host version string (`x.y.z`).
+- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`.
+- `ctx.signal`: `AbortSignal` aborted when the user cancels, disconnects or a deadline expires. Check `ctx.signal.throwIfAborted()` in long loops.
+- `ctx.log(message)`: diagnostic line (shown in the device panel's **Log**).
+- `ctx.setProgress(fraction, text?)`: report `0` to `1` or `null` (indeterminate) with optional text, throttled to 10 updates per second.
+
+Set optional `minAppVersion: 'x.y.z'` at the top level if your manifest uses fields older hosts refuse. For device readouts, keep writing `ctx.setReadouts?.(…)` so a device plugin still loads on Mergen Scope 0.7.0.
+
+## Devices
+
+A device returns either a `network` (`PluginNetwork`) or `traces` (`kind: 'traces'`, 1–16 frequency or time curves sharing one domain, with `Float32Array`/`Float64Array` or plain arrays and optional uniform `x: { start, step }`).
+
+- `session.check(settings)` validates cross-field rules. Return `null` to accept or a short reason to refuse while keeping the connection open.
+- `session.read(settings)` returns one reading. **Continuous** calls it repeatedly and updates the live file in place while the domain, trace IDs and units (or network ports and measured keys) stay the same.
+- `session.action(id, settings)` handles panel buttons. The host runs it only when idle and only with validated, checked visible settings.
+- `ctx.setReadouts?.(values)` updates `readout` fields (`string`, finite `number`, `boolean`, or `null` to clear).
+- `ctx.setSettings(values)` pushes instrument-side setting edits to the panel (validated like user edits; newer user edits win).
+- `ctx.setPanel(schema)` replaces the panel, keeping still-valid values of fields whose kind stayed the same.
+- `ctx.onFailure(reason)` reports a fatal background failure even while idle.
+
+### Talking to a local bridge
+
+Use `transport: { kind: 'websocket', defaultPort: 8765 }` (add `binary: true` to exchange `Uint8Array` frames alongside JSON). The host connects only to `ws://127.0.0.1:<defaultPort>/` when the user connects the device. Use `await ctx.link.send(value)` and `await ctx.link.receive({ timeoutMs })`, and validate every reply. See [`examples/plugins/bridge-vna.plugin.js`](../../examples/plugins/bridge-vna.plugin.js).
+
+Bind any companion bridge to `127.0.0.1` only and check the WebSocket `Origin` header against an explicit allowlist (for example `https://mergenscope.com` and `http://localhost:5173`). A file opened from disk can send an opaque `null` origin, which does not identify Mergen Scope; require separate authentication if you support `file://` pages. Validate every incoming command and bound in the bridge too.
+
+USB serial (`transport: { kind: 'serial', ... }`) is planned and not available to external plugins yet.
+
+## File parsers
+
+Declare `id`, `name`, `extensions` (dot-prefixed), optional `detect({ fileName, head }, ctx)`, and `parse({ fileName, bytes }, ctx)`.
+
+- The app always tries built-in formats first.
+- For unknown files, it tries enabled parsers whose `extensions` match, in install order, before the import wizard.
+- `detect` gets at most the first 64 KiB and returns `true` or `false`. If omitted, any file with a matching extension goes straight to `parse`.
+- `parse` gets the complete bytes and returns `PluginData` (`network` or `traces`). Saved workspaces keep the imported data without needing the plugin.
+
+## Analyses
+
+Declare `id`, `title`, `description`, `accepts` (`'spectrum'`, `'waveform'`, `'network'`), optional `secondTrace: { title }`, optional `params` (no `readout` or `action`), and `compute(input, params, ctx)`.
+
+- Plugin analyses appear in **+ Add analysis** with the plugin name as a caption.
+- `input` contains `trace` (`PluginTraceInput` with `Float64Array` axes), optional `secondTrace`, optional `network` and `parameter` (when the trace comes from a network), `markers` and `visibleRange`.
+- Return any subset of `values`, `table`, `marks`, `bands`, `checks` (`'pass' | 'fail' | 'unknown'`), `traces` (added to the workspace when the user clicks **Add traces**) and `note`.
+- Never invent values outside the measured range. Mark interpolated values clearly and use `'unknown'` when the data does not cover a limit.
+- Throw an `Error` with a short message when a measurement cannot run; the card displays it and offers **Retry**. On live sources the card samples at most once a second and shows **Updates every 1 s**.
+
+## Exporters
+
+Declare `id`, `title`, `fileExtension` (leading dot), optional `options` (no `readout` or `action`), and `export(input, options, ctx)`.
+
+- Enabled exporters appear under **Export… → Plugin formats** and act on **This pane** (the target pane's visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**.
+- Return `{ data, fileName? }` where `data` is a UTF-8 string or `Uint8Array`. The app sanitizes `fileName` and always applies your declared `fileExtension`. Executable and active web extensions (`.exe`, `.bat`, `.cmd`, `.ps1`, `.js`, `.sh`, `.html`, `.svg`, `.xml` and similar) are refused in the manifest.
+
+## Testing with the test kit
+
+Check a manifest from the terminal:
+
+```sh
+node plugin-sdk/test-kit.mjs examples/plugins/bridge-vna.plugin.js
+```
+
+It prints every declared contribution, or exits non-zero with the app's exact refusal reason.
+
+Import `plugin-sdk/test-kit.mjs` in Node 20+ tests to run your plugin against Mergen Scope's real validators:
+
+```js
+import {
+  loadPlugin, createFakeLink, connectDevice,
+  runParser, runAnalysis, runExporter,
+  sampleTimeTrace, sampleSpectrumTrace, sampleOnePortNetwork, sampleTwoPortNetwork,
+} from './plugin-sdk/test-kit.mjs';
+```
+
+> **Security warning:** `plugin-sdk/test-kit.mjs` runs plugin code in Node using `node:vm`, which is **not a security boundary**. Use it only on your own plugins or plugins you trust. In the browser, Mergen Scope runs external plugins inside a sandboxed iframe and Web Worker with no direct network, DOM or storage access.
+
+## Limits
+
+| Area | Limit |
+| --- | --- |
+| Storage | Up to 20 installed plugins of up to 1 MiB (UTF-8) each; up to 20 MiB total when bundled |
+| Contributions | At least 1 total; at most 8 devices, 8 parsers, 16 analyses, 8 exporters |
+| IDs | Plugin and contribution IDs: `^[a-z0-9][a-z0-9-]{0,63}$`. Field IDs: `^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `^[a-zA-Z0-9_-]{1,40}$` |
+| Forms | At most 40 fields; `text.maxLength` 1–500 (default 120); `choice.options` 1–100 distinct (1–120 chars each); `shownWhen.values` 1–100 |
+| Network reading | 1–16 ports, `z0 > 0`, 2–100,001 strictly increasing non-negative Hz, points × S-parameters up to 1,000,000, at least 1 entry named `S11`, `S21`, … (`S10_1` when a port has two digits); up to 50 metadata entries (key 1–120 chars, string up to 500 chars or finite number) |
+| Trace reading | 1–16 traces in one domain, at least 2 points each, at most 1,000,000 points total; `yUnit` up to 20 chars |
+| WebSocket link | Loopback `127.0.0.1`, port 1024–65535; 5 s open timeout; 30 s default receive timeout; 16 MiB max message; 100 messages / 64 MiB unread queue; 16 MiB send buffer |
+| Parser | 1–16 distinct extensions, up to 32 characters each (multi-part such as `.a.xyz` is allowed); `detect` 64 KiB head / 2 s; `parse` 100 MiB / 60 s |
+| Analysis | `compute` 10 s; up to 40 values, 20 × 1,000 table, 50 marks, 20 bands, 20 checks, 8 traces, 500-char note; labels/units/headings/details up to 120 chars, text values/cells up to 500 chars; 64 plugin cards per workspace |
+| Exporter | `export` 60 s; up to 64 MiB UTF-8 text or `Uint8Array`; cleaned base name up to 120 chars |
+| Device deadlines & updates | Manifest 5 s; `connect` and `identify` 30 s; `check` 2 s; `read` and `action` `readTimeoutMs` (default 30 s, 1,000–600,000 ms); `close` 1 s; readouts up to 40 entries / 120 chars / 16 KiB; progress text 120 chars at 10/s; 2,000 worker messages/s |
+
+## Editing, reloading and bundling
+
+Save changes and click **Reload** next to your plugin in **App settings → Plugins**. Browsers with the file picker can remember the file across reloads; otherwise choose it again. Changes to the plugin ID, transports or ports ask for confirmation.
+
+To bundle plugins into a standalone `app.html` copy (after `npm run build`, with Playwright Chromium installed):
+
+```sh
+npm run bundle:plugins -- dist/app.html dist/custom-scope.html examples/plugins/bridge-vna.plugin.js
+```
+
+Bundled plugins appear as **Included** and start **On**. Keep the output HTML beside `lazy/` if you need PDF export.

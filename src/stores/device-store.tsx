@@ -1,8 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { ParsedFile } from '../types/file';
+import type { FileMetadata, ParsedFile } from '../types/file';
 import type {
   DeviceDefinition,
-  DeviceReading,
   FormValues,
   PluginDefinition,
 } from '../types/plugin';
@@ -10,9 +9,11 @@ import type { TouchstoneNetwork } from '../types/touchstone';
 import { createDeviceRunner } from '../domain/device-runner';
 import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
 import type { ReadoutValues } from '../domain/plugin-form';
+import type { PluginProgress } from '../domain/plugin-results';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
-import { defaultFormValues } from '../domain/plugin-form';
-import { metadataFromReading, networkFromReading } from '../domain/plugin-reading';
+import { pluginTracesToFile } from '../domain/plugin-conversion';
+import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
+import type { NormalizedPluginData } from '../domain/plugin-reading';
 import { findDevice, listDevices } from '../plugins/registry';
 import { openLink } from '../plugins/links/open-link';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
@@ -49,7 +50,7 @@ export interface DeviceContextValue {
    * Run a panel action with the visible settings. Pass the settings seen when the user clicked
    * to refuse the action if they changed while a confirmation was open.
    */
-  action(id: string, settingsAtClick?: FormValues): Promise<void>;
+  action(id: string, settingsAtClick?: FormValues, statusAtClick?: DeviceStatus): Promise<void>;
   capture(): void;
   disconnect(): Promise<void>;
   requestFocusPanel(): void;
@@ -59,7 +60,7 @@ interface LiveFileTracker {
   readonly fileId: string;
   readonly shapeKey: string;
   readonly baseName: string;
-  lastNetwork: TouchstoneNetwork;
+  lastReading: { kind: 'network'; network: TouchstoneNetwork; meta: FileMetadata } | Extract<NormalizedPluginData, { kind: 'traces' }>;
   seenInState: boolean;
   readonly dispatchedAtRevision: number;
 }
@@ -67,6 +68,7 @@ interface LiveFileTracker {
 /** Values that change with every reading. Kept out of the main context so only the panel re-renders. */
 export interface DeviceLiveValue {
   readonly readouts: ReadoutValues;
+  readonly progress?: PluginProgress;
   /** Duration of the last successful read in milliseconds. */
   readonly lastReadMs: number | null;
 }
@@ -99,15 +101,11 @@ function formatLocalCaptureTime(now: Date): string {
   return `${hh}-${mm}-${ss}`;
 }
 
-/** "name.s2p", or "name (2).s2p" when taken: the number goes before the extension, which names the file's format. */
-function freeFileName(stem: string, ports: number, used: ReadonlySet<string>): string {
-  let name = `${stem}.s${ports}p`;
-  for (let n = 2; used.has(name); n++) name = `${stem} (${n}).s${ports}p`;
+/** The number goes before the extension, if any. */
+function freeFileName(stem: string, extension: string, used: ReadonlySet<string>): string {
+  let name = `${stem}${extension}`;
+  for (let n = 2; used.has(name); n++) name = `${stem} (${n})${extension}`;
   return name;
-}
-
-function readingShapeKey(reading: DeviceReading): string {
-  return `${reading.network.ports}:${Object.keys(reading.network.s).sort().join(',')}`;
 }
 
 function clearReadyError(prev: DeviceStatus): DeviceStatus {
@@ -343,6 +341,14 @@ export function DeviceProvider({
       onSettingsPending: (pending) => {
         if (runnerRef.current === runner) setSettingsPending(pending);
       },
+      onSettings: (values) => {
+        if (runnerRef.current !== runner) return;
+        settingsRef.current = values;
+        setSettingsState(values);
+      },
+      onProgress: (progress) => {
+        if (runnerRef.current === runner) setLive((prev) => ({ ...prev, progress }));
+      },
       onReadouts: (readouts) => {
         if (runnerRef.current === runner) setLive((prev) => ({ ...prev, readouts }));
       },
@@ -352,13 +358,6 @@ export function DeviceProvider({
       onStatus: (nextStatus: DeviceStatus) => {
         if (runnerRef.current !== runner) return;
         if (nextStatus.phase === 'ready') {
-          let initialDefaults: FormValues | null = null;
-          if (!initializedSettings) {
-            initializedSettings = true;
-            initialDefaults = defaultFormValues(nextStatus.panel ?? {});
-            settingsRef.current = initialDefaults;
-            setSettingsState(initialDefaults);
-          }
           if (pendingNoticeRef.current) {
             const noticedStatus: DeviceStatus = { ...nextStatus, error: pendingNoticeRef.current };
             statusRef.current = noticedStatus;
@@ -367,8 +366,9 @@ export function DeviceProvider({
             statusRef.current = nextStatus;
             setStatus(nextStatus);
           }
-          if (initialDefaults !== null) {
-            runner.updateSettings(initialDefaults);
+          if (!initializedSettings) {
+            initializedSettings = true;
+            runner.updateSettings(settingsRef.current);
           }
           return;
         } else if (nextStatus.phase === 'idle') {
@@ -386,31 +386,37 @@ export function DeviceProvider({
         statusRef.current = nextStatus;
         setStatus(nextStatus);
       },
-      onReading: (reading: DeviceReading) => {
+      onReading: (reading) => {
         if (runnerRef.current !== runner || pausedByMissingFileRef.current) {
           return;
         }
 
         const shapeKey = readingShapeKey(reading);
-        const touchstoneNetwork = networkFromReading(reading.network);
+        const latest = reading.kind === 'network'
+          ? { kind: 'network' as const, network: networkFromReading(reading.network), meta: metadataFromReading(reading.network) }
+          : reading;
         const currentTracker = liveFileRef.current;
 
         if (currentTracker && currentTracker.shapeKey === shapeKey) {
+          const fileId = currentTracker.fileId;
           workspaceRef.current.historyDispatch({
             type: 'change',
             command: {
               slice: 'files',
-              action: {
+              action: latest.kind === 'network' ? {
                 type: 'UPDATE_LIVE_NETWORK',
                 payload: {
-                  fileId: currentTracker.fileId,
-                  network: touchstoneNetwork,
-                  meta: metadataFromReading(reading.network),
+                  fileId,
+                  network: latest.network,
+                  meta: latest.meta,
                 },
+              } : {
+                type: 'UPDATE_LIVE_TRACES',
+                payload: { fileId, reading: pluginTracesToFile(latest, fileId) },
               },
             },
           });
-          currentTracker.lastNetwork = touchstoneNetwork;
+          currentTracker.lastReading = latest;
           return;
         }
 
@@ -427,21 +433,21 @@ export function DeviceProvider({
           });
         }
 
-        const baseName = reading.network.name;
+        const baseName = reading.kind === 'network' ? reading.network.name : reading.name;
         const usedNames = new Set([
           ...workspaceRef.current.state.files.files.map((file) => file.fileName),
           ...pendingNamesRef.current,
         ]);
-        const fileName = freeFileName(baseName, reading.network.ports, usedNames);
+        const extension = reading.kind === 'network' ? `.s${reading.network.ports}p` : '';
+        const fileName = freeFileName(baseName, extension, usedNames);
         pendingNamesRef.current.add(fileName);
         const newFileId = allocateFileId('device-live');
-        const dataset = buildNetworkDatasetFromTouchstone(touchstoneNetwork, fileName, newFileId);
-        const parsed: ParsedFile = {
+        const parsed: ParsedFile = latest.kind === 'traces' ? pluginTracesToFile(latest, newFileId, fileName) : {
           format: 'touchstone',
-          meta: metadataFromReading(reading.network),
-          touchstoneNetwork,
+          meta: latest.meta,
+          touchstoneNetwork: latest.network,
           traces: [],
-          datasets: [dataset],
+          datasets: [buildNetworkDatasetFromTouchstone(latest.network, fileName, newFileId)],
           displayTraces: [],
         };
 
@@ -450,7 +456,7 @@ export function DeviceProvider({
           fileId: newFileId,
           shapeKey,
           baseName,
-          lastNetwork: touchstoneNetwork,
+          lastReading: latest,
           seenInState: false,
           dispatchedAtRevision,
         };
@@ -521,16 +527,18 @@ export function DeviceProvider({
     runnerRef.current?.updateSettings(nextSettings);
   }, []);
 
-  const action = useCallback(async (id: string, settingsAtClick?: FormValues): Promise<void> => {
+  const action = useCallback(async (id: string, settingsAtClick?: FormValues, statusAtClick?: DeviceStatus): Promise<void> => {
     const runner = runnerRef.current;
     if (!runner) return;
     const current = statusRef.current;
     // A confirmation dialog can stay open while settings or the device state change.
     const refusal = current.phase !== 'ready'
       ? 'The device became busy while the action was waiting. Run it again when the device is ready.'
-      : settingsAtClick !== undefined && !sameValues(settingsAtClick, settingsRef.current)
-        ? 'Settings changed while the action was waiting for confirmation. Check them and run it again.'
-        : null;
+      : statusAtClick !== undefined && (statusAtClick.identity !== current.identity || statusAtClick.panel !== current.panel)
+        ? 'The device or panel changed while the action was waiting. Check the action and run it again.'
+        : settingsAtClick !== undefined && !sameValues(settingsAtClick, settingsRef.current)
+          ? 'Settings changed while the action was waiting for confirmation. Check them and run it again.'
+          : null;
     if (refusal) {
       if (current.phase === 'ready') {
         const noticed: DeviceStatus = { ...current, error: refusal };
@@ -552,34 +560,30 @@ export function DeviceProvider({
     const liveFile = workspaceRef.current.state.files.files.find(
       (file) => String(file.id) === tracker.fileId,
     );
-    const network = liveFile?.touchstoneNetwork ?? tracker.lastNetwork;
-    if (!network) return;
-
     const timestamp = formatLocalCaptureTime(new Date());
     const usedNames = new Set([
       ...workspaceRef.current.state.files.files.map((file) => file.fileName),
       ...pendingNamesRef.current,
     ]);
-    const fileName = freeFileName(`${tracker.baseName} captured ${timestamp}`, network.portCount, usedNames);
+    const latest = tracker.lastReading;
+    const network = liveFile?.touchstoneNetwork ?? (latest.kind === 'network' ? latest.network : undefined);
+    const extension = network ? `.s${network.portCount}p` : '';
+    const fileName = freeFileName(`${tracker.baseName} captured ${timestamp}`, extension, usedNames);
     pendingNamesRef.current.add(fileName);
     const captureFileId = allocateFileId('device-capture');
 
-    const meta = liveFile?.meta
-      ? { ...liveFile.meta }
-      : {
-          Format: 'Live device',
-          'Port Count': String(network.portCount),
-          'Data Format': network.dataFormat,
-          'Frequency Unit': network.freqUnit,
-          Reference: String(network.referenceOhms[0] ?? 50),
-        };
-    const dataset = buildNetworkDatasetFromTouchstone(network, fileName, captureFileId);
-    const parsed: ParsedFile = {
+    const parsed: ParsedFile = latest.kind === 'traces' ? pluginTracesToFile(latest, captureFileId, fileName) : {
       format: 'touchstone',
-      meta,
+      meta: liveFile ? { ...liveFile.meta } : {
+        Format: 'Live device',
+        'Port Count': String(latest.network.portCount),
+        'Data Format': latest.network.dataFormat,
+        'Frequency Unit': latest.network.freqUnit,
+        Reference: String(latest.network.referenceOhms[0] ?? 50),
+      },
       touchstoneNetwork: network,
       traces: [],
-      datasets: [dataset],
+      datasets: [buildNetworkDatasetFromTouchstone(network ?? latest.network, fileName, captureFileId)],
       displayTraces: [],
     };
 

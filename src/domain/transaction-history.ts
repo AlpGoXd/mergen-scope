@@ -194,7 +194,9 @@ function estimateWithExcluded<T>(
       seen.add(value);
       bytes += ENTRY_OVERHEAD_BYTES;
 
-      if (Array.isArray(value)) {
+      if (ArrayBuffer.isView(value)) {
+        bytes += value.byteLength;
+      } else if (Array.isArray(value)) {
         bytes += value.length * PROPERTY_OR_SLOT_BYTES;
         for (let i = 0; i < value.length; i++) {
           stack.push({ kind: 'value', value: value[i] });
@@ -239,6 +241,7 @@ function collectLiveGraph(root: unknown, cache: WeakMap<object, LiveGraphSummary
       continue;
     }
     reachable.add(value);
+    if (ArrayBuffer.isView(value)) continue;
     if (Array.isArray(value)) {
       for (let i = 0; i < value.length; i++) {
         const child = value[i];
@@ -305,7 +308,9 @@ function summarizeGraph(
     objects.add(value);
     if (value !== root) trackOwner(value);
     bytes += ENTRY_OVERHEAD_BYTES;
-    if (Array.isArray(value)) {
+    if (ArrayBuffer.isView(value)) {
+      bytes += value.byteLength;
+    } else if (Array.isArray(value)) {
       bytes += value.length * PROPERTY_OR_SLOT_BYTES;
       for (let i = 0; i < value.length; i++) {
         const child = value[i];

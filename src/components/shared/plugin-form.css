@@ -32,6 +32,42 @@
   max-width: 100%;
 }
 
+.plugin-form__section {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  padding-top: var(--space-1);
+}
+
+.plugin-form__section:not(:first-child) {
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.plugin-form__text {
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--control-sm-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.plugin-form__text:focus,
+.plugin-form__text:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.plugin-form__text[aria-invalid="true"] {
+  border-color: var(--danger-line);
+}
+
 .plugin-form__field-error {
   color: var(--danger-ink);
 }

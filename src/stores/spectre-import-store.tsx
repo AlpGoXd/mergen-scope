@@ -46,6 +46,13 @@ export interface SpectreImportActions {
     drop?: boolean,
     alreadyWarnedLarge?: boolean,
   ) => Promise<void>;
+  readonly openSpectreMixed: (
+    files: readonly File[],
+    directories: readonly WebkitDirectoryEntry[],
+    targetPaneId?: string,
+    drop?: boolean,
+    alreadyWarnedLarge?: boolean,
+  ) => Promise<void>;
   readonly openSpectreFolderInput: (fileList: FileList | readonly File[], targetPaneId?: string) => Promise<void>;
   readonly openSpectreDirectoryEntries: (
     directories: readonly WebkitDirectoryEntry[],
@@ -88,13 +95,14 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
     setSession(null);
   }, []);
 
-  const openSpectreFiles = useCallback(async (
+  const openSpectreMixed = useCallback(async (
     files: readonly File[],
+    directories: readonly WebkitDirectoryEntry[],
     targetPaneId?: string,
     drop = false,
     alreadyWarnedLarge = false,
   ) => {
-    if (files.length === 0) return;
+    if (files.length === 0 && directories.length === 0) return;
     requestSeqRef.current += 1;
     const reqId = requestSeqRef.current;
     const isCancelled = () => requestSeqRef.current !== reqId;
@@ -102,7 +110,11 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
     const combinedEntries: SpectreAnalysisEntry[] = [];
     const combinedWarnings: string[] = [];
     const errors: { readonly fileName: string; readonly message: string }[] = [];
-    const multipleFiles = files.length > 1;
+    const succeededFileNames: string[] = [];
+    const succeededFolderNames: string[] = [];
+    const multipleSources = files.length + directories.length > 1;
+    const hasFiles = files.length > 0;
+    const hasDirectories = directories.length > 0;
 
     for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
       const file = files[fileIdx];
@@ -118,13 +130,46 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
         continue;
       }
 
+      succeededFileNames.push(file.name);
       for (const entry of inspected.entries) {
-        const displayName = disambiguateFileDisplayName(entry, file.name, multipleFiles);
+        const displayName = disambiguateFileDisplayName(entry, file.name, multipleSources);
         combinedEntries.push({
           ...entry,
-          id: multipleFiles ? `file-${fileIdx}:${entry.id}` : entry.id,
+          id: multipleSources ? `file-${fileIdx}:${entry.id}` : entry.id,
           displayName,
           ...(alreadyWarnedLarge ? { largeFileWarning: false } : {}),
+        });
+      }
+      for (const w of inspected.warnings) combinedWarnings.push(w);
+    }
+
+    for (let dirIdx = 0; dirIdx < directories.length; dirIdx++) {
+      const dir = directories[dirIdx];
+      if (!dir) continue;
+      if (isCancelled()) return;
+
+      const read = await readDroppedDirectory(dir, isCancelled);
+      if (isCancelled()) return;
+
+      if (!read.ok) {
+        if (!read.cancelled) errors.push({ fileName: dir.name, message: read.error });
+        continue;
+      }
+
+      const inspected = await inspectSpectreFolder(read.files, read.folderName, isCancelled);
+      if (isCancelled()) return;
+
+      if (!inspected.ok) {
+        errors.push({ fileName: read.folderName, message: inspected.error });
+        continue;
+      }
+
+      succeededFolderNames.push(read.folderName);
+      for (const entry of inspected.entries) {
+        combinedEntries.push({
+          ...entry,
+          id: multipleSources ? `dir-${dirIdx}:${entry.id}` : entry.id,
+          displayName: multipleSources ? `${read.folderName}/${entry.displayName}` : entry.displayName,
         });
       }
       for (const w of inspected.warnings) combinedWarnings.push(w);
@@ -137,21 +182,41 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
     }
     if (combinedEntries.length === 0) return;
 
-    const firstFile = files[0];
-    const sourceLabel = files.length === 1 && firstFile
-      ? firstFile.name
-      : `${files.length} files`;
+    const singleFolder = !hasFiles && succeededFolderNames.length === 1 ? (succeededFolderNames[0] ?? null) : null;
+    let sourceLabel: string;
+    if (succeededFileNames.length > 0 && succeededFolderNames.length > 0) {
+      const filePart = `${succeededFileNames.length} ${succeededFileNames.length === 1 ? 'file' : 'files'}`;
+      const folderPart = `${succeededFolderNames.length} ${succeededFolderNames.length === 1 ? 'folder' : 'folders'}`;
+      sourceLabel = `${filePart} and ${folderPart}`;
+    } else if (succeededFolderNames.length > 0) {
+      sourceLabel = succeededFolderNames.length === 1 && succeededFolderNames[0]
+        ? succeededFolderNames[0]
+        : `${succeededFolderNames.length} folders`;
+    } else if (succeededFileNames.length === 1 && succeededFileNames[0]) {
+      sourceLabel = succeededFileNames[0];
+    } else {
+      sourceLabel = `${succeededFileNames.length} files`;
+    }
 
     setSession({
       id: reqId,
       sourceLabel,
-      folderName: null,
+      folderName: singleFolder,
       entries: combinedEntries,
       warnings: combinedWarnings,
       ...(targetPaneId ? { targetPaneId } : {}),
-      ...(drop ? { drop: true } : {}),
+      ...(drop || hasDirectories ? { drop: true } : {}),
     });
   }, [reportError]);
+
+  const openSpectreFiles = useCallback(async (
+    files: readonly File[],
+    targetPaneId?: string,
+    drop = false,
+    alreadyWarnedLarge = false,
+  ) => {
+    await openSpectreMixed(files, [], targetPaneId, drop, alreadyWarnedLarge);
+  }, [openSpectreMixed]);
 
   const openSpectreFile = useCallback(async (
     file: File,
@@ -159,8 +224,8 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
     drop = false,
     alreadyWarnedLarge = false,
   ) => {
-    await openSpectreFiles([file], targetPaneId, drop, alreadyWarnedLarge);
-  }, [openSpectreFiles]);
+    await openSpectreMixed([file], [], targetPaneId, drop, alreadyWarnedLarge);
+  }, [openSpectreMixed]);
 
   const openSpectreFolderFiles = useCallback(async (
     files: readonly SpectreFolderFile[],
@@ -205,73 +270,13 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
     targetPaneId?: string,
     drop = true,
   ) => {
-    if (directories.length === 0) return;
-    requestSeqRef.current += 1;
-    const reqId = requestSeqRef.current;
-    const isCancelled = () => requestSeqRef.current !== reqId;
-
-    const combinedEntries: SpectreAnalysisEntry[] = [];
-    const combinedWarnings: string[] = [];
-    const errors: { readonly fileName: string; readonly message: string }[] = [];
-    const succeededFolderNames: string[] = [];
-    const multipleDirs = directories.length > 1;
-
-    for (let dirIdx = 0; dirIdx < directories.length; dirIdx++) {
-      const dir = directories[dirIdx];
-      if (!dir) continue;
-      if (isCancelled()) return;
-
-      const read = await readDroppedDirectory(dir, isCancelled);
-      if (isCancelled()) return;
-
-      if (!read.ok) {
-        if (!read.cancelled) errors.push({ fileName: dir.name, message: read.error });
-        continue;
-      }
-
-      const inspected = await inspectSpectreFolder(read.files, read.folderName, isCancelled);
-      if (isCancelled()) return;
-
-      if (!inspected.ok) {
-        errors.push({ fileName: read.folderName, message: inspected.error });
-        continue;
-      }
-
-      succeededFolderNames.push(read.folderName);
-      for (const entry of inspected.entries) {
-        combinedEntries.push({
-          ...entry,
-          id: multipleDirs ? `dir-${dirIdx}:${entry.id}` : entry.id,
-          displayName: multipleDirs ? `${read.folderName}/${entry.displayName}` : entry.displayName,
-        });
-      }
-      for (const w of inspected.warnings) combinedWarnings.push(w);
-    }
-
-    if (isCancelled()) return;
-
-    for (const err of errors) {
-      reportError(err.fileName, err.message);
-    }
-    if (combinedEntries.length === 0) return;
-
-    const singleFolder = succeededFolderNames.length === 1 ? (succeededFolderNames[0] ?? null) : null;
-    const sourceLabel = singleFolder ?? `${succeededFolderNames.length} folders`;
-
-    setSession({
-      id: reqId,
-      sourceLabel,
-      folderName: singleFolder,
-      entries: combinedEntries,
-      warnings: combinedWarnings,
-      ...(targetPaneId ? { targetPaneId } : {}),
-      ...(drop ? { drop: true } : {}),
-    });
-  }, [reportError]);
+    await openSpectreMixed([], directories, targetPaneId, drop, false);
+  }, [openSpectreMixed]);
 
   const actions = useMemo<SpectreImportActions>(() => ({
     openSpectreFile,
     openSpectreFiles,
+    openSpectreMixed,
     openSpectreFolderInput,
     openSpectreDirectoryEntries,
     openSpectreFolderFiles,
@@ -279,6 +284,7 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
   }), [
     openSpectreFile,
     openSpectreFiles,
+    openSpectreMixed,
     openSpectreFolderInput,
     openSpectreDirectoryEntries,
     openSpectreFolderFiles,

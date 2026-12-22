@@ -53,6 +53,7 @@ import { useAnalysisContext } from '../../../hooks/use-analysis-context';
 import { computeInstance } from '../../../domain/analysis/instances';
 import { analysisCardTitle, buildResultsPaneView, formatResultsMenuCopy } from '../../../domain/analysis/results-pane-view';
 import type { CardUnits } from '../../../domain/analysis/card-view';
+import type { FormValues } from '../../../types/plugin';
 import { ExportDocumentDialog } from './ExportDocumentDialog';
 
 declare global {
@@ -119,6 +120,7 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
   const jobRef = useRef<Job | null>(null);
   const renderQueue = useRef<Promise<unknown>>(Promise.resolve());
   const counter = useRef(0);
+  const pluginExportOptions = useRef(new Map<string, FormValues>());
   const latest = useRef({ panes, activePaneId, tracePaneMap, allTraces, allKnownTraces, vis, appTheme, analyses, analysisCtx });
   latest.current = { panes, activePaneId, tracePaneMap, allTraces, allKnownTraces, vis, appTheme, analyses, analysisCtx };
 
@@ -288,7 +290,7 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
       {options && <ExportOptionsPopover paneName={paneName(panes, options.paneId)} at={options.at} onClose={() => setOptions(null)}
         onCopy={() => { const paneId = options.paneId; setOptions(null); copyImage(paneId); }}
         onDownload={() => { const paneId = options.paneId; setOptions(null); downloadImage(paneId); }} />}
-      {dialog && <ExportDocumentDialog {...dialog} close={() => setDialog(null)} renderPane={renderPane} />}
+      {dialog && <ExportDocumentDialog {...dialog} close={() => setDialog(null)} renderPane={renderPane} pluginOptionsCache={pluginExportOptions.current} />}
       {job && createPortal(<ExportStage key={job.id} job={job} onDone={finish} />, document.body)}
     </PaneImageExportContext.Provider>
   );

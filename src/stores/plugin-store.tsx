@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { PluginDisconnectReason } from '../domain/plugin-parser';
 import { isPlainRecord } from '../domain/plugin-manifest';
 import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest, PluginSource } from '../types/plugin';
 import { MAX_INSTALLED_PLUGINS, openPluginStorage } from '../plugins/plugin-storage';
 import type { PluginStorage } from '../plugins/plugin-storage';
 import { BUILTIN_PLUGINS, DEFAULT_ENABLED_PLUGIN_IDS, enabledPlugins, externalPluginDefinition, pluginChoiceKey, pluginIsEnabled } from '../plugins/registry';
+import { stopPluginRunners } from '../plugins/plugin-runner';
 import { readPluginManifest } from '../plugins/sandbox';
 import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES } from '../plugins/plugin-source';
 import { readRememberedPluginFile } from '../plugins/plugin-file';
@@ -33,7 +35,7 @@ export interface PluginContextValue {
   /** Read eligibility immediately, even before React publishes a lifecycle change. */
   connectablePlugins(): readonly PluginDefinition[];
   isDeviceConnectionBlocked(deviceId: string): boolean;
-  onPluginDisconnect(listener: (id: string) => Promise<void>): () => void;
+  onPluginDisconnect(listener: (id: string, reason?: PluginDisconnectReason) => Promise<void>): () => void;
 }
 
 type PluginChoices = Readonly<Record<string, boolean>>;
@@ -87,9 +89,10 @@ const NO_INCLUDED_PLUGINS: readonly PluginSource[] = [];
 const STALE_INSTALLATION = 'This installation changed. Check the installed version and try again.';
 
 function sameDeviceAccess(previous: PluginManifest, next: PluginManifest): boolean {
-  const devices = previous.contributes.devices;
-  return previous.id === next.id && devices.length === next.contributes.devices.length
-    && next.contributes.devices.every(({ id, transport }) => {
+  const devices = previous.contributes.devices ?? [];
+  const nextDevices = next.contributes.devices ?? [];
+  return previous.id === next.id && devices.length === nextDevices.length
+    && nextDevices.every(({ id, transport }) => {
       const before = devices.find((device) => device.id === id)?.transport;
       return before?.kind === transport.kind && (transport.kind === 'none'
         || (before.kind === 'websocket' && before.defaultPort === transport.defaultPort));
@@ -117,7 +120,7 @@ export function PluginProvider({
   catalog.current = { builtins, fixedPlugins, included };
   const lifetimeRef = useRef<PluginLifetime | null>(null);
   const [persistence, setPersistence] = useState<PluginContextValue['persistence']>('loading');
-  const listeners = useRef(new Set<(id: string) => Promise<void>>());
+  const listeners = useRef(new Set<(id: string, reason?: PluginDisconnectReason) => Promise<void>>());
   const choiceRevisions = useRef(new Map<string, number>());
   const resetRevision = useRef(0);
   const unavailableFiles = useRef(new WeakSet<InstalledPluginRecord>());
@@ -189,13 +192,16 @@ export function PluginProvider({
     return separator !== -1 && !!lifetimeRef.current?.blocked.has(deviceId.slice(0, separator));
   }, []);
 
-  const onPluginDisconnect = useCallback((listener: (id: string) => Promise<void>) => {
+  const onPluginDisconnect = useCallback((listener: (id: string, reason?: PluginDisconnectReason) => Promise<void>) => {
     listeners.current.add(listener);
     return () => { listeners.current.delete(listener); };
   }, []);
 
-  const disconnectPlugin = useCallback(async (id: string) => {
-    const results = await Promise.allSettled([...listeners.current].map(async (listener) => listener(id)));
+  const disconnectPlugin = useCallback(async (id: string, reason?: PluginDisconnectReason) => {
+    // Invoke listeners synchronously before stopping runners so listeners can record why.
+    const pending = [...listeners.current].map(async (listener) => listener(id, reason));
+    stopPluginRunners(id);
+    const results = await Promise.allSettled(pending);
     for (const result of results) {
       if (result.status === 'rejected') console.error(`Could not finish disconnecting plugin "${id}".`, result.reason);
     }
@@ -225,7 +231,7 @@ export function PluginProvider({
     choiceRevisions.current.set(id, (choiceRevisions.current.get(id) ?? 0) + 1);
     const key = pluginChoiceKey(id, catalog.current.included);
     if (choicesRef.current[key] !== on) publishChoices([[key, on]]);
-    if (!on) void disconnectPlugin(id);
+    if (!on) void disconnectPlugin(id, 'disabled');
   }, [disconnectPlugin, publishChoices]);
 
   const reset = useCallback((): void => {
@@ -236,7 +242,7 @@ export function PluginProvider({
       .filter((key) => !key.startsWith('included:') && !included.has(key));
     const includedKeys = [...included].map((id) => pluginChoiceKey(id, included));
     publishChoices([...installedKeys, ...includedKeys].map((key) => [key, undefined]));
-    for (const { id } of turningOff) void disconnectPlugin(id);
+    for (const { id } of turningOff) void disconnectPlugin(id, 'disabled');
   }, [disconnectPlugin, enabledNow, publishChoices]);
 
   const prepare = useCallback(async (source: string, fileHandle?: PluginFileHandle, reloading?: InstalledPluginRecord):
@@ -335,7 +341,7 @@ export function PluginProvider({
       const saved = await storage?.write(previous, next);
       lifetime.controller.signal.throwIfAborted();
       if (previous) {
-        await disconnectPlugin(oldId);
+        await disconnectPlugin(oldId, 'replaced');
         lifetime.controller.signal.throwIfAborted();
       }
       const record = saved === 'without-file-handle' ? savedSource : next;
@@ -359,7 +365,7 @@ export function PluginProvider({
     }
     await storage?.write(record, undefined);
     lifetime.controller.signal.throwIfAborted();
-    await disconnectPlugin(record.id);
+    await disconnectPlugin(record.id, 'removed');
     lifetime.controller.signal.throwIfAborted();
     publishEntries(entriesRef.current.filter((item) => item.record !== record));
     publishChoices([[record.id, undefined]]);

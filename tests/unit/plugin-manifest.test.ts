@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { validateFormSchema, validatePluginManifest } from '../../src/domain/plugin-manifest';
 
 const device = { id: 'bench-1', name: 'Bench', transport: { kind: 'websocket', defaultPort: 8765 } };
@@ -17,7 +17,7 @@ describe('external plugin manifest', () => {
     expect(result).toEqual({ ok: true, manifest });
     if (result.ok) {
       expect(result.manifest).not.toBe(input);
-      expect(result.manifest.contributes.devices[0]?.transport).not.toBe(input.contributes.devices[0]?.transport);
+      expect(result.manifest.contributes.devices?.[0]?.transport).not.toBe(input.contributes.devices[0]?.transport);
     }
   });
 
@@ -67,7 +67,7 @@ describe('external plugin manifest', () => {
     });
     expect(withPanel({ name: { kind: 'text', title: 'Name' } })).toEqual({
       ok: false,
-      reason: 'Device "bench-1": Invalid device panel field "name": kind "text" is not supported; use number, frequency, choice, boolean, readout or action.',
+      reason: 'Device "bench-1": Invalid device panel field "name": defaultValue must be text within maxLength.',
     });
     expect(validatePluginManifest({ ...manifest, contributes: { devices: [device, { ...device, id: 'two', name: '' }] } }))
       .toEqual({ ok: false, reason: 'Device "two": Device name must contain 1 to 60 characters.' });

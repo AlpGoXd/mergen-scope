@@ -24,11 +24,12 @@
 - CSV: visible range or full data, visible or all traces, optionally markers.
 - PDF modules load from the same site only when a PDF is saved.
 - Options are remembered in the browser, not the workspace.
+- **Plugin formats:** when enabled plugins contribute exporters, they appear in the Export dialog under **Plugin formats** below **Format**. They export the target pane using their own options form (remembered for the session only, with no preview until Save) and download with a cleaned file name and the declared extension.
 
 ## Code
 
-`src/components/chart/export/`, `src/domain/export*.ts`
+`src/components/chart/export/`, `src/domain/export*.ts`, `src/domain/plugin-export.ts`
 
 ## Tests
 
-`export-image`, `export-latex`, `export-pdf`, `export-plot`, `export-text-fit` (unit) · `export-image`, `export-svg-latex`, `export-document`, `tikz-preview` (e2e)
+`export-image`, `export-latex`, `export-pdf`, `export-plot`, `export-text-fit`, `plugin-export`, `plugin-exporters` (unit) · `export-image`, `export-svg-latex`, `export-document`, `tikz-preview`, `plugin-exporters` (e2e)

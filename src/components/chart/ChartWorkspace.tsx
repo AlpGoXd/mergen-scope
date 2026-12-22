@@ -42,6 +42,10 @@ export function ChartWorkspace() {
           key={error.id}
           testId="import-error"
           message={<><strong>Could not import {error.fileName}:</strong> {error.message}</>}
+          action={error.wizardFallback ? {
+            label: 'Import wizard…',
+            run: () => fileDispatch({ type: 'OPEN_IMPORT_ERROR_WIZARD', payload: { id: error.id } }),
+          } : undefined}
           onDismiss={() => fileDispatch({ type: 'DISMISS_IMPORT_ERROR', payload: { id: error.id } })}
         />
       ))}

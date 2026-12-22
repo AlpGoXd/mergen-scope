@@ -4,21 +4,60 @@
 // React-free, no mutable module-level state.
 // ============================================================================
 
-import type { DeviceDefinition, PluginDefinition, PluginSource } from '../types/plugin';
+import type {
+  AnalysisDefinition, DeviceDefinition, ExporterDefinition, ParserDefinition, ParserDetectInput,
+  PluginContext, PluginDefinition, PluginSource,
+} from '../types/plugin';
+import { bindExternalPlugin, openPluginRunner } from './plugin-runner';
+import type { PluginCallOptions, PluginRunner } from './plugin-runner';
+
+export { openPluginRunner } from './plugin-runner';
 import { simulatedVnaPlugin } from './builtin/simulated-vna';
+import { simulatedOscilloscopePlugin } from './builtin/simulated-oscilloscope';
+import { simulatedSpectrumAnalyzerPlugin } from './builtin/simulated-spectrum-analyzer';
 import { externalDevice } from './sandbox';
 
-export const BUILTIN_PLUGINS: readonly PluginDefinition[] = [simulatedVnaPlugin];
+export const BUILTIN_PLUGINS: readonly PluginDefinition[] = [
+  simulatedVnaPlugin, simulatedSpectrumAnalyzerPlugin, simulatedOscilloscopePlugin,
+];
 
 export const DEFAULT_ENABLED_PLUGIN_IDS: readonly string[] = [];
 const NO_INCLUDED_IDS: ReadonlySet<string> = new Set();
 
 export function externalPluginDefinition(record: PluginSource, maxBytes: number): PluginDefinition {
   const { manifest } = record;
-  return {
+  async function run<T>(ctx: PluginContext, invoke: (runner: PluginRunner) => Promise<T>): Promise<T> {
+    const runner = openPluginRunner(definition, { log: (text) => ctx.log(text) });
+    try {
+      return await invoke(runner);
+    } finally {
+      runner.dispose();
+    }
+  }
+  const callbacks = (ctx: PluginContext): PluginCallOptions => ({
+    signal: ctx.signal,
+    onProgress: (progress) => ctx.setProgress(progress?.fraction ?? null, progress?.text),
+  });
+  const definition: PluginDefinition = {
     ...manifest,
-    contributes: { devices: manifest.contributes.devices.map((device) => externalDevice(record, device, maxBytes)) },
+    contributes: {
+      devices: manifest.contributes.devices?.map((device) => externalDevice(record, device, maxBytes)),
+      parsers: manifest.contributes.parsers?.map(({ detect, ...parser }) => ({
+        ...parser,
+        ...(detect ? { detect: (input: ParserDetectInput, ctx: PluginContext) =>
+          run(ctx, (runner) => runner.detect(parser.id, input, callbacks(ctx))) } : {}),
+        parse: (input, ctx) => run(ctx, (runner) => runner.parse(parser.id, input, callbacks(ctx))),
+      })),
+      analyses: manifest.contributes.analyses?.map((analysis) => ({
+        ...analysis, compute: (input, params, ctx) => run(ctx, (runner) => runner.compute(analysis.id, input, params, callbacks(ctx))),
+      })),
+      exporters: manifest.contributes.exporters?.map((exporter) => ({
+        ...exporter, export: (input, options, ctx) => run(ctx, (runner) => runner.export(exporter.id, input, options, callbacks(ctx))),
+      })),
+    },
   };
+  bindExternalPlugin(definition, record, maxBytes);
+  return definition;
 }
 
 export function enabledPlugins(
@@ -41,9 +80,10 @@ export function pluginIsEnabled(id: string, choices: Readonly<Record<string, boo
 
 export function pluginContributionLabel(plugin: PluginDefinition): string {
   const kinds: string[] = [];
-  if ((plugin.contributes.devices?.length ?? 0) > 0) {
-    kinds.push('Device');
-  }
+  if (plugin.contributes.devices?.length) kinds.push('Device');
+  if (plugin.contributes.parsers?.length) kinds.push('Parser');
+  if (plugin.contributes.analyses?.length) kinds.push('Analysis');
+  if (plugin.contributes.exporters?.length) kinds.push('Exporter');
   return kinds.join(', ');
 }
 
@@ -58,4 +98,42 @@ export function listDevices(plugins: readonly PluginDefinition[]): readonly Devi
 
 export function findDevice(plugins: readonly PluginDefinition[], id: string): DeviceDefinition | undefined {
   return listDevices(plugins).find((device) => device.id === id);
+}
+
+/** A contribution from an enabled plugin, qualified for lookup and display. */
+export type RegisteredContribution<T> = T & {
+  readonly plugin: PluginDefinition;
+  readonly pluginName: string;
+};
+
+function listContributions<T extends { readonly id: string }>(
+  plugins: readonly PluginDefinition[], select: (plugin: PluginDefinition) => readonly T[] | undefined,
+): RegisteredContribution<T>[] {
+  return plugins.flatMap((plugin) => (select(plugin) ?? []).map((entry) => ({
+    ...entry, id: `${plugin.id}/${entry.id}`, plugin, pluginName: plugin.name,
+  })));
+}
+
+export function listParsers(enabled: readonly PluginDefinition[]): readonly RegisteredContribution<ParserDefinition>[] {
+  return listContributions(enabled, (plugin) => plugin.contributes.parsers);
+}
+
+export function findParser(enabled: readonly PluginDefinition[], id: string): RegisteredContribution<ParserDefinition> | undefined {
+  return listParsers(enabled).find((parser) => parser.id === id);
+}
+
+export function listAnalyses(enabled: readonly PluginDefinition[]): readonly RegisteredContribution<AnalysisDefinition>[] {
+  return listContributions(enabled, (plugin) => plugin.contributes.analyses);
+}
+
+export function findAnalysis(enabled: readonly PluginDefinition[], id: string): RegisteredContribution<AnalysisDefinition> | undefined {
+  return listAnalyses(enabled).find((analysis) => analysis.id === id);
+}
+
+export function listExporters(enabled: readonly PluginDefinition[]): readonly RegisteredContribution<ExporterDefinition>[] {
+  return listContributions(enabled, (plugin) => plugin.contributes.exporters);
+}
+
+export function findExporter(enabled: readonly PluginDefinition[], id: string): RegisteredContribution<ExporterDefinition> | undefined {
+  return listExporters(enabled).find((exporter) => exporter.id === id);
 }

@@ -6,6 +6,7 @@ import { ShortcutProvider } from './shortcut-store';
 import { PointerReadoutProvider } from './pointer-readout-store';
 import { DialogProvider } from './dialog-store';
 import { PluginProvider } from './plugin-store';
+import { PluginParseProvider } from './plugin-parse-store';
 import { DeviceProvider } from './device-store';
 import { AnalysisCacheProvider } from './analysis-cache-store';
 import { SpectreImportProvider } from './spectre-import-store';
@@ -19,6 +20,8 @@ import { useAnalysisContext } from '../hooks/use-analysis-context';
 import { eyeResultOf, useCachedAnalysisResult } from '../hooks/use-analysis-cache';
 import type { AnalysisInstance } from '../types/analysis-instance';
 import type { PluginSource } from '../types/plugin';
+import { usePluginAnalysisCompute } from '../hooks/use-plugin-analysis-compute';
+import { PluginParseToast } from '../components/shared/PluginParseToast';
 
 function EyeOutputSync({ instance }: { instance: AnalysisInstance }) {
   const { state, dispatch } = useAggregateWorkspace();
@@ -43,6 +46,16 @@ function EyeOutputs() {
   return state.analysis.analyses.filter(instance => instance.toolId === 'eye-diagram'
     && Object.keys(instance.outputTraceIds ?? {}).length > 0)
     .map(instance => <EyeOutputSync key={instance.id} instance={instance} />);
+}
+
+function PluginAnalysisOutputs() {
+  usePluginAnalysisCompute();
+  return null;
+}
+
+function PluginAnalysisOutputSync() {
+  const { analyses } = useAnalysisState();
+  return analyses.some(card => card.plugin) ? <PluginAnalysisOutputs /> : null;
 }
 
 function PaneViewOutputSync() {
@@ -86,13 +99,17 @@ export function StoreRoot({ children, bundled }: { children: React.ReactNode; bu
                 <AggregateWorkspaceProvider>
                   <SpectreImportProvider>
                     <PluginProvider bundled={bundled}>
-                      <DeviceProvider>
-                        <AnalysisCacheProvider>
-                          <PaneViewOutputSync />
-                          <EyeOutputs />
-                          {children}
-                        </AnalysisCacheProvider>
-                      </DeviceProvider>
+                      <PluginParseProvider>
+                        <DeviceProvider>
+                          <AnalysisCacheProvider>
+                            <PaneViewOutputSync />
+                            <EyeOutputs />
+                            <PluginAnalysisOutputSync />
+                            <PluginParseToast />
+                            {children}
+                          </AnalysisCacheProvider>
+                        </DeviceProvider>
+                      </PluginParseProvider>
                     </PluginProvider>
                   </SpectreImportProvider>
                 </AggregateWorkspaceProvider>

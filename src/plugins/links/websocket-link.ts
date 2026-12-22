@@ -1,13 +1,14 @@
 import type { MessageLink } from '../../types/plugin';
+import { inspectPluginTypedArray } from '../../domain/plugin-data-fields';
 
 const CONNECT_TIMEOUT_MS = 5_000;
 const RECEIVE_TIMEOUT_MS = 30_000;
 const MiB = 1024 * 1024;
-/** One message. The largest valid reading (4 ports, 16 S-parameters, 20,001 points) is about 13 MiB of JSON. */
+/** One message. A 4-port sweep of 20,001 points is about 13 MiB of JSON; larger sweeps go in binary frames. */
 const MAX_MESSAGE_BYTES = 16 * MiB;
 const MAX_WAITING_MESSAGES = 100;
 /**
- * All waiting incoming messages together, counted as UTF-8 bytes of their text: four maximum-size
+ * All waiting incoming messages together, counted in bytes: four maximum-size
  * readings. A bridge answers each request once, so more than that means the plugin stopped reading.
  */
 export const MAX_QUEUED_BYTES = 64 * MiB;
@@ -47,6 +48,7 @@ export function openWebSocketLink(
   port: number,
   onLost: (reason: string) => void,
   signal: AbortSignal,
+  binary = false,
 ): Promise<{ link: MessageLink; close(): Promise<void> }> {
   if (signal.aborted) return Promise.reject(signal.reason);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
@@ -63,6 +65,7 @@ export function openWebSocketLink(
     let socket: WebSocket;
     try {
       socket = new WebSocket(`ws://${address}/`);
+      socket.binaryType = 'arraybuffer';
     } catch {
       reject(new Error(noAnswer));
       return;
@@ -105,11 +108,12 @@ export function openWebSocketLink(
 
     function onMessage(event: MessageEvent<unknown>): void {
       if (closed || !opened) return;
-      if (typeof event.data !== 'string') {
+      const raw = event.data;
+      if (typeof raw !== 'string' && (!binary || !(raw instanceof ArrayBuffer))) {
         finish(new Error('The WebSocket sent a binary message. Only JSON text is supported.'));
         return;
       }
-      const bytes = textBytes(event.data);
+      const bytes = typeof raw === 'string' ? textBytes(raw) : raw.byteLength;
       if (bytes > MAX_MESSAGE_BYTES) {
         finish(new Error('A WebSocket message exceeded 16 MiB.'));
         return;
@@ -127,7 +131,7 @@ export function openWebSocketLink(
       }
       let data: unknown;
       try {
-        data = JSON.parse(event.data);
+        data = typeof raw === 'string' ? JSON.parse(raw) : new Uint8Array(raw);
       } catch {
         finish(new Error('The WebSocket sent invalid JSON.'));
         return;
@@ -145,15 +149,24 @@ export function openWebSocketLink(
     const link: MessageLink = {
       async send(message) {
         if (closed) throw closed;
-        let text: string | undefined;
-        try {
-          text = JSON.stringify(message);
-        } catch {
-          // Some JavaScript values cannot be represented as JSON.
+        let frame: string | Uint8Array<ArrayBuffer> | undefined;
+        let bytes = 0;
+        if (ArrayBuffer.isView(message)) {
+          const view = inspectPluginTypedArray(message);
+          if (view?.tag !== 'Uint8Array') throw new Error('WebSocket binary messages must be a Uint8Array.');
+          if (!binary) throw new Error('Binary WebSocket messages require binary: true in the transport.');
+          frame = message as Uint8Array<ArrayBuffer>;
+          bytes = view.bytes;
+        } else {
+          try {
+            frame = JSON.stringify(message);
+          } catch {
+            // Some JavaScript values cannot be represented as JSON.
+          }
+          if (typeof frame === 'string') bytes = textBytes(frame);
         }
-        const bytes = text === undefined ? 0 : textBytes(text);
-        if (text === undefined || bytes > MAX_MESSAGE_BYTES) {
-          const error = new Error(text === undefined
+        if (frame === undefined || bytes > MAX_MESSAGE_BYTES) {
+          const error = new Error(frame === undefined
             ? 'A WebSocket message could not be encoded as JSON.'
             : 'A WebSocket message exceeded 16 MiB.');
           finish(error);
@@ -168,7 +181,7 @@ export function openWebSocketLink(
         }
         try {
           if (socket.readyState !== WebSocket.OPEN) throw new Error(lost);
-          socket.send(text);
+          socket.send(frame);
         } catch {
           const error = new Error(lost);
           finish(error);

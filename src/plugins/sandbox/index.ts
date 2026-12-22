@@ -67,16 +67,27 @@ async function connectExternal(
   if (invalid) throw new Error(invalid);
   if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
   let connected = false;
+  const binary = device.transport.kind === 'websocket' && device.transport.binary === true;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const sandbox = openSandbox(source, {
     link: ctx.link,
+    binary,
     log: ctx.log,
     onFailure(reason) {
       cleanup();
-      ctx.onFailure?.(reason);
+      ctx.onFailure(reason);
+    },
+    onProgress({ fraction, text }) {
+      ctx.setProgress(fraction, text);
     },
     onReadouts(values) {
-      ctx.setReadouts?.(values);
+      ctx.setReadouts(values);
+    },
+    onSettings(values) {
+      ctx.setSettings(values);
+    },
+    onPanel(panel) {
+      ctx.setPanel(panel);
     },
   });
 
@@ -96,7 +107,7 @@ async function connectExternal(
   ctx.signal.addEventListener('abort', cancel, { once: true });
   try {
     const info = await sandbox.call(
-      { op: 'connect', deviceId: device.id, withLink: ctx.link !== null }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
+      { op: 'connect', deviceId: device.id, withLink: ctx.link !== null, binary }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
     );
     if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
     connected = true;
@@ -140,7 +151,7 @@ async function connectExternal(
 
 /** Adapt external source without running it. The runner owns each connected session. */
 export function externalDevice(record: PluginSource, manifestDevice: PluginManifestDevice, maxBytes: number): DeviceDefinition {
-  const stored = record.manifest.contributes.devices.find((device) => device.id === manifestDevice.id);
+  const stored = record.manifest.contributes.devices?.find((device) => device.id === manifestDevice.id);
   if (!stored) throw new Error('Device is missing from the installed plugin manifest.');
   const { id, transport, ...declaration } = stored;
   const deviceId = `${record.manifest.id}/${id}`;

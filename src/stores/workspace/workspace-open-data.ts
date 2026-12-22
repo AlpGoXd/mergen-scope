@@ -52,6 +52,7 @@ export function openData(
       || state.traces.derivedTraces.length > 0
       || state.markers.markers.length > 0
       || state.lines.refLines.length > 0
+      || state.analysis.analyses.some(card => card.plugin)
       || state.panes.panes.length > 1;
     if (command.workspace.choice === 'cancel') return state;
     if (work && command.workspace.choice !== 'replace') return {

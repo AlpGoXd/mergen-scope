@@ -10,18 +10,28 @@ import type {
   DeviceContext,
   DeviceDefinition,
   DeviceIdentity,
-  DeviceReading,
   DeviceSession,
   DeviceTransport,
   FormSchema,
+  FormValue,
   FormValues,
   MessageLink,
+  OpenedLink,
+  PluginContext,
   SerialLink,
 } from '../types/plugin';
-import { defaultFormValues, readoutFieldIds, validateFormValues, validateReadoutValues } from './plugin-form';
+import { defaultFormValues, makeDeviceSettingsCopy, readoutFieldIds, validateFormValues, validateReadoutValues } from './plugin-form';
 import type { ReadoutValues } from './plugin-form';
 import { validateFormSchema } from './plugin-manifest';
 import { validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
+import type { NormalizedPluginData } from './plugin-reading';
+import {
+  APP_VERSION, DEVICE_SETTINGS_WIRE_BYTES, DEVICE_UPDATE_INTERVAL_MS, PROGRESS_INTERVAL_MS,
+  hasPluginFeature, makeDeviceUpdateLimit,
+} from './plugin-api';
+import { pluginValidationError } from './plugin-data-fields';
+import { validatePluginProgress } from './plugin-results';
+import type { PluginProgress } from './plugin-results';
 
 export type DeviceRunnerPhase = 'idle' | 'connecting' | 'ready' | 'reading' | 'continuous' | 'action' | 'error';
 
@@ -43,10 +53,7 @@ export interface DeviceStatus {
 
 export type DeviceLink = null | SerialLink | MessageLink;
 
-export interface OpenedLink {
-  readonly link: DeviceLink;
-  close(): Promise<void>;
-}
+export type { OpenedLink } from '../types/plugin';
 
 // Host adapters can abandon an overtaken check without changing the plugin API.
 export const checkWithSignal = Symbol('checkWithSignal');
@@ -62,16 +69,19 @@ export interface DeviceRunnerOptions {
     onLost: (reason: string) => void,
     signal: AbortSignal,
   ) => Promise<OpenedLink>;
-  readonly onReading: (reading: DeviceReading) => Promise<void> | void;
+  readonly onReading: (reading: NormalizedPluginData) => Promise<void> | void;
   readonly onStatus: (status: DeviceStatus) => void;
   readonly onSettingsErrors?: (errors: Readonly<Record<string, string>>) => void;
   /** True while an asynchronous session.check() for the latest settings is running. */
   readonly onSettingsPending?: (pending: boolean) => void;
+  /** Visible settings initialized or changed by the device. */
+  readonly onSettings?: (values: FormValues) => void;
   /** Validated readout values for the active panel; called only when they change. */
   readonly onReadouts?: (values: ReadoutValues) => void;
   /** Duration of each successful read, measured from the call to read() until validation. */
   readonly onReadComplete?: (durationMs: number) => void;
   readonly onLog?: (message: string) => void;
+  readonly onProgress?: (progress: PluginProgress | undefined) => void;
   readonly minIntervalMs?: number;
 }
 
@@ -96,8 +106,13 @@ const DEFAULT_READ_TIMEOUT_MS = 30_000;
 const DEFAULT_MIN_INTERVAL_MS = 100;
 const CLOSE_TIMEOUT_MS = 1_500;
 const CHECK_TIMEOUT_MS = 2_000;
+const CONTINUOUS_PROGRESS_DELAY_MS = 300;
+const MAX_PENDING_UPDATES = 8;
+const copyDeviceSettings = makeDeviceSettingsCopy(DEVICE_SETTINGS_WIRE_BYTES);
 
 type SettingsErrors = Readonly<Record<string, string>>;
+type DeviceUpdate = { readonly type: 'settings'; readonly values: FormValues; readonly userRevision: number }
+  | { readonly type: 'panel'; readonly schema: FormSchema };
 
 function checkErrors(error: string | null): SettingsErrors {
   return error !== null && error.trim() !== '' ? { _form: error } : {};
@@ -184,12 +199,7 @@ function withCloseTimeout(closeFn: () => Promise<void>): Promise<void> {
   });
 }
 
-interface HostContextParts {
-  readonly signal: AbortSignal;
-  log(message: string): void;
-  onFailure(reason: string): void;
-  setReadouts(values: unknown): void;
-}
+type HostContextParts = PluginContext & Pick<DeviceContext, 'onFailure' | 'setReadouts' | 'setSettings' | 'setPanel'>;
 
 async function connectDeviceSession(
   device: DeviceDefinition,
@@ -236,9 +246,34 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let requestedSettings: FormValues = {};
   let readouts: ReadoutValues = {};
   let checkController: AbortController | null = null;
+  // Only the call into session.check(): other work of the device may overlap an asynchronous check.
+  let callingCheck = false;
   let checkPending = false;
   let pauseRequested = false;
   let readingInFlight = false;
+  let hasProgress = false;
+  let lastProgress = -Infinity;
+  let progressTimer: ReturnType<typeof setTimeout> | undefined;
+  let latestProgress: PluginProgress | undefined;
+  let readStartedAt = 0;
+  let updates: DeviceUpdate[] = [];
+  let applyingUpdates: Promise<void> | undefined;
+  let userRevision = 0;
+  const fieldRevisions = new Map<string, number>();
+  let warnedUpdateRate = false;
+  let warnedCheckUpdate = false;
+  let withinUpdateLimit = makeDeviceUpdateLimit(DEVICE_UPDATE_INTERVAL_MS, MAX_PENDING_UPDATES);
+  let panelKnown = false;
+  let panelNeedsCheck = false;
+
+  function clearProgress(): void {
+    clearTimeout(progressTimer);
+    progressTimer = undefined;
+    latestProgress = undefined;
+    if (hasProgress) options.onProgress?.(undefined);
+    hasProgress = false;
+    lastProgress = -Infinity;
+  }
   let intervalTimer: ReturnType<typeof setTimeout> | null = null;
   let intervalResolve: (() => void) | null = null;
 
@@ -286,7 +321,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   // filtered against the panel when the device becomes ready.
   function applyReadouts(myEpoch: number, raw: unknown): void {
     if (myEpoch !== epoch || phase === 'error' || phase === 'idle') return;
-    const checked = validateReadoutValues(raw, panel);
+    const checked = validateReadoutValues(raw, phase === 'connecting' ? undefined : panel ?? {});
     if (!checked.ok) {
       options.onLog?.(`Ignored readout update: ${checked.reason}`);
       return;
@@ -346,9 +381,15 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   }
 
   function checkValues(values: FormValues, signal: AbortSignal): SettingsErrors | Promise<SettingsErrors> {
-    const result = session?.[checkWithSignal]
-      ? session[checkWithSignal](values, signal)
-      : session?.check?.(values) ?? null;
+    let result: string | null | Promise<string | null>;
+    callingCheck = true;
+    try {
+      result = session?.[checkWithSignal]
+        ? session[checkWithSignal](values, signal)
+        : session?.check?.(values) ?? null;
+    } finally {
+      callingCheck = false;
+    }
     return result === null || typeof result === 'string'
       ? checkErrors(result)
       : withCheckTimeout(Promise.resolve(result), signal);
@@ -364,9 +405,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   function gateSettings(
     candidate: FormValues,
     onAccepted?: () => void,
+    deviceCheck?: (errors: SettingsErrors, values?: FormValues) => void,
   ): Promise<void> | void {
     if (!session || !controller || controller.signal.aborted) return;
-    requestedSettings = candidate;
+    if (!deviceCheck) requestedSettings = candidate;
     cancelCheck();
     const check = new AbortController();
     checkController = check;
@@ -379,11 +421,17 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       if (!isCurrent()) return;
       checkController = null;
       setPending(false);
+      if (updates.length > 0) queueMicrotask(() => { void flushUpdates(); });
+      if (deviceCheck) {
+        deviceCheck(errors, values);
+        return;
+      }
       if (Object.keys(errors).length > 0) {
         options.onSettingsErrors?.(errors);
         if (onAccepted) emitStatus({ ...readyStatus(), error: firstFormError(errors) });
       } else if (values !== undefined) {
         currentSettings = values;
+        panelNeedsCheck = false;
         options.onSettingsErrors?.({});
         onAccepted?.();
       }
@@ -406,6 +454,165 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     }
   }
 
+  function recordUserEdit(settings: FormValues): void {
+    userRevision += 1;
+    for (const id of Object.keys(panel ?? {})) {
+      if (requestedSettings[id] !== settings[id]) fieldRevisions.set(id, userRevision);
+    }
+  }
+
+  function enqueueUpdate(myEpoch: number, type: DeviceUpdate['type'], raw: unknown): void {
+    if (myEpoch !== epoch || controller?.signal.aborted || phase === 'error' || phase === 'idle') return;
+    if (callingCheck) {
+      if (!warnedCheckUpdate) options.onLog?.('Ignored device settings or panel updates during check.');
+      warnedCheckUpdate = true;
+      return;
+    }
+    if (updates.length >= MAX_PENDING_UPDATES || !withinUpdateLimit()) {
+      if (!warnedUpdateRate) options.onLog?.('Ignored device updates sent too often.');
+      warnedUpdateRate = true;
+      return;
+    }
+    if (type === 'panel') {
+      const checked = validateFormSchema(raw);
+      if (!checked.ok) {
+        options.onLog?.(`Ignored device panel update: ${checked.reason}`);
+        return;
+      }
+      updates.push({ type, schema: checked.schema });
+    } else {
+      try {
+        let rejected = '';
+        const values = copyDeviceSettings(raw, (id) => { rejected += ` "${id}"`; });
+        if (rejected) options.onLog?.(`Ignored invalid device settings:${rejected}.`);
+        if (Object.keys(values).length === 0) return;
+        updates.push({ type, values, userRevision });
+      } catch (error) {
+        options.onLog?.(`Ignored device settings update: ${pluginValidationError(error, 'Invalid settings.')}`);
+        return;
+      }
+    }
+    if (phase !== 'connecting') queueMicrotask(() => { void flushUpdates(); });
+  }
+
+  async function applyDeviceSettings(update: Extract<DeviceUpdate, { type: 'settings' }>, myEpoch: number): Promise<void> {
+    const edits: Record<string, FormValue> = {};
+    for (const [id, value] of Object.entries(update.values)) {
+      if ((fieldRevisions.get(id) ?? 0) > update.userRevision) continue;
+      const field = panel && Object.hasOwn(panel, id) ? panel[id] : undefined;
+      if (!field || field.kind === 'readout' || field.kind === 'action' || field.kind === 'section') {
+        options.onLog?.(`Ignored unknown device setting "${id}".`);
+        continue;
+      }
+      const checked = validateFormValues({ [id]: field }, { [id]: value });
+      if (!checked.ok) {
+        options.onLog?.(`Ignored device setting "${id}": ${firstFormError(checked.errors)}`);
+        continue;
+      }
+      if (currentSettings[id] !== value || requestedSettings[id] !== value) edits[id] = value;
+    }
+    const ids = Object.keys(edits);
+    if (ids.length === 0) return;
+
+    function check(values: FormValues): Promise<{ errors: SettingsErrors; values?: FormValues } | undefined> {
+      let result: { errors: SettingsErrors; values?: FormValues } | undefined;
+      return Promise.resolve(gateSettings(values, undefined, (errors, normalized) => {
+        result = { errors, values: normalized };
+      })).then(() => result);
+    }
+
+    const startRevision = userRevision;
+    const base = panelNeedsCheck ? requestedSettings : currentSettings;
+    let accepted = { ...base, ...edits };
+    const batch = await check(accepted);
+    if (myEpoch !== epoch || controller?.signal.aborted) return;
+    if (startRevision !== userRevision) {
+      // Retry against the newest snapshot. Per-field revisions drop edits the user overtook.
+      updates.unshift(update);
+      return;
+    }
+    if (!batch) {
+      if (checkController || readingInFlight) updates.unshift(update);
+      return;
+    }
+    const applied: Record<string, FormValue> = {};
+    if (batch.values && Object.keys(batch.errors).length === 0) {
+      accepted = { ...batch.values };
+      Object.assign(applied, edits);
+    } else {
+      // The full patch may be atomic. If refused, try its independently valid fields.
+      accepted = { ...base };
+      for (const [id, value] of Object.entries(edits)) {
+        const candidate = { ...accepted, [id]: value };
+        const result = ids.length === 1 ? batch : await check(candidate);
+        if (myEpoch !== epoch || controller?.signal.aborted) return;
+        if (startRevision !== userRevision) {
+          updates.unshift(update);
+          return;
+        }
+        if (!result) return;
+        if (!result.values || Object.keys(result.errors).length > 0) {
+          options.onLog?.(`Ignored device setting "${id}": ${firstFormError(result.errors).slice(0, 300)}`);
+        } else {
+          accepted = { ...result.values };
+          applied[id] = value;
+        }
+      }
+    }
+    if (Object.keys(applied).length === 0) return;
+    const otherSettingsDiffer = Object.keys(accepted).some((id) => !Object.hasOwn(applied, id)
+      && requestedSettings[id] !== accepted[id]);
+    currentSettings = accepted;
+    panelNeedsCheck = false;
+    requestedSettings = { ...requestedSettings, ...applied };
+    options.onSettings?.(requestedSettings);
+    if (otherSettingsDiffer) await gateSettings(requestedSettings);
+    else options.onSettingsErrors?.({});
+  }
+
+  function replacePanel(next: FormSchema): Promise<void> | void {
+    const values = defaultFormValues(next);
+    for (const [id, field] of Object.entries(next)) {
+      const value = requestedSettings[id];
+      if (!Object.hasOwn(values, id) || value === undefined || panel?.[id]?.kind !== field.kind) continue;
+      if (validateFormValues({ [id]: field }, { [id]: value }).ok) values[id] = value;
+    }
+    panel = next;
+    panelNeedsCheck = true;
+    requestedSettings = values;
+    if (phase !== 'connecting') pruneReadouts();
+    options.onSettings?.(values);
+    if (phase === 'ready' || phase === 'continuous') emitStatus(connectedStatus(phase));
+    return gateSettings(values);
+  }
+
+  function pruneReadouts(): void {
+    const readoutIds = new Set(readoutFieldIds(panel ?? {}));
+    emitReadouts(Object.fromEntries(Object.entries(readouts).filter(([id]) => readoutIds.has(id))));
+  }
+
+  function flushUpdates(): Promise<void> | undefined {
+    const canApply = (next: DeviceUpdate | undefined) => next?.type === 'panel' ? !readingInFlight : Boolean(next && !checkController);
+    if (applyingUpdates || !canApply(updates[0]) || !panelKnown
+      || phase === 'error' || phase === 'idle' || controller?.signal.aborted) return applyingUpdates;
+    const myEpoch = epoch;
+    applyingUpdates = Promise.resolve().then(async () => {
+      while (myEpoch === epoch && !controller?.signal.aborted) {
+        const next = updates[0];
+        if (!next || !canApply(next)) break;
+        updates.shift();
+        if (next.type === 'panel') await replacePanel(next.schema);
+        else await applyDeviceSettings(next, myEpoch);
+      }
+    }).finally(() => {
+      if (myEpoch === epoch) {
+        applyingUpdates = undefined;
+        if (updates.length > 0) queueMicrotask(() => { void flushUpdates(); });
+      }
+    });
+    return applyingUpdates;
+  }
+
   async function transitionToError(myEpoch: number, message: string, errorKind: DeviceErrorKind): Promise<void> {
     if (myEpoch !== epoch || phase === 'error' || phase === 'idle') return;
     const failedSession = session;
@@ -414,6 +621,8 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     clearIntervalWait();
     cancelCheck();
     controller?.abort();
+    updates = [];
+    clearProgress();
     clearReadouts();
     emitStatus({
       phase: 'error',
@@ -440,6 +649,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     let onAbort: (() => void) | undefined;
 
     const startedAt = Date.now();
+    readStartedAt = performance.now();
     try {
       const readPromise = session.read(settingsSnapshot);
       // Avoid unhandled rejection if the underlying read rejects after timeout wins the race.
@@ -486,6 +696,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       return false;
     } finally {
       if (onAbort) signal.removeEventListener('abort', onAbort);
+      if (myEpoch === epoch) clearProgress();
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
         timeoutId = null;
@@ -496,6 +707,16 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   async function runContinuous(myEpoch: number, myRunSeq: number, signal: AbortSignal): Promise<void> {
     try {
       while (myEpoch === epoch && myRunSeq === runSeq && !signal.aborted && phase === 'continuous') {
+        if (panelNeedsCheck) {
+          const pendingUpdates = flushUpdates();
+          if (pendingUpdates) await pendingUpdates;
+          if (myEpoch !== epoch || myRunSeq !== runSeq || signal.aborted || phase !== 'continuous') return;
+          // A previous panel's accepted snapshot cannot be sent to the replacement panel.
+          if (panelNeedsCheck) {
+            emitStatus(readyStatus());
+            return;
+          }
+        }
         const startedAt = Date.now();
         readingInFlight = true;
         let ok = false;
@@ -510,6 +731,9 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         if (!ok || myEpoch !== epoch || myRunSeq !== runSeq || signal.aborted || phase !== 'continuous') {
           return;
         }
+        const pendingUpdates = flushUpdates();
+        if (pendingUpdates) await pendingUpdates;
+        if (myEpoch !== epoch || myRunSeq !== runSeq || signal.aborted || phase !== 'continuous') return;
         if (pauseRequested) {
           emitStatus(readyStatus());
           return;
@@ -570,6 +794,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       }
     } finally {
       if (onAbort) signal.removeEventListener('abort', onAbort);
+      if (myEpoch === epoch) clearProgress();
       if (timeoutId !== null) clearTimeout(timeoutId);
     }
   }
@@ -598,6 +823,15 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       panel = undefined;
       currentSettings = {};
       requestedSettings = {};
+      panelKnown = false;
+      panelNeedsCheck = false;
+      updates = [];
+      applyingUpdates = undefined;
+      fieldRevisions.clear();
+      userRevision = 0;
+      warnedCheckUpdate = false;
+      warnedUpdateRate = false;
+      withinUpdateLimit = makeDeviceUpdateLimit(DEVICE_UPDATE_INTERVAL_MS, MAX_PENDING_UPDATES);
       pauseRequested = false;
       readingInFlight = false;
       clearReadouts();
@@ -631,6 +865,29 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         step = 'plugin';
         const connectedSession = await connectDeviceSession(options.device, opened.link, {
           signal,
+          appVersion: APP_VERSION,
+          has: hasPluginFeature,
+          setSettings: (values) => enqueueUpdate(myEpoch, 'settings', values),
+          setPanel: (schema) => enqueueUpdate(myEpoch, 'panel', schema),
+          setProgress(fraction, text) {
+            if (myEpoch !== epoch || signal.aborted || !readingInFlight || callingCheck) return;
+            const value = validatePluginProgress(fraction, text);
+            const time = performance.now();
+            if (!value || time - lastProgress < PROGRESS_INTERVAL_MS) return;
+            lastProgress = time;
+            latestProgress = value;
+            if (phase === 'continuous' && !hasProgress) {
+              progressTimer ??= setTimeout(() => {
+                progressTimer = undefined;
+                if (myEpoch !== epoch || signal.aborted || !readingInFlight || !latestProgress) return;
+                hasProgress = true;
+                options.onProgress?.(latestProgress);
+              }, Math.max(0, CONTINUOUS_PROGRESS_DELAY_MS - (time - readStartedAt)));
+              return;
+            }
+            hasProgress = true;
+            options.onProgress?.(value);
+          },
           log: (message) => {
             if (myEpoch === epoch && !signal.aborted) {
               options.onLog?.(message);
@@ -679,12 +936,16 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         }
         currentSettings = defaultFormValues(panel ?? {});
         requestedSettings = currentSettings;
+        options.onSettings?.(currentSettings);
+        panelKnown = true;
+        const pendingUpdates = flushUpdates();
+        if (pendingUpdates) await pendingUpdates;
+        if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') return;
         const actionFields = Object.entries(panel ?? {}).filter(([, field]) => field.kind === 'action');
         if (actionFields.length > 0 && typeof localSession.action !== 'function') {
           options.onLog?.('This device has action buttons but no action handler; they stay disabled.');
         }
-        const readoutIds = new Set(readoutFieldIds(panel ?? {}));
-        emitReadouts(Object.fromEntries(Object.entries(readouts).filter(([key]) => readoutIds.has(key))));
+        pruneReadouts();
         emitStatus(readyStatus());
       } catch (error) {
         if (myEpoch !== epoch) {
@@ -704,6 +965,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       const myEpoch = epoch;
       const signal = controller.signal;
       let reading: Promise<boolean> | undefined;
+      if (settings) recordUserEdit(settings);
       await gateSettings(settings ?? currentSettings, () => {
         if (readingInFlight || getPhase() !== 'ready') return;
         readingInFlight = true;
@@ -716,13 +978,18 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       } finally {
         if (myEpoch === epoch) readingInFlight = false;
       }
-      if (myEpoch === epoch && !signal.aborted && getPhase() === 'reading') emitStatus(readyStatus());
+      if (myEpoch === epoch && !signal.aborted && getPhase() === 'reading') {
+        const pendingUpdates = flushUpdates();
+        if (pendingUpdates) await pendingUpdates;
+        if (myEpoch === epoch && !signal.aborted && getPhase() === 'reading') emitStatus(readyStatus());
+      }
     },
 
     start(settings?: FormValues): void {
       if (phase !== 'ready' || readingInFlight || !session || !controller) return;
       const myEpoch = epoch;
       const signal = controller.signal;
+      if (settings) recordUserEdit(settings);
       void gateSettings(settings ?? currentSettings, () => {
         if (readingInFlight || getPhase() !== 'ready') return;
         pauseRequested = false;
@@ -746,6 +1013,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
 
     updateSettings(settings: FormValues): void {
       if (phase === 'ready' || phase === 'reading' || phase === 'continuous' || phase === 'action') {
+        recordUserEdit(settings);
         void gateSettings(settings);
       }
     },
@@ -775,6 +1043,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       const myEpoch = epoch;
       const signal = controller.signal;
       let running: Promise<void> | undefined;
+      if (settings) recordUserEdit(settings);
       // The candidate settings are validated exactly like a read's; a refused or overtaken
       // check never runs the action, and a pending one delays it.
       await gateSettings(settings ?? requestedSettings, () => {
@@ -789,10 +1058,15 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       } finally {
         if (myEpoch === epoch) readingInFlight = false;
       }
-      if (myEpoch === epoch && !signal.aborted && getPhase() === 'action') emitStatus(readyStatus());
+      if (myEpoch === epoch && !signal.aborted && getPhase() === 'action') {
+        const pendingUpdates = flushUpdates();
+        if (pendingUpdates) await pendingUpdates;
+        if (myEpoch === epoch && !signal.aborted && getPhase() === 'action') emitStatus(readyStatus());
+      }
     },
 
     async disconnect(): Promise<void> {
+      clearProgress();
       epoch += 1;
       const disconnectEpoch = epoch;
       runSeq += 1;
@@ -804,6 +1078,9 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       pauseRequested = false;
       identity = undefined;
       panel = undefined;
+      panelKnown = false;
+      updates = [];
+      applyingUpdates = undefined;
       currentSettings = {};
       requestedSettings = {};
       clearReadouts();

@@ -1,3 +1,5 @@
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
 /*
  * Bench VNA bridge protocol (specific to this example).
  * One JSON object per WebSocket text message, at ws://127.0.0.1:8765/.
@@ -21,10 +23,17 @@
   const maxPoints = 20_001;
   const maxFrequency = 6e9;
   const measures = ['S11', 'S11 + S21'];
+  /** @param {unknown} value @returns {value is Record<string, unknown>} */
   const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  /** @param {unknown} value @param {number} max @returns {value is string} */
   const isText = (value, max) => typeof value === 'string' && value.length <= max && value.trim().length > 0;
 
-  function checkSweep({ startHz, stopHz, points, measure }) {
+  /** @param {FormValues} settings */
+  function checkSweep(settings) {
+    const startHz = Number(settings.startHz);
+    const stopHz = Number(settings.stopHz);
+    const points = Number(settings.points);
+    const measure = String(settings.measure);
     if (!Number.isFinite(startHz) || !Number.isFinite(stopHz) || startHz < 0 || stopHz > maxFrequency) {
       return 'Frequencies must be between 0 Hz and 6 GHz.';
     }
@@ -36,6 +45,7 @@
     return null;
   }
 
+  /** @param {unknown} result @returns {DeviceIdentity} */
   function readIdentity(result) {
     if (!isObject(result) || !isText(result.model, 120)) throw new Error('The bridge returned an invalid model.');
     const { model, firmware, serialNumber } = result;
@@ -50,21 +60,25 @@
     };
   }
 
+  /** @param {unknown} result @param {number} points @param {string} measure @returns {DeviceReading} */
   function readSweep(result, points, measure) {
-    if (!isObject(result) || !Number.isFinite(result.z0) || result.z0 <= 0) {
+    if (!isObject(result) || typeof result.z0 !== 'number' || !Number.isFinite(result.z0) || result.z0 <= 0) {
       throw new Error('The bridge returned an invalid reference impedance.');
     }
     const { z0, freqHz, s } = result;
     if (!Array.isArray(freqHz) || freqHz.length !== points || freqHz.some((frequency, index) =>
-      !Number.isFinite(frequency) || frequency < 0 || (index > 0 && frequency <= freqHz[index - 1]))) {
+      typeof frequency !== 'number' || !Number.isFinite(frequency) || frequency < 0 || (index > 0 && frequency <= freqHz[index - 1]))) {
       throw new Error('The bridge returned invalid sweep frequencies.');
     }
     const parameters = measure === 'S11' ? ['S11'] : ['S11', 'S21'];
     if (!isObject(s) || Object.keys(s).length !== parameters.length) {
       throw new Error('The bridge returned the wrong S-parameters.');
     }
+    /** @type {Record<string, PluginComplexArray>} */
     const components = {};
-    const isSeries = values => Array.isArray(values) && values.length === points && values.every(Number.isFinite);
+    /** @param {unknown} values @returns {values is number[]} */
+    const isSeries = values => Array.isArray(values) && values.length === points
+      && values.every(v => typeof v === 'number' && Number.isFinite(v));
     for (const key of parameters) {
       const entry = s[key];
       if (!isObject(entry) || !isSeries(entry.re) || !isSeries(entry.im)) {
@@ -94,8 +108,10 @@
           points: { kind: 'number', title: 'Points', min: 2, max: maxPoints, integer: true, defaultValue: 101 },
           measure: { kind: 'choice', title: 'Measure', options: measures, defaultValue: 'S11 + S21' },
         },
+        /** @param {DeviceContext<MessageLink>} ctx @returns {Promise<DeviceSession>} */
         async connect({ link, signal }) {
           let nextId = 1;
+          /** @param {string} op @param {Record<string, unknown>} fields @param {number} timeoutMs */
           async function request(op, fields, timeoutMs) {
             const id = nextId++;
             await link.send({ id, op, ...fields });
@@ -118,7 +134,10 @@
               signal.throwIfAborted();
               const invalid = checkSweep(settings);
               if (invalid) throw new Error(invalid);
-              const { startHz, stopHz, points, measure } = settings;
+              const startHz = Number(settings.startHz);
+              const stopHz = Number(settings.stopHz);
+              const points = Number(settings.points);
+              const measure = String(settings.measure);
               const result = await request('read', { startHz, stopHz, points, measure }, 25_000);
               return readSweep(result, points, measure);
             },

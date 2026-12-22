@@ -172,7 +172,8 @@ function parameterCellName(dataset: NetworkDataset, family: TouchstoneFamily, ro
     const colPort = dataset.mixedModePorts[col - 1];
     if (rowPort && colPort) return mixedModeCellLabel(rowPort, colPort);
   }
-  return `${family}${row}${col}`;
+  // Same form as the matrix: `S1,11` and `S11,1` would both read S111.
+  return `${family}${row}${dataset.portCount >= 10 ? ',' : ''}${col}`;
 }
 
 function makeTouchstoneTraceLabel(file: RawFileRecord, cellName: string, view: TouchstoneView): string {

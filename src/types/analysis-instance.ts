@@ -1,4 +1,5 @@
 import type { ParameterValue } from './registry-contract';
+import type { NormalizedAnalysisResult } from '../domain/plugin-results';
 
 export const EYE_RESULT_GROUPS = ['amplitude', 'timing', 'equalization', 'eyes', 'pam', 'mask', 'statistics'] as const;
 export type EyeResultGroupId = typeof EYE_RESULT_GROUPS[number];
@@ -18,4 +19,10 @@ export interface AnalysisInstance {
   ownedPaneId?: string | null;
   /** Groups start open. Retain collapsed groups even while their modulation is inactive. */
   closedEyeGroups?: readonly EyeResultGroupId[];
+  /** Plugin card metadata and the most recent successful, validated result. */
+  plugin?: {
+    readonly name: string;
+    readonly title: string;
+    readonly result?: NormalizedAnalysisResult;
+  };
 }

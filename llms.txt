@@ -55,6 +55,6 @@ Files are read and processed locally in the browser and are never uploaded (0 by
 - [License: Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)
 - [Feedback & Issues](https://github.com/AlpGoXd/mergen-scope/issues/new/choose)
 
-## Device plugins
+## Plugins
 
-- Live devices can be added with JavaScript plugins and, for instruments, a local WebSocket bridge. See the [device plugin reference for AI assistants](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md).
+- Devices, file parsers, analyses and exporters can be added with single-file JavaScript plugins (with an optional local WebSocket bridge for instruments). See [Writing a plugin](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/writing-a-plugin.md) and the [plugin reference for AI assistants](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md).

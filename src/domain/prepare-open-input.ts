@@ -7,6 +7,7 @@ import type { OpenData, OpenTrace } from '../types/open-files-plan';
 import type { Trace } from '../types/trace';
 import { buildNetworkDatasetFromTouchstone, buildNetworkDerivedScalarTrace, buildNetworkProjectionDisplayTrace, buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace, convertNetworkDataset } from './dataset-builders';
 import { adaptDisplayTraceToLegacyTrace } from './display-trace-adapter';
+import { PLUGIN_TRACES_FORMAT } from './plugin-conversion';
 
 type Selection = Extract<OpenData['result'], { ok: true }>['selection'];
 export interface PrepareOpenInput {
@@ -68,12 +69,21 @@ function legacyTabularDisplays(prior: RawFileRecord | undefined, columns: readon
 const BINARY_FORMATS = new Set(['wavebin', 'lecroy-trc', 'tek-isf', 'tek-wfm', 'siglent-bin', 'owon-bin', 'wav', 'npy', 'raw-binary']);
 const INDEXED_CHANNEL_FORMATS = new Set(['tabular', 'spectre', ...BINARY_FORMATS]);
 
+function pluginTraceKey(display: DisplayTrace): string | null {
+  const marker = ':plugin:';
+  const at = display.id.indexOf(marker);
+  if (at < 0) return null;
+  const suffix = display.id.slice(at + marker.length);
+  return suffix ? JSON.stringify(['plugin', suffix]) : null;
+}
+
 /** Resolve the same structural key used by replacement candidates; null means identity is unavailable. */
 export function getOpenProjectionKey(file: RawFileRecord, displayIndex: number): string | null {
   const displays = file.displayTraces ?? [];
   const display = displays[displayIndex];
   if (!display) return null;
   if (display.source.sourceType === 'network-parameter') return networkKey(display.source);
+  if (file.format === PLUGIN_TRACES_FORMAT) return pluginTraceKey(display);
   if (file.format && INDEXED_CHANNEL_FORMATS.has(file.format)) {
     if (!validColumns(file.columnIdentities, displays.length)) return null;
     const column = file.columnIdentities[displayIndex];
@@ -186,9 +196,19 @@ export function prepareOpenInput(input: PrepareOpenInput): PreparedOpenInput {
     return { ok: true, file, rawText: input.rawText, selection, replacementMatches: [...oldByKey.keys()].flatMap(key => refs.get(key) ? [refs.get(key) as OpenTrace] : []), removedKeys };
   }
   if (oldDisplays.some(d => d.source.sourceType === 'network-parameter')) return fail('Prior and new source types do not match.');
-  if (!indexedChannels && prior && (oldDisplays.length !== 1 || parsed.traces.length !== 1)) return fail('Multi-trace non-tabular replacement has ambiguous source identities.');
+  const isPluginTraces = parsed.format === PLUGIN_TRACES_FORMAT;
+  if (!indexedChannels && !isPluginTraces && prior && (oldDisplays.length !== 1 || parsed.traces.length !== 1)) return fail('Multi-trace non-tabular replacement has ambiguous source identities.');
+  // Plugin data already has canonical scalar projections with channel-based IDs.
+  const pluginDisplays = isPluginTraces ? parsed.displayTraces : undefined;
+  if (pluginDisplays && parsed.datasets) datasets.push(...parsed.datasets);
   for (let i = 0; i < parsed.traces.length; i++) {
     const sourceTrace = parsed.traces[i]; if (!sourceTrace) continue;
+    if (pluginDisplays) {
+      const display = pluginDisplays[i];
+      const key = display ? (pluginTraceKey(display) ?? JSON.stringify(['source-trace', i])) : JSON.stringify(['source-trace', i]);
+      if (!display || !add(key, display)) return fail('Plugin trace could not be adapted.');
+      continue;
+    }
     const key = indexedChannels ? columnKey(usableColumns ? (parsed.columnIdentities?.[i] as ColumnIdentity) : {index:parsed.columnIdentities?.[i]?.index ?? -1}) : parsed.traces.length === 1 ? JSON.stringify(['single']) : JSON.stringify(['source-trace', i]);
     const trace = { ...sourceTrace, id: `${fileId}:${key}`, name: `${fileId}:${key}`, file: fileName };
     const dataset = buildSeriesDatasetFromTrace(trace, trace.domain === 'time' ? 'waveform' : 'spectrum', fileId, fileName);

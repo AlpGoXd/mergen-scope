@@ -12,7 +12,7 @@ import { useKeyboard } from './hooks/use-keyboard';
 import { useTheme } from './hooks/use-theme';
 import { useUiState } from './stores/ui-store';
 import { useUiDispatch } from './stores/ui-store';
-import { DATA_FILE_ACCEPT, useFileImport } from './hooks/use-file-import';
+import { useDataFileAccept, useFileImport } from './hooks/use-file-import';
 import { captureDropTransfer } from './hooks/drop-transfer';
 import { useOptionalSpectreImportActions } from './stores/spectre-import-store';
 import { usePaneState } from './stores/pane-store';
@@ -252,13 +252,10 @@ export function App() {
     e.preventDefault();
     resetDragOverlay();
     const captured = captureDropTransfer(e.dataTransfer);
-    if (captured.files.length > 0) {
-      void importFiles(captured.files);
+    if (captured.files.length > 0 || captured.directories.length > 0) {
+      void importFiles(captured.files, undefined, false, false, captured.directories);
     }
-    if (captured.directories.length > 0 && spectreActions) {
-      void spectreActions.openSpectreDirectoryEntries(captured.directories, undefined, true);
-    }
-  }, [importFiles, spectreActions, resetDragOverlay]);
+  }, [importFiles, resetDragOverlay]);
 
   const handleDropCapture = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -320,7 +317,7 @@ export function App() {
       <LineCrossingsContext.Provider value={{ listCrossings }}>
       <div ref={workspaceRef} style={{ position: 'relative', flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
         {/* Always mounted (renders nothing when hidden): it owns the Touchstone trace reconciliation. */}
-        <input data-testid="app-open-input" ref={sidebarFileInput} type="file" accept={DATA_FILE_ACCEPT} multiple hidden onChange={event => { if (event.target.files?.length) void importFiles(event.target.files); event.target.value = ''; }} />
+        <OpenFileInput inputRef={sidebarFileInput} onFiles={files => void importFiles(files)} />
         <input data-testid="app-open-folder-input" ref={setFolderInputRef} type="file" multiple hidden onChange={event => { if (event.target.files?.length && spectreActions) void spectreActions.openSpectreFolderInput(event.target.files); event.target.value = ''; }} />
         <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => { setDemoLoadError(null); setShowDemoChooser(true); }} onOpenFiles={() => sidebarFileInput.current?.click()} onOpenFolder={() => folderFileInput.current?.click()} onThresholdCrossings={listCrossings} />
         {showSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
@@ -355,6 +352,30 @@ export function App() {
       <ImportWizardModal />
       <SpectreImportModal />
     </div>
+  );
+}
+
+function OpenFileInput({
+  inputRef,
+  onFiles,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onFiles: (files: FileList) => void;
+}) {
+  const accept = useDataFileAccept();
+  return (
+    <input
+      data-testid="app-open-input"
+      ref={inputRef}
+      type="file"
+      accept={accept}
+      multiple
+      hidden
+      onChange={event => {
+        if (event.target.files?.length) onFiles(event.target.files);
+        event.target.value = '';
+      }}
+    />
   );
 }
 

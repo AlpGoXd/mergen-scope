@@ -12,10 +12,14 @@ import type { SavedEyeMask } from '../domain/analysis/eye/mask-templates';
 import { isSameSavedMask } from '../domain/analysis/eye/saved-masks';
 import type { AnalysisInstance, EyeResultGroupId } from '../types/analysis-instance';
 import type { ParameterValue } from '../types/registry-contract';
+import { MAX_PLUGIN_CARDS } from '../domain/analysis/plugin-workspace';
+import type { PluginAnalysisStatus } from '../domain/analysis/plugin-compute';
+import type { NormalizedAnalysisResult } from '../domain/plugin-results';
 
 export interface AnalysisState {
   highlightedPeak: { analysisId: string; n: number } | null;
   analyses: AnalysisInstance[];
+  pluginRuns?: Readonly<Record<string, PluginAnalysisStatus & { retry?: number }>>;
   nextAnalysisSerial: number;
   analysisOpenState: AnalysisOpenState;
   noiseResults: Record<string, DataPoint[]>;
@@ -29,6 +33,11 @@ export interface AnalysisState {
 export type AnalysisAction =
   | { type: 'SET_HIGHLIGHTED_PEAK'; payload: AnalysisState['highlightedPeak'] }
   | { type: 'ADD_ANALYSIS'; payload: { toolId: string; source: AnalysisInstance['source']; params?: Record<string, ParameterValue>; outputKey?: string } }
+  | { type: 'ADD_PLUGIN_ANALYSIS'; payload: { toolId: string; source: AnalysisInstance['source']; plugin: NonNullable<AnalysisInstance['plugin']>; params: AnalysisInstance['params'] } }
+  | { type: 'SET_PLUGIN_ANALYSIS_RUN'; payload: { id: string; status: PluginAnalysisStatus; result?: NormalizedAnalysisResult } }
+  | { type: 'RETRY_PLUGIN_ANALYSIS'; payload: { id: string } }
+  | { type: 'RENAME_PLUGIN_ANALYSIS'; payload: { id: string; name: string } }
+  | { type: 'ADD_PLUGIN_ANALYSIS_TRACES'; payload: { id: string } }
   | { type: 'REMOVE_ANALYSIS'; payload: { id: string } }
   | { type: 'SHOW_EYE_PANE'; payload: { id: string; paneId?: string } }
   | { type: 'EQUALIZER_ADD_EYE'; payload: { id: string } }
@@ -94,12 +103,51 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       const instance = createInstance(`analysis-${serial}`, action.payload.toolId, action.payload.source, action.payload.params);
       return instance ? { ...state, analyses: [...state.analyses, instance], nextAnalysisSerial: serial + 1 } : state;
     }
+    case 'ADD_PLUGIN_ANALYSIS': {
+      if (state.analyses.filter(card => card.plugin).length >= MAX_PLUGIN_CARDS) return state;
+      const serial = analysisSerialAfter(state.analyses, state.nextAnalysisSerial);
+      const card: AnalysisInstance = { ...action.payload, id: `analysis-${serial}`, collapsed: false, outputTraceId: null };
+      return { ...state, analyses: [...state.analyses, card], nextAnalysisSerial: serial + 1 };
+    }
+    case 'SET_PLUGIN_ANALYSIS_RUN':
+    case 'RETRY_PLUGIN_ANALYSIS': {
+      const { id } = action.payload;
+      const index = state.analyses.findIndex(card => card.id === id && card.plugin);
+      const card = state.analyses[index];
+      if (!card?.plugin) return state;
+      const previous = state.pluginRuns?.[id];
+      const retry = previous?.retry ?? 0;
+      if (action.type === 'RETRY_PLUGIN_ANALYSIS') return {
+        ...state, pluginRuns: { ...state.pluginRuns, [id]: { ...previous, retry: retry + 1 } },
+      };
+      const { status, result } = action.payload;
+      if (!result && previous?.busy === status.busy && previous?.reason === status.reason && previous?.progress === status.progress) return state;
+      const analyses = result ? [...state.analyses] : state.analyses;
+      if (result) analyses[index] = { ...card, plugin: { ...card.plugin, result } };
+      return { ...state, analyses, pluginRuns: { ...state.pluginRuns, [id]: { ...status, retry } } };
+    }
+    case 'RENAME_PLUGIN_ANALYSIS': {
+      const name = action.payload.name.trim().slice(0, 120) || undefined;
+      const analyses = state.analyses.map(card =>
+        card.id === action.payload.id && card.plugin && card.name !== name ? { ...card, name } : card);
+      return analyses.every((card, index) => card === state.analyses[index]) ? state : { ...state, analyses };
+    }
     case 'REMOVE_ANALYSIS': {
       const analyses = state.analyses.filter(instance => instance.id !== action.payload.id);
-      return analyses.length === state.analyses.length ? state : { ...state, analyses, highlightedPeak: state.highlightedPeak?.analysisId === action.payload.id ? null : state.highlightedPeak };
+      if (analyses.length === state.analyses.length) return state;
+      const pluginRuns = state.pluginRuns && { ...state.pluginRuns };
+      if (pluginRuns) delete pluginRuns[action.payload.id];
+      return { ...state, analyses, ...(pluginRuns ? { pluginRuns } : {}), highlightedPeak: state.highlightedPeak?.analysisId === action.payload.id ? null : state.highlightedPeak };
     }
     case 'SET_ANALYSIS_PARAMS': {
-      const analyses = state.analyses.map(instance => instance.id === action.payload.id ? updateParams(instance, action.payload.params) : instance);
+      const analyses = state.analyses.map(instance => {
+        if (instance.id !== action.payload.id) return instance;
+        if (!instance.plugin) return updateParams(instance, action.payload.params);
+        const { params } = action.payload;
+        return Object.keys(params).length === Object.keys(instance.params).length
+          && Object.entries(params).every(([id, value]) => Object.hasOwn(instance.params, id) && instance.params[id] === value)
+          ? instance : { ...instance, params: { ...params } };
+      });
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
     case 'RENAME_EYE_MASK_COPIES': {

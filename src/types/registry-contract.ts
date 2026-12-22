@@ -120,8 +120,8 @@ export type TableCell = string | number | boolean | null;
 
 export type OverlayShape =
   | { readonly kind: 'triangle'; readonly x: number; readonly y: number; readonly n: number }
-  | { readonly kind: 'dot'; readonly x: number; readonly y: number }
-  | { readonly kind: 'band'; readonly x1: number; readonly x2: number; readonly y1?: number; readonly y2?: number }
+  | { readonly kind: 'dot'; readonly x: number; readonly y: number; readonly label?: string }
+  | { readonly kind: 'band'; readonly x1: number; readonly x2: number; readonly y1?: number; readonly y2?: number; readonly label?: string }
   | { readonly kind: 'tick'; readonly x: number; readonly y: number }
   /** A thin dashed horizontal line at `y` from x1 to x2 (a reference level over part of the trace). */
   | { readonly kind: 'level'; readonly x1: number; readonly x2: number; readonly y: number };

@@ -1,7 +1,7 @@
-﻿import { errorText } from './protocol';
+import { errorText } from './protocol';
 import { MAX_MESSAGES_PER_SECOND, MESSAGE_RATE_ERROR, createSandboxPeer, makeMessageRateLimit } from './peer';
 import { makeWorkerSource } from './worker-bootstrap';
-import type { MessageLink } from '../../types/plugin';
+import type { PeerCallbacks } from './peer';
 
 const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:";
 
@@ -43,12 +43,7 @@ function frameInitializer(withinRateLimit: () => boolean): void {
   parent.postMessage({ type: 'frame-ready' }, '*');
 }
 
-export function openSandbox(source: string, options: {
-  readonly link: MessageLink | null;
-  readonly log: (message: string) => void;
-  readonly onFailure: (reason: string) => void;
-  readonly onReadouts?: (values: Readonly<Record<string, string | number | boolean | null>>) => void;
-}) {
+export function openSandbox(source: string, options: PeerCallbacks) {
   const frame = document.createElement('iframe');
   frame.hidden = true;
   frame.setAttribute('sandbox', 'allow-scripts');

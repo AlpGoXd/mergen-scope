@@ -519,6 +519,57 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     });
   });
 
+  it('shows an accessible progress bar and device-driven controls without an undo step', async () => {
+    const finish = deferred<void>();
+    const plugin: PluginDefinition = {
+      id: 'progress-fixture', name: 'Progress fixture', apiVersion: 1, version: '1.0.0',
+      author: 'Tests', description: 'Device updates',
+      contributes: { devices: [{
+        id: 'progress-device', name: 'Progress device', transport: { kind: 'none' },
+        panel: {
+          range: { kind: 'choice', title: 'Range', options: ['Low', 'High'], defaultValue: 'Low' },
+          calibrate: { kind: 'action', title: 'Calibrate' },
+        },
+        async connect(ctx: DeviceContext<null>) {
+          return {
+            identify: async () => ({ model: 'Progress device' }),
+            read: async () => makeSimpleReading(),
+            async action() {
+              ctx.setSettings({ range: 'High' });
+              ctx.setPanel({ range: { kind: 'choice', title: 'Updated range', options: ['Low', 'High'], defaultValue: 'Low' } });
+              ctx.setProgress(0.4, 'Measuring reference');
+              await finish.promise;
+            },
+            close: async () => {},
+          };
+        },
+      }] },
+    };
+    const device = { current: undefined as ReturnType<typeof useDevice> | undefined };
+    const undo = { current: 0 };
+    function Probe() {
+      device.current = useDevice();
+      undo.current = useAggregateWorkspace().history.past.length;
+      return null;
+    }
+    render(<MountedShell plugins={[plugin]}><Probe /><DeviceSection /></MountedShell>);
+    await act(async () => { await device.current?.connect('progress-device'); });
+    const initialUndo = undo.current;
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Calibrate' }));
+    const bar = await screen.findByRole('progressbar', { name: 'Action progress' });
+    expect(bar).toHaveAccessibleDescription('Measuring reference');
+    expect(bar).toHaveAttribute('value', '0.4');
+    expect(bar.closest('[aria-live]')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Range' })).toHaveValue('High'));
+    expect(screen.queryByRole('combobox', { name: 'Updated range' })).toBeNull();
+    await act(async () => { finish.resolve(); });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Updated range' })).toHaveValue('High'));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(undo.current).toBe(initialUndo);
+    await act(async () => { await device.current?.disconnect(); });
+  });
+
   it('renders TopBar Connect menu across idle, connecting, and connected states with 2 plugins', async () => {
     const user = userEvent.setup();
     const simPlugin = createSimulatedVnaPlugin({ seed: 1, sweepMs: 0 });

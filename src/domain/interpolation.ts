@@ -208,28 +208,32 @@ function cubicValue(points: readonly { x: number; y: number }[], target: number)
 }
 
 export function isUniformSpacing(
-  xs: readonly number[],
+  xs: ArrayLike<number>,
   toleranceRatio = DEFAULT_UNIFORMITY_TOLERANCE,
 ): boolean {
   if (xs.length < 3) {
     return true;
   }
 
-  const deltas: number[] = [];
+  let sum = 0;
+  let min = Infinity;
+  let max = 0;
   for (let index = 1; index < xs.length; index += 1) {
     const delta = (xs[index] ?? NaN) - (xs[index - 1] ?? NaN);
     if (!Number.isFinite(delta) || delta <= 0) {
       return false;
     }
-    deltas.push(delta);
+    sum += delta;
+    min = Math.min(min, delta);
+    max = Math.max(max, delta);
   }
 
-  const meanDelta = deltas.reduce((sum, delta) => sum + delta, 0) / deltas.length;
+  const meanDelta = sum / (xs.length - 1);
   if (!Number.isFinite(meanDelta) || meanDelta <= 0) {
     return false;
   }
 
-  const maxDeviation = deltas.reduce((max, delta) => Math.max(max, Math.abs(delta - meanDelta)), 0);
+  const maxDeviation = Math.max(meanDelta - min, max - meanDelta);
   return maxDeviation <= Math.abs(meanDelta) * toleranceRatio;
 }
 

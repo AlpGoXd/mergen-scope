@@ -176,7 +176,8 @@ export function workspaceCounts(state: WorkspaceState): WorkspaceCounts | null {
     lines: state.lines.refLines.length,
     panes: state.panes.panes.length,
   };
-  return counts.files || counts.createdTraces || counts.markers || counts.lines || counts.panes > 1 ? counts : null;
+  return counts.files || counts.createdTraces || counts.markers || counts.lines || counts.panes > 1
+    || state.analysis.analyses.some(card => card.plugin) ? counts : null;
 }
 
 export function maxTraceSerial(traces: readonly { name: string }[]): number {
