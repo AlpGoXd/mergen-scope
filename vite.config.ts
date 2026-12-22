@@ -58,6 +58,19 @@ function lazyPaperPdf(): Plugin {
   };
 }
 
+/**
+ * React's development build records a comparison of the props of every component that renders.
+ * With live sweeps in the props that froze the dev server's page for up to 0.3 s and kept getting worse.
+ * It is off without console.timeStamp. Remove this plugin locally to see React's tracks in the Performance panel.
+ */
+function noReactPropTracks(): Plugin {
+  return {
+    name: "mergen:no-react-prop-tracks",
+    apply: "serve",
+    transformIndexHtml: () => [{ tag: "script", children: "console.timeStamp = undefined;", injectTo: "head-prepend" }],
+  };
+}
+
 // Version the landing page's cacheable assets against their contents.
 function versionLandingAssets(html: string): string {
   return html.replace(/"(landing-assets\/(?:landing\.(?:css|js)|img\/[\w.-]+))"/g,
@@ -143,6 +156,7 @@ function copyRuntimeAssets(): Plugin {
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    noReactPropTracks(),
     ...(mode === "production" ? [lazyPaperPdf(), viteSingleFile({ inlinePattern: ["app-*.js", "*.css"] }), copyRuntimeAssets()] : []),
   ],
   base: mode === "production" ? "./" : "/",

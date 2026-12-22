@@ -11,6 +11,20 @@ const BASE_VIEWS: Record<MatrixFamily, MatrixView[]> = {
   Z: ['Mag', 'Phase', 'Re', 'Im'],
   ABCD: ['Mag', 'Phase', 'Re', 'Im'],
 };
+const VIEW_HINTS: Partial<Record<MatrixView, string>> = {
+  dB: 'Plot magnitude in dB',
+  Mag: 'Plot linear magnitude',
+  Phase: 'Plot phase in degrees',
+  Re: 'Plot the real part',
+  Im: 'Plot the imaginary part',
+};
+const FAMILY_HINTS: Record<MatrixFamily, string> = {
+  S: 'Scattering parameters',
+  MM: 'Mixed-mode S-parameters (SDD, SDC, SCD, SCC)',
+  Y: 'Admittance parameters',
+  Z: 'Impedance parameters',
+  ABCD: 'Chain (ABCD) parameters',
+};
 const FAMILIES: MatrixFamily[] = ['S', 'MM', 'Y', 'Z', 'ABCD'];
 
 export function Matrix(p: MatrixProps): ReactElement {
@@ -33,9 +47,7 @@ export function Matrix(p: MatrixProps): ReactElement {
               ? 'Needs all S-parameters'
               : seBlocked
                 ? 'Single-ended conversion unavailable for this mixed-mode order'
-                : f === 'MM'
-                  ? 'Mixed-mode S-parameters (SDD, SDC, SCD, SCC)'
-                  : undefined;
+                : FAMILY_HINTS[f];
             const button = (
               <button key={f} type="button" className="lp-seg__item" aria-pressed={p.family === f}
                 disabled={disabled} title={title}
@@ -50,7 +62,7 @@ export function Matrix(p: MatrixProps): ReactElement {
         <span className="lp-matrix__label">Plot as</span>
         <span className="lp-seg" role="group" aria-label="Plot as" title={p.plotAsDisabled ? 'Smith panes ignore Plot as' : undefined}>
           {views.map((v) => (
-            <button key={v} type="button" className="lp-seg__item" aria-pressed={p.view === v} disabled={p.plotAsDisabled} onClick={() => p.onView(v)}>{v}</button>
+            <button key={v} type="button" className="lp-seg__item" title={VIEW_HINTS[v]} aria-pressed={p.view === v} disabled={p.plotAsDisabled} onClick={() => p.onView(v)}>{v}</button>
           ))}
         </span>
         {p.plotAsDisabled ? null : p.moreControl ?? <button type="button" className="lp-toggle" disabled={!moreAllowed}
@@ -151,7 +163,7 @@ export function FileRow(p: FileRowProps): ReactElement {
         {p.state === 'error' && p.onFix ? <button type="button" className="lp-file__fix" onClick={p.onFix}>Fix…</button> : null}
         {p.state === 'traceRemoved' && p.onPlot ? <button type="button" className="lp-toggle" style={{ fontWeight: 'var(--fw-semibold)', borderColor: 'var(--border-strong)' }} onClick={p.onPlot}>Plot</button> : null}
         {p.matrix && p.state === 'ready' ? (
-          <button type="button" className="lp-toggle" aria-label="Matrix" aria-pressed={open} aria-expanded={open} onClick={p.matrix.onToggle}>Matrix {open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
+          <button type="button" className="lp-toggle" aria-label="Matrix" title={open ? 'Hide the parameter grid' : 'Choose which parameters to plot'} aria-pressed={open} aria-expanded={open} onClick={p.matrix.onToggle}>Matrix {open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
         ) : null}
         {p.columns && p.state === 'ready' ? (
           <button type="button" className="lp-toggle" aria-label="Columns" aria-pressed={p.columns.open} aria-expanded={p.columns.open} onClick={p.columns.onToggle}>Columns {p.columns.open ? <CaretUpIcon /> : <CaretDownIcon />}</button>

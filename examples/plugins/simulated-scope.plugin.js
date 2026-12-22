@@ -41,13 +41,13 @@
         transport: { kind: 'none' },
         panel: {
           acquisition: { kind: 'section', title: 'Acquisition' },
-          sampleRate: { kind: 'frequency', title: 'Sample rate', defaultValue: 1e6, min: 10e3, max: 1e9 },
-          recordLength: { kind: 'number', title: 'Record length', defaultValue: 2048, min: 2, max: MAX_RECORD, integer: true, step: 256 },
+          sampleRate: { kind: 'frequency', title: 'Sample rate', help: 'Samples per second.', defaultValue: 1e6, min: 10e3, max: 1e9 },
+          recordLength: { kind: 'number', title: 'Record length', help: 'Samples per channel in one reading.', defaultValue: 2048, min: 2, max: MAX_RECORD, integer: true, step: 256 },
           signalSection: { kind: 'section', title: 'Signal' },
-          waveform: { kind: 'choice', title: 'Waveform', defaultValue: 'Sine', options: ['Sine', 'Square'] },
+          waveform: { kind: 'choice', title: 'Waveform', help: 'Shape of the simulated signal.', defaultValue: 'Sine', options: ['Sine', 'Square'] },
           dutyCycle: {
             kind: 'number',
-            title: 'Duty cycle',
+            title: 'Duty cycle', help: 'Share of each period the square wave is high.',
             unit: '%',
             defaultValue: 50,
             min: 5,
@@ -55,9 +55,9 @@
             step: 5,
             shownWhen: { field: 'waveform', values: ['Square'] },
           },
-          amplitude: { kind: 'number', title: 'Amplitude', unit: 'V', defaultValue: 1, min: 0, max: 10, step: 0.1 },
-          noise: { kind: 'number', title: 'Noise', unit: 'V', defaultValue: 0.01, min: 0, max: 1, step: 0.01 },
-          channels: { kind: 'readout', title: 'Channels' },
+          amplitude: { kind: 'number', title: 'Amplitude', help: 'Peak level of the signal.', unit: 'V', defaultValue: 1, min: 0, max: 10, step: 0.1 },
+          noise: { kind: 'number', title: 'Noise', help: 'Level of the random noise added to the signal.', unit: 'V', defaultValue: 0.01, min: 0, max: 1, step: 0.01 },
+          channels: { kind: 'readout', title: 'Channels', help: 'Channels in each reading.' },
         },
         /** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */
         async connect(ctx) {

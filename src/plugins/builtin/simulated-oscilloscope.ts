@@ -6,11 +6,11 @@ const CHANNEL_COUNT = 2;
 const MAX_RECORD_LENGTH = MAX_PLUGIN_TRACE_POINTS / CHANNEL_COUNT;
 const SIGNAL_HZ = 1000;
 const PANEL = {
-  sampleRate: { kind: 'frequency', title: 'Sample rate', defaultValue: 1e6, min: 10e3, max: 1e9 },
-  recordLength: { kind: 'number', title: 'Record length', defaultValue: 2048, min: 2, max: MAX_RECORD_LENGTH, integer: true },
-  waveform: { kind: 'choice', title: 'Waveform', defaultValue: 'Sine', options: ['Sine', 'Square', 'PRBS'] },
-  amplitude: { kind: 'number', title: 'Amplitude', unit: 'V', defaultValue: 1, min: 0, max: 10 },
-  noise: { kind: 'number', title: 'Noise', unit: 'V', defaultValue: 0.01, min: 0, max: 1, step: 0.01 },
+  sampleRate: { kind: 'frequency', title: 'Sample rate', help: 'Samples per second.', defaultValue: 1e6, min: 10e3, max: 1e9 },
+  recordLength: { kind: 'number', title: 'Record length', help: 'Samples per channel in one reading.', defaultValue: 2048, min: 2, max: MAX_RECORD_LENGTH, integer: true },
+  waveform: { kind: 'choice', title: 'Waveform', help: 'Shape of the simulated signal.', defaultValue: 'Sine', options: ['Sine', 'Square', 'PRBS'] },
+  amplitude: { kind: 'number', title: 'Amplitude', help: 'Peak level of the signal.', unit: 'V', defaultValue: 1, min: 0, max: 10 },
+  noise: { kind: 'number', title: 'Noise', help: 'Level of the random noise added to the signal.', unit: 'V', defaultValue: 0.01, min: 0, max: 1, step: 0.01 },
 } satisfies FormSchema;
 
 function check(settings: FormValues): string | null {

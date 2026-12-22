@@ -72,6 +72,7 @@ export function PluginForm({
                 control = (
                   <EditableValue
                     label={field.title}
+                    title={field.help}
                     value={formatEngineeringValue(numVal, 'Hz', 9)}
                     onCommit={(text) => {
                       const parsed = parseFrequencyToken(text);
@@ -92,6 +93,7 @@ export function PluginForm({
                 control = (
                   <EditableValue
                     label={field.title}
+                    title={field.help}
                     value={`${String(numVal).replace('-', '\u2212')}${field.unit ? ` ${field.unit}` : ''}`}
                     editValue={String(numVal)}
                     onStep={step !== undefined
@@ -135,6 +137,7 @@ export function PluginForm({
                   <Select
                     id={controlId}
                     aria-label={field.title}
+                    title={field.help}
                     value={val}
                     onChange={(event) => onChange({ ...values, [id]: event.target.value })}
                   >
@@ -149,15 +152,17 @@ export function PluginForm({
                 const raw = values[id];
                 const boolVal = typeof raw === 'boolean' ? raw : field.defaultValue;
                 control = (
-                  <Btn
-                    variant="chip"
-                    small
-                    active={boolVal}
-                    aria-label={field.title}
-                    onClick={() => onChange({ ...values, [id]: !boolVal })}
-                  >
-                    {boolVal ? 'On' : 'Off'}
-                  </Btn>
+                  <Tooltip text={field.help ?? `Turn ${field.title} ${boolVal ? 'off' : 'on'}`}>
+                    <Btn
+                      variant="chip"
+                      small
+                      active={boolVal}
+                      aria-label={field.title}
+                      onClick={() => onChange({ ...values, [id]: !boolVal })}
+                    >
+                      {boolVal ? 'On' : 'Off'}
+                    </Btn>
+                  </Tooltip>
                 );
                 break;
               }
@@ -168,7 +173,7 @@ export function PluginForm({
                     {'\u2014'}
                   </span>
                 ) : (
-                  <span className="plugin-form__readout t-label" data-readout={id}>
+                  <span className="plugin-form__readout t-label" data-readout={id} title={field.help}>
                     {formatReadoutValue(value)}
                     {field.unit ? <span className="plugin-form__readout-unit">{` ${field.unit}`}</span> : null}
                   </span>
@@ -194,13 +199,13 @@ export function PluginForm({
                   <Btn
                     small
                     disabled={Boolean(actionDisabledReason)}
-                    title={actionDisabledReason ?? field.help}
+                    title={actionDisabledReason ?? undefined}
                     onClick={() => { void handleAction(); }}
                   >
                     {field.title}
                   </Btn>
                 );
-                control = actionDisabledReason ? <Tooltip text={actionDisabledReason}>{button}</Tooltip> : button;
+                control = <Tooltip text={actionDisabledReason ?? field.help ?? `Run "${field.title}" on the device`}>{button}</Tooltip>;
                 break;
               }
             }

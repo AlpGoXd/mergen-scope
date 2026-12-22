@@ -85,7 +85,7 @@ Plugins never write HTML or CSS. Declare a `FormSchema` keyed by field ID and th
 - `readout` *(device panels only)*: read-only value published with `ctx.setReadouts?.({ id: value })`. Shows **—** until set.
 - `action` *(device panels only)*: button handled by `session.action(id, settings)`. Set `danger: true` to ask before running.
 
-Every field accepts an optional one-line `help` tooltip and `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Hidden fields keep their value, are still validated and are still passed to your code.
+Give every field a one-line `help`: it is the explanation shown when the user points at the field or button (up to 200 characters). Every field also accepts `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Hidden fields keep their value, are still validated and are still passed to your code.
 
 ## Context and compatibility
 

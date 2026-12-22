@@ -103,10 +103,10 @@
         note: 'Requires the local bridge program',
         transport: { kind: 'websocket', defaultPort: 8765 },
         panel: {
-          startHz: { kind: 'frequency', title: 'Start', min: 0, max: maxFrequency, defaultValue: 800e6 },
-          stopHz: { kind: 'frequency', title: 'Stop', min: 0, max: maxFrequency, defaultValue: 1200e6 },
-          points: { kind: 'number', title: 'Points', min: 2, max: maxPoints, integer: true, defaultValue: 101 },
-          measure: { kind: 'choice', title: 'Measure', options: measures, defaultValue: 'S11 + S21' },
+          startHz: { kind: 'frequency', title: 'Start', help: 'First frequency of the sweep.', min: 0, max: maxFrequency, defaultValue: 800e6 },
+          stopHz: { kind: 'frequency', title: 'Stop', help: 'Last frequency of the sweep.', min: 0, max: maxFrequency, defaultValue: 1200e6 },
+          points: { kind: 'number', title: 'Points', help: 'Measured frequencies per sweep.', min: 2, max: maxPoints, integer: true, defaultValue: 101 },
+          measure: { kind: 'choice', title: 'Measure', help: 'S11 alone, or S11 and S21 together.', options: measures, defaultValue: 'S11 + S21' },
         },
         /** @param {DeviceContext<MessageLink>} ctx @returns {Promise<DeviceSession>} */
         async connect({ link, signal }) {

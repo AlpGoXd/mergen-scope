@@ -179,6 +179,8 @@ it('shows live data in the device card, and lists it as a file only after discon
   expect(screen.queryByRole('button', { name: 'Remove Unit 1.s1p' })).toBeNull();
 
   expect(screen.queryByText(/^Opened/)).toBeNull();
+  expect(screen.queryByText('Drop files here')).toBeNull();
+  expect(screen.getByText('No files yet. Capture saves a copy here.')).toBeVisible();
 
   act(() => b.device('dev-2').capture());
   expect(screen.getByText('Captured to Files')).toBeVisible();
@@ -191,6 +193,12 @@ it('shows live data in the device card, and lists it as a file only after discon
   await user.click(screen.getByRole('menuitem', { name: 'Close all files…' }));
   await waitFor(() => expect(b.files()).toHaveLength(2));
   expect(b.device('dev-2').status.error).toBeUndefined();
+
+  // Every button in a device card explains itself on hover.
+  for (const button of screen.getByRole('group', { name: 'Unit 1' }).querySelectorAll('button')) {
+    const tip = document.getElementById((button.getAttribute('aria-describedby') ?? button.parentElement?.getAttribute('aria-describedby')) ?? '');
+    expect(button.title || tip?.textContent, button.outerHTML).toBeTruthy();
+  }
 
   await b.disconnect('dev-1');
   expect(screen.queryByRole('group', { name: 'Unit 1' })).toBeNull();

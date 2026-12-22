@@ -4,11 +4,11 @@ import { MAX_PLUGIN_TRACE_POINTS } from '../../domain/plugin-reading';
 const NAME = 'Simulated Spectrum Analyzer';
 const CARRIER_HZ = 75e6;
 const PANEL = {
-  start: { kind: 'frequency', title: 'Start', defaultValue: 50e6, min: 0, max: 6e9 },
-  stop: { kind: 'frequency', title: 'Stop', defaultValue: 250e6, min: 0, max: 6e9 },
-  points: { kind: 'number', title: 'Points', defaultValue: 1001, min: 2, max: MAX_PLUGIN_TRACE_POINTS, integer: true },
-  reference: { kind: 'number', title: 'Reference level', unit: 'dBm', defaultValue: 0, min: -130, max: 30 },
-  rbw: { kind: 'choice', title: 'RBW', defaultValue: '100 kHz', options: ['1 kHz', '10 kHz', '100 kHz', '1 MHz'] },
+  start: { kind: 'frequency', title: 'Start', help: 'First frequency of the sweep.', defaultValue: 50e6, min: 0, max: 6e9 },
+  stop: { kind: 'frequency', title: 'Stop', help: 'Last frequency of the sweep.', defaultValue: 250e6, min: 0, max: 6e9 },
+  points: { kind: 'number', title: 'Points', help: 'Measured frequencies per sweep.', defaultValue: 1001, min: 2, max: MAX_PLUGIN_TRACE_POINTS, integer: true },
+  reference: { kind: 'number', title: 'Reference level', help: 'Highest level the analyzer shows. Stronger signals are cut off here.', unit: 'dBm', defaultValue: 0, min: -130, max: 30 },
+  rbw: { kind: 'choice', title: 'RBW', help: 'Resolution bandwidth. Narrower separates close signals and lowers the noise.', defaultValue: '100 kHz', options: ['1 kHz', '10 kHz', '100 kHz', '1 MHz'] },
 } satisfies FormSchema;
 
 function check(settings: FormValues): string | null {

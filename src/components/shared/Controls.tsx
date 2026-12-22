@@ -169,8 +169,10 @@ function placePopup(anchor: HTMLElement, popup: HTMLElement, keepAnchorVisible =
   popup.style.maxHeight = `${available}px`;
   popup.style.top = `${openBelow ? a.bottom + 4 : a.top - Math.min(p.height, available) - 4}px`;
 }
-export function Menu({ label, items, iconOnly = false, icon = 'chevron', className = '' }: {
+export function Menu({ label, title, items, iconOnly = false, icon = 'chevron', className = '' }: {
   label: string;
+  /** Hover text; an icon-only menu shows its label without one. */
+  title?: string;
   items: readonly MenuItem[];
   iconOnly?: boolean;
   icon?: 'chevron' | 'more';
@@ -236,6 +238,7 @@ export function Menu({ label, items, iconOnly = false, icon = 'chevron', classNa
       className={`ui-btn ui-btn--neutral ${className}`.trim()}
       aria-haspopup="menu"
       aria-label={iconOnly ? label : undefined}
+      title={title ?? (iconOnly ? label : undefined)}
       aria-expanded={open}
       onClick={() => { focusLast.current = false; setOpen(!open); }}
     >

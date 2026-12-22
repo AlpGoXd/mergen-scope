@@ -205,6 +205,7 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     expect(device.panel?.['noise']).toEqual({
       kind: 'number',
       title: 'Noise floor',
+      help: expect.any(String),
       unit: 'dB',
       defaultValue: -70,
       min: -120,
@@ -214,11 +215,13 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     expect(device.panel?.['drift']).toEqual({
       kind: 'boolean',
       title: 'Drift',
+      help: expect.any(String),
       defaultValue: true,
     });
     expect(device.panel?.['restart']).toEqual({
       kind: 'action',
       title: 'Restart drift',
+      help: expect.any(String),
     });
 
     const r1 = await session.read(defaultFormValues(device.panel ?? {}));

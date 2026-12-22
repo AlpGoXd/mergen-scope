@@ -25,6 +25,7 @@ const SIMULATED_VNA_PANEL: FormSchema = {
   start: {
     kind: 'frequency',
     title: 'Start',
+    help: 'First frequency of the sweep.',
     defaultValue: 800e6,
     min: 1e3,
     max: 6e9,
@@ -32,6 +33,7 @@ const SIMULATED_VNA_PANEL: FormSchema = {
   stop: {
     kind: 'frequency',
     title: 'Stop',
+    help: 'Last frequency of the sweep.',
     defaultValue: 1200e6,
     min: 1e3,
     max: 6e9,
@@ -39,18 +41,21 @@ const SIMULATED_VNA_PANEL: FormSchema = {
   points: {
     kind: 'choice',
     title: 'Points',
+    help: 'Measured frequencies per sweep. More points show more detail but take longer to draw.',
     options: ['101', '201', '401', '1001'],
     defaultValue: '201',
   },
   measure: {
     kind: 'choice',
     title: 'Measure',
+    help: 'S11 + S21 measures one direction. All also measures S12 and S22.',
     options: ['S11 + S21', 'All'],
     defaultValue: 'All',
   },
   noise: {
     kind: 'number',
     title: 'Noise floor',
+    help: 'Level of the simulated noise.',
     unit: 'dB',
     defaultValue: -70,
     min: -120,
@@ -60,11 +65,13 @@ const SIMULATED_VNA_PANEL: FormSchema = {
   drift: {
     kind: 'boolean',
     title: 'Drift',
+    help: 'Let the filter shift slowly with the simulated temperature.',
     defaultValue: true,
   },
   restart: {
     kind: 'action',
     title: 'Restart drift',
+    help: 'Move the filter and the temperature back to where they started.',
   },
   temperature: {
     kind: 'readout',

@@ -39,7 +39,7 @@ Before writing code, ask for missing details rather than guessing:
 5. **Analyses** appear in **+ Add analysis** with the plugin name as a caption. `compute(input, params, ctx)` returns values, a table, marks, shaded bands, pass/fail/unknown checks, derived traces (added via **Add traces**), and a note. On live sources the card samples at most once a second (**Updates every 1 s**).
 6. **Exporters** appear under **Export… → Plugin formats** and export **This pane** (visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**. `export(input, options, ctx)` returns `{ data, fileName? }`.
 
-Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `boolean`, `text`, `section`, plus `readout` and `action` (device panels only). Any field may set `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Keep writing `ctx.setReadouts?.(…)` if you want a device plugin to also load on Mergen Scope 0.7.0.
+Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `boolean`, `text`, `section`, plus `readout` and `action` (device panels only). Give every field and action a one-line `help` (up to 200 characters): it is the explanation shown on hover. Any field may set `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Keep writing `ctx.setReadouts?.(…)` if you want a device plugin to also load on Mergen Scope 0.7.0.
 
 ## Contract types
 

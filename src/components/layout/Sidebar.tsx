@@ -75,6 +75,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
   // A connected device shows its data in its own card, so the Files list leaves that file out.
   const deviceByFileId = new Map(deviceHub?.connections.flatMap(item => item.liveFileId !== null ? [[item.liveFileId, item] as const] : []));
   const listedFiles = files.filter(file => !deviceByFileId.has(String(file.id)));
+  /** Someone measuring with a device is not looking for a file to open. */
+  const hasDevice = Boolean(deviceHub?.connections.length);
   const { allTraces, allKnownTraces, allDisplayTraces, derivedTraces, vis, listOrder, foldedTraceIds } = useTraceState();
   const { analyses } = useAnalysisState();
   const { markers, selectedMkrIdx } = useMarkerState();
@@ -874,8 +876,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
             if (childIds.size > 0) traceDispatch({ type: 'REMOVE_MULTIPLE_DERIVED', payload: [...childIds] });
           }
         } }, ...(onOpenFolder ? [{ label: 'Open results folder…', separatorBefore: true, run: () => onOpenFolder() }] : []), { label: 'Try a demo…', separatorBefore: !onOpenFolder, run: () => onLoadDemo?.() }, { label: 'Clear workspace…', danger: true, separatorBefore: true, disabled: !canClear, reason: 'Nothing to clear', run: clearWorkspace }]} rightElement={
-          // With no file open the drop area below offers Open… and Try a demo; the header button joins once a file is open.
-          listedFiles.length > 0 ? <OpenButton onOpen={() => onOpenFiles?.()} /> : undefined
+          // With no file open the drop area below offers Open… and Try a demo; otherwise the header has the button.
+          listedFiles.length > 0 || hasDevice ? <OpenButton onOpen={() => onOpenFiles?.()} /> : undefined
         }>
           {listedFiles.map(file => renderFile(file))}
           {listedFiles.length === 0
@@ -889,7 +891,9 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                 }
                 : undefined}
             >
-              <DropZone onOpen={() => onOpenFiles?.()} onOpenFolder={onOpenFolder} onDemo={() => onLoadDemo?.()} />
+              {hasDevice
+                ? <SidebarEmpty text={EMPTY_TEXT.filesWithDevice} />
+                : <DropZone onOpen={() => onOpenFiles?.()} onOpenFolder={onOpenFolder} onDemo={() => onLoadDemo?.()} />}
             </div>}
         </PanelSection>
 
@@ -1373,7 +1377,7 @@ function FileTitleRow({
     columns={onColumns ? { open: !!columnsOpen, onToggle: onColumns, items: [] } : undefined}
     editingName={editing} onCommitName={value => { setEditing(false); if (value.trim() && value.trim() !== fileName) onRename(value); }} onCancelName={() => setEditing(false)}
     onPlot={onPlot} onFix={onEdit ?? onReplace} onMenu={() => {}} onRemove={inDevice ? undefined : onRemove}
-    menuControl={<ActionMenu label={inDevice ? 'Data actions' : `Actions for ${fileName}`} actions={actions} />} />;
+    menuControl={<ActionMenu label={inDevice ? 'Data actions' : `Actions for ${fileName}`} title={inDevice ? 'Info, rename or remove this data' : undefined} actions={actions} />} />;
 }
 
 function SidebarEmpty({ text, compact = false }: { text: string; compact?: boolean }) {
@@ -1398,7 +1402,7 @@ function MoreViews({ family, view, onChange }: { family: string; view: Touchston
   const moreViews: TouchstoneView[] = ['VSWR', 'Return loss', 'Group delay'];
   const text = moreViews.includes(view) ? view : 'More';
   return <span ref={ref} className="lp-more-trigger">
-    <Popover label="More network views">
+    <Popover label="More network views" title="Plot VSWR, return loss or group delay">
       <KitMenu
         label="More network views"
         entries={moreViews.map(
@@ -1416,10 +1420,10 @@ function MoreViews({ family, view, onChange }: { family: string; view: Touchston
     <span className="lp-more-trigger__face" aria-hidden="true">{text} <CaretDownIcon /></span>
   </span>;
 }
-function ActionMenu({ label, actions }: { label: string; actions: SidebarAction[] }) {
+function ActionMenu({ label, title, actions }: { label: string; title?: string; actions: SidebarAction[] }) {
   const ref = useRef<HTMLSpanElement>(null);
   return <span ref={ref} className="lp-action-menu">
-    <Popover label={label}>
+    <Popover label={label} title={title}>
       <KitMenu
         label={label}
         entries={actions.flatMap(

@@ -124,7 +124,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
             <span className="t-card-title device-section__name">{device.name}</span>
             <span className="t-caption">Connecting…</span>
           </div>
-          <Btn small onClick={onDisconnect}>Cancel</Btn>
+          <Tooltip text="Stop connecting"><Btn small onClick={onDisconnect}>Cancel</Btn></Tooltip>
         </div>
         {data}
       </div>
@@ -141,9 +141,15 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
         <MessageBar status="danger">{status.error || 'Device error.'}</MessageBar>
         {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}
         <div className="device-section__actions">
-          <Btn variant="solid" small onClick={onReconnect}>Reconnect</Btn>
-          <Btn small onClick={onDisconnect}>Close</Btn>
-          <Btn small variant="chip" active={showLog} onClick={() => setShowLog((prev) => !prev)}>Log</Btn>
+          <Tooltip text="Connect again and continue the same data">
+            <Btn variant="solid" small onClick={onReconnect}>Reconnect</Btn>
+          </Tooltip>
+          <Tooltip text={liveFileId ? 'Disconnect; the data moves to Files' : 'Disconnect and remove this card'}>
+            <Btn small onClick={onDisconnect}>Close</Btn>
+          </Tooltip>
+          <Tooltip text="Show what the device reported">
+            <Btn small variant="chip" active={showLog} onClick={() => setShowLog((prev) => !prev)}>Log</Btn>
+          </Tooltip>
         </div>
         {data}
       </div>
@@ -226,6 +232,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
             aria-label={`${settingsOpen ? 'Hide' : 'Show'} ${device.name} settings`}
             aria-expanded={settingsOpen}
             aria-controls={settingsId}
+            title={settingsOpen ? 'Hide the settings' : 'Show the settings'}
             onClick={() => setShowSettings(!settingsOpen)}
           >
             <CaretDownIcon />
@@ -241,6 +248,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
           icon="more"
           iconOnly
           label="Device actions"
+          title="Show the log or disconnect"
           items={[
             {
               label: 'Log',
@@ -269,13 +277,15 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
       </div>
 
       <div className="device-section__actions">
-        {readDisabled && readReason ? <Tooltip text={readReason}>{readButton}</Tooltip> : readButton}
-        {continuousDisabled && continuousReason ? (
-          <Tooltip text={continuousReason}>{continuousButton}</Tooltip>
-        ) : (
-          continuousButton
-        )}
-        {!liveFileId ? <Tooltip text="Take a reading first">{captureButton}</Tooltip> : captureButton}
+        <Tooltip text={(readDisabled && readReason) || 'Take one reading with these settings'}>{readButton}</Tooltip>
+        <Tooltip
+          text={isContinuous
+            ? 'Stop reading; the last data stays'
+            : (continuousDisabled && continuousReason) || 'Keep reading and updating the chart until you pause'}
+        >
+          {continuousButton}
+        </Tooltip>
+        <Tooltip text={liveFileId ? 'Save a copy of the current data to Files' : 'Take a reading first'}>{captureButton}</Tooltip>
       </div>
 
       {progress && (isReading || isContinuous || isActing) ? (

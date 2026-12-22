@@ -23,6 +23,8 @@ export interface EditableValueProps {
   readonly editValue?: string;
   /** Accessible name, the same at rest and while editing: "M1 position". */
   readonly label: string;
+  /** What the value is, shown on hover before "Click to edit". */
+  readonly title?: string;
   readonly disabled?: boolean;
   /** Save the text. Return a message to refuse it: the old value stays and the message shows under the field. */
   readonly onCommit: (text: string) => string | null | undefined | void;
@@ -40,7 +42,7 @@ export interface EditableValueProps {
  * and a 1 px border; click turns it into a field. Enter or blur saves, Esc cancels, ↑ / ↓ step.
  * Invalid text never moves the value: a caption-size message appears and the old value stays.
  */
-export function EditableValue({ value, editValue, label, disabled = false, onCommit, onStep, messageSide = 'below', className = '', testId }: EditableValueProps) {
+export function EditableValue({ value, editValue, label, title, disabled = false, onCommit, onStep, messageSide = 'below', className = '', testId }: EditableValueProps) {
   const [editing, setEditing] = useState(false);
   const [raw, setRaw] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -84,7 +86,7 @@ export function EditableValue({ value, editValue, label, disabled = false, onCom
   if (!editing) {
     return (
       <span className={`ev ${className}`.trim()}>
-        <button ref={rest} type="button" className="ev-rest t-readout" aria-label={label} title={disabled ? undefined : 'Click to edit'} disabled={disabled}
+        <button ref={rest} type="button" className="ev-rest t-readout" aria-label={label} title={disabled ? title : title ? `${title} Click to edit.` : 'Click to edit'} disabled={disabled}
           aria-describedby={message ? messageId : undefined} data-testid={testId}
           onClick={event => { event.stopPropagation(); start(); }}>{value}</button>
         {note}
