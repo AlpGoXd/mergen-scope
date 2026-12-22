@@ -46,6 +46,35 @@ test('draws a long capture from left to right over the previous one without movi
   await expect.poll(top).toBe(before);
 });
 
+for (const { id, name } of [
+  { id: 'simulated-vna', name: 'Simulated VNA' },
+  { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer' },
+]) {
+  test(`${name} draws a slow sweep with a cursor`, async ({ page }) => {
+    await page.addInitScript(pluginId => {
+      localStorage.setItem('mergen-plugins', JSON.stringify({ [`builtin-${pluginId}`]: true }));
+    }, id);
+    await page.goto('/app.html');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('menuitem', { name: new RegExp(name) }).click();
+    const device = page.getByRole('group', { name, exact: true });
+    await device.getByLabel('Sweep time', { exact: true }).click();
+    const box = device.getByRole('textbox', { name: 'Sweep time', exact: true });
+    await box.fill('2');
+    await box.press('Enter');
+    const cursor = page.getByTestId('chart-capture-cursor');
+    const cursorX = async () => Number(await cursor.getAttribute('x1'));
+    for (const overPrevious of [false, true]) {
+      await device.getByRole('button', { name: 'Read', exact: true }).click();
+      await expect(cursor).toHaveCount(1);
+      await expect(page.getByTestId('chart-capture-previous')).toHaveCount(overPrevious ? 1 : 0);
+      const first = await cursorX();
+      await expect.poll(cursorX).toBeGreaterThan(first + 50);
+      await expect(cursor).toHaveCount(0);
+    }
+  });
+}
+
 for (const { id, name, scope } of [
   { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer', scope: false },
   { id: 'simulated-oscilloscope', name: 'Simulated Oscilloscope', scope: true },

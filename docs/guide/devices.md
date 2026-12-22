@@ -30,11 +30,13 @@ Plugins marked **Included** ship with this copy of the app. They start **On** an
 
 ### Long captures
 
-When a reading takes a while, the chart draws it from left to right while it is measured. A line in the theme's colour marks the newest point, and the previous reading stays dimmed after it until it is overwritten. The device must support this; the **Simulated Oscilloscope** does.
+When a reading takes a while, the chart draws it from left to right while it is measured. A line in the theme's colour marks the newest point, and the previous reading stays dimmed after it until it is overwritten. The device must support this; all three simulated devices do.
 
-To try it, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger in the middle of the record, so this capture runs from −2.5 s to 2.5 s.
+To try it, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger. It starts in the middle, so this capture runs from −2.5 s to 2.5 s. **Trigger position** moves it: `0 %` puts it at the left edge (0 to 5 s) and `100 %` at the right edge (−5 s to 0). The change applies to the next reading.
 
-Until the reading is complete, only charts show the new points. Tables, Smith charts, analysis results, saved workspaces and **Capture** keep the last complete reading. If you disconnect during the very first reading, the points measured so far are kept and the file's info says **Capture: Incomplete**.
+For a slow frequency sweep, raise **Sweep time** on the **Simulated VNA** or the **Simulated Spectrum Analyzer**.
+
+Until the reading is complete, only charts show the new points. Tables, Smith charts, other non-chart panes, analysis results, saved workspaces and **Capture** keep the last complete reading. If you disconnect during the very first reading, the points measured so far are kept and the file's info says **Capture: Incomplete**.
 
 All normal tools work on live traces: Smith and S-parameter tools on live networks, spectrum tools (Peak table, Bandwidth, Channel power) on live frequency traces, and time-domain tools (Waveform, FFT, Eye diagram) on live time traces.
 

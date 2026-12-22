@@ -186,6 +186,37 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     }
   });
 
+  it('draws a slow sweep while it is measured and moves the drift on only when it finishes', async () => {
+    const { device, session: fast } = await connectSimulated({ seed: 3, sweepMs: 0 });
+    const settings = { ...defaultFormValues(device.panel ?? {}), sweepTime: 1 };
+    const expected = [await fast.read(settings), await fast.read(settings)];
+    vi.useFakeTimers();
+    try {
+      const partials: [number, number | undefined][] = [];
+      const setProgress = vi.fn();
+      const session = await getSimulatedDevice({ seed: 3 }).connect({
+        link: null, signal: new AbortController().signal, appVersion: '0.7.0', has: () => true, log() {},
+        onFailure() {}, setReadouts() {}, setSettings() {}, setPanel() {}, setProgress,
+        setPartialReading: (reading, endX) => {
+          const checked = validateDeviceReading(reading);
+          if (!checked.ok || checked.reading.kind !== 'network') throw new Error('Expected a valid network.');
+          expect(Object.keys(checked.reading.network.s).sort()).toEqual(['S11', 'S12', 'S21', 'S22']);
+          partials.push([checked.reading.network.freqHz.length, endX]);
+        },
+      });
+      for (const result of expected) {
+        const sweep = session.read(settings);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await sweep).toEqual(result);
+      }
+      expect(partials).toHaveLength(18);
+      expect(partials[4]).toEqual([101, 1200e6]);
+      expect(setProgress).toHaveBeenLastCalledWith(expect.closeTo(0.9, 2), 'Sweeping');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('emits only S11 and S21 for "S11 + S21" and all 4 cells for "All"', async () => {
     const { session } = await connectSimulated({ seed: 1, sweepMs: 0 });
 

@@ -134,6 +134,7 @@ async read(settings) {
 
 - Send the same shape as the finished reading (same trace IDs and units, or the same S-parameters), always from its first point and with at least two points.
 - `endX` is the last x of the finished reading, in seconds or hertz. It keeps the axis still. Leave it out if you do not know it.
+- For an oscilloscope, put the trigger at time zero: with the trigger in the middle, `x.start` is negative.
 - Call it as often as you like: the app shows at most ten updates a second and skips the rest.
 - `read` must still return the finished reading. Only that one is saved, analysed and copied by **Capture**.
 - Set `readTimeoutMs` if a reading can take longer than the default, and stop when `ctx.signal` is aborted.
