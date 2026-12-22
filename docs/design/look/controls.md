@@ -18,6 +18,7 @@ Shared building blocks. Use these before writing a new one.
 
 ## Rules
 
+- What a button does goes in its `title`. `Tooltip` is for the reason a control is disabled. Both show only after the pointer rests on the control (`Tooltip`: 0.5 s; at once on keyboard focus).
 - Menus and popovers render in one layer above all panes, stay on screen and follow their anchor. A pane never clips them.
 - Keyboard: arrows move inside a menu or choice group, Enter picks, Esc closes and returns focus to the opener.
 - Focus ring: accent outline with offset. Disabled: faded, with a reason.

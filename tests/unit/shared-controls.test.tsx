@@ -13,6 +13,17 @@ describe('shared controls', () => {
   rerender(<Btn variant="solid" danger>Delete</Btn>); expect(screen.getByRole('button')).toHaveClass('is-danger');
  });
  it('offers disabled explanations to keyboard users', () => { render(<Tooltip text="Requires a trace"><Btn disabled>Fit</Btn></Tooltip>); expect(screen.getByText('Requires a trace')).toHaveAttribute('role','tooltip'); expect(screen.getByText('Requires a trace').parentElement).toHaveAttribute('tabindex','0'); });
+ it('shows a tooltip only after the pointer rests on the control, and at once on keyboard focus', () => {
+  vi.useFakeTimers();
+  render(<Tooltip text="Requires a trace"><Btn disabled>Fit</Btn></Tooltip>);
+  const tip = screen.getByText('Requires a trace'); const anchor = tip.closest('.ui-tooltip-anchor') as HTMLElement;
+  fireEvent.mouseEnter(anchor); act(() => vi.advanceTimersByTime(300)); expect(tip).not.toBeVisible();
+  fireEvent.mouseLeave(anchor); act(() => vi.advanceTimersByTime(1000)); expect(tip).not.toBeVisible();
+  fireEvent.mouseEnter(anchor); act(() => vi.advanceTimersByTime(500)); expect(tip).toBeVisible();
+  fireEvent.mouseLeave(anchor); expect(tip).not.toBeVisible();
+  fireEvent.focus(anchor); expect(tip).toBeVisible();
+  vi.useRealTimers();
+ });
  it('exposes disabled select reason', () => { render(<Select aria-label="Trace" disabled reason="No traces"><option>Auto</option></Select>); expect(screen.getByRole('combobox')).toBeDisabled(); expect(screen.getByRole('tooltip',{hidden:true})).toHaveTextContent('No traces'); });
  it('moves segmented selection by arrow keys', () => { function Example() { const [v,setV]=useState('a'); return <Segmented label="Layout" value={v} onChange={setV} options={[{value:'a',label:'A'},{value:'b',label:'B'}]} />; } render(<Example/>); const a=screen.getByRole('radio',{name:'A'}); a.focus(); fireEvent.keyDown(a,{key:'ArrowRight'}); expect(screen.getByRole('radio',{name:'B'})).toHaveAttribute('aria-checked','true'); expect(screen.getByRole('radio',{name:'B'})).toHaveFocus(); });
  it('opens a menu, selects using keyboard focus and restores focus on escape', () => { const action=vi.fn(); render(<Menu label="Options" items={[{label:'One',onSelect:action},{label:'Unavailable',onSelect:action,disabled:true,reason:'No data'}]}/>); const trigger=screen.getByRole('button',{name:'Options'}); fireEvent.keyDown(trigger,{key:'ArrowDown'}); expect(screen.getByRole('menuitem',{name:'One'})).toHaveFocus(); fireEvent.keyDown(screen.getByRole('menuitem',{name:'One'}),{key:'Escape'}); expect(trigger).toHaveFocus(); expect(screen.queryByRole('menu')).not.toBeInTheDocument(); });

@@ -1,7 +1,6 @@
 import { MAX_CONNECTED_DEVICES, useOptionalDevices } from '../../stores/device-store';
 import type { ConnectedDevice } from '../../stores/device-store';
 import { useUiDispatch } from '../../stores/ui-store';
-import { Tooltip } from '../shared/Controls';
 import './export-menu.css';
 import './connect-menu.css';
 
@@ -67,29 +66,26 @@ export function ConnectMenu({ onClose }: { onClose: () => void }) {
         );
       })}
       {connections.length > 0 && available.length > 0 ? <div className="xm-sep" role="separator" /> : null}
-      {available.map((item) => {
-        const button = (
-          <button
-            key={item.id}
-            type="button"
-            role="menuitem"
-            className="xm-item"
-            aria-disabled={fullReason ? true : undefined}
-            title={fullReason}
-            onClick={fullReason ? undefined : () => {
-              onClose();
-              uiDispatch({ type: 'SET', payload: { key: 'showSidebar', value: true } });
-              void connect(item.id);
-            }}
-          >
-            <span className="xm-item__label t-label">
-              {item.name}
-              {item.note ? <span className="xm-item__note t-caption">{item.note}</span> : null}
-            </span>
-          </button>
-        );
-        return fullReason ? <Tooltip key={item.id} text={fullReason}>{button}</Tooltip> : button;
-      })}
+      {available.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="menuitem"
+          className="xm-item"
+          aria-disabled={fullReason ? true : undefined}
+          title={fullReason}
+          onClick={fullReason ? undefined : () => {
+            onClose();
+            uiDispatch({ type: 'SET', payload: { key: 'showSidebar', value: true } });
+            void connect(item.id);
+          }}
+        >
+          <span className="xm-item__label t-label">
+            {item.name}
+            {item.note ? <span className="xm-item__note t-caption">{item.note}</span> : null}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }

@@ -11,11 +11,6 @@
   background: var(--danger-color);
 }
 
-.xm > .ui-tooltip-anchor {
-  display: block;
-  width: 100%;
-}
-
 /* A connected device: its name shows the card, the action beside it disconnects. */
 .xm-device {
   display: flex;

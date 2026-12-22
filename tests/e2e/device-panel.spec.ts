@@ -138,7 +138,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await stopInput.fill('500 MHz');
     await stopInput.press('Enter');
     await expect(restart).toBeDisabled();
-    await expect(restart).toHaveAttribute('title', 'Stop frequency must be greater than start frequency.');
+    await expect(restart.locator('..')).toHaveAccessibleDescription('Stop frequency must be greater than start frequency.');
 
     await deviceSection.getByRole('button', { name: 'Device actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();

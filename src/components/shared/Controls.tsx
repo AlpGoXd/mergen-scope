@@ -33,9 +33,14 @@ export function Icon({ name, label }: { name: 'close' | 'check' | 'info' | 'warn
   </svg>;
 }
 
+/** How long the pointer rests before a tooltip shows, like the browser's own hints. Keyboard focus shows it at once. */
+const TOOLTIP_HOLD_MS = 500;
+
 export function Tooltip({ text, children }: { text: string; children: React.ReactNode }) {
   const id = useId(); const [dismissed, setDismissed] = useState(false); const [active, setActive] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null); const tip = useRef<HTMLSpanElement>(null);
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(hold.current), []);
   useEffect(
     () => {
       if (!active || dismissed || !anchor.current || !tip.current) return;
@@ -62,8 +67,11 @@ export function Tooltip({ text, children }: { text: string; children: React.Reac
     className="ui-tooltip-anchor"
     tabIndex={disabled ? 0 : undefined}
     aria-describedby={disabled ? id : undefined}
-    onMouseEnter={() => { setActive(true); setDismissed(false); }}
-    onMouseLeave={() => setActive(false)}
+    onMouseEnter={() => {
+      clearTimeout(hold.current);
+      hold.current = setTimeout(() => { setActive(true); setDismissed(false); }, TOOLTIP_HOLD_MS);
+    }}
+    onMouseLeave={() => { clearTimeout(hold.current); setActive(false); }}
     onFocus={() => { setActive(true); setDismissed(false); }}
     onBlur={e => {
       if (!e.currentTarget.contains(e.relatedTarget)) setActive(false);

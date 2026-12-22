@@ -152,17 +152,16 @@ export function PluginForm({
                 const raw = values[id];
                 const boolVal = typeof raw === 'boolean' ? raw : field.defaultValue;
                 control = (
-                  <Tooltip text={field.help ?? `Turn ${field.title} ${boolVal ? 'off' : 'on'}`}>
-                    <Btn
-                      variant="chip"
-                      small
-                      active={boolVal}
-                      aria-label={field.title}
-                      onClick={() => onChange({ ...values, [id]: !boolVal })}
-                    >
-                      {boolVal ? 'On' : 'Off'}
-                    </Btn>
-                  </Tooltip>
+                  <Btn
+                    variant="chip"
+                    small
+                    active={boolVal}
+                    aria-label={field.title}
+                    title={field.help ?? `Turn ${field.title} ${boolVal ? 'off' : 'on'}`}
+                    onClick={() => onChange({ ...values, [id]: !boolVal })}
+                  >
+                    {boolVal ? 'On' : 'Off'}
+                  </Btn>
                 );
                 break;
               }
@@ -199,13 +198,13 @@ export function PluginForm({
                   <Btn
                     small
                     disabled={Boolean(actionDisabledReason)}
-                    title={actionDisabledReason ?? undefined}
+                    title={actionDisabledReason ? undefined : field.help ?? `Run "${field.title}" on the device`}
                     onClick={() => { void handleAction(); }}
                   >
                     {field.title}
                   </Btn>
                 );
-                control = <Tooltip text={actionDisabledReason ?? field.help ?? `Run "${field.title}" on the device`}>{button}</Tooltip>;
+                control = actionDisabledReason ? <Tooltip text={actionDisabledReason}>{button}</Tooltip> : button;
                 break;
               }
             }
