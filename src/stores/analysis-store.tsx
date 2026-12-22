@@ -162,7 +162,14 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
     case 'SET_ANALYSIS_SOURCE': {
-      const analyses = state.analyses.map(instance => instance.id === action.payload.id ? { ...instance, source: { ...action.payload.source } } : instance);
+      const { source } = action.payload;
+      const analyses = state.analyses.map(instance => {
+        if (instance.id !== action.payload.id) return instance;
+        // A plugin result describes the traces it was calculated from.
+        const sameTraces = instance.source.traceId === source.traceId && instance.source.secondTraceId === source.secondTraceId;
+        const plugin = instance.plugin && !sameTraces ? { ...instance.plugin, result: undefined } : instance.plugin;
+        return { ...instance, source: { ...source }, ...(plugin ? { plugin } : {}) };
+      });
       return analyses.every((item, index) => item === state.analyses[index]) ? state : { ...state, analyses };
     }
     case 'SET_ANALYSIS_COLLAPSED': {

@@ -251,3 +251,12 @@ describe('pluginExportMimeType', () => {
     expect(pluginExportMimeType(new Uint8Array([1, 2, 3]))).toBe('application/octet-stream');
   });
 });
+
+it('leaves unmeasured S-parameters out of exported networks', () => {
+  const trace = makeRawTrace({ id: 't1', name: 'S11', fileId: 'f1' });
+  const file: RawFileRecord = {
+    id: 'f1', fileName: 'live.s2p', format: 'touchstone', meta: { 'Not measured': 'S12, S22' }, traces: [trace],
+    touchstoneNetwork: makeTouchstoneNetwork(),
+  };
+  expect(Object.keys(buildPluginExportInput('Pane 1', [trace], [file]).networks[0]?.s ?? {})).toEqual(['S11', 'S21']);
+});

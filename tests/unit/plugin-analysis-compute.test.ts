@@ -80,6 +80,30 @@ describe('plugin analysis scheduling', () => {
     engine.dispose();
   });
 
+  it('lets a slow live calculation finish, then continues with the newest sample', async () => {
+    vi.useFakeTimers();
+    const compute = vi.fn<PluginRunner['compute']>((_id, _input, params) => new Promise(resolve => {
+      setTimeout(() => resolve({ note: `Sample ${params.sample}` }), 2500);
+    }));
+    const engine = fixture(compute);
+    const live = { ...plan, live: true, params: { sample: 0 } };
+    engine.sync(undefined, [live]);
+    for (let sample = 1; sample <= 40; sample += 1) {
+      await vi.advanceTimersByTimeAsync(100);
+      engine.sync(undefined, [{ ...live, params: { sample }, data: [sample] }]);
+    }
+    expect(compute).toHaveBeenCalledTimes(2);
+    expect(compute.mock.calls[0]?.[3]?.signal?.aborted).toBe(false);
+    expect(engine.publish.mock.calls.map(call => call[2]).filter(Boolean)).toEqual([{ note: 'Sample 1' }]);
+    expect(compute.mock.calls[1]?.[2]).toEqual({ sample: 26 });
+    engine.sync(undefined, [{ ...live, controls: 'new settings', params: { sample: 99 } }]);
+    expect(compute.mock.calls[1]?.[3]?.signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(compute).toHaveBeenCalledTimes(3);
+    expect(engine.publish).toHaveBeenLastCalledWith(plan.id, {}, { note: 'Sample 99' });
+    engine.dispose();
+  });
+
   it('shares the runner, stops it after removal, replacement or a new workspace, and waits after an error', async () => {
     vi.useFakeTimers();
     const compute = vi.fn<PluginRunner['compute']>().mockRejectedValue(new Error('Plugin compute timed out after 10000 ms.'));

@@ -79,11 +79,16 @@ export function validateAnalysisResult(input: unknown): PluginResult<NormalizedA
 }
 
 const utf8Fits = makeUtf8Fits();
+/** Checked before the name is cleaned, so a huge one cannot freeze the page. */
+const MAX_EXPORT_FILE_NAME = 1000;
 
 export function validateExportResult(input: unknown): PluginResult<ExportResult> {
   try {
     const { data, fileName } = record(input);
     if (fileName !== undefined && typeof fileName !== 'string') return invalid('Export file name must be text.');
+    if (fileName !== undefined && fileName.length > MAX_EXPORT_FILE_NAME) {
+      return invalid(`Export file name may contain at most ${MAX_EXPORT_FILE_NAME} characters.`);
+    }
     if (typeof data === 'string') {
       if (!utf8Fits(data, MAX_EXPORT_BYTES)) return invalid('Export data exceeds 64 MiB.');
       return { ok: true, value: { data, ...(fileName !== undefined ? { fileName } : {}) } };

@@ -83,18 +83,18 @@ describe('plugin file parsers via real serialized worker', () => {
         description: 'Compound suffix parser',
         contributes: {
           parsers: [
-            { id: 'compound', name: 'Compound', extensions: ['.a.xyz', '.json'], detect: false },
+            { id: 'compound', name: 'Compound', extensions: ['.a.xyz'], detect: false },
           ],
         },
       },
-      `definePlugin({ id: 'suffix-pack', name: 'Suffix Pack', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Compound suffix parser', contributes: { parsers: [{ id: 'compound', name: 'Compound', extensions: ['.a.xyz', '.json'], parse() { return { kind: 'traces', name: 'x', traces: [] }; } }] } });`,
+      `definePlugin({ id: 'suffix-pack', name: 'Suffix Pack', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Compound suffix parser', contributes: { parsers: [{ id: 'compound', name: 'Compound', extensions: ['.a.xyz'], parse() { return { kind: 'traces', name: 'x', traces: [] }; } }] } });`,
     );
     const parsers = listParsers([plugin]);
     expect(matchesParserExtension('capture.A.XYZ', '.a.xyz')).toBe(true);
     expect(matchesParserExtension('capture.b.xyz', '.a.xyz')).toBe(false);
     expect(matchesParserExtension('a.xyz', '.a.xyz')).toBe(false);
     expect(matchingParsersForFile(parsers, 'run.A.XYZ')).toHaveLength(1);
-    expect(matchingParsersForFile(parsers, 'run.json')).toHaveLength(0);
+    expect(matchingParsersForFile(parsers.map(parser => ({ ...parser, extensions: ['.json'] })), 'run.json')).toHaveLength(0);
     expect(matchingParsersForFile(parsers, 'RUN.JSON')).toHaveLength(0);
     expect(buildDataFileAccept('.csv,.s2p', parsers)).toBe('.csv,.s2p,.a.xyz');
   });

@@ -37,6 +37,7 @@ import {
   MAX_MESSAGE_BYTES,
   PLUGIN_CALL_TIMEOUTS,
   STARTUP_TIMEOUT_MS,
+  makeWireCopy,
 } from '../src/plugins/sandbox/protocol';
 import type {
   AnalysisInput,
@@ -221,6 +222,13 @@ function createVmRealm(register: (value: unknown) => void): VmRealm {
     '({ objectProto: Object.prototype, uint8Array: Uint8Array, float32Array: Float32Array, float64Array: Float64Array, arrayBuffer: ArrayBuffer, isView: ArrayBuffer.isView })',
     context,
   ) as Omit<VmRealm, 'context'>;
+  // Encoded text must be a Uint8Array of the plugin's own realm, as it is in the app.
+  vm.runInContext(`{
+    const HostTextEncoder = TextEncoder;
+    globalThis.TextEncoder = class TextEncoder extends HostTextEncoder {
+      encode(text) { return new Uint8Array(super.encode(text)); }
+    };
+  }`, context);
   return { context, ...captured };
 }
 
@@ -490,6 +498,8 @@ function deepEqual(actual: unknown, expected: unknown): boolean {
     && deepEqual((actual as Record<string, unknown>)[key], (expected as Record<string, unknown>)[key]));
 }
 
+const copyJsonMessage = makeWireCopy(MAX_MESSAGE_BYTES);
+
 function cloneLinkValue(value: unknown, binary: boolean, direction: 'send' | 'receive'): { value: unknown; bytes: number } {
   if (ArrayBuffer.isView(value)) {
     const view = inspectPluginTypedArray(value);
@@ -503,6 +513,8 @@ function cloneLinkValue(value: unknown, binary: boolean, direction: 'send' | 're
     return { value: new Uint8Array(value as Uint8Array), bytes: view.bytes };
   }
   let encoded: string | undefined;
+  // The app refuses undefined, NaN, Infinity and class instances instead of letting JSON change them.
+  if (direction === 'send') copyJsonMessage(value, true);
   try {
     encoded = JSON.stringify(value);
   } catch {
@@ -898,13 +910,12 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
           return fromVm(result, evaluated.realm) as DeviceIdentity;
         },
         ...(rawSession.check ? {
-          check(values: FormValues) {
+          async check(values: FormValues) {
             const vmValues = toVm(values, evaluated.realm) as FormValues;
-            const checked = rawSession.check?.(vmValues);
-            if (checked instanceof Promise) {
-              return checked.then((res) => (typeof res === 'string' ? res.slice(0, MAX_ERROR_LENGTH) : res));
-            }
-            return typeof checked === 'string' ? checked.slice(0, MAX_ERROR_LENGTH) : checked ?? null;
+            const checked: unknown = await (rawSession.check?.(vmValues) ?? null);
+            if (checked === null) return null;
+            if (typeof checked !== 'string') throw new Error('Plugin returned an invalid check result.');
+            return checked.slice(0, MAX_ERROR_LENGTH);
           },
         } : {}),
         async read(values: FormValues) {
@@ -1156,7 +1167,8 @@ export async function runParser(
 }
 
 function inferTraceKind(input: AnalysisInput): 'spectrum' | 'waveform' | 'network' {
-  if (input.network) return 'network';
+  // The app still names the parameter when it cannot represent the whole network.
+  if (input.network || input.parameter !== undefined) return 'network';
   return input.trace.domain === 'time' ? 'waveform' : 'spectrum';
 }
 
@@ -1180,6 +1192,9 @@ export async function runAnalysis(
   if (!declaration.accepts.includes(kind)) {
     throw new Error(`Needs a ${declaration.accepts.join(' or ')} trace.`);
   }
+  if (declaration.secondTrace && !input.secondTrace) throw new Error(`Pick a trace for ${declaration.secondTrace.title}.`);
+  const { secondTrace, ...single } = input;
+  const passed: AnalysisInput = declaration.secondTrace && secondTrace ? { ...single, secondTrace } : single;
   const checkedParams = validateFormValues(declaration.params ?? {}, params);
   if (!checkedParams.ok) throw new Error(Object.values(checkedParams.errors).join(' '));
 
@@ -1189,7 +1204,7 @@ export async function runAnalysis(
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const op = createOperationContext(signal, logs, progress, options);
   try {
-    const vmInput = toVm(input, evaluated.realm);
+    const vmInput = toVm(passed, evaluated.realm);
     const vmParams = toVm(checkedParams.values, evaluated.realm);
     const rawResult = await withTimeout(
       Promise.resolve().then(() => callable.run.call(callable.target, vmInput, vmParams, op.ctx)),

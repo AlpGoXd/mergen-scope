@@ -3,7 +3,7 @@ import { hasPluginFeature, makePluginVersionChecks, MAX_EXPORT_BYTES, PLUGIN_FEA
 import { pluginTracesToFile, touchstoneToPluginNetwork, traceToPluginInput } from '../../src/domain/plugin-conversion';
 import { defaultFormValues, validateFormValues } from '../../src/domain/plugin-form';
 import { validateFormSchema, validatePluginManifest } from '../../src/domain/plugin-manifest';
-import { networkFromReading, networkParameterKey, readingShapeKey, validatePluginData } from '../../src/domain/plugin-reading';
+import { metadataFromReading, networkFromReading, networkParameterKey, readingShapeKey, validatePluginData } from '../../src/domain/plugin-reading';
 import { validateAnalysisResult, validateDetectResult, validateExportResult, validatePluginProgress } from '../../src/domain/plugin-results';
 import { makeWireCopy, READING_WIRE_BYTES, TRACE_WIRE_NODES } from '../../src/plugins/sandbox/protocol';
 import { externalPluginDefinition, findAnalysis, findExporter, findParser, pluginContributionLabel } from '../../src/plugins/registry';
@@ -66,6 +66,13 @@ describe('plugin data and conversions', () => {
   it('converts a representable network without changing numbers', () => {
     const network = { name: 'Bench', ports: 1, z0: 50, freqHz: [20, 30], s: { S11: { re: [0, 1], im: [0, 0] } } };
     expect(touchstoneToPluginNetwork(networkFromReading(network), network.name)).toEqual(network);
+  });
+
+  it('leaves S-parameters the device did not measure out of the network', () => {
+    const network = { name: 'Bench', ports: 2, z0: 50, freqHz: [20, 30], s: { S11: { re: [0, 1], im: [0, 0] }, S21: { re: [1, 1], im: [0, 0] } } };
+    const converted = touchstoneToPluginNetwork(networkFromReading(network), 'x'.repeat(200), metadataFromReading(network));
+    expect(converted?.s).toEqual(network.s);
+    expect(converted?.name).toHaveLength(120);
   });
 
   it('keys continuous readings by domain and channel IDs and units independent of order', () => {
@@ -316,4 +323,21 @@ describe('typed sandbox wire copies', () => {
     const x = Float64Array.from({ length: 1_000_000 }, (_, i) => i);
     expect(validatePluginData(copy(curves({ ...curve, x, y: new Float64Array(x.length) }))).ok).toBe(true);
   });
+});
+
+it('refuses negative frequencies even when the field has no minimum', () => {
+  const schema = { center: { kind: 'frequency', title: 'Center', defaultValue: 100e6 } } as const;
+  expect(validateFormValues(schema, { center: -1 })).toEqual({ ok: false, errors: { center: 'Center cannot be negative.' } });
+  expect(validateFormValues(schema, { center: 0 }).ok).toBe(true);
+});
+
+it('refuses an export file name that is far too long before cleaning it', () => {
+  expect(validateExportResult({ data: '', fileName: 'a'.repeat(1000) }).ok).toBe(true);
+  expect(validateExportResult({ data: '', fileName: 'a'.repeat(1001) }))
+    .toEqual({ ok: false, reason: 'Export file name may contain at most 1000 characters.' });
+});
+
+it.each(['.json', '.log.JSON'])('refuses a parser for %s, which only opens workspaces', (extension) => {
+  const input = { ...manifestInput, contributes: { parsers: [{ id: 'reader', name: 'Reader', extensions: [extension] }] } };
+  expect(validatePluginManifest(input)).toMatchObject({ ok: false, reason: expect.stringContaining('.json files are Mergen Scope workspaces') });
 });

@@ -131,6 +131,10 @@ export function validateFormValues(schema: FormSchema, values: unknown): Validat
           errors[key] = `${field.title} must be a finite number.`;
           break;
         }
+        if (raw < 0) {
+          errors[key] = `${field.title} cannot be negative.`;
+          break;
+        }
         if (field.min !== undefined && raw < field.min) {
           errors[key] = `${field.title} must be at least ${field.min}.`;
           break;

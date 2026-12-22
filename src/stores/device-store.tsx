@@ -210,6 +210,7 @@ export function DeviceProvider({
     setSettingsErrors({});
     setSettingsPending(false);
     setLive(EMPTY_LIVE);
+    setLogs([]);
     setDiagnostics(null);
     setActiveDevice(null);
     const idleStatus: DeviceStatus = { phase: 'idle' };
@@ -378,6 +379,7 @@ export function DeviceProvider({
           setSettingsPending(false);
           setActiveDevice(null);
         } else if (nextStatus.phase === 'error') {
+          unmarkCurrentLiveFile(true);
           setSettingsErrors({});
           setSettingsPending(false);
           setLogs((prevLogs) => [...prevLogs, `Error: ${nextStatus.error ?? 'Device error.'}`.slice(0, MAX_LOG_LINE_LENGTH)]

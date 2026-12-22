@@ -254,6 +254,7 @@ function cleanParser(parser: Record<string, unknown>, id: string): PluginManifes
   }
   const canonical = extensions.map((entry) => entry.toLowerCase());
   if (new Set(canonical).size !== canonical.length) return reject('File extensions must be distinct.');
+  if (canonical.some((entry) => entry.endsWith('.json'))) return reject('.json files are Mergen Scope workspaces, so a parser cannot open them.');
   if (!optionalBoolean(detect)) return reject('Invalid detect capability.');
   return { id, name, extensions: canonical, ...(detect !== undefined ? { detect } : {}) };
 }

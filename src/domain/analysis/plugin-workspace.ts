@@ -79,7 +79,7 @@ function readCard(record: Record<string, unknown>): AnalysisInstance | undefined
   const { id, analysisId, pluginName, title, collapsed, name, overlay, result } = record;
   const source = dataRecord(record.source);
   const params = readParams(record.params);
-  if (!text(id, 25) || !/^analysis-[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id.slice(9)))
+  if (!text(id, 25) || !/^analysis-[1-9]\d*$/.test(id) || Number(id.slice(9)) >= Number.MAX_SAFE_INTEGER
     || !text(analysisId, 129) || !ANALYSIS_ID.test(analysisId)
     || !text(pluginName, 60) || !text(title, 60) || (name !== undefined && !text(name, 120))
     || typeof collapsed !== 'boolean' || (overlay !== undefined && typeof overlay !== 'boolean')

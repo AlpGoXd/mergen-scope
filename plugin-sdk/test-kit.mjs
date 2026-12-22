@@ -271,6 +271,10 @@ function validateFormValues(schema, values) {
           errors[key] = `${field.title} must be a finite number.`;
           break;
         }
+        if (raw < 0) {
+          errors[key] = `${field.title} cannot be negative.`;
+          break;
+        }
         if (field.min !== void 0 && raw < field.min) {
           errors[key] = `${field.title} must be at least ${field.min}.`;
           break;
@@ -625,6 +629,7 @@ function cleanParser(parser, id) {
   }
   const canonical = extensions.map((entry) => entry.toLowerCase());
   if (new Set(canonical).size !== canonical.length) return reject("File extensions must be distinct.");
+  if (canonical.some((entry) => entry.endsWith(".json"))) return reject(".json files are Mergen Scope workspaces, so a parser cannot open them.");
   if (!optionalBoolean(detect)) return reject("Invalid detect capability.");
   return { id, name, extensions: canonical, ...detect !== void 0 ? { detect } : {} };
 }
@@ -1041,10 +1046,14 @@ function validateAnalysisResult(input) {
   }
 }
 const utf8Fits = makeUtf8Fits();
+const MAX_EXPORT_FILE_NAME = 1e3;
 function validateExportResult(input) {
   try {
     const { data, fileName } = record(input);
     if (fileName !== void 0 && typeof fileName !== "string") return invalid("Export file name must be text.");
+    if (fileName !== void 0 && fileName.length > MAX_EXPORT_FILE_NAME) {
+      return invalid(`Export file name may contain at most ${MAX_EXPORT_FILE_NAME} characters.`);
+    }
     if (typeof data === "string") {
       if (!utf8Fits(data, MAX_EXPORT_BYTES)) return invalid("Export data exceeds 64 MiB.");
       return { ok: true, value: { data, ...fileName !== void 0 ? { fileName } : {} } };
@@ -2005,6 +2014,71 @@ const MAX_LINK_TIMEOUT_MS = 6e5;
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 const STARTUP_TIMEOUT_MS = 5e3;
 const PLUGIN_CALL_TIMEOUTS = { detect: 2e3, parse: 6e4, compute: 1e4, export: 6e4 };
+function makeWireCopy(maxBytes, inspect = makeTypedArrayInspector(), maxNodes = 7e5) {
+  const { create, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, keys, prototype, setPrototypeOf } = Object;
+  const { apply } = Reflect;
+  const WasFloat32Array = Float32Array;
+  const WasFloat64Array = Float64Array;
+  const WasUint8Array = Uint8Array;
+  const typedSet = Uint8Array.prototype.set;
+  const getBuffer = getOwnPropertyDescriptor(getPrototypeOf(Uint8Array.prototype), "buffer")?.get;
+  const { isArray, prototype: arrayPrototype } = Array;
+  const isView = ArrayBuffer.isView;
+  const { isFinite } = Number;
+  const WireError = Error;
+  return function copy(value, json = false, transfer) {
+    let budget = maxBytes;
+    let nodes = maxNodes;
+    function visit(input, depth) {
+      if (depth > 40 || (budget -= 8) < 0) throw new WireError("Plugin message is too large.");
+      if (!json && typeof input === "object" && input !== null) {
+        const view = inspect(input);
+        if (view) {
+          if ((budget -= view.bytes) < 0) throw new WireError("Plugin message is too large.");
+          const output = view.tag === "Float64Array" ? new WasFloat64Array(view.length) : view.tag === "Float32Array" ? new WasFloat32Array(view.length) : new WasUint8Array(view.length);
+          apply(typedSet, output, [input]);
+          if (transfer && getBuffer) transfer(apply(getBuffer, output, []));
+          return output;
+        }
+      }
+      if (--nodes < 0) throw new WireError("Plugin message is too large.");
+      if (input === void 0 && !json) return void 0;
+      if (input === null || typeof input === "boolean") return input;
+      if (typeof input === "number" && isFinite(input)) return input;
+      if (typeof input === "string") {
+        budget -= input.length * 2;
+        if (budget >= 0) return input;
+        throw new WireError("Plugin message is too large.");
+      }
+      if (typeof input !== "object" || input === null) throw new WireError("Invalid plugin message value.");
+      if (isView(input)) throw new WireError("Invalid plugin message typed array.");
+      const array = isArray(input);
+      const proto = getPrototypeOf(input);
+      if (!array && proto !== null && proto !== prototype) throw new WireError("Invalid plugin message object.");
+      const length = array ? getOwnPropertyDescriptor(input, "length")?.value : void 0;
+      if (array && (typeof length !== "number" || length > nodes || length * 8 > budget)) {
+        throw new WireError("Invalid plugin message size.");
+      }
+      const entries = keys(input);
+      if (entries.length > nodes || array && length !== entries.length) {
+        throw new WireError("Invalid plugin message size.");
+      }
+      const result = array ? setPrototypeOf([], null) : create(null);
+      for (let i = 0; i < entries.length; i += 1) {
+        const key = entries[i];
+        if (key === void 0 || array && key !== `${i}` || !json && (key === "__proto__" || key === "constructor" || key === "prototype")) {
+          throw new WireError("Invalid plugin message key.");
+        }
+        budget -= key.length * 2;
+        const descriptor = getOwnPropertyDescriptor(input, key);
+        if (!descriptor || !hasOwn(descriptor, "value")) throw new WireError("Invalid plugin message field.");
+        result[key] = visit(descriptor.value, depth + 1);
+      }
+      return array ? setPrototypeOf(result, arrayPrototype) : result;
+    }
+    return visit(value, 0);
+  };
+}
 const MAX_WAITING_MESSAGES = 100;
 const DEVICE_SETUP_TIMEOUT_MS = 3e4;
 const RECEIVE_TIMEOUT_MS = 3e4;
@@ -2041,6 +2115,12 @@ function createVmRealm(register) {
     "({ objectProto: Object.prototype, uint8Array: Uint8Array, float32Array: Float32Array, float64Array: Float64Array, arrayBuffer: ArrayBuffer, isView: ArrayBuffer.isView })",
     context
   );
+  vm.runInContext(`{
+    const HostTextEncoder = TextEncoder;
+    globalThis.TextEncoder = class TextEncoder extends HostTextEncoder {
+      encode(text) { return new Uint8Array(super.encode(text)); }
+    };
+  }`, context);
   return { context, ...captured };
 }
 function isVmPlainObject(value, realm) {
@@ -2275,6 +2355,7 @@ function deepEqual(actual, expected) {
   if (actualKeys.length !== expectedKeys.length) return false;
   return actualKeys.every((key) => Object.hasOwn(expected, key) && deepEqual(actual[key], expected[key]));
 }
+const copyJsonMessage = makeWireCopy(MAX_MESSAGE_BYTES);
 function cloneLinkValue(value, binary, direction) {
   if (ArrayBuffer.isView(value)) {
     const view = inspectPluginTypedArray(value);
@@ -2286,6 +2367,7 @@ function cloneLinkValue(value, binary, direction) {
     return { value: new Uint8Array(value), bytes: view.bytes };
   }
   let encoded;
+  if (direction === "send") copyJsonMessage(value, true);
   try {
     encoded = JSON.stringify(value);
   } catch {
@@ -2640,13 +2722,12 @@ async function connectDevice(file, options = {}) {
           return fromVm(result, evaluated.realm);
         },
         ...rawSession.check ? {
-          check(values) {
+          async check(values) {
             const vmValues = toVm(values, evaluated.realm);
-            const checked = rawSession.check?.(vmValues);
-            if (checked instanceof Promise) {
-              return checked.then((res) => typeof res === "string" ? res.slice(0, MAX_ERROR_LENGTH) : res);
-            }
-            return typeof checked === "string" ? checked.slice(0, MAX_ERROR_LENGTH) : checked ?? null;
+            const checked = await (rawSession.check?.(vmValues) ?? null);
+            if (checked === null) return null;
+            if (typeof checked !== "string") throw new Error("Plugin returned an invalid check result.");
+            return checked.slice(0, MAX_ERROR_LENGTH);
           }
         } : {},
         async read(values) {
@@ -2880,7 +2961,7 @@ async function runParser(file, input, options = {}) {
   }
 }
 function inferTraceKind(input) {
-  if (input.network) return "network";
+  if (input.network || input.parameter !== void 0) return "network";
   return input.trace.domain === "time" ? "waveform" : "spectrum";
 }
 async function runAnalysis(file, input, params = {}, options = {}) {
@@ -2893,6 +2974,9 @@ async function runAnalysis(file, input, params = {}, options = {}) {
   if (!declaration.accepts.includes(kind)) {
     throw new Error(`Needs a ${declaration.accepts.join(" or ")} trace.`);
   }
+  if (declaration.secondTrace && !input.secondTrace) throw new Error(`Pick a trace for ${declaration.secondTrace.title}.`);
+  const { secondTrace, ...single } = input;
+  const passed = declaration.secondTrace && secondTrace ? { ...single, secondTrace } : single;
   const checkedParams = validateFormValues(declaration.params ?? {}, params);
   if (!checkedParams.ok) throw new Error(Object.values(checkedParams.errors).join(" "));
   const logs = [];
@@ -2901,7 +2985,7 @@ async function runAnalysis(file, input, params = {}, options = {}) {
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const op = createOperationContext(signal, logs, progress, options);
   try {
-    const vmInput = toVm(input, evaluated.realm);
+    const vmInput = toVm(passed, evaluated.realm);
     const vmParams = toVm(checkedParams.values, evaluated.realm);
     const rawResult = await withTimeout(
       Promise.resolve().then(() => callable.run.call(callable.target, vmInput, vmParams, op.ctx)),

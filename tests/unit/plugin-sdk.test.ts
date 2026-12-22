@@ -246,6 +246,48 @@ describe('plugin-sdk device, fake link, parser, analysis, exporter and samples',
     await expect(connectDevice(file, { link: createFakeLink() })).rejects.toThrow('Binary WebSocket messages require binary: true');
   });
 
+  it('refuses what the app refuses: changed JSON values, an invalid check result, and a missing second trace', async () => {
+    const device = (connect: string, transport: string) => makeTempPlugin('strict.plugin.js', `
+      definePlugin({
+        id: 'strict', name: 'Strict', version: '1.0.0', apiVersion: 1, author: 'Test', description: 'Strict',
+        contributes: { devices: [{ id: 'dev', name: 'Dev', transport: ${transport}, async connect(ctx) { ${connect} } }] },
+      });
+    `);
+    const session = (identify: string, check = 'null') => `return {
+      async identify() { ${identify} return { model: 'X' }; }, check() { return ${check}; },
+      async read() { return { kind: 'traces', name: 'X', traces: [] }; }, async close() {},
+    };`;
+    const websocket = "{ kind: 'websocket', defaultPort: 8767 }";
+    for (const value of ['{ a: undefined }', '{ a: NaN }', 'new Map()']) {
+      await expect(connectDevice(device(session(`await ctx.link.send(${value});`), websocket), { link: createFakeLink() }))
+        .rejects.toThrow(/Invalid plugin message/);
+    }
+    const none = "{ kind: 'none' }";
+    const encodes = await connectDevice(device(session(
+      "if (!(new TextEncoder().encode('x') instanceof Uint8Array)) throw new Error('Wrong realm.');"), none));
+    expect(await encodes.check({})).toMatchObject({ ok: true });
+    await encodes.close();
+    const invalid = await connectDevice(device(session('', 'Promise.resolve(undefined)'), none));
+    expect(await invalid.check({})).toMatchObject({ ok: false });
+    await invalid.close();
+
+    const analysis = makeTempPlugin('two.plugin.js', `
+      definePlugin({
+        id: 'two', name: 'Two', version: '1.0.0', apiVersion: 1, author: 'Test', description: 'Two traces',
+        contributes: { analyses: [
+          { id: 'both', title: 'Both', description: 'Both', accepts: ['network'], secondTrace: { title: 'Reference' },
+            compute: (input) => ({ note: input.secondTrace.name + String(input.network) }) },
+          { id: 'one', title: 'One', description: 'One', accepts: ['spectrum'], compute: (input) => ({ note: String(input.secondTrace) }) },
+        ] },
+      });
+    `);
+    const trace = sampleSpectrumTrace();
+    await expect(runAnalysis(analysis, { trace, parameter: 'S11', markers: [] }, {}, { analysisId: 'both' })).rejects.toThrow('Pick a trace for Reference.');
+    expect((await runAnalysis(analysis, { trace, secondTrace: trace, parameter: 'S11', markers: [] }, {}, { analysisId: 'both' })).result.note)
+      .toBe('Spectrumundefined');
+    expect((await runAnalysis(analysis, { trace, secondTrace: trace, markers: [] }, {}, { analysisId: 'one' })).result.note).toBe('undefined');
+  });
+
   it('provides valid sample traces, networks, analysis inputs and export inputs', async () => {
     const time = sampleTimeTrace();
     const spec = sampleSpectrumTrace();

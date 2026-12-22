@@ -68,9 +68,8 @@ export function buildPluginExportInput(
     if (fileKey !== null && seenFileIds.has(fileKey)) continue;
     seenNetworks.add(network);
 
-    const rawName = (file?.fileName ?? trace.fileName ?? trace.file ?? name).trim();
-    const networkName = rawName.slice(0, 120) || 'Network';
-    const converted = touchstoneToPluginNetwork(network, networkName);
+    const networkName = file?.fileName ?? trace.fileName ?? trace.file ?? name;
+    const converted = touchstoneToPluginNetwork(network, networkName, file?.meta);
     if (!converted) continue;
     if (fileKey !== null) seenFileIds.add(fileKey);
     networks.push(converted);
