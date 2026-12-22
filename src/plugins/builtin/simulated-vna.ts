@@ -15,11 +15,16 @@ import type {
   PluginComplexArray,
   PluginDefinition,
 } from '../../types/plugin';
+import { measureOverTime } from './measure-over-time';
 
 export interface SimulatedVnaOptions {
   readonly seed?: number;
+  /** Fixed sweep duration, instead of the Sweep time setting. */
   readonly sweepMs?: number;
 }
+
+const DEFAULT_SWEEP_SECONDS = 0.1;
+const MAX_SWEEP_SECONDS = 60;
 
 const SIMULATED_VNA_PANEL: FormSchema = {
   start: {
@@ -51,6 +56,15 @@ const SIMULATED_VNA_PANEL: FormSchema = {
     help: 'S11 + S21 measures one direction. All also measures S12 and S22.',
     options: ['S11 + S21', 'All'],
     defaultValue: 'All',
+  },
+  sweepTime: {
+    kind: 'number',
+    title: 'Sweep time',
+    help: 'Time for one sweep. Slow sweeps are drawn while they are measured.',
+    unit: 's',
+    defaultValue: DEFAULT_SWEEP_SECONDS,
+    min: 0.1,
+    max: MAX_SWEEP_SECONDS,
   },
   noise: {
     kind: 'number',
@@ -123,30 +137,9 @@ function nextGaussian(rand: () => number): number {
   return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
 }
 
-function waitSweepDuration(sweepMs: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) {
-    return Promise.reject(new Error('Sweep aborted.'));
-  }
-  if (sweepMs <= 0) {
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error('Sweep aborted.'));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, sweepMs);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /** Create the Simulated VNA device definition with optional seed and sweep duration overrides. */
 export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceDefinition {
   const seed = options?.seed ?? 1;
-  const sweepMs = options?.sweepMs ?? 100;
 
   return {
     id: 'simulated-vna',
@@ -154,6 +147,7 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
     note: 'Synthetic data, no hardware',
     transport: { kind: 'none' },
     panel: SIMULATED_VNA_PANEL,
+    readTimeoutMs: 90_000,
     async connect(ctx: DeviceContext<null>): Promise<DeviceSession> {
       let driftStep = 0;
       let currentF0 = CENTER_FREQ_HZ;
@@ -222,20 +216,13 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
           const noiseDb = typeof rawNoise === 'number' && Number.isFinite(rawNoise) ? rawNoise : -70;
           const noiseSigma = Math.pow(10, noiseDb / 20);
 
-          if (sweepMs > 0) {
-            await waitSweepDuration(sweepMs, ctx.signal);
-          }
-          if (ctx.signal.aborted) {
-            throw new Error('Sweep aborted.');
-          }
+          const sweepSeconds = Number(settings['sweepTime'] ?? DEFAULT_SWEEP_SECONDS);
+          if (!(sweepSeconds >= 0 && sweepSeconds <= MAX_SWEEP_SECONDS)) throw new Error('Invalid sweep time.');
 
-          if (driftEnabled) {
-            const phase = driftPhase(driftStep);
-            currentF0 = CENTER_FREQ_HZ * (1 + DRIFT_FRACTION * phase);
-            temperature = temperatureAt(phase);
-            driftStep += 1;
-          }
-          const f0 = currentF0;
+          // The drift moves on only when the sweep finishes, so a cancelled one leaves no trace.
+          const phase = driftEnabled ? driftPhase(driftStep) : null;
+          const f0 = phase === null ? currentF0 : CENTER_FREQ_HZ * (1 + DRIFT_FRACTION * phase);
+          const sweepTemperature = phase === null ? temperature : temperatureAt(phase);
 
           const freqHz: number[] = [];
           const s11Re: number[] = [];
@@ -247,76 +234,83 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
           const s22Re: number[] = [];
           const s22Im: number[] = [];
 
-          for (let i = 0; i < pointCount; i++) {
-            const f = start + ((stop - start) * i) / (pointCount - 1);
-            freqHz.push(f);
+          const acquire = (from: number, to: number) => {
+            for (let i = from; i < to; i++) {
+              const f = start + ((stop - start) * i) / (pointCount - 1);
+              freqHz.push(f);
 
-            const x = LOADED_Q * (f / f0 - f0 / f);
-            const bRe = 1 - 2 * x * x;
-            const bIm = 2 * x - x * x * x;
-            const bMag2 = bRe * bRe + bIm * bIm;
+              const x = LOADED_Q * (f / f0 - f0 / f);
+              const bRe = 1 - 2 * x * x;
+              const bIm = 2 * x - x * x * x;
+              const bMag2 = bRe * bRe + bIm * bIm;
 
-            // 1 / B
-            const invBRe = bRe / bMag2;
-            const invBIm = -bIm / bMag2;
+              // 1 / B
+              const invBRe = bRe / bMag2;
+              const invBIm = -bIm / bMag2;
 
-            // (j*x)^3 / B = (-j * x^3) / B
-            const x3 = x * x * x;
-            const s3DivBRe = (-x3 * bIm) / bMag2;
-            const s3DivBIm = (-x3 * bRe) / bMag2;
+              // (j*x)^3 / B = (-j * x^3) / B
+              const x3 = x * x * x;
+              const s3DivBRe = (-x3 * bIm) / bMag2;
+              const s3DivBIm = (-x3 * bRe) / bMag2;
 
-            // Line delay factor exp(-j * 2 * pi * f * tau)
-            const theta = -2 * Math.PI * f * LINE_DELAY_SECONDS;
-            const cosT = Math.cos(theta);
-            const sinT = Math.sin(theta);
+              // Line delay factor exp(-j * 2 * pi * f * tau)
+              const theta = -2 * Math.PI * f * LINE_DELAY_SECONDS;
+              const cosT = Math.cos(theta);
+              const sinT = Math.sin(theta);
 
-            const baseS21Re = PASSBAND_SCALE * (invBRe * cosT - invBIm * sinT);
-            const baseS21Im = PASSBAND_SCALE * (invBRe * sinT + invBIm * cosT);
-            const baseS11Re = PASSBAND_SCALE * (s3DivBRe * cosT - s3DivBIm * sinT);
-            const baseS11Im = PASSBAND_SCALE * (s3DivBRe * sinT + s3DivBIm * cosT);
+              const baseS21Re = PASSBAND_SCALE * (invBRe * cosT - invBIm * sinT);
+              const baseS21Im = PASSBAND_SCALE * (invBRe * sinT + invBIm * cosT);
+              const baseS11Re = PASSBAND_SCALE * (s3DivBRe * cosT - s3DivBIm * sinT);
+              const baseS11Im = PASSBAND_SCALE * (s3DivBRe * sinT + s3DivBIm * cosT);
 
-            s11Re.push(baseS11Re + noiseSigma * nextGaussian(rand));
-            s11Im.push(baseS11Im + noiseSigma * nextGaussian(rand));
-            s21Re.push(baseS21Re + noiseSigma * nextGaussian(rand));
-            s21Im.push(baseS21Im + noiseSigma * nextGaussian(rand));
+              s11Re.push(baseS11Re + noiseSigma * nextGaussian(rand));
+              s11Im.push(baseS11Im + noiseSigma * nextGaussian(rand));
+              s21Re.push(baseS21Re + noiseSigma * nextGaussian(rand));
+              s21Im.push(baseS21Im + noiseSigma * nextGaussian(rand));
 
-            if (measure === 'All') {
-              s12Re.push(baseS21Re + noiseSigma * nextGaussian(rand));
-              s12Im.push(baseS21Im + noiseSigma * nextGaussian(rand));
-              s22Re.push(baseS11Re + noiseSigma * nextGaussian(rand));
-              s22Im.push(baseS11Im + noiseSigma * nextGaussian(rand));
-            }
-          }
-
-          const s: Readonly<Record<string, PluginComplexArray>> = measure === 'S11 + S21'
-            ? {
-                S11: { re: s11Re, im: s11Im },
-                S21: { re: s21Re, im: s21Im },
+              if (measure === 'All') {
+                s12Re.push(baseS21Re + noiseSigma * nextGaussian(rand));
+                s12Im.push(baseS21Im + noiseSigma * nextGaussian(rand));
+                s22Re.push(baseS11Re + noiseSigma * nextGaussian(rand));
+                s22Im.push(baseS11Im + noiseSigma * nextGaussian(rand));
               }
-            : {
-                S11: { re: s11Re, im: s11Im },
-                S12: { re: s12Re, im: s12Im },
-                S21: { re: s21Re, im: s21Im },
-                S22: { re: s22Re, im: s22Im },
-              };
+            }
+          };
 
+          const reading = (count: number): DeviceReading => {
+            const cut = (re: readonly number[], im: readonly number[]): PluginComplexArray => ({ re: re.slice(0, count), im: im.slice(0, count) });
+            const oneWay = { S11: cut(s11Re, s11Im), S21: cut(s21Re, s21Im) };
+            return {
+              kind: 'network',
+              network: {
+                name: 'Simulated VNA',
+                ports: 2,
+                z0: 50,
+                freqHz: freqHz.slice(0, count),
+                s: measure === 'All' ? { ...oneWay, S12: cut(s12Re, s12Im), S22: cut(s22Re, s22Im) } : oneWay,
+                meta: {
+                  Source: 'Simulated VNA (synthetic filter model)',
+                  Simulated: 'true',
+                  'Temperature (\u00b0C)': sweepTemperature,
+                },
+              },
+            };
+          };
+
+          const finished = await measureOverTime(ctx, {
+            points: pointCount,
+            durationMs: options?.sweepMs ?? 1000 * sweepSeconds,
+            endX: stop,
+            progressText: 'Sweeping',
+            acquire,
+            reading,
+          });
+          currentF0 = f0;
+          temperature = sweepTemperature;
+          if (phase !== null) driftStep += 1;
           sweeps += 1;
           publish();
-          return {
-            kind: 'network',
-            network: {
-              name: 'Simulated VNA',
-              ports: 2,
-              z0: 50,
-              freqHz,
-              s,
-              meta: {
-                Source: 'Simulated VNA (synthetic filter model)',
-                Simulated: 'true',
-                'Temperature (\u00b0C)': temperature,
-              },
-            },
-          };
+          return finished;
         },
 
         async close(): Promise<void> {

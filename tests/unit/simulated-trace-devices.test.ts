@@ -87,6 +87,36 @@ describe('simulated trace devices', () => {
     }
   });
 
+  it('moves time zero with the trigger position', async () => {
+    const device = createSimulatedOscilloscopeDevice(42);
+    const settings = { sampleRate: 100e3, recordLength: 256, noise: 0 };
+    const at = async (trigger: number) => (await read(device, { ...settings, trigger }))[0];
+    const [left, middle, right] = [await at(0), await at(50), await at(100)];
+    expect(Object.is(left?.x[0], 0)).toBe(true);
+    expect(middle?.x[128]).toBe(0);
+    expect(right?.x[255]).toBe(0);
+    // The signal stays put: time zero is the same rising edge wherever it sits.
+    expect([left?.y[0], middle?.y[128], right?.y[255]]).toEqual([0, 0, 0]);
+    expect(left?.y[1]).toBeCloseTo(middle?.y[129] ?? NaN, 6);
+    await expect(read(device, { ...settings, trigger: 101 })).rejects.toThrow(/trigger position/);
+  });
+
+  it('draws a slow spectrum sweep while it is measured, with the same result as a fast one', async () => {
+    const [fast] = await read(createSimulatedSpectrumAnalyzerDevice(42));
+    vi.useFakeTimers();
+    const device = createSimulatedSpectrumAnalyzerDevice(42);
+    const partials: [number, number | undefined][] = [];
+    const session = await connect(device, {
+      setPartialReading: (reading, endX) => { partials.push([checkedTraces(reading)[0]?.y.length ?? 0, endX]); },
+    });
+    const slow = session.read({ ...defaultFormValues(device.panel ?? {}), sweepTime: 2 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(partials).toHaveLength(10);
+    expect(partials.at(-1)).toEqual([501, 250e6]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(checkedTraces(await slow)[0]?.y).toEqual(fast?.y);
+  });
+
   it('coerces RBW only when it exceeds the span and uses the coerced value in the reading', async () => {
     const device = createSimulatedSpectrumAnalyzerDevice();
     const setSettings = vi.fn();
@@ -99,7 +129,6 @@ describe('simulated trace devices', () => {
   });
 
   it('captures long records in real time and shows the points as they come in', async () => {
-    vi.useFakeTimers();
     const device = createSimulatedOscilloscopeDevice();
     const setProgress = vi.fn();
     const partials: { readonly points: number; readonly first: number | undefined; readonly endX: number | undefined }[] = [];
@@ -117,6 +146,7 @@ describe('simulated trace devices', () => {
     expect(setProgress).not.toHaveBeenCalled();
     expect(partials).toEqual([]);
 
+    vi.useFakeTimers();
     const settings = { ...defaults, sampleRate: 10e3, recordLength: 10_000 };
     const long = session.read(settings);
     await vi.advanceTimersByTimeAsync(900);
@@ -128,7 +158,7 @@ describe('simulated trace devices', () => {
     expect(finished?.y).toHaveLength(10_000);
     expect(partials).toHaveLength(9);
 
-    const cancelled = expect(session.read(settings)).rejects.toThrow('Capture cancelled.');
+    const cancelled = expect(session.read(settings)).rejects.toThrow('Reading aborted.');
     await vi.advanceTimersByTimeAsync(150);
     stop.abort();
     await cancelled;
