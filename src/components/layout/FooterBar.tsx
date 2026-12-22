@@ -87,9 +87,13 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
 
   const hasFile = files.length > 0;
   const targetPane = panes.find(pane => pane.id === activePaneId);
-  const activeTraceName = (activePaneId ? paneActiveTraceMap[activePaneId] : null) ?? selectedTraceName ?? Object.entries(tracePaneMap).find(([, ids]) => ids.includes(activePaneId ?? ''))?.[0] ?? null;
-  const activeTrace = activeTraceName ? allTraces.find(t => t.name === activeTraceName) : undefined;
-  const traceLabel = activeTraceName ? (activeTrace?.dn ?? activeTraceName) : 'none';
+  // A closed channel keeps its place in the pane, so skip names that are not shown now.
+  const activeTrace = [
+    activePaneId ? paneActiveTraceMap[activePaneId] : null,
+    selectedTraceName,
+    ...Object.entries(tracePaneMap).flatMap(([name, ids]) => ids.includes(activePaneId ?? '') ? [name] : []),
+  ].map(name => name ? allTraces.find(trace => trace.name === name) : undefined).find(trace => trace !== undefined);
+  const traceLabel = activeTrace ? activeTrace.dn || activeTrace.name : 'none';
   const sentence = hasFile || layoutArmed || linkArmed ? footerSentence({ armed, refMode, markers, refLines,
     ...(layoutArmed ? { layoutSelectionCount: selection.length } : {}),
     ...(linkArmed ? { linkSelection: { count: linkIds.length, unit: linkUnit } } : {}),

@@ -88,7 +88,7 @@ export function LeftPanel({ children, width }: { children: ReactNode; width?: nu
 export const EMPTY_TEXT = {
   files: 'No files. Open… or drop files here.',
   filesWithDevice: 'No files yet. Capture saves a copy here.',
-  traces: 'No traces. Plot from a file’s Matrix or Columns.',
+  traces: 'No traces. Plot from a file’s Matrix, Columns or Channels.',
   markers: 'No markers. N or + Marker in the Markers group.',
   lines: 'No lines. V line / H line in the Lines group.',
 } as const;

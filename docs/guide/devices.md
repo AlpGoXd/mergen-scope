@@ -26,6 +26,7 @@ Plugins marked **Included** ship with this copy of the app. They start **On** an
 
 - **Read:** runs a single reading with the current panel settings. The data (a network, a spectrum sweep, or time waveforms) appears at the bottom of the device's card and in a pane. It is not listed in **Files** while the device is connected.
 - **Continuous / Pause:** updates the same data in place, without filling your undo history. While streaming, the card and every pane with this data show a **Live** mark in the theme's colour; pausing changes it to an outlined **Paused** mark. In small panes only the symbol shows. If a device changes its domain, trace IDs, units or measured S-parameter set, the new shape starts new data and the previous data moves to **Files**.
+- **Closing a channel:** **×** in **Traces** takes a channel off the chart and removes its markers, but the device keeps measuring it. Tick it again under **Channels** in the device's card (**Plot** for a device with one trace). If you closed all of them, **Read** or **Continuous** shows them again.
 - **Capture:** saves a static snapshot (`… captured …`) in **Files** that you can compare against live readings or undo with **Ctrl+Z**.
 
 ### Long captures

@@ -138,6 +138,52 @@ describe('live trace devices', () => {
     expect(amps()).toEqual([3, 3]);
   });
 
+  it('keeps a closed channel in the device, and shows all of them again when every one was closed', async () => {
+    let tick = 0;
+    const plugin: PluginDefinition = {
+      id: 'two', name: 'Two', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Two channels',
+      contributes: { devices: [{
+        id: 'two-dev', name: 'Two channels', transport: { kind: 'none' },
+        connect: async () => ({
+          identify: async () => ({ model: 'Two' }), close: async () => undefined,
+          read: async () => {
+            tick += 1;
+            return { kind: 'traces', name: 'Two', traces: ['ch1', 'ch2'].map(id => ({
+              id, name: id, domain: 'time', yUnit: 'V', x: { start: 0, step: 1 }, y: [tick, tick],
+            })) };
+          },
+        }),
+      }] },
+    };
+    const { result } = renderHook(() => ({ device: useDevice(), workspace: useAggregateWorkspace() }), { wrapper: makeWrapper([plugin]) });
+    await act(async () => { await result.current.device.connect('two-dev'); });
+    await act(async () => { await result.current.device.readOnce(); });
+    const file = () => result.current.workspace.state.files.files[0];
+    const amps = () => file()?.traces.map(trace => trace.data[0]?.amp);
+    const panesOf = (name: string) => result.current.workspace.state.panes.tracePaneMap[name];
+    const close = (index: number) => {
+      const trace = file()?.traces[index];
+      if (!trace) throw new Error('Expected a trace.');
+      act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'deleteTrace', traceId: trace.id } }));
+      return trace.name;
+    };
+    const placed = panesOf(file()?.traces[0]?.name ?? '');
+    const name = close(0);
+    expect(file()?.displayTraces?.map(display => Boolean(display.hidden))).toEqual([true, false]);
+    // Closing one on purpose lasts: later readings update it without showing it.
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(amps()).toEqual([2]);
+    act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    expect(amps()).toEqual([2, 2]);
+
+    close(0);
+    close(0);
+    expect(amps()).toEqual([]);
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(amps()).toEqual([3, 3]);
+    expect(panesOf(name)).toEqual(placed);
+  });
+
   it('stops marking the file live when the device fails, and clears the log on disconnect', async () => {
     const { result, read } = mountTraceDevice();
     await act(async () => { await result.current.device.connect('test-trace-device'); });

@@ -46,6 +46,40 @@ test('draws a long capture from left to right over the previous one without movi
   await expect.poll(top).toBe(before);
 });
 
+test('a closed channel can be plotted again from the device card, from Files, or by reading again', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
+  await page.goto('/app.html');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  const curves = page.getByTestId('chart-plot-pane-1').locator('.recharts-line-curve');
+  const closeFirst = () => page.locator('[data-testid^="trace-row-"]').first().getByRole('button', { name: /^Remove trace/ }).click();
+  const read = device.getByRole('button', { name: 'Read', exact: true });
+  await read.click();
+  await expect(curves).toHaveCount(2);
+
+  await closeFirst();
+  await expect(curves).toHaveCount(1);
+  await expect(device.getByText('1 of 2 traces')).toBeVisible();
+  await expect(page.getByRole('contentinfo')).toContainText('Channel 2');
+  await device.getByRole('button', { name: 'Channels', exact: true }).click();
+  await device.getByRole('checkbox', { name: /Channel 1/ }).check();
+  await expect(curves).toHaveCount(2);
+
+  await closeFirst();
+  await closeFirst();
+  await expect(curves).toHaveCount(0);
+  await read.click();
+  await expect(curves).toHaveCount(2);
+
+  await closeFirst();
+  await device.getByRole('button', { name: 'Device actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+  await expect(device).toHaveCount(0);
+  await page.locator('.lp-file').first().locator('..').getByRole('checkbox', { name: /Channel 1/ }).check();
+  await expect(curves).toHaveCount(2);
+});
+
 test('trigger marks move time zero and the level by dragging and by keyboard', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
   await page.goto('/app.html');

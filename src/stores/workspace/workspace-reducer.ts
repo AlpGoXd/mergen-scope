@@ -30,7 +30,7 @@ import { workspaceFromSnapshot } from './workspace-snapshot';
 import { eyePaneSourceCapability, planGridPaneChange, planMerge, planNewEyePane, planShowEyeInPane } from '../../domain/workspace/workspace-pane-removal';
 import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
-import { pluginTracesToFile } from '../../domain/plugin-conversion';
+import { PLUGIN_TRACES_FORMAT, pluginTracesToFile } from '../../domain/plugin-conversion';
 import { analysisView, placeOnOwnAxis, refreshAnalysisOutputs, refreshRestoredEyeOutputs } from './workspace-analysis';
 
 function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = false, preferred?: string, clearedIndex?: number): WorkspaceState {
@@ -386,6 +386,14 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
       || item.displayTraces?.some(display => display.id === trace.id || display.compat?.legacyTraceName === trace.name));
     if (!file) return state;
     const display = file.displayTraces?.find(item => item.id === trace.id || item.compat?.legacyTraceName === trace.name);
+    // A device or plugin channel stays in its file, where Channels can plot it again: there is no original to reopen.
+    if (display && file.format === PLUGIN_TRACES_FORMAT) {
+      const closed = workspaceReducer(state, {
+        slice: 'files',
+        action: { type: 'SET_DISPLAY_TRACE_HIDDEN', payload: { fileId: String(file.id), displayTraceId: display.id, hidden: true } },
+      });
+      return { ...closed, markers: markerReducer(closed.markers, { type: 'REMOVE_MARKERS_FOR_TRACES', payload: [trace.name] }) };
+    }
     return workspaceReducer(state, {
       slice: 'files',
       action: display

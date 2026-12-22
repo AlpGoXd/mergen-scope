@@ -73,7 +73,8 @@ export interface FileRowProps {
   progressPct?: number;
   errorReason?: string;
   matrix?: { open: boolean; onToggle: () => void; props?: MatrixProps };
-  columns?: { open: boolean; onToggle: () => void; items: { name: string; plotted: boolean; onToggle: () => void }[] };
+  /** `label` is 'Columns' unless given. */
+  columns?: { label?: string; open: boolean; onToggle: () => void; items: { name: string; plotted: boolean; onToggle: () => void }[] };
   info?: InfoProps;
   onPlot?: () => void;
   onFix?: () => void;

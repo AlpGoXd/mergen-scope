@@ -167,7 +167,7 @@ export function FileRow(p: FileRowProps): ReactElement {
           <button type="button" className="lp-toggle" aria-label="Matrix" title={open ? 'Hide the parameter grid' : 'Choose which parameters to plot'} aria-pressed={open} aria-expanded={open} onClick={p.matrix.onToggle}>Matrix {open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
         ) : null}
         {p.columns && p.state === 'ready' ? (
-          <button type="button" className="lp-toggle" aria-label="Columns" aria-pressed={p.columns.open} aria-expanded={p.columns.open} onClick={p.columns.onToggle}>Columns {p.columns.open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
+          <button type="button" className="lp-toggle" aria-label={p.columns.label ?? 'Columns'} title={`Choose which ${(p.columns.label ?? 'Columns').toLowerCase()} to plot`} aria-pressed={p.columns.open} aria-expanded={p.columns.open} onClick={p.columns.onToggle}>{p.columns.label ?? 'Columns'} {p.columns.open ? <CaretUpIcon /> : <CaretDownIcon />}</button>
         ) : null}
         {p.state !== 'parsing' && p.state !== 'error' ? (
           p.menuControl ?? <button type="button" className="lp-icon-btn lp-icon-btn--more" aria-label={`More actions for ${p.name}`} aria-haspopup="menu" aria-expanded={Boolean(p.menuOpen)}

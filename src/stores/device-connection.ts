@@ -8,7 +8,7 @@ import type { PluginProgress } from '../domain/plugin-results';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 import { INCOMPLETE_META, makeLivePreview, networkCurves, traceCurves } from '../domain/live-preview';
 import type { LivePreviewStore } from '../domain/live-preview';
-import { pluginTracesToFile } from '../domain/plugin-conversion';
+import { PLUGIN_TRACES_FORMAT, pluginTracesToFile } from '../domain/plugin-conversion';
 import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
 import type { NormalizedPluginData } from '../domain/plugin-reading';
 import { openLink } from '../plugins/links/open-link';
@@ -354,6 +354,16 @@ export function createDeviceConnection(
   }
 
   /** A read or start by the user: forget the notice about a removed file. */
+  /** Reading again after every channel was closed means the user wants to see them. */
+  function showClosedTraces(): void {
+    if (!tracker) return;
+    const { fileId } = tracker;
+    const file = host.workspace().state.files.files.find((item) => String(item.id) === fileId);
+    if (file?.format === PLUGIN_TRACES_FORMAT && file.displayTraces?.length && file.displayTraces.every((display) => display.hidden)) {
+      dispatchFile({ type: 'SHOW_ALL_DISPLAY_TRACES', payload: { fileId } });
+    }
+  }
+
   function prepareToRead(settings: FormValues | undefined): void {
     if (state.status.phase !== 'ready') return;
     pausedByMissingFile = false;
@@ -418,10 +428,12 @@ export function createDeviceConnection(
     },
     async readOnce(settings) {
       prepareToRead(settings);
+      showClosedTraces();
       await runner?.readOnce(settings ?? state.settings);
     },
     start(settings) {
       prepareToRead(settings);
+      showClosedTraces();
       runner?.start(settings ?? state.settings);
     },
     pause() {

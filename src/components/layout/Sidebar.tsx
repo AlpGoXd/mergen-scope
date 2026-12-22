@@ -29,6 +29,7 @@ import { appendTouchstoneDisplayTrace, effectiveMixedModeConfig, makeDefaultTouc
 import { canInvertMixedModeOrder } from '../../domain/touchstone/mixed-mode';
 import { hasUnmeasuredCells, isCellUnmeasured, unmeasuredCellLabel } from '../../domain/touchstone/unmeasured';
 import { adaptDisplayTracesToLegacyTraces } from '../../domain/display-trace-adapter';
+import { PLUGIN_TRACES_FORMAT } from '../../domain/plugin-conversion';
 import { useTouchstoneState } from '../../hooks/use-touchstone-state';
 import { useTraceActions } from '../../hooks/use-trace-actions';
 import { useClearWorkspace } from '../../hooks/use-clear-workspace';
@@ -343,6 +344,9 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
       }
     };
     const hiddenViewCount = (file.displayTraces ?? []).filter((displayTrace) => displayTrace.hidden).length;
+    const traceSummary = file.format === PLUGIN_TRACES_FORMAT && hiddenViewCount
+      ? `${file.traces.length} of ${file.traces.length + hiddenViewCount} ${file.traces.length + hiddenViewCount === 1 ? 'trace' : 'traces'}`
+      : `${file.traces.length} ${file.traces.length === 1 ? 'trace' : 'traces'}`;
 
     const toggleMatrix = (row: number, col: number, view: TouchstoneView) => {
                 view = smithTarget ? matrixView : view;
@@ -461,10 +465,10 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                 (file.touchstoneNetwork.samples[file.touchstoneNetwork.samples.length - 1]?.freq ?? 0), "Hz"
               )}`
               : ""} \u00b7 ${file.displayTraces?.length ?? file.traces.length}\u00a0${(file.displayTraces?.length ?? file.traces.length) === 1 ? "trace" : "traces"}`
-            : `${file.traces.length} ${file.traces.length === 1 ? "trace" : "traces"}`}
+            : traceSummary}
           shortSummary={file.touchstoneNetwork
             ? `${file.touchstoneNetwork.portCount} ${file.touchstoneNetwork.portCount === 1 ? 'port' : 'ports'} \u00b7 ${file.touchstoneNetwork.samples.length} pts`
-            : `${file.traces.length} ${file.traces.length === 1 ? 'trace' : 'traces'}`}
+            : traceSummary}
           matrixOpen={file.touchstoneNetwork ? isMatrixTab : undefined}
           onMatrix={file.touchstoneNetwork ? () => fileDispatch({ type: 'SET_MATRIX_OPEN', payload: { fileId, open: !isMatrixTab } }) : undefined}
           onReplace={onReplaceFile && !device ? () => onReplaceFile(fileId) : undefined}
@@ -482,7 +486,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
           compact={compactSidebar}
           showSummary={isMatrixTab || isMetaTab}
           columnsOpen={isColumnsTab}
-          onColumns={!file.touchstoneNetwork && file.format === 'tabular' && (file.displayTraces?.length ?? 0) > 1
+          columnsLabel={file.format === PLUGIN_TRACES_FORMAT ? 'Channels' : undefined}
+          onColumns={!file.touchstoneNetwork && (file.format === 'tabular' || file.format === PLUGIN_TRACES_FORMAT) && (file.displayTraces?.length ?? 0) > 1
             ? () => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], columns: !prev[fileId]?.columns } }))
             : undefined}
           onPlot={!file.touchstoneNetwork && file.displayTraces?.length === 1 && hiddenViewCount ? () => fileDispatch({ type: 'SHOW_ALL_DISPLAY_TRACES', payload: { fileId } }) : undefined}
@@ -1310,7 +1315,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
 
 function FileTitleRow({
   inDevice, fileName, fileFormat, liveStatus, error, summary, shortSummary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
-  columnsOpen, onColumns, onPlot, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
+  columnsOpen, columnsLabel, onColumns, onPlot, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
 }: {
   /** Shown in a device card: names the data by its contents and has no file badge. */
   inDevice: boolean;
@@ -1327,6 +1332,7 @@ function FileTitleRow({
   showSummary: boolean;
   multiTrace: boolean;
   columnsOpen?: boolean;
+  columnsLabel?: string;
   onColumns?: () => void;
   onPlot?: () => void;
   onRemove: () => void;
@@ -1374,7 +1380,7 @@ function FileTitleRow({
     errorReason={error}
     summary={showSummary && !inDevice ? summary : undefined}
     matrix={onMatrix ? { open: !!matrixOpen, onToggle: onMatrix } : undefined}
-    columns={onColumns ? { open: !!columnsOpen, onToggle: onColumns, items: [] } : undefined}
+    columns={onColumns ? { ...(columnsLabel ? { label: columnsLabel } : {}), open: !!columnsOpen, onToggle: onColumns, items: [] } : undefined}
     editingName={editing} onCommitName={value => { setEditing(false); if (value.trim() && value.trim() !== fileName) onRename(value); }} onCancelName={() => setEditing(false)}
     onPlot={onPlot} onFix={onEdit ?? onReplace} onMenu={() => {}} onRemove={inDevice ? undefined : onRemove}
     menuControl={<ActionMenu label={inDevice ? 'Data actions' : `Actions for ${fileName}`} title={inDevice ? 'Info, rename or remove this data' : undefined} actions={actions} />} />;
