@@ -44,11 +44,14 @@ export interface PeerCallbacks {
   /** Structurally valid readout updates; the runner checks them against the panel. */
   readonly onReadouts?: (values: Readonly<Record<string, string | number | boolean | null>>) => void;
   readonly onProgress?: (progress: PluginProgress) => void;
+  /** Points of the running read as the worker sent them. The runner limits their rate and validates them. */
+  readonly onPartialReading?: (value: unknown, endX: unknown) => void;
   readonly onSettings?: (values: FormValues) => void;
   readonly onPanel?: (panel: FormSchema) => void;
 }
 
 interface PendingCall {
+  readonly reading: boolean;
   progress(fraction: unknown, text: unknown): void;
   receive(reply: Reply): void;
   reject(error: Error): void;
@@ -107,6 +110,7 @@ export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { 
         if (killOnCancel) dispose(reason);
       }, timeoutMs);
       const pending: PendingCall = {
+        reading: request.op === 'read',
         progress(fraction, text) {
           if (!onProgress || closing) return;
           const value = validatePluginProgress(fraction, text);
@@ -270,6 +274,8 @@ export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { 
         }
       } else if (message.type === 'progress') {
         calls.get(id)?.progress(message.fraction, message.text);
+      } else if (message.type === 'partial') {
+        if (!closing && calls.get(id)?.reading) options.onPartialReading?.(message.value, message.endX);
       } else if (message.type === 'link' && (!closing || calls.size > 0)) {
         void handleLink(message, id);
       }

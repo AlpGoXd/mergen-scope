@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DeviceErrorKind } from '../../domain/device-runner';
+import type { PluginProgress } from '../../domain/plugin-results';
 import type { DeviceDiagnostics } from '../../stores/device-connection';
 import { useDeviceLive, useOptionalDevices } from '../../stores/device-store';
 import type { ConnectedDevice } from '../../stores/device-store';
@@ -81,6 +82,40 @@ export function DeviceSection({ renderData }: { readonly renderData?: (fileId: s
   );
 }
 
+/** The bar and its text keep their space once a device has used them, so the card does not move with every reading. */
+function BusyStatus({ label, progress, busyText }: {
+  readonly label: string;
+  readonly progress: PluginProgress | undefined;
+  readonly busyText: string | undefined;
+}) {
+  const textId = useId();
+  const text = progress ? progress.text : busyText;
+  const [keepBar, setKeepBar] = useState(false);
+  const [keepText, setKeepText] = useState(false);
+  if (progress && !keepBar) setKeepBar(true);
+  if (text && !keepText) setKeepText(true);
+  if (!keepBar && !keepText) return null;
+  return (
+    <div>
+      {keepBar ? (
+        <progress
+          className="device-section__progress"
+          style={progress ? undefined : { visibility: 'hidden' }}
+          aria-label={label}
+          aria-describedby={progress && text ? textId : undefined}
+          value={progress ? progress.fraction ?? undefined : 0}
+          max={1}
+        />
+      ) : null}
+      {keepText ? (
+        <div id={textId} className="t-caption" style={text ? undefined : { visibility: 'hidden' }} role={progress ? undefined : 'status'}>
+          {text || '\u00a0'}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect }: {
   readonly connection: ConnectedDevice;
   readonly focusSequence: number;
@@ -89,11 +124,10 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
   readonly onDisconnect: () => void;
 }) {
   const {
-    device, status, logs, settings, settingsErrors, settingsPending, diagnostics, liveFileId,
+    device, status, logs, settings, settingsErrors, settingsPending, diagnostics, liveFileId, hasReading,
     readOnce, start, pause, setSettings, action, capture,
   } = connection;
   const { readouts, lastReadMs, progress } = useDeviceLive(connection);
-  const progressTextId = useId();
   const settingsId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
   const [showLog, setShowLog] = useState(false);
@@ -214,7 +248,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
   );
 
   const captureButton = (
-    <Btn small disabled={!liveFileId} title={liveFileId ? 'Save a copy of the current data to Files' : undefined} onClick={() => capture()}>
+    <Btn small disabled={!hasReading} title={hasReading ? 'Save a copy of the current data to Files' : undefined} onClick={() => capture()}>
       Capture
     </Btn>
   );
@@ -280,27 +314,15 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
         ) : (
           continuousButton
         )}
-        {!liveFileId ? <Tooltip text="Take a reading first">{captureButton}</Tooltip> : captureButton}
+        {!hasReading ? <Tooltip text="Take a reading first">{captureButton}</Tooltip> : captureButton}
       </div>
 
-      {progress && (isReading || isContinuous || isActing) ? (
-        <div>
-          <progress
-            className="device-section__progress"
-            aria-label={isActing ? 'Action progress' : 'Reading progress'}
-            aria-describedby={progress.text ? progressTextId : undefined}
-            value={progress.fraction ?? undefined}
-            max={1}
-          />
-          {progress.text && <div id={progressTextId} className="t-caption">{progress.text}</div>}
-        </div>
-      ) : isReading && showReadingStatus ? (
-        <div className="t-caption" role="status">Reading…</div>
-      ) : isActing && showReadingStatus ? (
-        <div className="t-caption" role="status">{actionBusyText}</div>
-      ) : phase === 'ready' && status.error ? (
-        <MessageBar status="warning">{status.error}</MessageBar>
-      ) : null}
+      <BusyStatus
+        label={isActing ? 'Action progress' : 'Reading progress'}
+        progress={isReading || isContinuous || isActing ? progress : undefined}
+        busyText={!showReadingStatus ? undefined : isReading ? 'Reading…' : isActing ? actionBusyText : undefined}
+      />
+      {phase === 'ready' && status.error ? <MessageBar status="warning">{status.error}</MessageBar> : null}
       {data}
     </div>
   );

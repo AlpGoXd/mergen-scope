@@ -229,6 +229,14 @@ export interface DeviceContext<Link = DeviceLink> extends PluginContext {
   setSettings(values: FormValues): void;
   /** Replace the form, preserving still-valid values. */
   setPanel(panel: FormSchema): void;
+  /**
+   * Show the points measured so far while `read` runs, for long captures and slow sweeps. Send
+   * the same shape as the finished reading, always from its first point and with at least two points.
+   * The chart draws it over the previous reading with a line at the newest point. `endX` is the
+   * last x of the finished reading (Hz or seconds) and keeps the axis still. The host shows at
+   * most ten a second, skips the rest, and replaces them with what `read` returns.
+   */
+  setPartialReading(reading: DeviceReading, endX?: number): void;
 }
 
 /** Identity information reported by a connected device. */

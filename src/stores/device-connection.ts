@@ -6,6 +6,8 @@ import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
 import type { ReadoutValues } from '../domain/plugin-form';
 import type { PluginProgress } from '../domain/plugin-results';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
+import { INCOMPLETE_META, makeLivePreview, networkCurves, traceCurves } from '../domain/live-preview';
+import type { LivePreviewStore } from '../domain/live-preview';
 import { pluginTracesToFile } from '../domain/plugin-conversion';
 import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
 import type { NormalizedPluginData } from '../domain/plugin-reading';
@@ -34,6 +36,10 @@ export interface DeviceConnectionState {
   readonly settingsPending: boolean;
   /** The file that shows this device's data. It stays with the device after a failure, so a reconnect can continue it. */
   readonly liveFileId: string | null;
+  /** The live file has a complete reading, so Capture has something to copy. */
+  readonly hasReading: boolean;
+  /** The running read is showing its points as they come in. */
+  readonly drawing: boolean;
 }
 
 /** Values that change with every reading. Kept apart so only the device's own card re-renders. */
@@ -75,6 +81,8 @@ export interface DeviceConnectionHost {
   allocateFileId(prefix: string): string;
   /** Names of files opened by any device that the workspace does not show yet. */
   readonly pendingNames: Set<string>;
+  /** Readings still being measured, for the charts. */
+  readonly previews: LivePreviewStore;
   /** False once the device was turned off, removed or replaced. */
   isAvailable(device: DeviceDefinition): boolean;
   onChange(): void;
@@ -86,7 +94,8 @@ interface LiveFileTracker {
   readonly fileId: string;
   readonly shapeKey: string;
   readonly baseName: string;
-  lastReading: { kind: 'network'; network: TouchstoneNetwork; meta: FileMetadata } | Extract<NormalizedPluginData, { kind: 'traces' }>;
+  /** The last complete reading; null while the first one is being measured. */
+  lastReading: { kind: 'network'; network: TouchstoneNetwork; meta: FileMetadata } | Extract<NormalizedPluginData, { kind: 'traces' }> | null;
   /** False after the device failed: the file is no longer marked live. */
   attached: boolean;
   seenInState: boolean;
@@ -138,6 +147,7 @@ export function createDeviceConnection(
 ): DeviceConnection {
   let state: DeviceConnectionState = {
     status: { phase: 'connecting' }, logs: [], settings: {}, settingsErrors: {}, settingsPending: false, liveFileId: null,
+    hasReading: false, drawing: false,
   };
   let live = EMPTY_DEVICE_LIVE;
   const liveListeners = new Set<() => void>();
@@ -146,6 +156,8 @@ export function createDeviceConnection(
   /** Increases with every open and close, so an overtaken one stops. */
   let sequence = 0;
   let tracker: LiveFileTracker | null = null;
+  /** The points so far of a first reading, kept in case it never finishes. */
+  let unfinished: NormalizedPluginData | null = null;
   let pausedByMissingFile = false;
   let pendingNotice: string | null = null;
 
@@ -170,8 +182,23 @@ export function createDeviceConnection(
 
   function detachLiveFile(): void {
     if (!tracker?.attached) return;
+    const { fileId } = tracker;
     tracker.attached = false;
-    dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId: tracker.fileId, live: false } });
+    host.previews.set(fileId, null);
+    if (unfinished) {
+      // The first reading was cut off: keep what it measured, marked as incomplete.
+      const reading = unfinished;
+      unfinished = null;
+      if (reading.kind === 'network') {
+        const meta = { ...metadataFromReading(reading.network), ...INCOMPLETE_META };
+        dispatchFile({ type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: networkFromReading(reading.network), meta } });
+      } else {
+        const file = pluginTracesToFile(reading, fileId);
+        dispatchFile({ type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: { ...file, meta: { ...file.meta, ...INCOMPLETE_META } } } });
+      }
+      addLog('The first reading did not finish. The points measured so far were kept.');
+    }
+    dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId, live: false } });
   }
 
   function usedNames(): Set<string> {
@@ -200,15 +227,42 @@ export function createDeviceConnection(
   function pauseForMissingFile(notice: string): void {
     pausedByMissingFile = true;
     pendingNotice = notice;
+    if (tracker) host.previews.set(tracker.fileId, null);
+    unfinished = null;
     tracker = null;
     runner?.pause();
     update({
       liveFileId: null,
+      hasReading: false,
+      drawing: false,
       ...(state.status.phase === 'ready' ? { status: { ...state.status, error: notice } } : {}),
     });
   }
 
   function receiveReading(reading: NormalizedPluginData): void {
+    showReading(reading, false);
+    if (tracker) host.previews.set(tracker.fileId, null);
+    unfinished = null;
+    showReadingState(false);
+  }
+
+  /** Draw the points measured so far. The workspace keeps the last complete reading. */
+  function receivePartial(reading: NormalizedPluginData, endX: number | undefined): void {
+    const isNew = tracker?.shapeKey !== readingShapeKey(reading) || !tracker.attached;
+    if (isNew) showReading(reading, true);
+    if (!tracker) return;
+    const { fileId, lastReading } = tracker;
+    if (!lastReading) unfinished = reading;
+    const file = host.workspace().state.files.files.find((item) => String(item.id) === fileId);
+    const curves = reading.kind === 'traces' ? traceCurves(reading, fileId)
+      : file ? networkCurves(file, networkFromReading(reading.network)) : new Map();
+    const previousStart = (lastReading?.kind === 'network' ? lastReading.network.samples[0]?.freq : lastReading?.traces[0]?.x[0]) ?? null;
+    host.previews.set(fileId, makeLivePreview(curves, endX, previousStart));
+    showReadingState(true);
+  }
+
+  /** `partial`: only the first points of a new reading, which opens its file. */
+  function showReading(reading: NormalizedPluginData, partial: boolean): void {
     const shapeKey = readingShapeKey(reading);
     const latest = reading.kind === 'network'
       ? { kind: 'network' as const, network: networkFromReading(reading.network), meta: metadataFromReading(reading.network) }
@@ -223,6 +277,7 @@ export function createDeviceConnection(
         tracker.dispatchedAtRevision = host.workspace().state.revision;
         dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId, live: true } });
       }
+      if (partial) return;
       dispatchFile(latest.kind === 'network'
         ? { type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: latest.network, meta: latest.meta } }
         : { type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: pluginTracesToFile(latest, fileId) } });
@@ -235,7 +290,7 @@ export function createDeviceConnection(
     const extension = reading.kind === 'network' ? `.s${reading.network.ports}p` : '';
     const fileName = freeFileName(baseName, extension, usedNames());
     const fileId = host.allocateFileId('device-live');
-    const parsed: ParsedFile = latest.kind === 'traces' ? pluginTracesToFile(latest, fileId, fileName) : {
+    const opened: ParsedFile = latest.kind === 'traces' ? pluginTracesToFile(latest, fileId, fileName) : {
       format: 'touchstone',
       meta: latest.meta,
       touchstoneNetwork: latest.network,
@@ -244,12 +299,18 @@ export function createDeviceConnection(
       displayTraces: [],
     };
     tracker = {
-      fileId, shapeKey, baseName, lastReading: latest, attached: true, seenInState: false,
+      fileId, shapeKey, baseName, lastReading: partial ? null : latest, attached: true, seenInState: false,
       dispatchedAtRevision: host.workspace().state.revision,
     };
+    const parsed = partial ? { ...opened, meta: { ...opened.meta, ...INCOMPLETE_META } } : opened;
     update({ liveFileId: fileId });
     openFile('device', fileId, fileName, parsed);
     dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId, live: true } });
+  }
+
+  function showReadingState(drawing: boolean): void {
+    const hasReading = !!tracker?.lastReading;
+    if (state.drawing !== drawing || state.hasReading !== hasReading) update({ drawing, hasReading });
   }
 
   function createRunner(): DeviceRunner {
@@ -280,13 +341,14 @@ export function createDeviceConnection(
           host.onEnded();
         } else if (status.phase === 'error') {
           detachLiveFile();
-          update({ status, settingsErrors: {}, settingsPending: false });
+          update({ status, settingsErrors: {}, settingsPending: false, drawing: false });
           addLog(`Error: ${status.error ?? 'Device error.'}`);
         } else {
           update({ status });
         }
       }),
       onReading: current((reading) => { if (!pausedByMissingFile) receiveReading(reading); }),
+      onPartialReading: current((reading, endX) => { if (!pausedByMissingFile) receivePartial(reading, endX); }),
     });
     return created;
   }
@@ -321,7 +383,7 @@ export function createDeviceConnection(
       pendingNotice = null;
       detachLiveFile();
       updateLive(null);
-      update({ status: { phase: 'connecting' }, settingsErrors: {}, settingsPending: false });
+      update({ status: { phase: 'connecting' }, settingsErrors: {}, settingsPending: false, drawing: false });
       await Promise.all([closeRunner(), earlier]);
       if (run !== sequence) return;
       if (!host.isAvailable(device)) {
@@ -345,7 +407,7 @@ export function createDeviceConnection(
       if (!tracker.attached) {
         if (inFiles) return;
         tracker = null;
-        update({ liveFileId: null });
+        update({ liveFileId: null, hasReading: false, drawing: false });
       } else if (inFiles && (files.liveFileIds ?? []).includes(fileId)) {
         tracker.seenInState = true;
       } else if (tracker.seenInState) {
@@ -389,7 +451,7 @@ export function createDeviceConnection(
       await runner.action(id, state.settings);
     },
     capture() {
-      if (!tracker) return;
+      if (!tracker?.lastReading) return;
       const { fileId, lastReading: latest, baseName } = tracker;
       const liveFile = host.workspace().state.files.files.find((file) => String(file.id) === fileId);
       const network = liveFile?.touchstoneNetwork ?? (latest.kind === 'network' ? latest.network : undefined);

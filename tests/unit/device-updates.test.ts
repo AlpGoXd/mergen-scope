@@ -28,6 +28,7 @@ function testDevice(connect: (context: DeviceContext<null>) => Partial<DeviceSes
   const onReadouts = vi.fn();
   const onLog = vi.fn();
   const onReading = vi.fn();
+  const onPartialReading = vi.fn();
   const runner = createDeviceRunner({
     device: {
       id: 'bench', name: 'Bench', transport: { kind: 'none' }, panel,
@@ -36,10 +37,10 @@ function testDevice(connect: (context: DeviceContext<null>) => Partial<DeviceSes
       },
     },
     openLink: async () => ({ link: null, close: async () => {} }),
-    onStatus: (next) => status.push(next), onSettings, onProgress, onLog, onReadouts, onReading,
+    onStatus: (next) => status.push(next), onSettings, onProgress, onLog, onReadouts, onReading, onPartialReading,
   });
   liveRunners.push(runner);
-  return { runner, status, onSettings, onProgress, onLog, onReadouts, onReading };
+  return { runner, status, onSettings, onProgress, onLog, onReadouts, onReading, onPartialReading };
 }
 
 describe('built-in device updates', () => {
@@ -216,6 +217,75 @@ describe('built-in device updates', () => {
     expect(read.mock.calls).toEqual([[1], [4], [4]]);
     expect(h.onProgress).not.toHaveBeenCalled();
     expect(h.status.at(-1)?.phase).toBe('ready');
+  });
+
+  it('keeps the bar between long continuous readings and removes it when it is no longer needed', async () => {
+    vi.useFakeTimers();
+    let long = true;
+    const h = testDevice((ctx) => ({
+      async read() {
+        if (!long) return sample;
+        await new Promise((resolve) => { setTimeout(resolve, 400); });
+        ctx.setProgress(0.5);
+        await new Promise((resolve) => { setTimeout(resolve, 400); });
+        return sample;
+      },
+    }));
+    await h.runner.connect();
+    h.runner.start();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(h.onReading.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(h.onProgress).toHaveBeenCalledWith({ fraction: 0.5 });
+    expect(h.onProgress).not.toHaveBeenCalledWith(undefined);
+    long = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.onProgress).toHaveBeenLastCalledWith(undefined);
+    long = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.onProgress).toHaveBeenLastCalledWith({ fraction: 0.5 });
+    h.runner.pause();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.status.at(-1)?.phase).toBe('ready');
+    expect(h.onProgress).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('shows points of a running read at most ten times a second and ignores bad or late ones', async () => {
+    vi.useFakeTimers();
+    let context: DeviceContext<null> | undefined;
+    const partial = (points: number): DeviceReading => ({ kind: 'traces', name: 'Bench', traces: [{
+      id: 'ch1', name: 'Channel 1', domain: 'time', x: { start: 0, step: 1 }, y: new Float32Array(points), yUnit: 'V',
+    }] });
+    const h = testDevice((ctx) => {
+      context = ctx;
+      return {
+        async read() {
+          for (let i = 2; i <= 21; i += 1) {
+            await new Promise((resolve) => { setTimeout(resolve, 25); });
+            ctx.setPartialReading(partial(i), 20);
+          }
+          ctx.setPartialReading({ kind: 'traces', name: 'Bench', traces: [] });
+          await new Promise((resolve) => { setTimeout(resolve, 100); });
+          ctx.setPartialReading({ kind: 'traces', name: 'Bench', traces: [] });
+          ctx.setPartialReading({ kind: 'traces', name: 'Bench', traces: [] });
+          return sample;
+        },
+      };
+    });
+    await h.runner.connect();
+    context?.setPartialReading(partial(2), 19);
+    expect(h.onPartialReading).not.toHaveBeenCalled();
+    const read = h.runner.readOnce();
+    await vi.advanceTimersByTimeAsync(700);
+    await read;
+    const points = h.onPartialReading.mock.calls.map(([reading]) => reading.traces[0].y.length);
+    expect(points[0]).toBe(2);
+    expect(points.length).toBeGreaterThanOrEqual(4);
+    expect(points.length).toBeLessThanOrEqual(5);
+    expect(h.onPartialReading.mock.calls[0]?.[1]).toBe(20);
+    expect(h.onLog.mock.calls.filter(([message]) => String(message).startsWith('Ignored partial reading'))).toHaveLength(1);
+    expect(h.onReading).toHaveBeenCalledOnce();
+    context?.setPartialReading(partial(2), 19);
+    expect(h.onPartialReading).toHaveBeenCalledTimes(points.length);
   });
 
   it('pauses Continuous when the replacement panel has no accepted settings', async () => {

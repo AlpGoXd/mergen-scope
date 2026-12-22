@@ -35,6 +35,7 @@ async function connectSimulated(
     setReadouts() {},
     setSettings() {},
     setPanel() {},
+    setPartialReading() {},
     log: (msg) => {
       logs.push(msg);
     },

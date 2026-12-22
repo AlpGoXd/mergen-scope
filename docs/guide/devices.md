@@ -28,6 +28,14 @@ Plugins marked **Included** ship with this copy of the app. They start **On** an
 - **Continuous / Pause:** updates the same data in place, without filling your undo history. While streaming, the card and every pane with this data show a **Live** mark in the theme's colour; pausing changes it to an outlined **Paused** mark. In small panes only the symbol shows. If a device changes its domain, trace IDs, units or measured S-parameter set, the new shape starts new data and the previous data moves to **Files**.
 - **Capture:** saves a static snapshot (`… captured …`) in **Files** that you can compare against live readings or undo with **Ctrl+Z**.
 
+### Long captures
+
+When a reading takes a while, the chart draws it from left to right while it is measured. A line in the theme's colour marks the newest point, and the previous reading stays dimmed after it until it is overwritten. The device must support this; the **Simulated Oscilloscope** does.
+
+To try it, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger in the middle of the record, so this capture runs from −2.5 s to 2.5 s.
+
+Until the reading is complete, only charts show the new points. Tables, Smith charts, analysis results, saved workspaces and **Capture** keep the last complete reading. If you disconnect during the very first reading, the points measured so far are kept and the file's info says **Capture: Incomplete**.
+
 All normal tools work on live traces: Smith and S-parameter tools on live networks, spectrum tools (Peak table, Bandwidth, Channel power) on live frequency traces, and time-domain tools (Waveform, FFT, Eye diagram) on live time traces.
 
 ## Settings, readouts and actions

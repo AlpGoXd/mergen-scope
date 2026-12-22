@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultFormValues } from '../../src/domain/plugin-form';
 import { validateDeviceReading } from '../../src/domain/plugin-reading';
 import { createSimulatedOscilloscopeDevice } from '../../src/plugins/builtin/simulated-oscilloscope';
@@ -12,11 +12,11 @@ function isNoneDevice(device: DeviceDefinition): device is NoneDevice {
   return device.transport.kind === 'none';
 }
 
-async function connect(device: DeviceDefinition, updates: Partial<Pick<DeviceContext, 'setSettings' | 'setProgress'>> = {}) {
+async function connect(device: DeviceDefinition, updates: Partial<Pick<DeviceContext, 'setSettings' | 'setProgress' | 'setPartialReading' | 'signal'>> = {}) {
   if (!isNoneDevice(device)) throw new Error('Expected a simulated device with no transport.');
   return device.connect({
     link: null, signal: new AbortController().signal, appVersion: '0.7.0', has: () => false,
-    log: vi.fn(), onFailure() {}, setProgress() {}, setReadouts() {}, setSettings() {}, setPanel() {},
+    log: vi.fn(), onFailure() {}, setProgress() {}, setReadouts() {}, setSettings() {}, setPanel() {}, setPartialReading() {},
     ...updates,
   });
 }
@@ -38,6 +38,8 @@ function checkedTraces(output: DeviceReading) {
 }
 
 describe('simulated trace devices', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it('registers both devices with their plugins off by default', () => {
     for (const id of ['simulated-spectrum-analyzer', 'simulated-oscilloscope']) {
       expect(findDevice(BUILTIN_PLUGINS, id)).toMatchObject({ note: 'Synthetic data, no hardware' });
@@ -71,9 +73,12 @@ describe('simulated trace devices', () => {
     const [first, second] = await read(device, settings);
     expect(first).toMatchObject({ id: 'ch1', domain: 'time', yUnit: 'V' });
     expect(second).toMatchObject({ id: 'ch2', domain: 'time', yUnit: 'V' });
-    expect(first?.x[1]).toBe(1 / 100e3);
-    expect(first?.y[0]).toBe(0);
-    expect(second?.y[0]).toBe(2);
+    // Time zero is the trigger, in the middle of the record.
+    expect(first?.x[0]).toBe(-128 / 100e3);
+    expect(first?.x[128]).toBe(0);
+    expect(first?.y[128]).toBe(0);
+    expect(first?.y[129]).toBeGreaterThan(0);
+    expect(second?.y[128]).toBe(2);
     for (const waveform of ['Square', 'PRBS']) {
       const [trace] = await read(device, { ...settings, waveform });
       expect(new Set(trace?.y)).toEqual(new Set([2, -2]));
@@ -93,20 +98,46 @@ describe('simulated trace devices', () => {
     expect(setSettings).toHaveBeenCalledOnce();
   });
 
-  it('reports progress for long records only', async () => {
+  it('captures long records in real time and shows the points as they come in', async () => {
+    vi.useFakeTimers();
     const device = createSimulatedOscilloscopeDevice();
     const setProgress = vi.fn();
-    const session = await connect(device, { setProgress });
+    const partials: { readonly points: number; readonly first: number | undefined; readonly endX: number | undefined }[] = [];
+    const stop = new AbortController();
+    const session = await connect(device, {
+      setProgress,
+      signal: stop.signal,
+      setPartialReading: (reading, endX) => {
+        const [trace] = checkedTraces(reading);
+        partials.push({ points: trace?.y.length ?? 0, first: trace?.x[0], endX });
+      },
+    });
     const defaults = defaultFormValues(device.panel ?? {});
     await session.read(defaults);
     expect(setProgress).not.toHaveBeenCalled();
-    await session.read({ ...defaults, recordLength: 65_536 });
-    expect(setProgress.mock.calls).toEqual([[0, 'Acquiring waveform'], [0.5, 'Acquiring waveform']]);
+    expect(partials).toEqual([]);
+
+    const settings = { ...defaults, sampleRate: 10e3, recordLength: 10_000 };
+    const long = session.read(settings);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(partials).toHaveLength(9);
+    expect(partials[4]).toEqual({ points: 5000, first: -0.5, endX: expect.closeTo(0.4999, 9) });
+    expect(setProgress).toHaveBeenLastCalledWith(0.9, 'Capturing');
+    await vi.advanceTimersByTimeAsync(100);
+    const [finished] = checkedTraces(await long);
+    expect(finished?.y).toHaveLength(10_000);
+    expect(partials).toHaveLength(9);
+
+    const cancelled = expect(session.read(settings)).rejects.toThrow('Capture cancelled.');
+    await vi.advanceTimersByTimeAsync(150);
+    stop.abort();
+    await cancelled;
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('accepts exactly one million scope samples and checks record lengths and sample rates', async () => {
     const device = createSimulatedOscilloscopeDevice();
-    const traces = await read(device, { recordLength: 500_000 });
+    const traces = await read(device, { recordLength: 500_000, sampleRate: 1e9 });
     expect(traces.map(trace => trace.y.length)).toEqual([500_000, 500_000]);
     const session = await connect(device);
     expect(await session.check?.({ recordLength: 500_001, sampleRate: 1e6 })).toMatch(/per channel/);

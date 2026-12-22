@@ -140,6 +140,8 @@ export interface DeviceHarness {
   readonly progress: readonly (PluginProgress | undefined)[];
   readonly logs: readonly string[];
   readonly readings: readonly NormalizedPluginData[];
+  /** What the chart showed while a read was still running. */
+  readonly partialReadings: readonly { readonly reading: NormalizedPluginData; readonly endX?: number }[];
   readonly status: DeviceStatus;
   readonly statuses: readonly DeviceStatus[];
   check(settings?: FormValues): Promise<DeviceCheckResult>;
@@ -818,6 +820,7 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
   const has = makeHas(options.features);
   const logs: string[] = [];
   const readings: NormalizedPluginData[] = [];
+  const partialReadings: { readonly reading: NormalizedPluginData; readonly endX?: number }[] = [];
   const statuses: DeviceStatus[] = [];
   const panels: (FormSchema | undefined)[] = [];
   const settingsHistory: FormValues[] = [];
@@ -877,6 +880,13 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
             ctx.setPanel(fromVm(panel, evaluated.realm) as FormSchema);
           } catch (error) {
             ctx.log(`Ignored device panel update: ${pluginValidationError(error, 'Invalid panel.')}`);
+          }
+        },
+        setPartialReading(reading, endX) {
+          try {
+            ctx.setPartialReading(fromVm(reading, evaluated.realm) as DeviceReading, endX);
+          } catch (error) {
+            ctx.log(`Ignored partial reading: ${pluginValidationError(error, 'Invalid reading.')}`);
           }
         },
       };
@@ -948,6 +958,9 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
     onReading(reading) {
       readings.push(reading);
     },
+    onPartialReading(reading, endX) {
+      partialReadings.push({ reading, ...(endX !== undefined ? { endX } : {}) });
+    },
     onStatus(status) {
       lastStatus = status;
       statuses.push(status);
@@ -998,6 +1011,7 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
     progress,
     logs,
     readings,
+    partialReadings,
     get status() { return currentStatus(); },
     statuses,
     async check(partial?: FormValues): Promise<DeviceCheckResult> {

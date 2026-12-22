@@ -93,6 +93,8 @@ test('renders plugin results and overlays, captures curves and reopens with or w
 });
 
 test('times out an endless computation, keeps its last result, and recovers on a change', async ({ page }) => {
+  // It waits out the 10 s compute limit, so a busy computer needs more than the usual 30 s.
+  test.setTimeout(60_000);
   await installAndOpenSweep(page);
   const card = await addAnalysis(page, title);
   await expect(card.getByText('Normal limit')).toBeVisible();

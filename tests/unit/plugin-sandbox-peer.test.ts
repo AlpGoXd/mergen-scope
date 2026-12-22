@@ -16,9 +16,10 @@ function harness(link: MessageLink | null = null) {
   const onFailure = vi.fn();
   const log = vi.fn();
   const onReadouts = vi.fn();
-  const sandbox = createSandboxPeer(port as unknown as MessagePort, { link, remove, onFailure, log, onReadouts });
+  const onPartialReading = vi.fn();
+  const sandbox = createSandboxPeer(port as unknown as MessagePort, { link, remove, onFailure, log, onReadouts, onPartialReading });
   return {
-    sandbox, messages, port, remove, onFailure, log, onReadouts,
+    sandbox, messages, port, remove, onFailure, log, onReadouts, onPartialReading,
     deliver: (data: unknown) => port.onmessage?.({ data }),
   };
 }
@@ -65,6 +66,21 @@ describe('plugin sandbox private port protocol', () => {
     expect(progress).toHaveBeenCalledTimes(1);
     expect(h.remove).toHaveBeenCalledTimes(1);
     await expect(result).rejects.toThrow('Plugin operation cancelled.');
+  });
+
+  it('passes on points only for a read that is still running', async () => {
+    const h = harness();
+    const identify = h.sandbox.call({ op: 'identify' }, decodeNumber);
+    const read = h.sandbox.call({ op: 'read', settings: {} }, decodeNumber);
+    h.deliver({ type: 'partial', id: 1, value: 'other call' });
+    h.deliver({ type: 'partial', id: 9, value: 'unknown call' });
+    h.deliver({ type: 'partial', id: 2, value: 'points', endX: 5 });
+    h.deliver({ type: 'result', id: 2, ok: true, value: 2 });
+    h.deliver({ type: 'partial', id: 2, value: 'late' });
+    h.deliver({ type: 'result', id: 1, ok: true, value: 1 });
+    await Promise.all([identify, read]);
+    expect(h.onPartialReading).toHaveBeenCalledExactlyOnceWith('points', 5);
+    h.sandbox.dispose();
   });
 
   it('rejects an invalid result for a pending call and ignores any second answer', async () => {

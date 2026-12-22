@@ -5,13 +5,31 @@ const NAME = 'Simulated Oscilloscope';
 const CHANNEL_COUNT = 2;
 const MAX_RECORD_LENGTH = MAX_PLUGIN_TRACE_POINTS / CHANNEL_COUNT;
 const SIGNAL_HZ = 1000;
+/** Shorter captures appear at once. */
+const LIVE_CAPTURE_MS = 300;
+const UPDATE_MS = 100;
 const PANEL = {
   sampleRate: { kind: 'frequency', title: 'Sample rate', help: 'Samples per second.', defaultValue: 1e6, min: 10e3, max: 1e9 },
-  recordLength: { kind: 'number', title: 'Record length', help: 'Samples per channel in one reading.', defaultValue: 2048, min: 2, max: MAX_RECORD_LENGTH, integer: true },
+  recordLength: { kind: 'number', title: 'Record length', help: 'Samples per channel in one reading. Capture time is record length divided by sample rate, with the trigger (time zero) in the middle.', defaultValue: 2048, min: 2, max: MAX_RECORD_LENGTH, integer: true },
   waveform: { kind: 'choice', title: 'Waveform', help: 'Shape of the simulated signal.', defaultValue: 'Sine', options: ['Sine', 'Square', 'PRBS'] },
   amplitude: { kind: 'number', title: 'Amplitude', help: 'Peak level of the signal.', unit: 'V', defaultValue: 1, min: 0, max: 10 },
   noise: { kind: 'number', title: 'Noise', help: 'Level of the random noise added to the signal.', unit: 'V', defaultValue: 0.01, min: 0, max: 1, step: 0.01 },
 } satisfies FormSchema;
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(new Error('Capture cancelled.'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+  });
+}
 
 function check(settings: FormValues): string | null {
   const recordLength = Number(settings['recordLength']);
@@ -32,6 +50,8 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
     note: 'Synthetic data, no hardware',
     transport: { kind: 'none' },
     panel: PANEL,
+    // The longest capture is 50 s: 500,000 samples at 10 kHz.
+    readTimeoutMs: 120_000,
     async connect(ctx: DeviceContext<null>): Promise<DeviceSession> {
       let noiseState = seed >>> 0;
       ctx.log(`Connected to ${NAME}.`);
@@ -50,39 +70,60 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
           if (!PANEL.waveform.options.includes(waveform) || !Number.isFinite(amplitude) || !Number.isFinite(noise)) {
             throw new Error('Invalid waveform, amplitude or noise.');
           }
-          const x = { start: 0, step: 1 / sampleRate };
+          const step = 1 / sampleRate;
+          // As on a real scope, time zero is the trigger: a rising edge of channel 1 in the middle of the record.
+          const triggerAt = Math.floor(recordLength / 2);
+          const start = -triggerAt * step;
           const phaseStep = 2 * Math.PI * SIGNAL_HZ / sampleRate;
           const samplesPerBit = Math.max(2, Math.round(sampleRate / (8 * SIGNAL_HZ)));
-          const traces: PluginTrace[] = [];
-          const acquisitionMs = recordLength >= 65_536 ? Math.min(600, 1000 * recordLength / sampleRate) : 0;
-          for (let channel = 1; channel <= CHANNEL_COUNT; channel += 1) {
-            if (acquisitionMs > 0) {
-              ctx.setProgress((channel - 1) / CHANNEL_COUNT, 'Acquiring waveform');
-              await new Promise<void>((resolve) => setTimeout(resolve, acquisitionMs / CHANNEL_COUNT));
-              ctx.signal.throwIfAborted();
-            }
-            const y = new Float32Array(recordLength);
-            const phase = (channel - 1) * Math.PI / 2;
+          const channels = Array.from({ length: CHANNEL_COUNT }, (_, index) => ({
+            y: new Float32Array(recordLength),
+            phase: index * Math.PI / 2,
             // PRBS7, with a different nonzero starting state for each channel.
-            let prbs = ((seed + channel) & 0x7f) || 1;
-            for (let i = 0; i < y.length; i += 1) {
-              let signal: number;
-              if (waveform === 'PRBS') {
-                if (i % samplesPerBit === 0) prbs = ((prbs << 1) | (((prbs >> 6) ^ (prbs >> 5)) & 1)) & 0x7f;
-                signal = prbs & 1 ? 1 : -1;
-              } else {
-                const sine = Math.sin(phase + i * phaseStep);
-                signal = waveform === 'Square' ? (sine >= 0 ? 1 : -1) : sine;
+            prbs: ((seed + index + 1) & 0x7f) || 1,
+          }));
+          const acquire = (from: number, to: number) => {
+            for (const channel of channels) {
+              for (let i = from; i < to; i += 1) {
+                let signal: number;
+                if (waveform === 'PRBS') {
+                  if ((i - triggerAt) % samplesPerBit === 0) channel.prbs = ((channel.prbs << 1) | (((channel.prbs >> 6) ^ (channel.prbs >> 5)) & 1)) & 0x7f;
+                  signal = channel.prbs & 1 ? 1 : -1;
+                } else {
+                  const sine = Math.sin(channel.phase + (i - triggerAt) * phaseStep);
+                  signal = waveform === 'Square' ? (sine >= 0 ? 1 : -1) : sine;
+                }
+                noiseState = (Math.imul(noiseState, 1664525) + 1013904223) >>> 0;
+                channel.y[i] = amplitude * signal + noise * (2 * noiseState / 2 ** 32 - 1);
               }
-              noiseState = (Math.imul(noiseState, 1664525) + 1013904223) >>> 0;
-              y[i] = amplitude * signal + noise * (2 * noiseState / 2 ** 32 - 1);
             }
-            traces.push({ id: `ch${channel}`, name: `Channel ${channel}`, domain: 'time', x, y, yUnit: 'V' });
-          }
-          return {
-            kind: 'traces', name: NAME, traces,
-            meta: { 'Sample rate': `${sampleRate} Hz`, Waveform: waveform },
           };
+          const reading = (length: number): DeviceReading => ({
+            kind: 'traces', name: NAME,
+            traces: channels.map((channel, index): PluginTrace => ({
+              id: `ch${index + 1}`, name: `Channel ${index + 1}`, domain: 'time',
+              x: { start, step }, y: channel.y.subarray(0, length), yUnit: 'V',
+            })),
+            meta: { 'Sample rate': `${sampleRate} Hz`, Waveform: waveform },
+          });
+          if (1000 * recordLength / sampleRate < LIVE_CAPTURE_MS) {
+            acquire(0, recordLength);
+            return reading(recordLength);
+          }
+          // A long capture takes as long as it would on a real scope and is drawn while it fills.
+          const startedAt = Date.now();
+          let measured = 0;
+          while (measured < recordLength) {
+            await wait(UPDATE_MS, ctx.signal);
+            const due = Math.min(recordLength, Math.ceil((Date.now() - startedAt) * sampleRate / 1000));
+            acquire(measured, due);
+            measured = due;
+            if (measured >= 2 && measured < recordLength) {
+              ctx.setProgress(measured / recordLength, 'Capturing');
+              ctx.setPartialReading(reading(measured), start + (recordLength - 1) * step);
+            }
+          }
+          return reading(recordLength);
         },
         close: async () => ctx.log(`Disconnected ${NAME}.`),
       };

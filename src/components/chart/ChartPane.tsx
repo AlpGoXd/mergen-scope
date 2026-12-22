@@ -13,8 +13,10 @@ import { useUiState, useUiDispatch } from '../../stores/ui-store';
 import type { UiAction } from '../../stores/ui-store';
 import { useTraceState } from '../../stores/trace-store';
 import { useFileState } from '../../stores/file-store';
-import { useRunningDeviceFiles } from '../../stores/device-store';
-import { isTraceFromLiveFiles } from '../../domain/live-traces';
+import { useLivePreviews, useRunningDeviceFiles } from '../../stores/device-store';
+import { isTraceFromLiveFiles, rawTraceFileId } from '../../domain/live-traces';
+import { paneCapture, previewTrace } from '../../domain/live-preview';
+import type { CaptureCursor } from '../../domain/live-preview';
 import { useChartHover } from '../../hooks/use-chart-hover';
 import { useLegendDodge } from '../../hooks/use-legend-dodge';
 import { dragReducer, idleDragState } from '../../domain/chart/drag-state';
@@ -133,6 +135,7 @@ const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_TRACES: Trace[] = [];
 const EMPTY_VIS: Readonly<Record<string, boolean>> = {};
 const EMPTY_PANE_MARKERS: readonly { marker: Marker; index: number }[] = [];
+const NO_CURSORS: readonly CaptureCursor[] = [];
 const EMPTY_REF_LINES: readonly RefLine[] = [];
 const EMPTY_COLOR_MAP: ReadonlyMap<string, string> = new Map();
 const EMPTY_SYMBOL_MAP: ReadonlyMap<string, SymbolKind | null> = new Map();
@@ -356,6 +359,7 @@ interface ChartPaneInnerProps {
   paneDropWarning: string | null;
   hasLiveTrace: boolean;
   liveWord: 'live' | 'paused';
+  captureCursors: readonly CaptureCursor[];
   huePalette: HuePalette;
   paneColorMap: ReadonlyMap<string, string>;
   paneSymbolMap: ReadonlyMap<string, SymbolKind | null>;
@@ -383,7 +387,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   hasAggregate, hasImageExport, currentXZoom, currentYZoom, activeTraceName,
   traceNamesInPane, sourceTraces, eyeCards, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
-  hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, hasLiveTrace, liveWord, huePalette,
+  hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, hasLiveTrace, liveWord, captureCursors, huePalette,
   paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', eyeChrome, eyePlot, colors, ask, importFiles,
   publishPaneView, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
   getDropHintInput, latestRef,
@@ -1791,7 +1795,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
 
   // Lightweight crosshair + drag-zoom overlay: moves without re-rendering the Recharts LineChart.
   const plotOverlay = (() => {
-    if (!plotView || (crosshairX === null && (dragStart === null || dragCurrent === null))) return null;
+    if (!plotView || (crosshairX === null && captureCursors.length === 0 && (dragStart === null || dragCurrent === null))) return null;
     const { plot } = plotView;
     const xDom = plotView.x ? { min: plotView.x[0], max: plotView.x[1] } : xDomain;
     if (!xDom) return null;
@@ -1815,6 +1819,27 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         );
       }
     }
+
+    // Where a device is still measuring: new points end here, and the previous reading is dimmed after it.
+    const captureShapes = captureCursors.flatMap((cursor, index) => {
+      const right = plot.left + plot.width;
+      const raw = axisValueToPixel(cursor.x, plot.left, plot.width, xDom.min, xDom.max, false, xScale);
+      if (raw === null || raw > right + 0.5) return [];
+      const x = Math.max(plot.left, raw);
+      return [
+        <g key={index} pointerEvents="none">
+          {cursor.overPrevious ? (
+            <rect data-testid="chart-capture-previous" x={x} y={plot.top} width={Math.max(0, right - x)} height={plot.height} fill="var(--plot)" fillOpacity={0.6} />
+          ) : null}
+          {raw >= plot.left - 0.5 ? (
+            <>
+              <line data-testid="chart-capture-cursor" x1={x} x2={x} y1={plot.top} y2={plot.top + plot.height} stroke="var(--accent)" strokeWidth={2} />
+              <path d={`M${x - 5} ${plot.top}h10l-5 7z`} fill="var(--accent)" />
+            </>
+          ) : null}
+        </g>,
+      ];
+    });
 
     let zoomShape: React.ReactNode = null;
     if (dragStart !== null && dragCurrent !== null) {
@@ -1861,9 +1886,10 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       }
     }
 
-    if (!crosshairLine && !zoomShape) return null;
+    if (!crosshairLine && !zoomShape && captureShapes.length === 0) return null;
     return (
       <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
+        {captureShapes}
         {crosshairLine}
         {zoomShape}
       </svg>
@@ -2266,6 +2292,43 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
     return next;
   }, [linkedPeersList, paneId, allTraces, tracePaneMap, vis]);
 
+  // While a device is still measuring, the X axis already shows the whole reading, in every linked pane.
+  const xRangeTraces = useMemo(() => (linkedPeersList.length === 0 ? sourceTraces : allTraces.filter(trace => vis[trace.name]
+    && [paneId, ...linkedPeersList].some(id => tracePaneMap[trace.name]?.includes(id)))),
+  [linkedPeersList, sourceTraces, allTraces, vis, paneId, tracePaneMap]);
+  const previewFileIds = useMemo(() => {
+    if (isExport || !liveFileIds?.length || rawPane?.renderMode !== 'cartesian') return EMPTY_STRING_ARRAY;
+    return liveFileIds.filter(fileId => xRangeTraces.some(trace => rawTraceFileId(trace, files) === fileId));
+  }, [isExport, liveFileIds, rawPane?.renderMode, xRangeTraces, files]);
+  const previews = useLivePreviews(previewFileIds);
+  const previewZoom = paneXZooms[paneId] ?? null;
+  const drawn = useMemo(() => {
+    if (!previews) return null;
+    const { cursors } = paneCapture(sourceTraces, files, previews);
+    const { end } = paneCapture(xRangeTraces, files, previews);
+    const draw = (trace: Trace): Trace => {
+      const fileId = rawTraceFileId(trace, files);
+      const preview = fileId === null ? undefined : previews.get(fileId);
+      return preview ? previewTrace(trace, preview, previewZoom) : trace;
+    };
+    const members = paneMembers.map(draw);
+    const byId = new Map(members.map(trace => [trace.id, trace]));
+    const traces = sourceTraces.map(trace => byId.get(trace.id) ?? trace);
+    let range = linkedFit;
+    if (end !== null) {
+      let min = linkedFit?.min ?? Infinity;
+      let max = Math.max(end, linkedFit?.max ?? end);
+      if (!linkedFit) {
+        for (const trace of traces) {
+          min = Math.min(min, trace.data[0]?.freq ?? Infinity);
+          max = Math.max(max, trace.data.at(-1)?.freq ?? max);
+        }
+      }
+      if (Number.isFinite(min) && max > min) range = { min, max };
+    }
+    return { cursors, members, traces, range };
+  }, [previews, sourceTraces, paneMembers, xRangeTraces, files, previewZoom, linkedFit]);
+
   const prevMarkersRef = useRef<readonly { marker: Marker; index: number }[]>(EMPTY_PANE_MARKERS);
   const paneSourceMarkers = useMemo(() => {
     const next = markers.flatMap((marker, index) => traceNamesInPane.includes(marker.trace) ? [{ marker, index }] : []);
@@ -2411,12 +2474,12 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       currentYZoom={currentYZoom}
       activeTraceName={activeTraceName}
       traceNamesInPane={traceNamesInPane}
-      sourceTraces={sourceTraces}
+      sourceTraces={drawn?.traces ?? sourceTraces}
       eyeCards={eyeCards}
-      paneMembers={paneMembers}
+      paneMembers={drawn?.members ?? paneMembers}
       paneVis={paneVis}
       hasAnyTraces={hasAnyTraces}
-      linkedFit={linkedFit}
+      linkedFit={drawn ? drawn.range : linkedFit}
       paneSourceMarkers={paneSourceMarkers}
       selectedPaneMkrIdx={selectedPaneMkrIdx}
       paneSourceRefLines={paneSourceRefLines}
@@ -2427,6 +2490,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       paneDropWarning={paneDropWarning}
       hasLiveTrace={liveWord !== null}
       liveWord={liveWord ?? 'paused'}
+      captureCursors={drawn?.cursors ?? NO_CURSORS}
       huePalette={huePalette}
       paneColorMap={paneColorMap}
       paneSymbolMap={paneSymbolMap}
