@@ -201,14 +201,16 @@ export function prepareOpenInput(input: PrepareOpenInput): PreparedOpenInput {
   // Plugin data already has canonical scalar projections with channel-based IDs.
   const pluginDisplays = isPluginTraces ? parsed.displayTraces : undefined;
   if (pluginDisplays && parsed.datasets) datasets.push(...parsed.datasets);
-  for (let i = 0; i < parsed.traces.length; i++) {
-    const sourceTrace = parsed.traces[i]; if (!sourceTrace) continue;
+  for (let i = 0; i < (pluginDisplays ?? parsed.traces).length; i++) {
     if (pluginDisplays) {
       const display = pluginDisplays[i];
       const key = display ? (pluginTraceKey(display) ?? JSON.stringify(['source-trace', i])) : JSON.stringify(['source-trace', i]);
+      // One that starts closed is only a cell under Signals: no trace to place in a pane.
+      if (display?.hidden && !oldByKey.has(key)) { displays.push(display); continue; }
       if (!display || !add(key, display)) return fail('Plugin trace could not be adapted.');
       continue;
     }
+    const sourceTrace = parsed.traces[i]; if (!sourceTrace) continue;
     const key = indexedChannels ? columnKey(usableColumns ? (parsed.columnIdentities?.[i] as ColumnIdentity) : {index:parsed.columnIdentities?.[i]?.index ?? -1}) : parsed.traces.length === 1 ? JSON.stringify(['single']) : JSON.stringify(['source-trace', i]);
     const trace = { ...sourceTrace, id: `${fileId}:${key}`, name: `${fileId}:${key}`, file: fileName };
     const dataset = buildSeriesDatasetFromTrace(trace, trace.domain === 'time' ? 'waveform' : 'spectrum', fileId, fileName);

@@ -87,6 +87,20 @@ describe('simulated trace devices', () => {
     }
   });
 
+  it('captures as many channels as asked for, sharing the point budget', async () => {
+    const device = createSimulatedOscilloscopeDevice(42);
+    const traces = await read(device, { channels: 64, recordLength: 1000, noise: 0 });
+    expect(traces.map(trace => trace.id)).toEqual(Array.from({ length: 64 }, (_, i) => `ch${i + 1}`));
+    // At time zero every channel stands at its own point of the signal.
+    expect(new Set(traces.map(trace => `${trace.y[500]?.toFixed(4)} ${trace.y[501]?.toFixed(4)}`)).size).toBe(64);
+    const session = await connect(device);
+    const base = defaultFormValues(device.panel ?? {});
+    expect(await session.check?.({ ...base, channels: 64, recordLength: 15_625 })).toBeNull();
+    expect(await session.check?.({ ...base, channels: 64, recordLength: 15_626 })).toBe('Enter between 2 and 15,625 points per channel with 64 channels.');
+    expect(await session.check?.({ ...base, channels: 65 })).toMatch(/between 1 and 64 channels/);
+    expect(await session.check?.({ ...base, channels: 1, recordLength: 1_000_000 })).toBeNull();
+  });
+
   it('moves time zero with the trigger position', async () => {
     const device = createSimulatedOscilloscopeDevice(42);
     const settings = { sampleRate: 100e3, recordLength: 256, noise: 0 };

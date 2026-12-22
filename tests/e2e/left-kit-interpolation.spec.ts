@@ -21,14 +21,13 @@ test('apply interpolation includes hidden file projections', async ({ page }) =>
  await page.goto('/app.html');
  await page.getByTestId('app-open-input').setInputFiles({ name: 'channels.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V),CH2 (V)\n0,1,2\n1,3,4\n2,5,6\n') });
  await acceptImport(page);
- await page.getByRole('button', { name: 'Columns', exact: true }).click();
- const checks = page.locator('label').filter({ has: page.locator('input[type=checkbox]') }).filter({ hasText: /ch/i });
- await checks.nth(1).locator('input').uncheck();
+ await page.getByRole('button', { name: 'Signals', exact: true }).click();
+ await page.locator('[data-testid^="trace-row-"]').nth(1).getByRole('button', { name: /^Remove trace/ }).click();
  const row = page.locator('[data-testid^="trace-row-"]').first();
  await row.getByRole('button', { name: /^(Sinc|Lin|Snap)$/ }).click();
  await page.getByRole('menuitemcheckbox', { name: /Previous/ }).click();
  await page.getByRole('button', { name: 'Apply to all traces from this file' }).click();
- await checks.nth(1).locator('input').check();
+ await page.getByRole('grid', { name: 'Signals' }).getByRole('gridcell').nth(1).click();
  await expect(page.locator('[data-testid^="trace-row-"]').nth(1).getByRole('button', { name: 'Prev', exact: true })).toBeVisible();
 });
 

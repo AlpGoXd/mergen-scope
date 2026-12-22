@@ -8,9 +8,9 @@ import type { PluginProgress } from '../domain/plugin-results';
 import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 import { INCOMPLETE_META, makeLivePreview, networkCurves, traceCurves } from '../domain/live-preview';
 import type { LivePreviewStore } from '../domain/live-preview';
-import { PLUGIN_TRACES_FORMAT, pluginTracesToFile } from '../domain/plugin-conversion';
-import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
-import type { NormalizedPluginData } from '../domain/plugin-reading';
+import { pluginTracesToFile } from '../domain/plugin-conversion';
+import { metadataFromReading, networkFromReading, continuesReading, readingShape } from '../domain/plugin-reading';
+import type { NormalizedPluginData, ReadingShape } from '../domain/plugin-reading';
 import { openLink } from '../plugins/links/open-link';
 import type { useAggregateWorkspace } from './aggregate-workspace-store';
 import type { FileAction } from './file-store';
@@ -92,7 +92,7 @@ export interface DeviceConnectionHost {
 
 interface LiveFileTracker {
   readonly fileId: string;
-  readonly shapeKey: string;
+  shape: ReadingShape;
   readonly baseName: string;
   /** The last complete reading; null while the first one is being measured. */
   lastReading: { kind: 'network'; network: TouchstoneNetwork; meta: FileMetadata } | Extract<NormalizedPluginData, { kind: 'traces' }> | null;
@@ -248,7 +248,7 @@ export function createDeviceConnection(
 
   /** Draw the points measured so far. The workspace keeps the last complete reading. */
   function receivePartial(reading: NormalizedPluginData, endX: number | undefined): void {
-    const isNew = tracker?.shapeKey !== readingShapeKey(reading) || !tracker.attached;
+    const isNew = !tracker?.attached || !continuesReading(tracker.shape, readingShape(reading));
     if (isNew) showReading(reading, true);
     if (!tracker) return;
     const { fileId, lastReading } = tracker;
@@ -263,12 +263,12 @@ export function createDeviceConnection(
 
   /** `partial`: only the first points of a new reading, which opens its file. */
   function showReading(reading: NormalizedPluginData, partial: boolean): void {
-    const shapeKey = readingShapeKey(reading);
+    const shape = readingShape(reading);
     const latest = reading.kind === 'network'
       ? { kind: 'network' as const, network: networkFromReading(reading.network), meta: metadataFromReading(reading.network) }
       : reading;
 
-    if (tracker && tracker.shapeKey === shapeKey) {
+    if (tracker && continuesReading(tracker.shape, shape)) {
       const { fileId } = tracker;
       if (!tracker.attached) {
         // The device failed and is back: continue the same file.
@@ -282,6 +282,7 @@ export function createDeviceConnection(
         ? { type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: latest.network, meta: latest.meta } }
         : { type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: pluginTracesToFile(latest, fileId) } });
       tracker.lastReading = latest;
+      tracker.shape = shape;
       return;
     }
 
@@ -299,7 +300,7 @@ export function createDeviceConnection(
       displayTraces: [],
     };
     tracker = {
-      fileId, shapeKey, baseName, lastReading: partial ? null : latest, attached: true, seenInState: false,
+      fileId, shape, baseName, lastReading: partial ? null : latest, attached: true, seenInState: false,
       dispatchedAtRevision: host.workspace().state.revision,
     };
     const parsed = partial ? { ...opened, meta: { ...opened.meta, ...INCOMPLETE_META } } : opened;
@@ -354,13 +355,13 @@ export function createDeviceConnection(
   }
 
   /** A read or start by the user: forget the notice about a removed file. */
-  /** Reading again after every channel was closed means the user wants to see them. */
+  /** Reading again after every trace was closed means the user wants to see them. */
   function showClosedTraces(): void {
     if (!tracker) return;
     const { fileId } = tracker;
     const file = host.workspace().state.files.files.find((item) => String(item.id) === fileId);
-    if (file?.format === PLUGIN_TRACES_FORMAT && file.displayTraces?.length && file.displayTraces.every((display) => display.hidden)) {
-      dispatchFile({ type: 'SHOW_ALL_DISPLAY_TRACES', payload: { fileId } });
+    if (file && (file.displayTraces ?? []).every((display) => display.hidden)) {
+      host.workspace().historyDispatch({ type: 'change', command: { slice: 'plotTraces', fileId } });
     }
   }
 
@@ -470,7 +471,11 @@ export function createDeviceConnection(
       const extension = network ? `.s${network.portCount}p` : '';
       const fileName = freeFileName(`${baseName} captured ${formatLocalCaptureTime(new Date())}`, extension, usedNames());
       const captureId = host.allocateFileId('device-capture');
-      openFile('capture', captureId, fileName, latest.kind === 'traces' ? pluginTracesToFile(latest, captureId, fileName) : {
+      // A capture shows what the device shows, unless everything is closed.
+      const shown = new Set(liveFile?.traces.map((trace) => trace.name));
+      const closed = latest.kind === 'traces' && shown.size > 0
+        ? (index: number) => !shown.has(`${fileId}:plugin:${latest.traces[index]?.id ?? ''}`) : undefined;
+      openFile('capture', captureId, fileName, latest.kind === 'traces' ? pluginTracesToFile(latest, captureId, fileName, closed) : {
         format: 'touchstone',
         meta: liveFile ? { ...liveFile.meta } : {
           Format: 'Live device',

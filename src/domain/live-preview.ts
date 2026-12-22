@@ -35,8 +35,10 @@ export type LivePreviews = ReadonlyMap<string, LivePreview>;
 /** Metadata of a file whose only reading was cut off, or is still running. */
 export const INCOMPLETE_META = { Capture: 'Incomplete' } as const;
 
-/** Points kept per part of a curve before the chart reduces them to its own width. */
+/** Pairs of points kept per part of a curve before the chart reduces them to its own width. Many curves share the first budget. */
+const WINDOW_PAIRS = 16_000;
 const MAX_WINDOW_PAIRS = 4_000;
+const MIN_WINDOW_PAIRS = 1_000;
 const MAX_OUTSIDE_PAIRS = 250;
 
 function curveOf(data: readonly DataPoint[]): PreviewCurve {
@@ -125,14 +127,14 @@ function addReduced(out: DataPoint[], { x, y }: PreviewCurve, from: number, to: 
 }
 
 /** Few enough points to draw: fine inside the visible range and coarse outside it, where only the extent matters. */
-function reduceCurve(curve: PreviewCurve, range: XRange | null): DataPoint[] {
+function reduceCurve(curve: PreviewCurve, range: XRange | null, pairs: number): DataPoint[] {
   const { x } = curve;
   // One point beyond each side keeps the line running to the edge of the plot.
   const left = range ? Math.max(0, indexAbove(x, 0, x.length, range.left) - 1) : 0;
   const right = range ? Math.min(x.length, indexAbove(x, left, x.length, range.right) + 1) : x.length;
   const out: DataPoint[] = [];
   addReduced(out, curve, 0, left, MAX_OUTSIDE_PAIRS);
-  addReduced(out, curve, left, right, MAX_WINDOW_PAIRS);
+  addReduced(out, curve, left, right, pairs);
   addReduced(out, curve, right, x.length, MAX_OUTSIDE_PAIRS);
   return out;
 }
@@ -140,10 +142,10 @@ function reduceCurve(curve: PreviewCurve, range: XRange | null): DataPoint[] {
 const previousPoints = new WeakMap<readonly DataPoint[], { readonly range: XRange | null; readonly points: readonly DataPoint[] }>();
 
 /** The previous reading stays the same while the next one is measured, so reduce it once per visible range. */
-function reducePrevious(data: readonly DataPoint[], range: XRange | null): readonly DataPoint[] {
+function reducePrevious(data: readonly DataPoint[], range: XRange | null, pairs: number): readonly DataPoint[] {
   const cached = previousPoints.get(data);
   if (cached && cached.range?.left === range?.left && cached.range?.right === range?.right) return cached.points;
-  const points = reduceCurve(curveOf(data), range);
+  const points = reduceCurve(curveOf(data), range, pairs);
   previousPoints.set(data, { range, points });
   return points;
 }
@@ -153,11 +155,12 @@ export function previewTrace(trace: Trace, preview: LivePreview, range: XRange |
   const curve = preview.curves.get(trace.name);
   const newest = curve?.x.at(-1);
   if (!curve || newest === undefined) return trace;
-  const data = reduceCurve(curve, range);
+  const pairs = Math.max(MIN_WINDOW_PAIRS, Math.min(MAX_WINDOW_PAIRS, Math.floor(WINDOW_PAIRS / preview.curves.size)));
+  const data = reduceCurve(curve, range, pairs);
   if (preview.overPrevious) {
     // Room for the rounding of start + i * step.
     const end = preview.endX === undefined ? Infinity : preview.endX + Math.abs(preview.endX) * 1e-9;
-    for (const point of reducePrevious(trace.data, range)) {
+    for (const point of reducePrevious(trace.data, range, pairs)) {
       if (point.freq > newest && point.freq <= end) data.push(point);
     }
   }

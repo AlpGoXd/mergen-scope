@@ -40,6 +40,8 @@ export type ValidateDeviceReadingResult =
   | { readonly ok: false; readonly reason: string };
 
 export const MAX_PLUGIN_TRACE_POINTS = 1_000_000;
+/** Traces in one reading. The point limit above bounds the memory. */
+export const MAX_PLUGIN_TRACES = 64;
 
 type PluginMetadata = Readonly<Record<string, string | number>>;
 export type NormalizedPluginData =
@@ -106,7 +108,7 @@ function normalizeNumbers(value: unknown, min: number, max: number, increasing: 
 }
 
 /** Validate curves sharing a domain and the reading-wide point budget. */
-export function normalizePluginTraces(value: unknown, maxTraces = 16, minTraces = 1, sharedDomain = true): PluginTraceInput[] {
+export function normalizePluginTraces(value: unknown, maxTraces = MAX_PLUGIN_TRACES, minTraces = 1, sharedDomain = true): PluginTraceInput[] {
   const list = dataList(value, maxTraces);
   if (!list || list.length < minTraces) throw new Error(`Expected ${minTraces} to ${maxTraces} traces.`);
   const traces: PluginTraceInput[] = [];
@@ -160,7 +162,23 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
 
 export const validatePluginData = validateDeviceReading;
 
-/** Match continuous readings by their measured channels and units. */
+/** What a reading measures, without its samples. */
+export type ReadingShape = { readonly kind: 'network'; readonly key: string }
+  | { readonly kind: 'traces'; readonly domain: string; readonly units: ReadonlyMap<string, string> };
+
+export function readingShape(reading: DeviceReading): ReadingShape {
+  if (reading.kind === 'network') return { kind: 'network', key: readingShapeKey(reading) };
+  return { kind: 'traces', domain: reading.traces[0]?.domain ?? '', units: new Map(reading.traces.map(({ id, yUnit }) => [id, yUnit])) };
+}
+
+/** Whether a reading continues the same data. Turning channels on or off does; another domain or unit does not. */
+export function continuesReading(previous: ReadingShape, next: ReadingShape): boolean {
+  if (previous.kind === 'network' || next.kind === 'network') return previous.kind === next.kind && 'key' in previous && 'key' in next && previous.key === next.key;
+  const shared = [...next.units].filter(([id]) => previous.units.has(id));
+  return previous.domain === next.domain && shared.length > 0 && shared.every(([id, unit]) => previous.units.get(id) === unit);
+}
+
+/** Match readings by their measured channels and units. */
 export function readingShapeKey(reading: DeviceReading): string {
   if (reading.kind === 'network') return `${reading.network.ports}:${Object.keys(reading.network.s).sort().join(',')}`;
   return JSON.stringify([reading.traces[0]?.domain, reading.traces.map(({ id, yUnit }) => ({ id, yUnit }))

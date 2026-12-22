@@ -87,7 +87,7 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
 
   const hasFile = files.length > 0;
   const targetPane = panes.find(pane => pane.id === activePaneId);
-  // A closed channel keeps its place in the pane, so skip names that are not shown now.
+  // Skip names that are not shown now.
   const activeTrace = [
     activePaneId ? paneActiveTraceMap[activePaneId] : null,
     selectedTraceName,

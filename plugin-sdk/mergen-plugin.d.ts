@@ -54,7 +54,7 @@ interface PluginTraceInput extends Omit<PluginTrace, 'x' | 'y'> {
   readonly y: Float64Array;
 }
 
-/** What a device reads and what a parser returns. A trace reading has 1–16 curves and up to 1,000,000 points in one domain. */
+/** What a device reads and what a parser returns. A trace reading has 1–64 curves and up to 1,000,000 points in one domain. */
 type PluginData =
   | { readonly kind: 'network'; readonly network: PluginNetwork }
   | { readonly kind: 'traces'; readonly name: string; readonly traces: readonly PluginTrace[];

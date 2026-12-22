@@ -13,15 +13,17 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 
 ## Files
 
-- Row: format badge · name (middle-shortened) · optional Live mark · **Matrix** (network files) or **Columns** (multi-column tables) · ⋯ · remove.
+- Row: format badge · name (middle-shortened) · optional Live mark · **Matrix** (network files) or **Signals** (any other file with more than one trace, and every device) · ⋯ · remove.
 - ⋯: Info · Import settings (where a wizard applies) · Rename · Show all / Hide all · Remove.
-- A single-trace file whose trace was removed turns dashed and offers Plot.
+- **Signals** uses the matrix cells: one per trace the file holds. Clicking a cell adds the trace to the target pane, or points to its row when it is already there. The corner number counts its panes, plotted cells have darker text and a stronger edge (Matrix too), and a cell the target pane cannot take is disabled with the reason. No checkboxes. With more than two signals, **All** adds the rest to the target pane at once.
+- A device or plugin file with more than 16 traces opens with the first 16 plotted. The others wait as cells, and the row says `16 of 64 traces`.
+- A file with no trace plotted turns dashed and opens its Signals.
 - Section menu: Close all files · Try a demo · Clear workspace (danger, undoable). Close all also removes the cards and created traces that depend on the files; **frozen** copies stay.
 - Matrix and Info open under the row. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
 
 ## Traces
 
-- The list **shows and removes** traces; adding network views is the Matrix's job.
+- The list **shows and removes** traces; adding them is the job of Matrix and Signals. `×` takes a trace out of its panes with its markers but never out of its file, so its cell can bring it back.
 - Row: visibility · swatch (with symbol when one is used) · name · interpolation · pane badges · remove.
 - Double-click or F2 renames in place; an empty name restores the automatic one, and the name is used everywhere.
 - Created traces nest under their first source, with ƒ, named by their operation. Outputs can be folded. A trace that also fed another output links to it.

@@ -98,6 +98,11 @@ export type WorkspaceAction =
   | { slice: 'restore'; state: WorkspaceState }
   | { slice: 'transaction'; actions: readonly SliceAction[] }
   | { slice: 'deleteTrace'; traceId: string }
+  /**
+   * Plot traces a file holds. Without `displayTraceIds` those a new file would open with; without
+   * `paneId` in the target pane, or the first that takes them.
+   */
+  | { slice: 'plotTraces'; fileId: string; displayTraceIds?: readonly string[]; paneId?: string }
   | { slice: 'load'; snapshot: WorkspaceSnapshotV5; legacy: boolean; maxGrid?: MaxGrid };
 
 export function initialWorkspaceState(): WorkspaceState {

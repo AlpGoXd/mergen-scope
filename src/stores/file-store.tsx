@@ -91,7 +91,8 @@ export type FileAction =
   | { type: 'RENAME_DISPLAY_TRACE'; payload: { fileId: string; displayTraceId: string; label: string } }
   | { type: 'RENAME_RAW_TRACE'; payload: { traceId: string; label: string } }
   | { type: 'SET_DISPLAY_TRACE_INTERPOLATION'; payload: { fileId: string; displayTraceId: string; interpolation: InterpolationStrategy } }
-  | { type: 'SHOW_ALL_DISPLAY_TRACES'; payload: { fileId: string } }
+  /** For a network whose views were all closed, the ones a new file opens with. */
+  | { type: 'SHOW_DISPLAY_TRACES'; payload: { fileId: string; displayTraceIds: readonly string[] } }
   | { type: 'SET_VISIBILITY'; payload: { traceName: string; visible: boolean } }
   // importErrors are UI feedback, not file data: restores keep the current ones.
   | { type: 'RESTORE_FILES'; payload: Omit<FileState, 'importErrors'> }
@@ -547,23 +548,26 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
         files: state.files.map((file) => (String(file.id) === String(fileId) ? nextFile : file)),
       };
     }
-    case 'SHOW_ALL_DISPLAY_TRACES': {
-      const { fileId } = action.payload;
+    case 'SHOW_DISPLAY_TRACES': {
+      const { fileId, displayTraceIds } = action.payload;
       const targetFile = state.files.find((file) => String(file.id) === String(fileId));
       if (!targetFile?.displayTraces || !targetFile.datasets) {
         return state;
       }
 
-      const nextDisplayTraces = targetFile.displayTraces.map((displayTrace) => ({ ...displayTrace, hidden: false }));
+      const source = initializeNetworkFile(targetFile);
+      const ids = new Set(displayTraceIds);
+      if (source === targetFile && !targetFile.displayTraces.some((display) => display.hidden && ids.has(display.id))) return state;
+      const nextDisplayTraces = (source.displayTraces ?? []).map((display) => (display.hidden && ids.has(display.id) ? { ...display, hidden: false } : display));
+      const visibleDisplayTraces = nextDisplayTraces.filter((display) => !display.hidden);
       const nextFile: RawFileRecord = {
-        ...targetFile,
+        ...source,
         displayTraces: nextDisplayTraces,
-        traces: adaptDisplayTracesToLegacyTraces(targetFile.datasets, nextDisplayTraces, targetFile),
+        traces: adaptDisplayTracesToLegacyTraces(source.datasets ?? [], visibleDisplayTraces, source),
       };
       const nextVis = { ...state.vis };
-      nextDisplayTraces.forEach((displayTrace) => {
-        const legacyTraceName = displayTrace.compat?.legacyTraceName ?? displayTrace.id;
-        nextVis[legacyTraceName] = true;
+      visibleDisplayTraces.forEach((display) => {
+        nextVis[display.compat?.legacyTraceName ?? display.id] ??= true;
       });
 
       return {

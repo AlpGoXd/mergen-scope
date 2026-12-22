@@ -14,7 +14,7 @@ The Cartesian plot (Recharts).
 
 - **Axes:** per pane, linear or log on X and Y, wrapped or unwrapped phase, dB or linear gain where it applies. Click the scale text in the header to type ranges.
 - **Grid** dashed; reference lines dashed differently; traces solid.
-- **Cursor:** crosshair, an X tag on the axis and a hover legend with each visible trace's value. The legend moves out of the way of the cursor and hover points.
+- **Cursor:** crosshair, an X tag on the axis and a hover legend with each visible trace's value (16 rows, then `N more`). The legend moves out of the way of the cursor and hover points.
 - **Right-drag** box zooms; a flat horizontal drag zooms X and fits Y. Backspace steps back one zoom.
 - **Double-click** fits both axes, except while a tool is armed or over a line.
 - **Right-click** on empty chart cancels an armed tool.

@@ -1,18 +1,18 @@
-/* Trigger marks (see TriggerMarkers.tsx). Neutral like a tool, so they never read as a trace or as the accent-coloured capture cursor. */
+/* Trigger marks (see TriggerMarkers.tsx), in the theme's tint. The dashed line and the T keep them apart from the solid capture cursor. */
 .tg-line { position: absolute; z-index: 2; pointer-events: none; }
-.tg-line--x { width: 0; margin-left: -0.5px; border-left: 1px dashed var(--text-muted); }
-.tg-line--y { height: 0; margin-top: -0.5px; border-top: 1px dashed var(--text-muted); visibility: hidden; }
+.tg-line--x { width: 0; margin-left: -0.5px; border-left: 1px dashed var(--accent); }
+.tg-line--y { height: 0; margin-top: -0.5px; border-top: 1px dashed var(--accent); visibility: hidden; }
 .tg-line--y.is-dragged { visibility: visible; }
 
 .tg-mark { position: absolute; z-index: 3; display: flex; touch-action: none; user-select: none; outline: none; }
 .tg-mark svg { display: block; flex: none; overflow: visible; }
-.tg-mark path { fill: var(--text); stroke: var(--bg); stroke-width: 1; }
+.tg-mark path { fill: var(--accent); stroke: var(--bg); stroke-width: 1; }
 .tg-mark text { fill: var(--bg); font: 700 9px var(--font-sans); text-anchor: middle; dominant-baseline: central; }
 .tg-mark--x { cursor: ew-resize; transform: translateX(-7px); }
 .tg-mark--y { cursor: ns-resize; transform: translateY(-7px); }
-.tg-mark.is-outside path { fill: var(--bg); stroke: var(--text); stroke-dasharray: 2 2; }
-.tg-mark.is-outside text { fill: var(--text); }
-.tg-mark:hover path, .tg-mark.is-dragged path { fill: var(--accent); }
+.tg-mark.is-outside path { fill: var(--bg); stroke: var(--accent); stroke-dasharray: 2 2; }
+.tg-mark.is-outside text { fill: var(--accent); }
+.tg-mark:hover path, .tg-mark.is-dragged path { fill: color-mix(in oklch, var(--accent) 75%, var(--text)); }
 .tg-mark.is-outside:hover text { fill: var(--bg); }
 .tg-mark:focus-visible svg { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 

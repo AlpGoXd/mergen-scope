@@ -157,7 +157,7 @@ export function TouchstoneMatrixPicker({
                         const buttons = Array.from(event.currentTarget.closest('[data-matrix]')?.querySelectorAll<HTMLButtonElement>('button[data-testid]') ?? []);
                         buttons[Math.max(0, Math.min(buttons.length - 1, ri * colCount + ci + delta))]?.focus();
                       }}
-                      className={`lp-cell${r === c ? ' is-diag' : ''}${colCount > 4 ? ' is-small' : ''}${rowSplit ? ' is-mm-row-split' : ''}${colSplit ? ' is-mm-col-split' : ''}`}
+                      className={`lp-cell${r === c ? ' is-diag' : ''}${cell.some(item => item.paneIds.length > 0) ? ' is-plotted' : ''}${colCount > 4 ? ' is-small' : ''}${rowSplit ? ' is-mm-row-split' : ''}${colSplit ? ' is-mm-col-split' : ''}`}
                     >
                       {displayCellLabel(r, c, colCount)}
                       {cell.length > 0 && <span className="lp-cell__count">{cell.length}</span>}

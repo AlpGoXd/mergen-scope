@@ -38,7 +38,7 @@ describe('aggregate workspace transitions', () => {
     expect(restored.files.rawFileData.f).toBe('source text'); expect(restored.analysis.noiseResults.freq).toEqual([{freq:1,amp:2}]); expect(restored.ui.noiseFilter).toBe('median');
     expect(workspaceFromSnapshot(state,{...snapshot,traceAssignments:{...snapshot.traceAssignments,time:['pane-1']}})).toBeNull();
   });
-  it('distinguishes hiding from deleting a view and cascades marker and membership removal', () => {
+  it('keeps a closed trace in its file without its markers and panes, and plots it again on request', () => {
     const parsed=parseMeasurementFile('Time,CH1\n0,1\n1,2\n','file.csv');
     let state=initialWorkspaceState(); state=workspaceReducer(state,{slice:'files',action:{type:'ADD_PARSED_FILE',payload:{id:'file',fileName:'file.csv',text:'Time,CH1\n0,1\n1,2\n',parsed}}});
     const trace=traceView(state.files,state.traces).allKnownTraces[0]; const display=state.files.files[0]?.displayTraces?.[0]; if(!trace || !display) throw Error('trace');
@@ -47,7 +47,11 @@ describe('aggregate workspace transitions', () => {
     const hidden=workspaceReducer(state,{slice:'files',action:{type:'SET_DISPLAY_TRACE_HIDDEN',payload:{fileId:'file',displayTraceId:display.id,hidden:true}}});
     expect(hidden.markers.markers).toHaveLength(1); expect(hidden.panes.tracePaneMap[trace.name]).toEqual(['pane-1']);
     const deleted=workspaceReducer(hidden,{slice:'deleteTrace',traceId:trace.id});
-    expect(deleted.markers.markers).toHaveLength(0); expect(deleted.panes.tracePaneMap[trace.name]).toBeUndefined(); expect(deleted.files.files[0]?.displayTraces).toHaveLength(0);
+    expect(deleted.markers.markers).toHaveLength(0); expect(deleted.panes.tracePaneMap[trace.name]).toEqual([]); expect(deleted.files.files[0]?.displayTraces).toMatchObject([{ id: display.id, hidden: true }]);
+    expect(traceView(deleted.files,deleted.traces).allTraces).toHaveLength(0);
+    const again=workspaceReducer(deleted,{slice:'plotTraces',fileId:'file',displayTraceIds:[display.id],paneId:'pane-1'});
+    expect(traceView(again.files,again.traces).allTraces.map(item=>item.name)).toEqual([trace.name]); expect(again.panes.tracePaneMap[trace.name]).toEqual(['pane-1']);
+    const refused=workspaceReducer(deleted,{slice:'plotTraces',fileId:'file',displayTraceIds:[display.id],paneId:'gone'}); expect(refused).toBe(deleted);
   });
   it('keeps a deleted last network view empty through v5, and opens three ports as a matrix', () => {
     const networkText=(ports:number)=>`# Hz S RI R 50\n1 ${Array(ports*ports).fill('0.1 0').join(' ')}\n2 ${Array(ports*ports).fill('0.2 0').join(' ')}\n`;
@@ -59,6 +63,8 @@ describe('aggregate workspace transitions', () => {
     const parsed=migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshot))); if(!parsed) throw Error('v5 validation');
     const restored=workspaceFromSnapshot(initialWorkspaceState(),parsed); if(!restored) throw Error('restore');
     expect(traceView(restored.files,restored.traces).allKnownTraces).toHaveLength(0);
+    const again=workspaceReducer(restored,{slice:'plotTraces',fileId:'one'}); const views=traceView(again.files,again.traces).allTraces;
+    expect(views).toHaveLength(1); expect(again.panes.tracePaneMap[views[0]?.name ?? '']).toEqual(['pane-1']);
     const three=networkText(3); const threeState=workspaceReducer(initialWorkspaceState(),{slice:'files',action:{type:'ADD_PARSED_FILE',payload:{id:'three',fileName:'three.s3p',text:three,parsed:parseMeasurementFile(three,'three.s3p')}}});
     expect(threeState.files.files[0]?.matrixOpen).toBe(true); expect(traceView(threeState.files,threeState.traces).allKnownTraces).toHaveLength(0);
   });
