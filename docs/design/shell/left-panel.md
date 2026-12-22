@@ -4,6 +4,8 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 
 ## Rules
 
+- Files, traces, markers and lines share one box: same fill, border, corners and gap.
+- A badge that opens a menu (interpolation, panes) looks like a button. A badge that only labels stays plain.
 - One selected item in the whole panel (trace, marker or line). Selecting one clears the others, and selection is shared with the charts.
 - Each section header has a count, collapses, and has a ⋯ menu with its "all" actions. Only Files has a button (Open…).
 - An empty section says where its items come from. With no file open, the panel is one drop zone with Open and a demo.

@@ -46,3 +46,18 @@ test('the interpolation menu offers Snap to samples and omits Auto', async ({ pa
  await expect(row.getByRole('button', { name: 'Snap', exact: true })).toBeVisible();
  await expect(snap).toBeChecked();
 });
+
+test('the interpolation and pane badges share one button look', async ({ page }) => {
+ await page.goto('/app.html');
+ await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
+ const row = page.locator('[data-testid^="trace-row-"]').first();
+ const look = (selector: string) => row.locator(selector).first().evaluate(element => {
+  const style = getComputedStyle(element);
+  const box = element.getBoundingClientRect();
+  return { font: style.fontFamily, size: style.fontSize, weight: style.fontWeight, radius: style.borderTopLeftRadius,
+   border: style.borderTopColor, fill: style.backgroundColor, height: box.height, middle: box.y + box.height / 2 };
+ });
+ await expect(row.locator('.lp-pane').first()).toHaveText('P1');
+ await page.mouse.move(700, 5);
+ await expect.poll(async () => JSON.stringify(await look('.lp-trace__interp button')) === JSON.stringify(await look('.lp-pane'))).toBe(true);
+});
