@@ -143,6 +143,19 @@ test('trigger marks move time zero and the level by dragging and by keyboard', a
     await page.mouse.move(from.x + dx, from.y + dy, { steps: 5 });
     if (release) await page.mouse.up();
   };
+  // The marks stay off the data, and the hover readout stays in front of the line and clear of the marks.
+  const plotData = (await page.getByTestId('lines-layer').getAttribute('data-plot'))?.split(',').map(Number) ?? [];
+  const [left = 0, top = 0, width = 0] = plotData;
+  const pane = await page.getByTestId('chart-plot-pane-1').boundingBox();
+  const [timeBox, levelBox] = [await position.boundingBox(), await level.boundingBox()];
+  if (!pane || !timeBox || !levelBox) throw new Error('Expected a chart with trigger marks.');
+  expect(timeBox.y + timeBox.height).toBeLessThanOrEqual(pane.y + top + 3);
+  expect(levelBox.x).toBeGreaterThanOrEqual(pane.x + left + width);
+  await page.mouse.move(pane.x + left + width / 4, pane.y + pane.height / 2);
+  const readout = await page.getByTestId('hover-legend-pane-1').boundingBox();
+  expect(readout && readout.x + readout.width).toBeLessThan(levelBox.x);
+  await expect(page.getByTestId('trigger-position-line')).toHaveCSS('z-index', '-1');
+
   const positionField = device.getByLabel('Trigger position', { exact: true });
   await drag(position, -200, 0, false);
   await page.keyboard.press('Escape');

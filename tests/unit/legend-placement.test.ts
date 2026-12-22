@@ -12,7 +12,7 @@ import {
 } from '../../src/domain/chart/legend-placement';
 import type { DodgeInput, HomeCornerInput } from '../../src/domain/chart/legend-placement';
 
-const pane = { width: 600, height: 300 };
+const pane = { width: 614, height: 300 };
 const legend = { width: 200, height: 80 };
 const plot = { left: 50, top: 10, width: 520, height: 250 };
 
@@ -56,7 +56,7 @@ describe('chooseHomeCorner', () => {
 });
 
 describe('geometry', () => {
-  it('places the legend 12 px from the top and the chosen side', () => {
+  it('places the legend 12 px from the top and the left, and 26 px from the right, inside the plot', () => {
     expect(legendBox('top-right', pane, legend)).toEqual({ left: 388, top: 12, width: 200, height: 80 });
     expect(legendBox('top-left', pane, legend)).toEqual({ left: 12, top: 12, width: 200, height: 80 });
   });

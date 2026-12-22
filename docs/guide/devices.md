@@ -35,7 +35,7 @@ When a reading takes a while, the chart draws it from left to right while it is 
 
 To try it, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger. It starts in the middle, so this capture runs from −2.5 s to 2.5 s. **Trigger position** moves it: `0 %` puts it at the left edge (0 to 5 s) and `100 %` at the right edge (−5 s to 0). The change applies to the next reading.
 
-The chart shows the trigger too. Drag the **T** at the top to move time zero, or the **T** arrow on the left edge to change **Trigger level**, the channel 1 voltage at time zero; **Trigger edge** picks rising or falling. You can also select a mark and use the arrow keys (**Shift** for bigger steps). A dashed outline means the mark lies outside the visible range. If the level is outside the signal, the simulated scope captures anyway, like Auto mode, and its **Trigger** readout says so.
+The chart shows the trigger too. Drag the **T** above the plot to move time zero, or the **T** arrow beside its right edge to change **Trigger level**, the channel 1 voltage at time zero; **Trigger edge** picks rising or falling. You can also select a mark and use the arrow keys (**Shift** for bigger steps). A dashed outline means the mark lies outside the visible range. If the level is outside the signal, the simulated scope captures anyway, like Auto mode, and its **Trigger** readout says so.
 
 For a slow frequency sweep, raise **Sweep time** on the **Simulated VNA** or the **Simulated Spectrum Analyzer**.
 
