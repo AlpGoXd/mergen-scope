@@ -179,6 +179,56 @@ test('disconnect kills an endless read while the app stays responsive', async ({
   await expectLoopingWorkerTermination(page);
 });
 
+const slowSweepSource = `
+  definePlugin({
+    id: 'slow-plugin', name: 'Slow fixture', version: '1.0.0', apiVersion: 1,
+    author: 'Browser tests', description: 'A slow sweep that shows its points as they come in.',
+    contributes: { devices: [{
+      id: 'slow-device', name: 'Slow device', transport: { kind: 'none' },
+      async connect(ctx) {
+        const sweep = (count) => ({ kind: 'network', network: {
+          name: 'Slow sweep', ports: 1, z0: 50, freqHz: Array.from({ length: count }, (_, i) => 1e9 + i * 1e7),
+          s: { S11: { re: new Array(count).fill(0.1), im: new Array(count).fill(0) } },
+        } });
+        return {
+          async identify() { return { model: 'Slow worker', firmware: String(ctx.has('partial-readings')) }; },
+          async read() {
+            for (let count = 5; count < 100; count += 5) {
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              ctx.setPartialReading?.(sweep(count), 1e9 + 99e7);
+            }
+            return sweep(100);
+          },
+          async close() {},
+        };
+      },
+    }] },
+  });
+`;
+
+test('draws the points an installed plugin sends during a slow sweep', async ({ page }) => {
+  await choosePlugin(page, slowSweepSource, 'slow.plugin.js');
+  await answerAppDialog(page, 'Install');
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  const device = await connectDevice(page, 'Slow device');
+  await expect(device.getByText('true', { exact: true })).toBeVisible();
+  const cursor = page.getByTestId('chart-capture-cursor');
+  const capture = device.getByRole('button', { name: 'Capture', exact: true });
+  const cursorX = async () => Number(await cursor.getAttribute('x1'));
+  const read = device.getByRole('button', { name: 'Read', exact: true });
+  await read.click();
+  await expect(cursor).toHaveCount(1);
+  await expect(capture).toBeDisabled();
+  const first = await cursorX();
+  await expect.poll(cursorX).toBeGreaterThan(first + 50);
+  await expect(capture).toBeEnabled();
+  await expect(cursor).toHaveCount(0);
+  await read.click();
+  await expect(page.getByTestId('chart-capture-previous')).toHaveCount(1);
+  await expect(capture).toBeEnabled();
+  await expect(cursor).toHaveCount(0);
+});
+
 const readoutSource = `
   definePlugin({
     id: 'readout-plugin', name: 'Readout fixture', version: '1.2.3', apiVersion: 1,
