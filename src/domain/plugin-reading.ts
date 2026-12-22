@@ -9,16 +9,31 @@ import type { FileMetadata } from '../types/file';
 import type { DeviceIdentity, DeviceReading, PluginComplexArray, PluginNetwork, PluginTraceInput } from '../types/plugin';
 import type { TouchstoneNetwork, TouchstoneSample } from '../types/touchstone';
 import { makeComplexMatrix } from './touchstone-math';
+import { unmeasuredCellLabel } from './touchstone/unmeasured';
 import { dataArrayLength, dataField, dataList, dataRecord, inspectPluginTypedArray, pluginValidationError } from './plugin-data-fields';
 
 const MIN_POINTS = 2;
-const MAX_POINTS = 20001;
+const MAX_POINTS = 100_001;
+const MAX_PORTS = 16;
+/** Points times measured S-parameters in one network. Fits the sandbox's reading budget. */
+const MAX_NETWORK_VALUES = 1_000_000;
 const MAX_NAME_LENGTH = 120;
 const MAX_META_ENTRIES = 50;
 const MAX_META_KEY_LENGTH = 120;
 const MAX_META_TEXT_LENGTH = 500;
-const S_PARAM_KEY_RE = /^S([1-4])([1-4])$/;
+const S_PARAM_KEY_RE = /^S(?:([1-9])([1-9])|([1-9]\d?)_([1-9]\d?))$/;
 const TRACE_ID = /^[a-zA-Z0-9_-]{1,40}$/;
+
+/** Plugin key for a cell (ports from 1). `S111` would be ambiguous, so two-digit ports use `S11_1` and `S1_11`. */
+export function networkParameterKey(family: string, row: number, col: number): string {
+  return `${family}${row}${row > 9 || col > 9 ? '_' : ''}${col}`;
+}
+
+/** Whether a network fits the public plugin shape. */
+export function pluginNetworkFits(ports: number, points: number, parameters: number): boolean {
+  return Number.isInteger(ports) && ports >= 1 && ports <= MAX_PORTS
+    && points >= MIN_POINTS && points <= MAX_POINTS && points * parameters <= MAX_NETWORK_VALUES;
+}
 
 export type ValidateDeviceReadingResult =
   | { readonly ok: true; readonly reading: NormalizedPluginData }
@@ -186,8 +201,8 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
   const name = rawNetwork.name;
 
   const ports = rawNetwork.ports;
-  if (typeof ports !== 'number' || !Number.isInteger(ports) || ports < 1 || ports > 4) {
-    return { ok: false, reason: 'Port count must be an integer from 1 to 4.' };
+  if (typeof ports !== 'number' || !Number.isInteger(ports) || ports < 1 || ports > MAX_PORTS) {
+    return { ok: false, reason: 'Port count must be an integer from 1 to 16.' };
   }
 
   const z0 = rawNetwork.z0;
@@ -198,7 +213,7 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
   const rawFreqHz = rawNetwork.freqHz;
   const frequencyCount = dataArrayLength(rawFreqHz);
   if (!Array.isArray(rawFreqHz) || frequencyCount === undefined || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
-    return { ok: false, reason: 'Frequency array must contain between 2 and 20,001 points.' };
+    return { ok: false, reason: 'Frequency array must contain between 2 and 100,001 points.' };
   }
 
   const freqHz: number[] = [];
@@ -215,7 +230,7 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
     freqHz.push(f);
   }
 
-  const rawS = dataRecord(rawNetwork.s);
+  const rawS = dataRecord(rawNetwork.s, MAX_PORTS * MAX_PORTS);
   if (!rawS || Object.keys(rawS).length < 1) {
     return {
       ok: false,
@@ -223,16 +238,20 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
     };
   }
 
+  if (Object.keys(rawS).length * frequencyCount > MAX_NETWORK_VALUES) {
+    return { ok: false, reason: 'A network may hold at most 1,000,000 values (points times S-parameters).' };
+  }
+
   const normalizedS: Record<string, PluginComplexArray> = {};
   for (const [key, rawEntry] of Object.entries(rawS)) {
     const entry = dataRecord(rawEntry);
     const match = S_PARAM_KEY_RE.exec(key);
-    const row = match ? Number(match[1]) : 0;
-    const col = match ? Number(match[2]) : 0;
-    if (!match || row > ports || col > ports) {
+    const row = Number(match?.[1] ?? match?.[3] ?? 0);
+    const col = Number(match?.[2] ?? match?.[4] ?? 0);
+    if (!match || row > ports || col > ports || key !== networkParameterKey('S', row, col)) {
       return {
         ok: false,
-        reason: `S-parameter key '${key}' is not valid for a ${ports}-port network.`,
+        reason: `S-parameter key '${key.slice(0, 40)}' is not valid for a ${ports}-port network.`,
       };
     }
 
@@ -325,7 +344,7 @@ export function networkFromReading(network: PluginNetwork): TouchstoneNetwork {
       const targetRow = matrix[r];
       if (!targetRow) continue;
       for (let c = 0; c < network.ports; c++) {
-        const key = `S${r + 1}${c + 1}`;
+        const key = networkParameterKey('S', r + 1, c + 1);
         const entry = Object.hasOwn(network.s, key) ? network.s[key] : undefined;
         if (!entry) continue;
         const re = entry.re[i];
@@ -360,9 +379,8 @@ export function metadataFromReading(network: PluginNetwork): FileMetadata {
   const missingCells: string[] = [];
   for (let r = 1; r <= network.ports; r++) {
     for (let c = 1; c <= network.ports; c++) {
-      const key = `S${r}${c}`;
-      if (!Object.hasOwn(network.s, key)) {
-        missingCells.push(key);
+      if (!Object.hasOwn(network.s, networkParameterKey('S', r, c))) {
+        missingCells.push(unmeasuredCellLabel(r - 1, c - 1));
       }
     }
   }

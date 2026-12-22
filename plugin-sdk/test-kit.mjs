@@ -729,13 +729,18 @@ function validatePluginManifest(value) {
   }
 }
 const MIN_POINTS = 2;
-const MAX_POINTS = 20001;
+const MAX_POINTS = 100001;
+const MAX_PORTS = 16;
+const MAX_NETWORK_VALUES = 1e6;
 const MAX_NAME_LENGTH = 120;
 const MAX_META_ENTRIES = 50;
 const MAX_META_KEY_LENGTH = 120;
 const MAX_META_TEXT_LENGTH = 500;
-const S_PARAM_KEY_RE = /^S([1-4])([1-4])$/;
+const S_PARAM_KEY_RE = /^S(?:([1-9])([1-9])|([1-9]\d?)_([1-9]\d?))$/;
 const TRACE_ID = /^[a-zA-Z0-9_-]{1,40}$/;
+function networkParameterKey(family, row, col) {
+  return `${family}${row}${row > 9 || col > 9 ? "_" : ""}${col}`;
+}
 const MAX_PLUGIN_TRACE_POINTS = 1e6;
 function finite$1(value) {
   return typeof value === "number" && Number.isFinite(value);
@@ -868,8 +873,8 @@ function validateReading(input) {
   }
   const name = rawNetwork.name;
   const ports = rawNetwork.ports;
-  if (typeof ports !== "number" || !Number.isInteger(ports) || ports < 1 || ports > 4) {
-    return { ok: false, reason: "Port count must be an integer from 1 to 4." };
+  if (typeof ports !== "number" || !Number.isInteger(ports) || ports < 1 || ports > MAX_PORTS) {
+    return { ok: false, reason: "Port count must be an integer from 1 to 16." };
   }
   const z0 = rawNetwork.z0;
   if (typeof z0 !== "number" || !Number.isFinite(z0) || z0 <= 0) {
@@ -878,7 +883,7 @@ function validateReading(input) {
   const rawFreqHz = rawNetwork.freqHz;
   const frequencyCount = dataArrayLength(rawFreqHz);
   if (!Array.isArray(rawFreqHz) || frequencyCount === void 0 || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
-    return { ok: false, reason: "Frequency array must contain between 2 and 20,001 points." };
+    return { ok: false, reason: "Frequency array must contain between 2 and 100,001 points." };
   }
   const freqHz = [];
   let prevFreq = -Infinity;
@@ -893,23 +898,26 @@ function validateReading(input) {
     prevFreq = f;
     freqHz.push(f);
   }
-  const rawS = dataRecord(rawNetwork.s);
+  const rawS = dataRecord(rawNetwork.s, MAX_PORTS * MAX_PORTS);
   if (!rawS || Object.keys(rawS).length < 1) {
     return {
       ok: false,
       reason: "Network reading must include at least one S-parameter entry."
     };
   }
+  if (Object.keys(rawS).length * frequencyCount > MAX_NETWORK_VALUES) {
+    return { ok: false, reason: "A network may hold at most 1,000,000 values (points times S-parameters)." };
+  }
   const normalizedS = {};
   for (const [key, rawEntry] of Object.entries(rawS)) {
     const entry = dataRecord(rawEntry);
     const match = S_PARAM_KEY_RE.exec(key);
-    const row = match ? Number(match[1]) : 0;
-    const col = match ? Number(match[2]) : 0;
-    if (!match || row > ports || col > ports) {
+    const row = Number(match?.[1] ?? match?.[3] ?? 0);
+    const col = Number(match?.[2] ?? match?.[4] ?? 0);
+    if (!match || row > ports || col > ports || key !== networkParameterKey("S", row, col)) {
       return {
         ok: false,
-        reason: `S-parameter key '${key}' is not valid for a ${ports}-port network.`
+        reason: `S-parameter key '${key.slice(0, 40)}' is not valid for a ${ports}-port network.`
       };
     }
     if (!entry || !Array.isArray(entry.re) || !Array.isArray(entry.im) || dataArrayLength(entry.re) !== freqHz.length || dataArrayLength(entry.im) !== freqHz.length) {

@@ -4,6 +4,7 @@ import {
   networkFromReading,
   validateDeviceReading,
 } from '../../src/domain/plugin-reading';
+import { isCellUnmeasured, parseUnmeasuredCells } from '../../src/domain/touchstone/unmeasured';
 import type { DeviceReading, PluginNetwork } from '../../src/types/plugin';
 
 function makeValid2PortNetwork(overrides?: Partial<PluginNetwork>): PluginNetwork {
@@ -179,9 +180,9 @@ describe('validateDeviceReading', () => {
     }, /name/i);
   });
 
-  it('rejects invalid port counts (0, 5, 1.5, NaN, non-number)', () => {
+  it('rejects invalid port counts (0, 17, 1.5, NaN, non-number)', () => {
     assertRejection(makeValid2PortReading({ ports: 0 }), /port/i);
-    assertRejection(makeValid2PortReading({ ports: 5 }), /port/i);
+    assertRejection(makeValid2PortReading({ ports: 17 }), /port/i);
     assertRejection(makeValid2PortReading({ ports: -1 }), /port/i);
     assertRejection(makeValid2PortReading({ ports: 1.5 }), /port/i);
     assertRejection(makeValid2PortReading({ ports: Number.NaN }), /port/i);
@@ -203,7 +204,7 @@ describe('validateDeviceReading', () => {
     }, /z0|impedance/i);
   });
 
-  it('rejects freqHz with <2 points, >20001 points, or non-array', () => {
+  it('rejects freqHz with <2 points, >100001 points, or non-array', () => {
     assertRejection({
       kind: 'network',
       network: {
@@ -211,7 +212,7 @@ describe('validateDeviceReading', () => {
         freqHz: [],
         s: { S11: { re: [], im: [] } },
       },
-    }, /2 and 20,001/);
+    }, /2 and 100,001/);
     assertRejection({
       kind: 'network',
       network: {
@@ -219,9 +220,9 @@ describe('validateDeviceReading', () => {
         freqHz: [1e9],
         s: { S11: { re: [0.1], im: [0.2] } },
       },
-    }, /2 and 20,001/);
+    }, /2 and 100,001/);
 
-    const tooMany = 20002;
+    const tooMany = 100_002;
     assertRejection({
       kind: 'network',
       network: {
@@ -234,7 +235,7 @@ describe('validateDeviceReading', () => {
           },
         },
       },
-    }, /2 and 20,001/);
+    }, /2 and 100,001/);
 
     assertRejection({
       kind: 'network',
@@ -281,7 +282,7 @@ describe('validateDeviceReading', () => {
       network: { ...onePortBase, s: { S21: { re: [0.1, 0.2], im: [0, 0] } } },
     }, /S21.*1-port/);
 
-    for (const badKey of ['S00', 's11', 'S51', 'S15', 'S111', 'Z11']) {
+    for (const badKey of ['S00', 's11', 'S51', 'S15', 'S111', 'Z11', 'S1_1', 'S01_1', 'S10_1']) {
       assertRejection(
         makeValid2PortReading({
           ports: 4,
@@ -290,6 +291,37 @@ describe('validateDeviceReading', () => {
         new RegExp(badKey),
       );
     }
+  });
+
+  it('carries 16 ports with separated two-digit names and refuses ambiguous ones', () => {
+    const cell = (value: number) => ({ re: [value, value], im: [0, 0] });
+    const base = { name: 'Switch', ports: 16, z0: 50, freqHz: [1e9, 2e9] };
+    const result = validateDeviceReading({ kind: 'network', network: { ...base, s: { S11: cell(0.1), S1_11: cell(0.2), S11_1: cell(0.3), S16_16: cell(0.4) } } });
+    if (!result.ok || result.reading.kind !== 'network') throw new Error('Expected a 16-port network.');
+    const network = networkFromReading(result.reading.network);
+    expect(network.portCount).toBe(16);
+    expect(network.samples[0]?.sMatrix[0]?.[10]?.re).toBe(0.2);
+    expect(network.samples[0]?.sMatrix[10]?.[0]?.re).toBe(0.3);
+    expect(network.samples[0]?.sMatrix[15]?.[15]?.re).toBe(0.4);
+    const meta = metadataFromReading(result.reading.network);
+    expect(isCellUnmeasured(meta, 0, 10)).toBe(false);
+    expect(isCellUnmeasured(meta, 10, 0)).toBe(false);
+    expect(isCellUnmeasured(meta, 10, 1)).toBe(true);
+    expect(isCellUnmeasured(meta, 0, 1)).toBe(true);
+    expect(parseUnmeasuredCells(meta).size).toBe(256 - 4);
+    for (const badKey of ['S111', 'S1_1', 'S17_1', 'S1_17']) {
+      assertRejection({ kind: 'network', network: { ...base, s: { [badKey]: cell(0) } } }, new RegExp(badKey));
+    }
+  });
+
+  it('limits points times S-parameters, not only points', () => {
+    const freqHz = Array.from({ length: 100_001 }, (_, i) => i + 1);
+    const zeros = freqHz.map(() => 0);
+    const keys = ['S11', 'S12', 'S13', 'S14', 'S21', 'S22', 'S23', 'S24', 'S31', 'S32'];
+    const s = (count: number) => Object.fromEntries(keys.slice(0, count).map(key => [key, { re: zeros, im: zeros }]));
+    const base = { name: 'Dense', ports: 4, z0: 50, freqHz };
+    expect(validateDeviceReading({ kind: 'network', network: { ...base, s: s(9) } }).ok).toBe(true);
+    assertRejection({ kind: 'network', network: { ...base, s: s(10) } }, /1,000,000 values/);
   });
 
   it('rejects mismatched re/im lengths, non-arrays, and NaN/Infinity in re/im', () => {

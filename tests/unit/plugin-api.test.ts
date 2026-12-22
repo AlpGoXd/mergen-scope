@@ -3,7 +3,7 @@ import { hasPluginFeature, makePluginVersionChecks, MAX_EXPORT_BYTES, PLUGIN_FEA
 import { pluginTracesToFile, touchstoneToPluginNetwork, traceToPluginInput } from '../../src/domain/plugin-conversion';
 import { defaultFormValues, validateFormValues } from '../../src/domain/plugin-form';
 import { validateFormSchema, validatePluginManifest } from '../../src/domain/plugin-manifest';
-import { networkFromReading, readingShapeKey, validatePluginData } from '../../src/domain/plugin-reading';
+import { networkFromReading, networkParameterKey, readingShapeKey, validatePluginData } from '../../src/domain/plugin-reading';
 import { validateAnalysisResult, validateDetectResult, validateExportResult, validatePluginProgress } from '../../src/domain/plugin-results';
 import { makeWireCopy, READING_WIRE_BYTES, TRACE_WIRE_NODES } from '../../src/plugins/sandbox/protocol';
 import { externalPluginDefinition, findAnalysis, findExporter, findParser, pluginContributionLabel } from '../../src/plugins/registry';
@@ -284,6 +284,25 @@ describe('typed sandbox wire copies', () => {
     expect(() => copy(view)).toThrow();
     buffer.resize(16);
     expect(copy(view)).toEqual(new Float64Array([0]));
+  });
+
+  it('fits the largest 16-port reading in the wire budget and returns it unchanged through the app shape', () => {
+    const freqHz = Array.from({ length: 3906 }, (_, i) => i);
+    const s = Object.fromEntries(Array.from({ length: 256 }, (_, i) => [
+      networkParameterKey('S', 1 + Math.floor(i / 16), 1 + i % 16), { re: freqHz.map(() => i / 256), im: freqHz.map(() => 0) },
+    ]));
+    const network = { name: 'Switch', ports: 16, z0: 50, freqHz, s };
+    const copy = makeWireCopy(READING_WIRE_BYTES, undefined, TRACE_WIRE_NODES);
+    const checked = validatePluginData(copy({ kind: 'network', network }));
+    if (!checked.ok) throw new Error(checked.reason);
+    expect(touchstoneToPluginNetwork(networkFromReading(network), network.name)).toEqual(network);
+  });
+
+  it('fits the densest sweep, 100,000 points of ten S-parameters, in the wire budget', () => {
+    const axis = Array.from({ length: 100_000 }, (_, i) => i);
+    const s = Object.fromEntries(['S11', 'S12', 'S13', 'S14', 'S21', 'S22', 'S23', 'S24', 'S31', 'S32'].map(key => [key, { re: axis, im: axis }]));
+    const copy = makeWireCopy(READING_WIRE_BYTES, undefined, TRACE_WIRE_NODES);
+    expect(validatePluginData(copy({ kind: 'network', network: { name: 'Dense', ports: 4, z0: 50, freqHz: axis, s } })).ok).toBe(true);
   });
 
   it('keeps a full 4-port reading and typed one-million-point result inside wire budgets', () => {

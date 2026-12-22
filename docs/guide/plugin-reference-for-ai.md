@@ -56,13 +56,13 @@ export interface PluginComplexArray {
 export interface PluginNetwork {
   /** Human-readable name for the measurement (1 to 120 characters). */
   readonly name: string;
-  /** Number of network ports (1 to 4). */
+  /** Number of network ports (1 to 16). */
   readonly ports: number;
   /** Reference impedance in ohms (positive finite number). */
   readonly z0: number;
-  /** Strictly increasing non-negative frequencies in Hz (2 to 20,001 points). */
+  /** Strictly increasing non-negative frequencies in Hz (2 to 100,001 points). Points times S-parameters: up to 1,000,000. */
   readonly freqHz: readonly number[];
-  /** Keyed 'S11', 'S21', ...; a missing key means not measured. */
+  /** Keyed 'S11', 'S21', ...; with a two-digit port 'S10_1', 'S1_12'. A missing key means not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;
   /** Optional key-value metadata (up to 50 string or finite number entries). */
   readonly meta?: Readonly<Record<string, string | number>>;
@@ -453,7 +453,7 @@ declare function definePlugin(definition: PluginDefinition): void;
 | Device updates | `ctx.setReadouts?.(values)`: up to 40 keys (each a `readout` field), text up to 120 chars, finite number, boolean or `null` (16 KiB wire budget). `ctx.setSettings`: up to 40 keys, strings up to 500 chars (48 KiB wire budget). `ctx.setPanel`: up to 2 MiB wire budget. Settings/panel updates are rate-limited (100 ms interval, short burst) and ignored during `check`. |
 | Transport & WebSocket | `none` or `websocket` (integer `defaultPort` 1024–65535, optional `binary?: boolean`). External `serial` is refused. Loopback `ws://127.0.0.1:<port>/` only; 5 s open timeout; 30 s default `receive` timeout (caller `timeoutMs` integer 1–600,000 ms); 16 MiB max message (UTF-8 JSON or `Uint8Array`); 100 messages / 64 MiB unread queue; 16 MiB send buffer. |
 | Identity | `model` 1–120 chars (nonblank); optional `firmware` and `serialNumber` up to 120 chars. |
-| Network data | `kind: 'network'`; `name` 1–120 chars (nonblank); `ports` integer 1–4; `z0` positive finite; `freqHz` 2–20,001 finite, non-negative, strictly increasing; at least 1 valid `S11`–`S44` key within `ports` with finite `re`/`im` matching `freqHz.length`; optional `meta` up to 50 entries (key 1–120 chars, string up to 500 chars or finite number). |
+| Network data | `kind: 'network'`; `name` 1–120 chars (nonblank); `ports` integer 1–16; `z0` positive finite; `freqHz` 2–100,001 finite, non-negative, strictly increasing; points × S-parameters up to 1,000,000; at least 1 key within `ports` with finite `re`/`im` matching `freqHz.length`. Keys are `S<row><col>` (`S11`, `S21`); when either port has two digits write `_` between them (`S10_1`, `S1_12`), and only then; optional `meta` up to 50 entries (key 1–120 chars, string up to 500 chars or finite number). |
 | Trace data | `kind: 'traces'`; `name` 1–120 chars (nonblank); 1–16 traces in one domain (`'frequency'` or `'time'`); at least 2 points each; at most 1,000,000 points total; finite `y`; strictly increasing `x` or uniform `{ start, step }` with positive finite `step`; optional `meta` (same limits as network). |
 | Parsers | 1–16 distinct extensions of up to 32 characters, each made of one or more parts matching `/\.[a-z0-9][a-z0-9_-]{0,19}/i` (for example `.log` or `.a.xyz`); a multi-part extension must match the whole end of the file name. `detect`: up to 64 KiB `head`, 2 s deadline, must return boolean. `parse`: up to 100 MiB `bytes`, 60 s deadline. |
 | Analyses | `accepts`: 1–3 distinct values from `'spectrum'`, `'waveform'`, `'network'`. `compute`: 10 s deadline; 150 ms edit settle; 1 s live sampling; up to 64 plugin cards per workspace. `AnalysisResult`: 40 `values`, 20 × 1,000 `table`, 50 `marks`, 20 `bands` (`from <= to`), 20 `checks` (`pass`/`fail`/`unknown`), 8 `traces` (1,000,000 points total), 500-char `note`. Labels, units, headings and check details: up to 120 chars; text values and table cells: up to 500 chars. Saved workspace results cap at 256 KiB JSON (result traces omitted above 16,384 points). |
@@ -831,7 +831,7 @@ definePlugin({
 | `More than 64 MiB of WebSocket messages were waiting…` | Call `ctx.link.receive()` for every bridge message. |
 | `All traces must share one frequency or time domain.` | Return one domain per reading or parse result. |
 | `Trace values must be finite and x must increase.` | Filter/validate samples and ensure strictly increasing X values. |
-| `Port count must be an integer from 1 to 4.` / `S-parameter key '<key>' is not valid…` | Set integer `ports` 1–4 and use only keys within that port count. |
+| `Port count must be an integer from 1 to 16.` / `S-parameter key '<key>' is not valid…` | Set integer `ports` 1–16 and use only keys within that port count; two-digit ports need `_`, such as `S10_1`. |
 | `File extension "<ext>" is not allowed.` | Choose a non-executable data extension such as `.csv`, `.tsv`, `.txt`, `.json`. |
 | `Export data exceeds 64 MiB.` | Reduce precision or split exported output under 64 MiB (UTF-8 / bytes). |
 | `Plugin <operation> timed out after <ms> ms.` | Stay within the operation's deadline and check `ctx.signal.throwIfAborted()`. |
@@ -844,6 +844,33 @@ Check types against `plugin-sdk/mergen-plugin.d.ts`, then validate and exercise 
 ```sh
 node plugin-sdk/test-kit.mjs my.plugin.js
 ```
+
+Then run each function from a small script. Every function takes the plugin's file path (not the loaded manifest) and throws an `Error` with the app's own message when something is refused:
+
+```js
+import * as kit from './plugin-sdk/test-kit.mjs';
+
+// Device. For a WebSocket device add { link: kit.createFakeLink([{ expect: { op: 'read' }, reply: { … } }]) }.
+const device = await kit.connectDevice('my.plugin.js');
+device.updateSettings({ points: 101 });
+const reading = await device.read();
+console.log(device.readouts, device.progress, device.logs);
+await device.close();
+
+// Parser: { detected, data }.
+const parsed = await kit.runParser('my.plugin.js', { fileName: 'run.log', bytes: 'text or a Uint8Array' });
+
+// Analysis: input, then params, then options. Kinds: 'spectrum', 'waveform', 'network'. Returns { result }.
+const analysed = await kit.runAnalysis('my.plugin.js', kit.sampleAnalysisInput('spectrum'), { limit: 3 });
+
+// Exporter: input, then its options, then run options. Returns { result: { data }, fileName }.
+const exported = await kit.runExporter('my.plugin.js', kit.sampleExportInput(), { header: true });
+
+// Cancel: pass a signal in the last argument; the call must reject.
+await kit.runExporter('my.plugin.js', kit.sampleExportInput(), {}, { signal: AbortSignal.abort() }).catch(error => console.log(error.message));
+```
+
+With several devices, parsers, analyses or exporters in one file, name one with `{ deviceId }`, `{ parserId }`, `{ analysisId }` or `{ exporterId }`.
 
 > **Security note:** `plugin-sdk/test-kit.mjs` executes plugin code in Node using `node:vm`, which is **not a security boundary**. Never run untrusted plugins with it.
 

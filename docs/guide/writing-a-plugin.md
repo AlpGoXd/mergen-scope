@@ -175,7 +175,7 @@ import {
 | Contributions | At least 1 total; at most 8 devices, 8 parsers, 16 analyses, 8 exporters |
 | IDs | Plugin and contribution IDs: `^[a-z0-9][a-z0-9-]{0,63}$`. Field IDs: `^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `^[a-zA-Z0-9_-]{1,40}$` |
 | Forms | At most 40 fields; `text.maxLength` 1–500 (default 120); `choice.options` 1–100 distinct (1–120 chars each); `shownWhen.values` 1–100 |
-| Network reading | 1–4 ports, `z0 > 0`, 2–20,001 strictly increasing non-negative Hz, at least 1 valid `S11`–`S44` entry; up to 50 metadata entries (key 1–120 chars, string up to 500 chars or finite number) |
+| Network reading | 1–16 ports, `z0 > 0`, 2–100,001 strictly increasing non-negative Hz, points × S-parameters up to 1,000,000, at least 1 entry named `S11`, `S21`, … (`S10_1` when a port has two digits); up to 50 metadata entries (key 1–120 chars, string up to 500 chars or finite number) |
 | Trace reading | 1–16 traces in one domain, at least 2 points each, at most 1,000,000 points total; `yUnit` up to 20 chars |
 | WebSocket link | Loopback `127.0.0.1`, port 1024–65535; 5 s open timeout; 30 s default receive timeout; 16 MiB max message; 100 messages / 64 MiB unread queue; 16 MiB send buffer |
 | Parser | 1–16 distinct extensions, up to 32 characters each (multi-part such as `.a.xyz` is allowed); `detect` 64 KiB head / 2 s; `parse` 100 MiB / 60 s |

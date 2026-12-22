@@ -54,7 +54,9 @@ export const READING_WIRE_BYTES = 40 * 1024 * 1024;
 export const ANALYSIS_WIRE_BYTES = 48 * 1024 * 1024;
 // Wire strings are counted as UTF-16. The host enforces the actual UTF-8 download limit.
 export const EXPORT_WIRE_BYTES = MAX_EXPORT_BYTES * 2 + 4096;
-export const TRACE_WIRE_NODES = 2_050_000;
+export const TRACE_WIRE_NODES = 2_150_000;
+/** Input built by the app from its own data, so the byte budget is the real limit. */
+export const INPUT_WIRE_NODES = 8_000_000;
 
 export function errorText(error: unknown, fallback = 'Plugin worker failed.'): string {
   const message = error instanceof Error ? error.message : error;
@@ -79,7 +81,7 @@ export function makeWireCopy(
 
   return function copy(value: unknown, json = false, transfer?: (buffer: ArrayBuffer) => void): unknown {
     let budget = maxBytes;
-    let nodes = maxNodes; // Default allows all components of a maximum 4-port reading.
+    let nodes = maxNodes; // The default suits link messages; readings pass TRACE_WIRE_NODES.
 
     function visit(input: unknown, depth: number): unknown {
       if (depth > 40 || (budget -= 8) < 0) throw new WireError('Plugin message is too large.');

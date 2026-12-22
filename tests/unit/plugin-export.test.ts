@@ -159,16 +159,16 @@ describe('buildPluginExportInput', () => {
       mixedModeOrder: [{ kind: 'D', pair: 1 }, { kind: 'C', pair: 1 }],
     });
     const nonUniformZ0 = makeTouchstoneNetwork({ referenceOhms: [50, 75] });
-    const fivePort = makeTouchstoneNetwork({
-      portCount: 5,
-      referenceOhms: [50, 50, 50, 50, 50],
+    const seventeenPort = makeTouchstoneNetwork({
+      portCount: 17,
+      referenceOhms: Array.from({ length: 17 }, () => 50),
     });
 
     const traces = [
       makeRawTrace({ id: 'y11', name: 'Y11', touchstoneNetwork: yNet }),
       makeRawTrace({ id: 'sdd11', name: 'SDD11', touchstoneNetwork: mixedNet }),
       makeRawTrace({ id: 'z0', name: 'Z0', touchstoneNetwork: nonUniformZ0 }),
-      makeRawTrace({ id: 'p5', name: 'P5', touchstoneNetwork: fivePort }),
+      makeRawTrace({ id: 'p17', name: 'P17', touchstoneNetwork: seventeenPort }),
     ];
 
     const input = buildPluginExportInput('Pane 2', traces);
