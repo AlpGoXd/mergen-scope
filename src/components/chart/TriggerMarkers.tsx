@@ -1,4 +1,5 @@
-// Trigger marks of a connected oscilloscope: a "T" at time zero and an arrow at the trigger level.
+// Trigger marks of a connected oscilloscope: a "T" above the plot at time zero and one beside it at the trigger level.
+// They stay outside the plot and their lines behind the curves, so they never cover data or a readout.
 // Dragging changes the device's setting, so it applies from the next reading.
 import { useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
@@ -11,6 +12,9 @@ import type { DeviceTrigger } from '../../stores/device-store';
 import type { AxisScale } from '../../types/pane';
 import type { PlotView } from './LinesLayer';
 import './trigger-markers.css';
+
+/** How far the time mark reaches above the plot; its tip touches the plot edge. */
+const MARK_DEPTH = 11;
 
 /** A device's trigger settings with what its reading covers in this pane. */
 export interface PaneTrigger {
@@ -68,14 +72,14 @@ function TriggerMarker({ setting, deviceName, record, plotView, scale, onSet }: 
   const stop = () => setDrag(null);
 
   const text = formatTriggerValue(setting, value);
-  const place = isPosition ? { left: at, top: plot.top } : { left: plot.left, top: at };
+  const place = isPosition ? { left: at, top: Math.max(0, plot.top - MARK_DEPTH) } : { left: plot.left + plot.width + 1, top: at };
   return (
-    <>
+    <div className={`tg${drag ? ' is-dragged' : ''}`}>
       {outside && !drag ? null : isPosition
         ? <div className="tg-line tg-line--x" data-testid="trigger-position-line" style={{ left: at, top: plot.top, height: plot.height }} />
-        : <div className={`tg-line tg-line--y${drag ? ' is-dragged' : ''}`} style={{ left: plot.left, top: at, width: plot.width }} />}
+        : <div className="tg-line tg-line--y" style={{ left: plot.left, top: at, width: plot.width }} />}
       <div
-        className={`tg-mark ${isPosition ? 'tg-mark--x' : 'tg-mark--y'}${outside ? ' is-outside' : ''}${drag ? ' is-dragged' : ''}`}
+        className={`tg-mark ${isPosition ? 'tg-mark--x' : 'tg-mark--y'}${outside ? ' is-outside' : ''}`}
         data-testid={`${setting.kind}-marker`} style={place}
         role="slider" tabIndex={0} aria-label={`${setting.title}, ${deviceName}`} aria-orientation={isPosition ? 'horizontal' : 'vertical'}
         aria-valuemin={setting.min} aria-valuemax={setting.max} aria-valuenow={value} aria-valuetext={text}
@@ -113,12 +117,12 @@ function TriggerMarker({ setting, deviceName, record, plotView, scale, onSet }: 
           if (next !== setting.value) onSet(next);
         }}
       >
-        <svg width={isPosition ? 14 : 19} height={isPosition ? 19 : 14} aria-hidden="true">
-          <path d={isPosition ? 'M1 1h12v11l-6 6l-6-6z' : 'M1 1h11l6 6l-6 6h-11z'} />
-          <text x={7} y={7.5}>T</text>
+        <svg width={isPosition ? 14 : 18} height={isPosition ? 13 : 14} aria-hidden="true">
+          <path d={isPosition ? 'M1 1h12v6l-6 5l-6-5z' : 'M17 1h-10l-6 6l6 6h10z'} />
+          <text x={isPosition ? 7 : 11.5} y={isPosition ? 5.5 : 7.5}>T</text>
         </svg>
-        {drag ? <span className={`tg-value${isPosition && at > origin + length / 2 ? ' tg-value--before' : ''}`}>{text}</span> : null}
+        {drag ? <span className={`tg-value${!isPosition || at > origin + length / 2 ? ' tg-value--before' : ''}`}>{text}</span> : null}
       </div>
-    </>
+    </div>
   );
 }

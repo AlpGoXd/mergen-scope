@@ -9,6 +9,8 @@ export interface PixelSize { readonly width: number; readonly height: number }
 
 /** Gap between the legend and the pane edge. */
 export const LEGEND_INSET_PX = 12;
+/** Keeps the legend inside the plot, clear of the marks in the 20 px beside it. */
+export const LEGEND_RIGHT_INSET_PX = 26;
 /** The cursor or a hover dot this close to the legend makes it jump to the other corner. */
 export const DODGE_DISTANCE_PX = 12;
 /** The cursor must be farther than this from the home box before the legend may return. */
@@ -23,9 +25,9 @@ export function otherCorner(corner: LegendCorner): LegendCorner {
 }
 
 /** The legend's box in a pane of the given width when it sits in `corner`. */
-export function legendBox(corner: LegendCorner, pane: PixelSize, legend: PixelSize, inset = LEGEND_INSET_PX): PixelRect {
-  const left = corner === 'top-left' ? inset : pane.width - inset - legend.width;
-  return { left, top: inset, width: legend.width, height: legend.height };
+export function legendBox(corner: LegendCorner, pane: PixelSize, legend: PixelSize): PixelRect {
+  const left = corner === 'top-left' ? LEGEND_INSET_PX : pane.width - LEGEND_RIGHT_INSET_PX - legend.width;
+  return { left, top: LEGEND_INSET_PX, width: legend.width, height: legend.height };
 }
 
 /** Shortest distance from a point to a rectangle (0 when inside). */

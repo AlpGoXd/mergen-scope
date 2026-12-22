@@ -1,6 +1,7 @@
 import type { CSSProperties, RefObject } from 'react';
 import { formatAdaptiveXAxisValue, formatScalarWithUnit } from '../../domain/format';
 import type { useChartHover } from '../../hooks/use-chart-hover';
+import { LEGEND_INSET_PX, LEGEND_RIGHT_INSET_PX } from '../../domain/chart/legend-placement';
 import type { LegendCorner } from '../../domain/chart/legend-placement';
 import type { XAxisFormat } from '../../domain/format';
 
@@ -23,7 +24,7 @@ export function ChartHoverLegend({
 }: ChartHoverLegendProps) {
   if (hoverFreq == null || hoverRows.length === 0) return null;
   return (
-    <div ref={legendRef} data-testid={`hover-legend-${paneId}`} data-corner={corner} style={{ position: 'absolute', top: '12px', ...(corner === 'top-left' ? { left: '12px' } : { right: '12px' }), ...style, minWidth: '220px', maxWidth: '320px', padding: '10px 12px', borderRadius: '12px', border: '1px solid var(--border-strong)', background: 'var(--raised)', boxShadow: '0 10px 28px rgba(0,0,0,0.18)', display: 'grid', gap: '6px', pointerEvents: 'none' }}>
+    <div ref={legendRef} data-testid={`hover-legend-${paneId}`} data-corner={corner} style={{ position: 'absolute', top: '12px', ...(corner === 'top-left' ? { left: LEGEND_INSET_PX } : { right: LEGEND_RIGHT_INSET_PX }), ...style, minWidth: '220px', maxWidth: '320px', padding: '10px 12px', borderRadius: '12px', border: '1px solid var(--border-strong)', background: 'var(--raised)', boxShadow: '0 10px 28px rgba(0,0,0,0.18)', display: 'grid', gap: '6px', pointerEvents: 'none' }}>
       <div style={{ fontSize: 'var(--font-label)', fontWeight: 'var(--fw-semibold)', color: 'var(--text)' }}>
         {formatAdaptiveXAxisValue(hoverFreq, visibleXSpan, xFormat)}
       </div>
