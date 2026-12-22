@@ -77,7 +77,7 @@ it('aligns the trailing columns of the heading, source, created trace and Eye vi
         const right = width - Number.parseFloat(box.paddingRight) - (Number.parseFloat(box.borderRightWidth) || 0);
         const gap = Number.parseFloat(style.columnGap);
         expect(style.display).toBe('grid');
-        expect(style.gridTemplateColumns).toBe('22px 16px minmax(0, 1fr) 36px 44px 14px');
+        expect(style.gridTemplateColumns).toBe('24px 16px minmax(0, 1fr) 36px 44px 14px');
         const tracks = style.gridTemplateColumns.replace('minmax(0, 1fr)', '0px').split(' ').map(Number.parseFloat);
         const nameWidth = right - left - tracks.reduce((sum, track) => sum + track, 0) - gap * (tracks.length - 1);
         tracks[2] = nameWidth;
