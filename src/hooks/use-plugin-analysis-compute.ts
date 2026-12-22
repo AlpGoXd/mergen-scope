@@ -29,9 +29,8 @@ export function usePluginAnalysisCompute() {
       if (!definition || !source || pluginAnalysisReason(definition, source)) continue;
       const second = definition.secondTrace ? traceById.get(card.source.secondTraceId ?? '') : undefined;
       if (definition.secondTrace && (!second || pluginAnalysisReason(definition, second))) continue;
-      const network = source.kind === 'raw'
-        ? files.get(String(source.networkSource?.parentFileId ?? source.fileId))?.touchstoneNetwork ?? source.touchstoneNetwork
-        : undefined;
+      const file = source.kind === 'raw' ? files.get(String(source.networkSource?.parentFileId ?? source.fileId)) : undefined;
+      const network = file?.touchstoneNetwork ?? (source.kind === 'raw' ? source.touchstoneNetwork : undefined);
       const sourceMarkers = pluginSourceMarkers(source, markers);
       const range = sourceVisibleRange(inputs, source);
       const visibleRange = range ? { start: range.left, stop: range.right } : undefined;
@@ -49,7 +48,7 @@ export function usePluginAnalysisCompute() {
         ]),
         data: [source.data, second?.data, network],
         view: JSON.stringify([sourceMarkers, visibleRange]),
-        input: () => buildPluginAnalysisInput(source, second, network, sourceMarkers, visibleRange),
+        input: () => buildPluginAnalysisInput(source, second, network, sourceMarkers, visibleRange, file?.meta),
       });
     }
     engine.sync(state.workspaceIdentity, plans);

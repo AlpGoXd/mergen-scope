@@ -125,6 +125,7 @@ Declare `id`, `name`, `extensions` (dot-prefixed), optional `detect({ fileName, 
 
 - The app always tries built-in formats first.
 - For unknown files, it tries enabled parsers whose `extensions` match, in install order, before the import wizard.
+- A parser cannot use `.json`, or an extension that ends in it: those files are saved workspaces.
 - `detect` gets at most the first 64 KiB and returns `true` or `false`. If omitted, any file with a matching extension goes straight to `parse`.
 - `parse` gets the complete bytes and returns `PluginData` (`network` or `traces`). Saved workspaces keep the imported data without needing the plugin.
 
@@ -177,7 +178,7 @@ import {
 | Forms | At most 40 fields; `text.maxLength` 1–500 (default 120); `choice.options` 1–100 distinct (1–120 chars each); `shownWhen.values` 1–100 |
 | Network reading | 1–16 ports, `z0 > 0`, 2–100,001 strictly increasing non-negative Hz, points × S-parameters up to 1,000,000, at least 1 entry named `S11`, `S21`, … (`S10_1` when a port has two digits); up to 50 metadata entries (key 1–120 chars, string up to 500 chars or finite number) |
 | Trace reading | 1–16 traces in one domain, at least 2 points each, at most 1,000,000 points total; `yUnit` up to 20 chars |
-| WebSocket link | Loopback `127.0.0.1`, port 1024–65535; 5 s open timeout; 30 s default receive timeout; 16 MiB max message; 100 messages / 64 MiB unread queue; 16 MiB send buffer |
+| WebSocket link | Loopback `127.0.0.1`, port 1024–65535; 5 s open timeout; 30 s default receive timeout; 16 MiB max message (JSON: up to 700,000 values and about 8 million text characters); 100 messages / 64 MiB unread queue; 16 MiB send buffer |
 | Parser | 1–16 distinct extensions, up to 32 characters each (multi-part such as `.a.xyz` is allowed); `detect` 64 KiB head / 2 s; `parse` 100 MiB / 60 s |
 | Analysis | `compute` 10 s; up to 40 values, 20 × 1,000 table, 50 marks, 20 bands, 20 checks, 8 traces, 500-char note; labels/units/headings/details up to 120 chars, text values/cells up to 500 chars; 64 plugin cards per workspace |
 | Exporter | `export` 60 s; up to 64 MiB UTF-8 text or `Uint8Array`; cleaned base name up to 120 chars |

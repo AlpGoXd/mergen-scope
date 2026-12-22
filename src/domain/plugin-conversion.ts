@@ -1,5 +1,5 @@
 import { makeScalarSeries, makeSpectrumDataset, makeWaveformDataset } from '../types/dataset';
-import type { ScalarSample } from '../types/dataset';
+import type { ScalarSample, SpectrumDataset, WaveformDataset } from '../types/dataset';
 import type { FileMetadata, ParsedFile, RawFileRecord } from '../types/file';
 import type { PluginComplexArray, PluginNetwork, PluginTraceInput } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
@@ -9,6 +9,7 @@ import { adaptDisplayTracesToLegacyTraces } from './display-trace-adapter';
 import { isUniformSpacing } from './interpolation';
 import { networkParameterKey, pluginNetworkFits } from './plugin-reading';
 import type { NormalizedPluginData } from './plugin-reading';
+import { parseUnmeasuredCells, unmeasuredCellLabel } from './touchstone/unmeasured';
 import { normalizeUnitName } from './units';
 
 const KNOWN_UNITS = [
@@ -61,10 +62,10 @@ export function pluginTracesToFile(
 /** Replace sample payloads while retaining the installed projections and their display settings. */
 export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecord): RawFileRecord {
   if (file.format !== PLUGIN_TRACES_FORMAT || reading.format !== PLUGIN_TRACES_FORMAT
-    || !file.datasets || !file.displayTraces || !reading.datasets || !reading.displayTraces
-    || file.datasets.length !== reading.datasets.length || file.displayTraces.length !== reading.displayTraces.length) return file;
+    || !file.datasets || !file.displayTraces || !reading.datasets
+    || file.datasets.length !== reading.datasets.length) return file;
 
-  const datasets = [];
+  const datasets: (SpectrumDataset | WaveformDataset)[] = [];
   for (const dataset of file.datasets) {
     const fresh = reading.datasets.find(item => item.id === dataset.id);
     if (!fresh || (fresh.family !== 'spectrum' && fresh.family !== 'waveform')
@@ -77,11 +78,13 @@ export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecor
     datasets.push({ ...dataset, isUniform: fresh.isUniform, series: [{ ...series, samples: freshSeries.samples }] });
   }
 
+  // The user may have deleted some of the traces, so take the samples from the datasets.
   const displayTraces = [];
   for (const display of file.displayTraces) {
-    const fresh = reading.displayTraces.find(item => item.id === display.id);
-    if (display.valueType !== 'scalar' || fresh?.valueType !== 'scalar' || fresh.datasetId !== display.datasetId) return file;
-    displayTraces.push({ ...display, points: fresh.points, isUniform: fresh.isUniform });
+    const dataset = datasets.find(item => item.id === display.datasetId);
+    const series = dataset?.series[0];
+    if (display.valueType !== 'scalar' || !dataset || !series) return file;
+    displayTraces.push({ ...display, points: series.samples, isUniform: dataset.isUniform ?? false });
   }
 
   return {
@@ -103,17 +106,22 @@ export function traceToPluginInput(trace: Trace): PluginTraceInput {
   return { id: trace.id, name: trace.dn || trace.name, domain: trace.domain, x, y, yUnit: trace.units.y ?? '' };
 }
 
-/** Convert networks representable by the public S-parameter shape. */
-export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: string): PluginNetwork | null {
+/**
+ * Convert networks representable by the public S-parameter shape. The app stores zeros for
+ * S-parameters a device did not measure, so pass the file metadata to leave those keys out.
+ */
+export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: string, meta?: FileMetadata): PluginNetwork | null {
   const ports = network.portCount;
   const z0 = network.referenceOhms[0];
   if (network.parameterType !== 'S' || !pluginNetworkFits(ports, network.samples.length, ports * ports) || network.mixedModeOrder
     || z0 === undefined || !Number.isFinite(z0) || z0 <= 0
     || network.referenceOhms.length !== ports || network.referenceOhms.some((ohms) => ohms !== z0)) return null;
   const freqHz = network.samples.map((sample) => sample.freq);
+  const unmeasured = parseUnmeasuredCells(meta);
   const s: Record<string, PluginComplexArray> = {};
   for (let row = 0; row < ports; row += 1) {
     for (let col = 0; col < ports; col += 1) {
+      if (unmeasured.has(unmeasuredCellLabel(row, col))) continue;
       const re: number[] = [];
       const im: number[] = [];
       for (const sample of network.samples) {
@@ -125,5 +133,5 @@ export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: stri
       s[networkParameterKey('S', row + 1, col + 1)] = { re, im };
     }
   }
-  return { name, ports, z0, freqHz, s };
+  return { name: name.trim().slice(0, 120) || 'Network', ports, z0, freqHz, s };
 }

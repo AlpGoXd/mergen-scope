@@ -72,8 +72,9 @@ export function restoreWorkspaceMemento(state: WorkspaceState, memento: Workspac
   const sameWorkspace = state.workspaceIdentity === memento.workspaceIdentity;
   const currentPluginCards = new Map(state.analysis.analyses.filter(card => card.plugin).map(card => [card.id, card]));
   const analyses = sameWorkspace ? memento.analysis.analyses.map(card => {
-    const result = currentPluginCards.get(card.id)?.plugin?.result;
-    return card.plugin && result ? { ...card, plugin: { ...card.plugin, result } } : card;
+    const current = currentPluginCards.get(card.id);
+    const result = current?.plugin?.result;
+    return card.plugin && result && sameValue(current.source, card.source) && sameValue(current.params, card.params) ? { ...card, plugin: { ...card.plugin, result } } : card;
   }) : memento.analysis.analyses;
   const pluginRuns = sameWorkspace && state.analysis.pluginRuns
     ? Object.fromEntries(analyses.flatMap(card => {

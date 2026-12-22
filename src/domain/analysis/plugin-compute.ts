@@ -29,6 +29,8 @@ interface PendingRun {
   plan: PluginAnalysisPlan;
   timer?: ReturnType<typeof setTimeout>;
   running?: AbortController;
+  /** A newer live sample waits for the running calculation instead of stopping it. */
+  queued?: boolean;
   lastStart: number;
 }
 
@@ -44,6 +46,7 @@ export function createPluginAnalysisCompute(
   function cancel(run: PendingRun) {
     clearTimeout(run.timer);
     run.timer = undefined;
+    run.queued = false;
     run.running?.abort();
     run.running = undefined;
   }
@@ -57,7 +60,10 @@ export function createPluginAnalysisCompute(
 
   async function start(run: PendingRun) {
     run.timer = undefined;
-    run.running?.abort();
+    if (run.running) {
+      run.queued = true;
+      return;
+    }
     const active = new AbortController();
     run.running = active;
     run.lastStart = Date.now();
@@ -74,11 +80,17 @@ export function createPluginAnalysisCompute(
           if (!active.signal.aborted && progress) publish(id, { busy: true, progress });
         },
       });
-      if (!active.signal.aborted) publish(id, run.timer === undefined ? {} : { busy: true }, result);
+      if (!active.signal.aborted) publish(id, run.timer === undefined && !run.queued ? {} : { busy: true }, result);
     } catch (error) {
       if (!active.signal.aborted) publish(id, { reason: error instanceof Error ? error.message : 'Plugin analysis failed.' });
     } finally {
-      if (run.running === active) run.running = undefined;
+      if (run.running === active) {
+        run.running = undefined;
+        if (run.queued) {
+          run.queued = false;
+          void start(run);
+        }
+      }
     }
   }
 
@@ -113,11 +125,11 @@ export function createPluginAnalysisCompute(
       // A live reading can also move markers and resize the automatic range.
       // Treat those changes as part of the same sample.
       const sampled = plan.live && changedData && !changedControls;
-      if (sampled && run.timer !== undefined) continue;
+      if (sampled && (run.timer !== undefined || run.queued)) continue;
       if (!sampled) cancel(run);
       const delay = plan.live ? Math.max(SETTLE_MS, run.lastStart + LIVE_INTERVAL_MS - Date.now()) : SETTLE_MS;
       run.timer = setTimeout(() => {
-        publish(plan.id, { busy: true });
+        if (!run.running) publish(plan.id, { busy: true });
         void start(run);
       }, delay);
       if (!sampled || !run.running) publish(plan.id, { busy: true });

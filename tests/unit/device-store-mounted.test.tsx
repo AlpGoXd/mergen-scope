@@ -99,6 +99,57 @@ describe('live trace devices', () => {
     expect(result.current.workspace.state.files.files).toHaveLength(3);
   });
 
+  it('keeps updating the remaining trace after another one is deleted, also after undo', async () => {
+    let tick = 0;
+    const plugin: PluginDefinition = {
+      id: 'two', name: 'Two', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Two channels',
+      contributes: { devices: [{
+        id: 'two-dev', name: 'Two channels', transport: { kind: 'none' },
+        connect: async () => ({
+          identify: async () => ({ model: 'Two' }), close: async () => undefined,
+          read: async () => {
+            tick += 1;
+            return { kind: 'traces', name: 'Two', traces: ['ch1', 'ch2'].map(id => ({
+              id, name: id, domain: 'time', yUnit: 'V', x: { start: 0, step: 1 }, y: [tick, tick],
+            })) };
+          },
+        }),
+      }] },
+    };
+    const { result } = renderHook(() => ({ device: useDevice(), workspace: useAggregateWorkspace() }), { wrapper: makeWrapper([plugin]) });
+    await act(async () => { await result.current.device.connect('two-dev'); });
+    await act(async () => { await result.current.device.readOnce(); });
+    const file = () => result.current.workspace.state.files.files[0];
+    const amps = () => file()?.traces.map(trace => trace.data[0]?.amp);
+    const display = file()?.displayTraces?.[1];
+    if (!display) throw new Error('Expected two traces.');
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'files', action: {
+      type: 'DELETE_DISPLAY_TRACE', payload: { fileId: String(file()?.id), displayTraceId: display.id },
+    } } }));
+    expect(amps()).toEqual([1]);
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(amps()).toEqual([2]);
+    act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    expect(amps()).toEqual([2, 2]);
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(amps()).toEqual([3, 3]);
+  });
+
+  it('stops marking the file live when the device fails, and clears the log on disconnect', async () => {
+    const { result, read } = mountTraceDevice();
+    await act(async () => { await result.current.device.connect('test-trace-device'); });
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(result.current.workspace.state.files.liveFileIds).toHaveLength(1);
+    read.mockRejectedValueOnce(new Error('Cable removed.'));
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(result.current.device.status).toMatchObject({ phase: 'error', error: 'Cable removed.' });
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([]);
+    expect(result.current.workspace.state.files.files).toHaveLength(1);
+    expect(result.current.device.logs.join()).toContain('Cable removed.');
+    await act(async () => { await result.current.device.disconnect(); });
+    expect(result.current.device.logs).toEqual([]);
+  });
+
   it.each(['remove', 'open workspace', 'undo import'] as const)('pauses streaming on %s and only starts a new live file on request', async operation => {
     const { result } = mountTraceDevice();
     await act(async () => { await result.current.device.connect('test-trace-device'); });

@@ -24,6 +24,9 @@ const plugin: PluginDefinition = {
       secondTrace: { title: 'Reference trace' }, params: { mode: {
         kind: 'choice', title: 'Mode', defaultValue: 'Normal', options: ['Normal', 'Detailed'],
       } }, compute },
+    { id: 'limit', title: 'Lab limit', description: 'Checks a limit.', accepts: ['spectrum'], params: {
+      limit: { kind: 'number', title: 'Limit', defaultValue: 2, min: 1, max: 20 },
+    }, compute },
     { id: 'wave', title: 'Lab wave', description: 'Reads the waveform.', accepts: ['waveform'], compute },
   ] },
 };
@@ -124,4 +127,48 @@ it('keeps saved results while a plugin is off and uses current defaults for refu
   await act(async () => fixture.store?.setEnabled('bench', false));
   expect(card.getByText('Needs Bench tools')).toBeVisible();
   expect(card.getByText('Normal', { selector: 'dd' })).toBeVisible();
+});
+
+function addCard(fixture: Awaited<ReturnType<typeof mount>>, toolId: string, params: Record<string, string | number>) {
+  act(() => fixture.workspace?.dispatch({ slice: 'analysis', action: { type: 'ADD_PLUGIN_ANALYSIS', payload: {
+    toolId, source: { traceId: fixture.trace.id }, params, plugin: { name: 'Bench tools', title: 'Lab limit' },
+  } } }));
+  return within(screen.getByRole('article', { name: 'Lab limit' }));
+}
+
+it('shows the reason for a refused parameter and keeps the last accepted value', async () => {
+  const fixture = await mount(true);
+  const card = addCard(fixture, 'bench/limit', { limit: 3 });
+  const edit = (to: string) => {
+    fireEvent.click(card.getByRole('button', { name: 'Limit' }));
+    const input = card.getByRole('textbox', { name: 'Limit' });
+    fireEvent.change(input, { target: { value: to } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+  edit('99');
+  expect(card.getByRole('alert')).toHaveTextContent('Limit must be at most 20.');
+  expect(card.queryByText(/Some saved parameters/)).toBeNull();
+  expect(fixture.workspace?.state.analysis.analyses[0]?.params).toEqual({ limit: 3 });
+  edit('5');
+  expect(card.queryByRole('alert')).toBeNull();
+  expect(fixture.workspace?.state.analysis.analyses[0]?.params).toEqual({ limit: 5 });
+});
+
+it('drops a result when the source changes and restores the matching result on undo', async () => {
+  const fixture = await mount(false);
+  addCard(fixture, 'bench/limit', { limit: 3 });
+  const card = () => fixture.workspace?.state.analysis.analyses[0];
+  const id = card()?.id ?? '';
+  const setResult = (note: string) => act(() => fixture.workspace?.dispatch({ slice: 'analysis', action: {
+    type: 'SET_PLUGIN_ANALYSIS_RUN', payload: { id, status: {}, result: { note } },
+  } }));
+  const change = (action: Parameters<NonNullable<typeof fixture.workspace>['dispatch']>[0]) =>
+    act(() => fixture.workspace?.historyDispatch({ type: 'change', command: action }));
+  setResult('Limit 3');
+  change({ slice: 'analysis', action: { type: 'SET_ANALYSIS_PARAMS', payload: { id, params: { limit: 5 } } } });
+  setResult('Limit 5');
+  act(() => fixture.workspace?.historyDispatch({ type: 'undo' }));
+  expect(card()).toMatchObject({ params: { limit: 3 }, plugin: { result: { note: 'Limit 3' } } });
+  change({ slice: 'analysis', action: { type: 'SET_ANALYSIS_SOURCE', payload: { id, source: { traceId: fixture.second.id } } } });
+  expect(card()?.plugin?.result).toBeUndefined();
 });

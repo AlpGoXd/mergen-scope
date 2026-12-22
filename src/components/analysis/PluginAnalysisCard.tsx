@@ -1,12 +1,13 @@
 import { Fragment, useState } from 'react';
 import type { AnalysisInstance } from '../../types/analysis-instance';
-import type { AnalysisDefinition } from '../../types/plugin';
+import type { AnalysisDefinition, FormValues } from '../../types/plugin';
 import type { Trace } from '../../types/trace';
 import type { RegisteredContribution } from '../../plugins/registry';
 import type { PluginAnalysisStatus } from '../../domain/analysis/plugin-compute';
 import type { NormalizedAnalysisResult } from '../../domain/plugin-results';
 import { formatPluginAnalysisValue, isPluginTraceLive, pluginAnalysisParams, pluginAnalysisReason } from '../../domain/analysis/plugin-analysis';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
+import { validateFormValues } from '../../domain/plugin-form';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useFileState } from '../../stores/file-store';
 import { useUiDispatch } from '../../stores/ui-store';
@@ -79,6 +80,7 @@ export function PluginAnalysisCard({ instance, metadata, definition, ctx, status
   const { liveFileIds } = useFileState();
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [draft, setDraft] = useState<{ readonly base: AnalysisInstance['params']; readonly values: FormValues } | null>(null);
   const source = ctx.traceById.get(instance.source.traceId ?? '');
   const second = ctx.traceById.get(instance.source.secondTraceId ?? '');
   const title = instance.name ?? definition?.title ?? metadata.title;
@@ -92,6 +94,14 @@ export function PluginAnalysisCard({ instance, metadata, definition, ctx, status
   const live = isPluginTraceLive(source, ctx.traceById, liveFileIds) || isPluginTraceLive(second, ctx.traceById, liveFileIds);
   const id = instance.id;
   const params = definition ? pluginAnalysisParams(definition.params, instance.params) : undefined;
+  // Refused values stay in the form with their errors; the card keeps calculating with the last accepted ones.
+  const refused = draft?.base === instance.params && definition?.params ? validateFormValues(definition.params, draft.values) : undefined;
+  const editParams = (values: FormValues) => {
+    if (!definition?.params) return;
+    const checked = validateFormValues(definition.params, values);
+    setDraft(checked.ok ? null : { base: instance.params, values });
+    if (checked.ok) dispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id, params: { ...checked.values } } });
+  };
   const setSource = (patch: Partial<AnalysisInstance['source']>) =>
     dispatch({ type: 'SET_ANALYSIS_SOURCE', payload: { id, source: { ...instance.source, ...patch } } });
   const remove = () => {
@@ -133,7 +143,8 @@ export function PluginAnalysisCard({ instance, metadata, definition, ctx, status
       ? <TraceSelect name={definition?.secondTrace?.title ?? 'Second trace'} trace={second} traces={ctx.allKnownTraces} definition={definition}
         onChange={secondTraceId => setSource({ secondTraceId })} /> : null}
     {definition?.params && params
-      ? <PluginForm schema={definition.params} values={params.values} onChange={values => dispatch({ type: 'SET_ANALYSIS_PARAMS', payload: { id, params: { ...values } } })} />
+      ? <PluginForm schema={definition.params} values={refused && draft ? draft.values : params.values}
+        {...(refused && !refused.ok ? { errors: refused.errors } : {})} onChange={editParams} />
       : !definition && Object.keys(instance.params).length ? <fieldset disabled className="plugin-analysis__stored">
         <legend className="t-caption">Parameters</legend>
         {Object.entries(instance.params).map(([key, value]) => <label key={key} className="plugin-analysis__source t-label">

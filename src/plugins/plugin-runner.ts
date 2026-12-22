@@ -89,7 +89,7 @@ function copyCall(request: RunRequest, transfer: Transferable[]): RunRequest {
   // Input budgets include bounded envelope overhead in addition to the supplied bytes.
   const budget = request.op === 'detect' ? MAX_PARSER_HEAD_BYTES + 4096
     : request.op === 'parse' ? MAX_PARSER_INPUT_BYTES + 4096
-      : request.op === 'compute' ? 64 * 1024 * 1024 : 128 * 1024 * 1024;
+      : 128 * 1024 * 1024;
   const copy = makeWireCopy(budget, undefined, INPUT_WIRE_NODES);
   return copy(request, false, (buffer) => transfer.push(buffer)) as RunRequest;
 }

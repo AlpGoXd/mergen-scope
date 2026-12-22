@@ -51,7 +51,7 @@ export function buildDataFileAccept(
   for (const parser of parsers) {
     for (const ext of parser.extensions) {
       const lower = ext.trim().toLowerCase();
-      if (!lower.startsWith('.') || lower.length <= 1 || lower === '.json' || seen.has(lower)) continue;
+      if (!lower.startsWith('.') || lower.length <= 1 || isJsonFileName(lower) || seen.has(lower)) continue;
       seen.add(lower);
       extras.push(lower);
     }

@@ -1,5 +1,6 @@
 import type { AnalysisDefinition, AnalysisInput, FormSchema, FormValues } from '../../types/plugin';
 import type { Marker } from '../../types/marker';
+import type { FileMetadata } from '../../types/file';
 import type { Trace } from '../../types/trace';
 import type { OverlayShape } from '../../types/registry-contract';
 import type { TouchstoneNetwork } from '../../types/touchstone';
@@ -66,8 +67,9 @@ export function buildPluginAnalysisInput(
   network: TouchstoneNetwork | undefined,
   markers: AnalysisInput['markers'],
   visibleRange: AnalysisInput['visibleRange'],
+  fileMeta?: FileMetadata,
 ): AnalysisInput {
-  const converted = network && touchstoneToPluginNetwork(network, source.file ?? source.dn ?? source.name);
+  const converted = network && touchstoneToPluginNetwork(network, source.file ?? source.dn ?? source.name, fileMeta);
   const parameter = pluginAnalysisParameter(source);
   return {
     trace: traceToPluginInput(source), markers,
