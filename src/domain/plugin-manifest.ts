@@ -50,7 +50,7 @@ const KNOWN_KINDS = 'number, frequency, choice, boolean, text, section, readout 
 function cleanField(value: unknown): FieldResult {
   const record = dataRecord(value);
   if (!record) return { reason: 'must be an object.' };
-  const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger, maxLength } = record;
+  const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger, maxLength, marker } = record;
   if (!text(title, 60)) return { reason: 'title must contain 1 to 60 characters.' };
   if (!optionalText(help, 200)) return { reason: 'help may contain at most 200 characters.' };
   let shownWhen: FormCondition | undefined;
@@ -65,6 +65,8 @@ function cleanField(value: unknown): FieldResult {
   }
   const common = { title, ...(help !== undefined ? { help } : {}), ...(shownWhen ? { shownWhen } : {}) };
   if (kind !== 'number' && step !== undefined) return { reason: 'step is only supported for number fields.' };
+
+  if (kind !== 'number' && marker !== undefined) return { reason: 'marker is only supported for number fields.' };
 
   switch (kind) {
     case 'frequency':
@@ -87,12 +89,19 @@ function cleanField(value: unknown): FieldResult {
       if (!optionalFinite(step) || (step !== undefined && step <= 0)) return { reason: 'step must be a positive number.' };
       if (!optionalBoolean(integer)) return { reason: 'integer must be true or false.' };
       if (integer && !Number.isInteger(defaultValue)) return { reason: 'defaultValue must be an integer.' };
+      if (marker !== undefined && marker !== 'trigger-position' && marker !== 'trigger-level') {
+        return { reason: "marker must be 'trigger-position' or 'trigger-level'." };
+      }
+      if (marker === 'trigger-position' && !(min !== undefined && min >= 0 && max !== undefined && max <= 100)) {
+        return { reason: 'a trigger-position marker needs min and max within 0 to 100 percent.' };
+      }
       return {
         field: {
           kind, ...common, ...range,
           ...(unit !== undefined ? { unit } : {}),
           ...(step !== undefined ? { step } : {}),
           ...(integer !== undefined ? { integer } : {}),
+          ...(marker !== undefined ? { marker } : {}),
         },
       };
     }
@@ -158,6 +167,7 @@ function cleanFormSchema(value: unknown, form: string): FormSchemaResult {
   const schema: Record<string, FormField> = {};
   const ids = Object.keys(value);
   if (ids.length > 40) return { ok: false, reason: `${title} may contain at most 40 fields.` };
+  const markers = new Set<string>();
   const fieldError = (id: string, reason: string): FormSchemaResult =>
     ({ ok: false, reason: `Invalid ${form} field "${id}": ${reason}` });
   for (const id of ids) {
@@ -169,6 +179,12 @@ function cleanFormSchema(value: unknown, form: string): FormSchemaResult {
       if ('reason' in checked) return fieldError(id, checked.reason);
       if (form !== 'device panel' && (checked.field.kind === 'readout' || checked.field.kind === 'action')) {
         return fieldError(id, `${checked.field.kind} is only supported in device panels.`);
+      }
+      const marker = checked.field.kind === 'number' ? checked.field.marker : undefined;
+      if (marker) {
+        if (form !== 'device panel') return fieldError(id, 'marker is only supported in device panels.');
+        if (markers.has(marker)) return fieldError(id, `only one field can have the ${marker} marker.`);
+        markers.add(marker);
       }
       schema[id] = checked.field;
     } catch (error) {

@@ -81,6 +81,13 @@ export type FormField = { readonly shownWhen?: FormCondition } & (
       readonly max?: number;
       readonly step?: number;
       readonly integer?: boolean;
+      /**
+       * Device panels only: also show this setting on the device's time charts as a mark the user
+       * can drag, at most one of each. `trigger-position` is where time zero sits in the record,
+       * from 0 (left edge) to 100 (right edge) percent. `trigger-level` is a value on the Y axis,
+       * in the field's `unit`, which must match the `yUnit` of the traces.
+       */
+      readonly marker?: 'trigger-position' | 'trigger-level';
     }
   | {
       readonly kind: 'frequency';

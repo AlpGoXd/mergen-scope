@@ -46,6 +46,59 @@ test('draws a long capture from left to right over the previous one without movi
   await expect.poll(top).toBe(before);
 });
 
+test('trigger marks move time zero and the level by dragging and by keyboard', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
+  await page.goto('/app.html');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  const read = device.getByRole('button', { name: 'Read', exact: true });
+  const position = page.getByRole('slider', { name: 'Trigger position, Simulated Oscilloscope' });
+  const level = page.getByRole('slider', { name: 'Trigger level, Simulated Oscilloscope' });
+  await expect(position).toHaveCount(0);
+  await read.click();
+  await expect(position).toHaveAttribute('aria-valuetext', '50 %');
+  await expect(level).toHaveAttribute('aria-valuetext', '0 V');
+
+  const centre = async (mark: typeof position) => {
+    const box = await mark.boundingBox();
+    if (!box) throw new Error('Expected a trigger mark.');
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const drag = async (mark: typeof position, dx: number, dy: number, release = true) => {
+    const from = await centre(mark);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 5 });
+    if (release) await page.mouse.up();
+  };
+  const positionField = device.getByLabel('Trigger position', { exact: true });
+  await drag(position, -200, 0, false);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(position).toHaveAttribute('aria-valuetext', '50 %');
+
+  await drag(position, -200, 0);
+  await expect(position).not.toHaveAttribute('aria-valuetext', '50 %');
+  await expect(positionField).toHaveText(await position.getAttribute('aria-valuetext') ?? '');
+  // The mark stays where it was dropped, and the next reading brings time zero there.
+  const dropped = await centre(position);
+  const domainStart = async () => Number((await page.getByTestId('lines-layer').getAttribute('data-x-domain'))?.split(',')[0]);
+  const before = await domainStart();
+  await read.click();
+  await expect.poll(domainStart).toBeGreaterThan(before / 1.2);
+  expect(Math.abs((await centre(position)).x - dropped.x)).toBeLessThan(2);
+  // Dragging a mark neither places a marker nor zooms.
+  await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(0);
+
+  await level.focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(level).toHaveAttribute('aria-valuetext', '0.1 V');
+  await drag(level, 0, -400);
+  await read.click();
+  await expect(device.locator('[data-readout="triggered"]')).toHaveText('Not found (Auto)');
+});
+
 for (const { id, name } of [
   { id: 'simulated-vna', name: 'Simulated VNA' },
   { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer' },

@@ -134,7 +134,7 @@ function workerBootstrap(
           continue;
         }
         const kind = field(raw, 'kind');
-        const common = ['kind', 'title', 'help', 'shownWhen', 'step'];
+        const common = ['kind', 'title', 'help', 'shownWhen', 'step', 'marker'];
         let extras: readonly string[] = [];
         switch (kind) {
           case 'number': extras = ['defaultValue', 'min', 'max', 'integer', 'unit']; break;

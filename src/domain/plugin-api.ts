@@ -3,7 +3,7 @@ import { APP_VERSION } from '../components/help/shortcuts';
 export { APP_VERSION };
 
 /** Features available in both built-in and sandboxed plugin contexts. */
-export const PLUGIN_FEATURES = ['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages', 'parsers', 'analyses', 'exporters', 'partial-readings'] as const;
+export const PLUGIN_FEATURES = ['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages', 'parsers', 'analyses', 'exporters', 'partial-readings', 'trigger-markers'] as const;
 
 export const DEVICE_UPDATE_INTERVAL_MS = 100;
 export const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
