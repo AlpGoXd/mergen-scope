@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { deviceData } from '../support/plugin-fixtures';
 import { enableSimulatedVnaPlugin } from './device-helpers';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -28,14 +29,15 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
   });
 
   test('connects to Simulated VNA, takes a single read, toggles Continuous/Pause, captures and undoes, validates settings, and disconnects keeping the file', async ({ page }) => {
-    // 1) Connect to Simulated VNA, click Read, and one file appears
+    // 1) Connect to Simulated VNA, click Read, and its data appears in the device card
     const deviceSection = await connectSimulatedVna(page);
     await expect(deviceSection.getByRole('button', { name: 'Capture', exact: true })).toBeDisabled();
 
     await deviceSection.getByRole('button', { name: 'Read', exact: true }).click();
     const files = page.locator('.lp-file');
     await expect(files).toHaveCount(1);
-    await expect(files.first()).toContainText('Simulated VNA.s2p');
+    await expect(deviceData(page, 'Simulated VNA.s2p')).toContainText('2 ports');
+    await expect(deviceSection.locator('.lp-file')).toHaveCount(1);
     await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
     await expect(deviceSection.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled();
 
@@ -59,7 +61,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
 
     await page.keyboard.press('Control+KeyZ');
     await expect(files).toHaveCount(1);
-    await expect(files.first()).toContainText('Simulated VNA.s2p');
+    await expect(deviceData(page, 'Simulated VNA.s2p')).toBeVisible();
 
     // 4) Setting Stop below Start shows the reason while device stays connected; fixing it makes Read work again
     await deviceSection.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -95,7 +97,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(files.first().locator('.lp-badge--live, .lp-badge--paused')).toHaveCount(0);
   });
 
-  test('removing the live file pauses measurement with a status message', async ({ page }) => {
+  test('removing the live data pauses measurement with a status message', async ({ page }) => {
     const deviceSection = await connectSimulatedVna(page);
 
     await deviceSection.getByRole('button', { name: 'Continuous', exact: true }).click();
@@ -103,7 +105,8 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(liveFileCard).toBeVisible();
     await expect(liveFileCard.locator('.lp-badge--live')).toHaveText('Live');
 
-    await liveFileCard.getByRole('button', { name: 'Remove Simulated VNA.s2p' }).click();
+    await liveFileCard.getByRole('button', { name: 'Data actions' }).click();
+    await page.getByRole('menuitem', { name: 'Remove data…' }).click();
     await answerAppDialog(page, 'Remove file');
 
     await expect(page.locator('.lp-file')).toHaveCount(0);
@@ -182,7 +185,7 @@ test('turning Simulated VNA on in Settings → Plugins shows Connect across relo
   await deviceSection.getByRole('button', { name: 'Read', exact: true }).click();
   const files = page.locator('.lp-file');
   await expect(files).toHaveCount(1);
-  await expect(files.first()).toContainText('Simulated VNA.s2p');
+  await expect(deviceData(page, 'Simulated VNA.s2p')).toBeVisible();
 
   // Turn plugin off -> Device section and Connect are gone, file stays
   await page.getByRole('button', { name: 'Settings', exact: true }).click();

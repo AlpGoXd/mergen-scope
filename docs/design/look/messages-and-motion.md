@@ -4,6 +4,7 @@
 
 - Only for: delete, closing a file, Apply to all, moved traces, opened files, layout changes.
 - Never for: placing or moving markers and lines, toggles, Undo and Redo, history housekeeping.
+- A device's first reading raises none: its data appears in the device card. Capture says `Captured to Files`.
 - One at a time; a new one replaces the old. Bottom centre, above the footer.
 - Five seconds, paused while hovered or focused. Errors stay until dismissed.
 - Undo or one follow-up action sits in the toast.

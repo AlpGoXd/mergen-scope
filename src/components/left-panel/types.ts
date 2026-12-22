@@ -62,7 +62,7 @@ export interface InfoProps {
 export type FileState = 'ready' | 'parsing' | 'error' | 'traceRemoved';
 
 export interface FileRowProps {
-  format: FileFormat;
+  format?: FileFormat;
   name: string;
   readonly liveStatus?: 'live' | 'paused';
   /** Hover text: full name + summary. */
@@ -84,7 +84,7 @@ export interface FileRowProps {
   onCommitName?: (value: string) => void;
   onCancelName?: () => void;
   headerOnly?: boolean;
-  onRemove: () => void;
+  onRemove?: () => void;
 }
 export interface TraceRowProps {
   hue: Hue;

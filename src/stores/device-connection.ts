@@ -1,0 +1,415 @@
+import type { FileMetadata, ParsedFile } from '../types/file';
+import type { DeviceDefinition, FormValues, PluginDefinition } from '../types/plugin';
+import type { TouchstoneNetwork } from '../types/touchstone';
+import { createDeviceRunner } from '../domain/device-runner';
+import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
+import type { ReadoutValues } from '../domain/plugin-form';
+import type { PluginProgress } from '../domain/plugin-results';
+import { buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
+import { pluginTracesToFile } from '../domain/plugin-conversion';
+import { metadataFromReading, networkFromReading, readingShapeKey } from '../domain/plugin-reading';
+import type { NormalizedPluginData } from '../domain/plugin-reading';
+import { openLink } from '../plugins/links/open-link';
+import type { useAggregateWorkspace } from './aggregate-workspace-store';
+import type { FileAction } from './file-store';
+import type { usePaneLimit } from './pane-store';
+
+type Workspace = ReturnType<typeof useAggregateWorkspace>;
+
+/** What the host knows about a device, for the Log view. No payloads or plugin source. */
+export interface DeviceDiagnostics {
+  readonly pluginName?: string;
+  readonly pluginVersion?: string;
+  readonly apiVersion?: number;
+  /** 'No connection' or the loopback address the host opened. */
+  readonly transport: string;
+}
+
+export interface DeviceConnectionState {
+  readonly status: DeviceStatus;
+  readonly logs: readonly string[];
+  readonly settings: FormValues;
+  readonly settingsErrors: Readonly<Record<string, string>>;
+  /** True while an asynchronous settings check for the visible settings is running. */
+  readonly settingsPending: boolean;
+  /** The file that shows this device's data. It stays with the device after a failure, so a reconnect can continue it. */
+  readonly liveFileId: string | null;
+}
+
+/** Values that change with every reading. Kept apart so only the device's own card re-renders. */
+export interface DeviceLiveValue {
+  readonly readouts: ReadoutValues;
+  readonly progress?: PluginProgress;
+  /** Duration of the last successful read in milliseconds. */
+  readonly lastReadMs: number | null;
+}
+
+export interface DeviceConnection {
+  readonly device: DeviceDefinition;
+  readonly pluginId: string | null;
+  readonly diagnostics: DeviceDiagnostics;
+  getState(): DeviceConnectionState;
+  getLive(): DeviceLiveValue;
+  subscribeLive(listener: () => void): () => void;
+  /** Connect, or connect again. Waits for `earlier`, the previous connection to this device. */
+  open(earlier: Promise<unknown> | undefined): Promise<void>;
+  /** Release the data to the Files list and close the device. */
+  close(): Promise<void>;
+  /** Compare the live file with the workspace after each change to it. */
+  syncWorkspace(): void;
+  readOnce(settings?: FormValues): Promise<void>;
+  start(settings?: FormValues): void;
+  pause(): void;
+  setSettings(settings: FormValues): void;
+  /**
+   * Run a panel action with the visible settings. Pass the settings seen when the user clicked
+   * to refuse the action if they changed while a confirmation was open.
+   */
+  action(id: string, settingsAtClick?: FormValues, statusAtClick?: DeviceStatus): Promise<void>;
+  capture(): void;
+}
+
+export interface DeviceConnectionHost {
+  workspace(): Workspace;
+  maxGrid(): ReturnType<typeof usePaneLimit>['maxGrid'];
+  allocateFileId(prefix: string): string;
+  /** Names of files opened by any device that the workspace does not show yet. */
+  readonly pendingNames: Set<string>;
+  /** False once the device was turned off, removed or replaced. */
+  isAvailable(device: DeviceDefinition): boolean;
+  onChange(): void;
+  /** The connection ended by itself. */
+  onEnded(): void;
+}
+
+interface LiveFileTracker {
+  readonly fileId: string;
+  readonly shapeKey: string;
+  readonly baseName: string;
+  lastReading: { kind: 'network'; network: TouchstoneNetwork; meta: FileMetadata } | Extract<NormalizedPluginData, { kind: 'traces' }>;
+  /** False after the device failed: the file is no longer marked live. */
+  attached: boolean;
+  seenInState: boolean;
+  dispatchedAtRevision: number;
+}
+
+const MAX_LOG_LINES = 100;
+const MAX_LOG_LINE_LENGTH = 500;
+export const EMPTY_DEVICE_LIVE: DeviceLiveValue = { readouts: {}, lastReadMs: null };
+
+function sameValues(a: FormValues, b: FormValues): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+}
+
+function transportLabel(device: DeviceDefinition): string {
+  switch (device.transport.kind) {
+    case 'none': return 'No connection';
+    case 'serial': return 'USB serial';
+    case 'websocket': return `ws://127.0.0.1:${device.transport.defaultPort}/`;
+  }
+}
+
+function formatLocalCaptureTime(now: Date): string {
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  return `${hh}-${mm}-${ss}`;
+}
+
+/** The number goes before the extension, if any. */
+function freeFileName(stem: string, extension: string, used: ReadonlySet<string>): string {
+  let name = `${stem}${extension}`;
+  for (let n = 2; used.has(name); n++) name = `${stem} (${n})${extension}`;
+  return name;
+}
+
+function clearReadyError(status: DeviceStatus): DeviceStatus {
+  if (status.phase !== 'ready' || !status.error) return status;
+  const { error: _error, ...rest } = status;
+  return rest;
+}
+
+/** One device with its own session, settings, log and live file. Connections never touch each other's state. */
+export function createDeviceConnection(
+  device: DeviceDefinition,
+  owner: PluginDefinition | undefined,
+  host: DeviceConnectionHost,
+): DeviceConnection {
+  let state: DeviceConnectionState = {
+    status: { phase: 'connecting' }, logs: [], settings: {}, settingsErrors: {}, settingsPending: false, liveFileId: null,
+  };
+  let live = EMPTY_DEVICE_LIVE;
+  const liveListeners = new Set<() => void>();
+  let runner: DeviceRunner | null = null;
+  let closing: Promise<void> | undefined;
+  /** Increases with every open and close, so an overtaken one stops. */
+  let sequence = 0;
+  let tracker: LiveFileTracker | null = null;
+  let pausedByMissingFile = false;
+  let pendingNotice: string | null = null;
+
+  function update(patch: Partial<DeviceConnectionState>): void {
+    state = { ...state, ...patch };
+    host.onChange();
+  }
+
+  function updateLive(patch: Partial<DeviceLiveValue> | null): void {
+    live = patch ? { ...live, ...patch } : EMPTY_DEVICE_LIVE;
+    for (const listener of liveListeners) listener();
+  }
+
+  function addLog(line: string): void {
+    const text = line.length > MAX_LOG_LINE_LENGTH ? `${line.slice(0, MAX_LOG_LINE_LENGTH)}…` : line;
+    update({ logs: [...state.logs, text].slice(-MAX_LOG_LINES) });
+  }
+
+  function dispatchFile(action: FileAction): void {
+    host.workspace().historyDispatch({ type: 'change', command: { slice: 'files', action } });
+  }
+
+  function detachLiveFile(): void {
+    if (!tracker?.attached) return;
+    tracker.attached = false;
+    dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId: tracker.fileId, live: false } });
+  }
+
+  function usedNames(): Set<string> {
+    return new Set([...host.workspace().state.files.files.map((file) => file.fileName), ...host.pendingNames]);
+  }
+
+  function openFile(source: 'device' | 'capture', fileId: string, fileName: string, parsed: ParsedFile): void {
+    host.pendingNames.add(fileName);
+    host.workspace().historyDispatch({
+      type: 'change',
+      command: { slice: 'open-data', source, inputs: [{ id: fileId, name: fileName, text: '', parsed }], maxGrid: host.maxGrid() },
+    });
+  }
+
+  function closeRunner(): Promise<void> | undefined {
+    const ending = runner;
+    if (!ending) return closing;
+    // Cleared first: the runner reports 'idle' while it closes, which must not end this connection.
+    runner = null;
+    const done = ending.disconnect();
+    closing = done;
+    void done.finally(() => { if (closing === done) closing = undefined; });
+    return done;
+  }
+
+  function pauseForMissingFile(notice: string): void {
+    pausedByMissingFile = true;
+    pendingNotice = notice;
+    tracker = null;
+    runner?.pause();
+    update({
+      liveFileId: null,
+      ...(state.status.phase === 'ready' ? { status: { ...state.status, error: notice } } : {}),
+    });
+  }
+
+  function receiveReading(reading: NormalizedPluginData): void {
+    const shapeKey = readingShapeKey(reading);
+    const latest = reading.kind === 'network'
+      ? { kind: 'network' as const, network: networkFromReading(reading.network), meta: metadataFromReading(reading.network) }
+      : reading;
+
+    if (tracker && tracker.shapeKey === shapeKey) {
+      const { fileId } = tracker;
+      if (!tracker.attached) {
+        // The device failed and is back: continue the same file.
+        tracker.attached = true;
+        tracker.seenInState = false;
+        tracker.dispatchedAtRevision = host.workspace().state.revision;
+        dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId, live: true } });
+      }
+      dispatchFile(latest.kind === 'network'
+        ? { type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: latest.network, meta: latest.meta } }
+        : { type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: pluginTracesToFile(latest, fileId) } });
+      tracker.lastReading = latest;
+      return;
+    }
+
+    detachLiveFile();
+    const baseName = reading.kind === 'network' ? reading.network.name : reading.name;
+    const extension = reading.kind === 'network' ? `.s${reading.network.ports}p` : '';
+    const fileName = freeFileName(baseName, extension, usedNames());
+    const fileId = host.allocateFileId('device-live');
+    const parsed: ParsedFile = latest.kind === 'traces' ? pluginTracesToFile(latest, fileId, fileName) : {
+      format: 'touchstone',
+      meta: latest.meta,
+      touchstoneNetwork: latest.network,
+      traces: [],
+      datasets: [buildNetworkDatasetFromTouchstone(latest.network, fileName, fileId)],
+      displayTraces: [],
+    };
+    tracker = {
+      fileId, shapeKey, baseName, lastReading: latest, attached: true, seenInState: false,
+      dispatchedAtRevision: host.workspace().state.revision,
+    };
+    update({ liveFileId: fileId });
+    openFile('device', fileId, fileName, parsed);
+    dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId, live: true } });
+  }
+
+  function createRunner(): DeviceRunner {
+    let initializedSettings = false;
+    /** Ignore everything a replaced runner still reports. */
+    const current = <A extends readonly unknown[]>(handle: (...args: A) => void) => (...args: A): void => {
+      if (runner === created) handle(...args);
+    };
+    const created: DeviceRunner = createDeviceRunner({
+      device,
+      openLink,
+      earlierSettings: state.settings,
+      onLog: current(addLog),
+      onSettingsErrors: current((settingsErrors) => update({ settingsErrors })),
+      onSettingsPending: current((settingsPending) => update({ settingsPending })),
+      onSettings: current((settings) => update({ settings })),
+      onProgress: current((progress) => updateLive({ progress })),
+      onReadouts: current((readouts) => updateLive({ readouts })),
+      onReadComplete: current((lastReadMs) => updateLive({ lastReadMs })),
+      onStatus: current((status) => {
+        if (status.phase === 'ready') {
+          update({ status: pendingNotice ? { ...status, error: pendingNotice } : status });
+          if (!initializedSettings) {
+            initializedSettings = true;
+            created.updateSettings(state.settings);
+          }
+        } else if (status.phase === 'idle') {
+          host.onEnded();
+        } else if (status.phase === 'error') {
+          detachLiveFile();
+          update({ status, settingsErrors: {}, settingsPending: false });
+          addLog(`Error: ${status.error ?? 'Device error.'}`);
+        } else {
+          update({ status });
+        }
+      }),
+      onReading: current((reading) => { if (!pausedByMissingFile) receiveReading(reading); }),
+    });
+    return created;
+  }
+
+  /** A read or start by the user: forget the notice about a removed file. */
+  function prepareToRead(settings: FormValues | undefined): void {
+    if (state.status.phase !== 'ready') return;
+    pausedByMissingFile = false;
+    pendingNotice = null;
+    update({
+      status: clearReadyError(state.status),
+      ...(settings !== undefined ? { settings, settingsErrors: {} } : {}),
+    });
+  }
+
+  return {
+    device,
+    pluginId: owner?.id ?? null,
+    diagnostics: {
+      ...(owner ? { pluginName: owner.name, pluginVersion: owner.version, apiVersion: owner.apiVersion } : {}),
+      transport: transportLabel(device),
+    },
+    getState: () => state,
+    getLive: () => live,
+    subscribeLive(listener) {
+      liveListeners.add(listener);
+      return () => { liveListeners.delete(listener); };
+    },
+    async open(earlier) {
+      const run = ++sequence;
+      pausedByMissingFile = false;
+      pendingNotice = null;
+      detachLiveFile();
+      updateLive(null);
+      update({ status: { phase: 'connecting' }, settingsErrors: {}, settingsPending: false });
+      await Promise.all([closeRunner(), earlier]);
+      if (run !== sequence) return;
+      if (!host.isAvailable(device)) {
+        host.onEnded();
+        return;
+      }
+      runner = createRunner();
+      await runner.connect();
+    },
+    async close() {
+      sequence += 1;
+      detachLiveFile();
+      tracker = null;
+      await closeRunner();
+    },
+    syncWorkspace() {
+      if (!tracker) return;
+      const { fileId } = tracker;
+      const { files, revision, ui } = host.workspace().state;
+      const inFiles = files.files.some((file) => String(file.id) === fileId);
+      if (!tracker.attached) {
+        if (inFiles) return;
+        tracker = null;
+        update({ liveFileId: null });
+      } else if (inFiles && (files.liveFileIds ?? []).includes(fileId)) {
+        tracker.seenInState = true;
+      } else if (tracker.seenInState) {
+        pauseForMissingFile('Live data was removed; measurement paused.');
+      } else if (revision > tracker.dispatchedAtRevision) {
+        pauseForMissingFile(ui.paneAssignmentWarning?.message ?? 'Could not show the live data; measurement paused.');
+      }
+    },
+    async readOnce(settings) {
+      prepareToRead(settings);
+      await runner?.readOnce(settings ?? state.settings);
+    },
+    start(settings) {
+      prepareToRead(settings);
+      runner?.start(settings ?? state.settings);
+    },
+    pause() {
+      runner?.pause();
+    },
+    setSettings(settings) {
+      update({ settings, settingsErrors: {} });
+      runner?.updateSettings(settings);
+    },
+    async action(id, settingsAtClick, statusAtClick) {
+      if (!runner) return;
+      const { status } = state;
+      // A confirmation dialog can stay open while settings or the device state change.
+      const refusal = status.phase !== 'ready'
+        ? 'The device became busy while the action was waiting. Run it again when the device is ready.'
+        : statusAtClick !== undefined && (statusAtClick.identity !== status.identity || statusAtClick.panel !== status.panel)
+          ? 'The device or panel changed while the action was waiting. Check the action and run it again.'
+          : settingsAtClick !== undefined && !sameValues(settingsAtClick, state.settings)
+            ? 'Settings changed while the action was waiting for confirmation. Check them and run it again.'
+            : null;
+      if (refusal) {
+        if (status.phase === 'ready') update({ status: { ...status, error: refusal } });
+        else addLog(refusal);
+        return;
+      }
+      update({ status: clearReadyError(status) });
+      await runner.action(id, state.settings);
+    },
+    capture() {
+      if (!tracker) return;
+      const { fileId, lastReading: latest, baseName } = tracker;
+      const liveFile = host.workspace().state.files.files.find((file) => String(file.id) === fileId);
+      const network = liveFile?.touchstoneNetwork ?? (latest.kind === 'network' ? latest.network : undefined);
+      const extension = network ? `.s${network.portCount}p` : '';
+      const fileName = freeFileName(`${baseName} captured ${formatLocalCaptureTime(new Date())}`, extension, usedNames());
+      const captureId = host.allocateFileId('device-capture');
+      openFile('capture', captureId, fileName, latest.kind === 'traces' ? pluginTracesToFile(latest, captureId, fileName) : {
+        format: 'touchstone',
+        meta: liveFile ? { ...liveFile.meta } : {
+          Format: 'Live device',
+          'Port Count': String(latest.network.portCount),
+          'Data Format': latest.network.dataFormat,
+          'Frequency Unit': latest.network.freqUnit,
+          Reference: String(latest.network.referenceOhms[0] ?? 50),
+        },
+        touchstoneNetwork: network,
+        traces: [],
+        datasets: [buildNetworkDatasetFromTouchstone(network ?? latest.network, fileName, captureId)],
+        displayTraces: [],
+      });
+    },
+  };
+}

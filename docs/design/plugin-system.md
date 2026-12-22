@@ -21,8 +21,9 @@ The plugin API has not been published yet, so its shapes can still change. It is
 | Binary WebSocket messages (section 5.1) | Done |
 | File parsers, analyses, exporters (sections 7.2 to 7.4) | Done |
 | `mergen-plugin.d.ts`, test kit, one example of each kind (section 14) | Done |
+| Up to four devices at once, each with its data in its own card (section 8) | Done |
 | As plugins: NanoVNA, average / max hold / min hold, presets. The app adds only what a plugin can't do itself: opening the serial port and reading preset files | Soon after |
-| Commands and the app API, modes, themes, reviewed list, several devices at once, audio, USB and HID | Later |
+| Commands and the app API, modes, themes, reviewed list, audio, USB and HID | Later |
 
 Everything under *Soon after* and *Later* can be added without breaking a plugin written for the first release. Sections 7.5 to 7.8 and 9 describe those later designs, not available API.
 
@@ -167,7 +168,7 @@ interface PluginTraceInput {
 - `yUnit` is shown as written. Units the app knows (`dBm`, `dBV`, `dBuV`, `dB`, `V`, `A`, `W`, `Hz`...) also enable the unit conversions and analyses that need them.
 - A trace `id` has 1 to 40 letters, digits, hyphens and underscores.
 - More domains, such as angle or distance, may come later. A plugin only ever receives the kinds of data it declared, so a new domain can't surprise an old plugin.
-- In Continuous, a reading with the same domain, trace IDs and units updates the live file in place. Any other reading starts a new live file.
+- In Continuous, a reading with the same domain, trace IDs and units updates the device's data in place. Any other reading starts new data, and the previous data moves to Files.
 
 ---
 
@@ -396,7 +397,9 @@ What the user gets for free from the host:
 - **Read** (single) and **Continuous** buttons. In Continuous, the host calls `read()` again and again and **updates the same traces in place** (section 8). The plugin never writes a loop.
 - Pause, Capture, disconnect handling, error messages, a busy state for reads and actions, and `Live`/`Paused` badges.
 - Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings. While an async check runs, Continuous still uses the last accepted settings, and only the latest validation result can update them. Actions never use those last accepted settings: they wait for the visible settings to pass (section 6). A check that throws or takes more than 2 s transitions to `error` and closes the session and link. Disconnect cancels in-flight checks.
-- Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work. A later reading with the same port count and measured S-parameters updates the live file's network and its metadata (reference impedance, plugin `meta`, *Not measured*) in one step, without undo entries; keys the new reading no longer sends disappear. Capture copies both, and earlier captures never change.
+- Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work. A later reading with the same port count and measured S-parameters updates the device's network and its metadata (reference impedance, plugin `meta`, *Not measured*) in one step, without undo entries; keys the new reading no longer sends disappear. Capture copies both, and earlier captures never change.
+- Up to four devices connect at once. Each external device runs in its own sandbox with its own link and permissions; devices of one plugin share no memory. The app enforces the limit, so plugins need no changes.
+- The live data is drawn in the device's card and moves to Files on disconnect. After an error, **Reconnect** starts a new session, continues the same data if the reading has the same shape, and passes the earlier settings that still fit the form.
 - Built-in plugins get the same checks as external ones: panel schema, identity (model 1–120 characters, firmware and serial up to 120), reading and metadata limits.
 - Errors name the step that failed (connection, identification, settings check, read, action or plugin) next to the plugin's message. The device panel's **Log** shows the plugin name, version and API version, the transport, the state, the last read time and the last 100 log lines (500 characters each), without payloads or plugin source.
 
@@ -707,9 +710,9 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 
 **App settings → Plugins** lists built-in, included and installed plugins together with **Off / On** controls. Included and installed rows show author and version. Installed rows offer **Reload** and ask for confirmation before **Remove**. **Install from file…** validates a `.js` file in a temporary sandbox and asks before saving or enabling it. The question shows the plugin's name, author, version, description, what devices it adds, any local ports it can connect to, and **Not reviewed by Mergen Scope**.
 
-After confirmation, installed devices appear in **Connect**. Built-in and included IDs are reserved. Reinstalling an existing ID asks to replace it and shows both versions. Removing or replacing an active plugin disconnects its device before the change.
+After confirmation, installed devices appear in **Connect**. Built-in and included IDs are reserved. Reinstalling an existing ID asks to replace it and shows both versions. Removing or replacing an active plugin disconnects its devices before the change.
 
-**Reload** uses a remembered file handle when it can and opens a picker otherwise. It validates the file before replacing the stored record. Changes to the ID or to a device's transport or ports, including added devices, require confirmation. A successful reload shows the version, keeps the enabled choice and disconnects the active device. The user can then connect again.
+**Reload** uses a remembered file handle when it can and opens a picker otherwise. It validates the file before replacing the stored record. Changes to the ID or to a device's transport or ports, including added devices, require confirmation. A successful reload shows the version, keeps the enabled choice and disconnects the plugin's devices. The user can then connect again.
 
 Included plugins start on and remember the user's choice. Reset turns them on again, turns built-in and installed plugins off, and keeps installed files.
 
@@ -785,7 +788,7 @@ The plugin docs are designed so an AI assistant can write a working plugin on th
 |---|---|---|---|
 | **1. First public release** | Every row marked *Done* in the scope table | instro-scope is the first outside user: S-parameters first, then a spectrum analyzer with traces | Each kind has an example that installs from a file and passes its tests, and instro-scope runs on the same API |
 | **2. Soon after** | Web Serial with a fake port; reading preset files, with snapped markers | Average and hold; NanoVNA-H/H4 from the PR #21 reader and the **Antenna check** preset (Dale and Quip); TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
-| **3. Later** | Commands and the app API, modes, themes, several devices at once | Scripts written from the guide alone | An assistant writes a working script from the docs only |
+| **3. Later** | Commands and the app API, modes, themes | Scripts written from the guide alone | An assistant writes a working script from the docs only |
 | **4. Browse** | Plugins repository with `index.json`, hash check, review status | First plugins in the repository | A reviewed plugin installs from the list and works offline |
 | **Further out** | Audio transport and fast live views (waterfall, scrolling time), USB and HID, AI automation | Plugins for the instruments people use | — |
 
@@ -838,4 +841,4 @@ Collected on 2026-12-22. All of these can be added after the first release witho
 | **Fixture remover** | Measure a cable once, then see the live device without it | `networks` in `AnalysisResult` |
 | **Listen to the match** | Pitch follows SWR while your eyes are on the antenna | Host only |
 | **Plot description** | One plain sentence about the plot for screen readers | An optional `summary` in `AnalysisResult` |
-| **Turntable to polar plot** | A rotator turns, the analyzer reads, the antenna pattern draws itself | Several devices at once and an angle domain |
+| **Turntable to polar plot** | A rotator turns, the analyzer reads, the antenna pattern draws itself | An angle domain, and a plugin that reads two devices together |

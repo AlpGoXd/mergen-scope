@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSimulatedVnaPlugin } from '../../src/plugins/builtin/simulated-vna';
 import { StoreRoot } from '../../src/stores/StoreRoot';
 import { AggregateWorkspaceProvider, snapshotFromWorkspace, useAggregateWorkspace } from '../../src/stores/aggregate-workspace-store';
-import { DeviceProvider, useDevice } from '../../src/stores/device-store';
+import { DeviceProvider } from '../../src/stores/device-store';
+import { useDevice } from './device-test-helpers';
 import type { DeviceReading, DeviceSession, PluginDefinition } from '../../src/types/plugin';
 
 function makeWrapper(plugins?: readonly PluginDefinition[]) {
@@ -443,6 +444,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
       error: 'This connection type is not available yet.',
       errorKind: 'connection',
     });
+    await act(async () => { await result.current.disconnect(); });
 
     const createSocket = vi.fn(function () { throw new Error('Connection failed'); });
     vi.stubGlobal('WebSocket', createSocket);

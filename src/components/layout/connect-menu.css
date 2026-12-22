@@ -15,3 +15,19 @@
   display: block;
   width: 100%;
 }
+
+/* A connected device: its name shows the card, the action beside it disconnects. */
+.xm-device {
+  display: flex;
+  align-items: stretch;
+}
+
+.ui-popover .xm .xm-device [role=menuitem].xm-item:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-popover .xm .xm-device [role=menuitem].xm-item:last-child {
+  flex: none;
+  width: auto;
+}

@@ -40,9 +40,9 @@ import { useRefLineDispatch, useRefLineState, type RefLineAction } from '../../s
 import { usePaneViews } from '../../stores/pane-view-store';
 import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useAnalysisState } from '../../stores/analysis-store';
-import { useOptionalDevice } from '../../stores/device-store';
+import { useOptionalDevices } from '../../stores/device-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
-import type { FileMetadata, MetadataEntry } from '../../types/file';
+import type { FileMetadata, MetadataEntry, RawFileRecord } from '../../types/file';
 import type { MixedModeConfig, TouchstoneView } from '../../types/touchstone';
 import type { Trace } from '../../types/trace';
 import type { InterpolationStrategy } from '../../types/interpolation';
@@ -71,7 +71,10 @@ export interface SidebarProps {
 }
 export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder, onDropFiles, onLoadDemo, onReplaceFile, onEditColumns, onThresholdCrossings }: SidebarProps) {
   const { files, liveFileIds, rawFileData, rawBinaryData } = useFileState();
-  const device = useOptionalDevice();
+  const deviceHub = useOptionalDevices();
+  // A connected device shows its data in its own card, so the Files list leaves that file out.
+  const deviceByFileId = new Map(deviceHub?.connections.flatMap(item => item.liveFileId !== null ? [[item.liveFileId, item] as const] : []));
+  const listedFiles = files.filter(file => !deviceByFileId.has(String(file.id)));
   const { allTraces, allKnownTraces, allDisplayTraces, derivedTraces, vis, listOrder, foldedTraceIds } = useTraceState();
   const { analyses } = useAnalysisState();
   const { markers, selectedMkrIdx } = useMarkerState();
@@ -268,11 +271,581 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
     return null;
   }
 
+  /** A file with its S-parameter grid, columns and Info; in a device card it is that device's live data. */
+  const renderFile = (file: RawFileRecord) => {
+    const fileId = String(file.id);
+    const isMatrixTab = !!file.matrixOpen;
+    const isColumnsTab = !!expandedByFileId[fileId]?.columns;
+    const isMetaTab = !!expandedByFileId[fileId]?.meta;
+    const touchstoneState = touchstoneStateByFileId[fileId] ?? makeDefaultTouchstoneState(file);
+    const activeFamily = touchstoneState.activeFamily;
+    const activeView = touchstoneState.activeViewByFamily[activeFamily];
+    const targetPane = panes.find(pane => pane.id === activePaneId);
+    const smithTarget = targetPane?.renderMode === 'smith' || targetPane?.renderMode === 'smith-inverted';
+    const matrixView: TouchstoneView = smithTarget ? (activeFamily === 'S' || activeFamily === 'MM' ? 'dB' : 'Mag') : activeView;
+    const mixedModePorts = file.touchstoneNetwork ? resolveMixedModePorts(file) : null;
+    const mixedModeConfig = file.touchstoneNetwork ? effectiveMixedModeConfig(file) : null;
+    const mmAllowed = (file.touchstoneNetwork?.portCount ?? 0) >= 2;
+    const seAllowed = !file.touchstoneNetwork?.mixedModeOrder || canInvertMixedModeOrder(file.touchstoneNetwork.mixedModeOrder);
+    const allSMeasured = !hasUnmeasuredCells(file.meta);
+    const device = deviceByFileId.get(fileId);
+    const isLiveFile = (liveFileIds ?? []).includes(fileId);
+    const liveStatus: 'live' | 'paused' | undefined = isLiveFile
+      ? (device?.status.phase === 'continuous' ? 'live' : 'paused')
+      : undefined;
+    const expectedParameterFamily = activeFamily === 'MM' ? 'S' : activeFamily;
+    const expectedBasis = activeFamily === 'MM' ? 'mixed-mode' : 'single-ended';
+    const componentViews: Record<string, TouchstoneView> = {
+      'magnitude-db': 'dB',
+      'magnitude-linear': 'Mag',
+      phase: 'Phase',
+      real: 'Real',
+      imag: 'Imag',
+      vswr: 'VSWR',
+      'return-loss': 'Return loss',
+      'group-delay': 'Group delay'
+    };
+    const matrixTraces: MatrixTrace[] = (file.displayTraces ?? []).flatMap(display => {
+      const source = display.source;
+      if (display.hidden || source.sourceType !== 'network-parameter') return [];
+      const traceFamily = source.parameterFamily === 'S' && source.basis === 'mixed-mode'
+        ? 'MM'
+        : source.parameterFamily;
+      if (traceFamily !== 'S' && traceFamily !== 'MM' && traceFamily !== 'Y' && traceFamily !== 'Z' && traceFamily !== 'ABCD') return [];
+      const view = componentViews[source.component];
+      if (!view) return [];
+      const name = display.compat?.legacyTraceName ?? display.id;
+      return [{ name, family: traceFamily, row: source.row, col: source.col, view, paneIds: tracePaneMap[name] ?? [] }];
+    });
+    const handleMixedModeConfigChange = (nextConfig: MixedModeConfig) => {
+      const { file: nextFile, removedTraceNames } = recomputeMixedModeFile(file, nextConfig);
+      if (nextFile === file) return;
+      const fileAction = { type: 'SET_MIXED_MODE_CONFIG' as const, payload: { fileId, config: nextConfig } };
+      const paneActions = removedTraceNames.flatMap(traceName =>
+        (tracePaneMap[traceName] ?? []).map(paneId => ({
+          slice: 'panes' as const,
+          maxGrid,
+          action: { type: 'REMOVE_MEMBERSHIP' as const, payload: { traceName, paneId } },
+        })),
+      );
+      if (aggregate) {
+        aggregate.historyDispatch({
+          type: 'change',
+          command: paneActions.length
+            ? { slice: 'transaction', actions: [{ slice: 'files', action: fileAction }, ...paneActions] }
+            : { slice: 'files', action: fileAction },
+        });
+      } else {
+        fileDispatch(fileAction);
+        paneActions.forEach(item => paneDispatch(item.action));
+      }
+    };
+    const hiddenViewCount = (file.displayTraces ?? []).filter((displayTrace) => displayTrace.hidden).length;
+
+    const toggleMatrix = (row: number, col: number, view: TouchstoneView) => {
+                view = smithTarget ? matrixView : view;
+                const plan = planMatrixAdd(
+                  {
+                    family: activeFamily,
+                    row,
+                    col,
+                    view,
+                    targetPaneId: activePaneId ?? 'pane-1',
+                    targetPaneType: targetPane?.renderMode ?? 'cartesian',
+                    traces: matrixTraces
+                  }
+                );
+                if (plan.kind === 'refused') return;
+                if (plan.kind === 'duplicate') {
+                  selectTrace(plan.traceName);
+                  const rowElement = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="trace-row-"]')).find(
+                    element => element.dataset.testid === `trace-row-${plan.traceName}`
+                  );
+                  rowElement?.scrollIntoView({ block: 'nearest' });
+                  rowElement?.classList.add('matrix-highlight');
+                  window.setTimeout(() => rowElement?.classList.remove('matrix-highlight'), 1000);
+                  return;
+                }
+                const component = ({
+                  dB: 'magnitude-db',
+                  Mag: 'magnitude-linear',
+                  Phase: 'phase',
+                  Real: 'real',
+                  Imag: 'imag',
+                  VSWR: 'vswr',
+                  'Return loss': 'return-loss',
+                  'Group delay': 'group-delay'
+                } as const)[view];
+                const display = (file.displayTraces ?? []).find(
+                  item => !item.hidden
+                    && item.source.sourceType === 'network-parameter'
+                    && item.source.parameterFamily === expectedParameterFamily
+                    && item.source.basis === expectedBasis
+                    && item.source.row === row
+                    && item.source.col === col
+                    && item.source.component === component
+                );
+                const trace = display && allKnownTraces.find(item => item.name === (display.compat?.legacyTraceName ?? display.id));
+                const paneId = activePaneId ?? 'pane-1';
+                if (!trace) {
+                  const nextFile = appendTouchstoneDisplayTrace(file, touchstoneState, activeFamily, row + 1, col + 1, view);
+                  const added = nextFile.displayTraces?.[nextFile.displayTraces.length - 1];
+                  const created = added && adaptDisplayTracesToLegacyTraces(nextFile.datasets ?? [], [added], nextFile)[0];
+                  if (!created || nextFile === file) return;
+                  const fileAction = { type: 'APPEND_TOUCHSTONE_VIEW' as const, payload: { fileId, family: activeFamily, row: row + 1, col: col + 1, view } };
+                  const paneAction = {
+                    type: 'ADD_MEMBERSHIP' as const,
+                    payload: {
+                      trace: created,
+                      targetPaneId: paneId,
+                      allTraces: [...allKnownTraces, created],
+                      displayTraces: [...allDisplayTraces, added]
+                    }
+                  };
+                  const entries = allKnownTraces.map(
+                    item => ({
+                      trace: item,
+                      paneIds: tracePaneMap[item.name] ?? [],
+                      displayTrace: allDisplayTraces.find(itemDisplay => itemDisplay.id === item.id)
+                    })
+                  );
+                  const result = canPlaceMembership({ trace: created, paneIds: [], displayTrace: added }, paneId, panes, entries);
+                  if (!result.allowed) { uiDispatch({ type: 'SET', payload: { key: 'paneAssignmentWarning', value: { message: result.reason, paneId, traceName: created.name } } }); return; }
+                  if (aggregate) aggregate.historyDispatch(
+                    {
+                      type: 'change',
+                      command: {
+                        slice: 'transaction',
+                        actions: [{ slice: 'files', action: fileAction }, { slice: 'panes', action: paneAction, maxGrid }]
+                      }
+                    }
+                  );
+                  else { appendCell(fileId, activeFamily, row + 1, col + 1, view); paneDispatch(paneAction); }
+                  return;
+                }
+                if ((tracePaneMap[trace.name] ?? []).includes(paneId)) { selectTrace(trace.name); return; }
+                const action = { type: 'ADD_MEMBERSHIP' as const, payload: { trace, targetPaneId: paneId, allTraces: allKnownTraces, displayTraces: allDisplayTraces } };
+                if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'panes', action, maxGrid } });
+                else paneDispatch(action);
+    };
+
+    return (
+      <div
+        key={fileId}
+        data-device-data={device ? '' : undefined}
+        style={device ? undefined : {
+          border: `1px ${!file.touchstoneNetwork && file.displayTraces?.length === 1 && hiddenViewCount ? 'dashed' : 'solid'} ${file.error ? 'var(--danger-line)' : 'var(--border)'}`,
+          color: file.error ? 'var(--danger-ink)' : undefined,
+          borderRadius: fileCardRadius,
+          padding: '0 5px',
+          background: file.error ? 'var(--danger-fill)' : 'var(--raised)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 0,
+          minWidth: 0,
+        }}
+      >
+        <FileTitleRow
+          inDevice={Boolean(device)}
+          fileName={file.fileName}
+          fileFormat={file.format}
+          liveStatus={liveStatus}
+          error={file.error}
+          summary={file.touchstoneNetwork
+            ? `${file.touchstoneNetwork.portCount} ${file.touchstoneNetwork.portCount === 1 ? 'port' : 'ports'} \u00b7 ${file.touchstoneNetwork.samples.length} pts${file.touchstoneNetwork.samples.length
+              ? ` \u00b7 ${formatWithUnit(
+                (file.touchstoneNetwork.samples[0]?.freq ?? 0), "Hz"
+              )}\u2013${formatWithUnit(
+                (file.touchstoneNetwork.samples[file.touchstoneNetwork.samples.length - 1]?.freq ?? 0), "Hz"
+              )}`
+              : ""} \u00b7 ${file.displayTraces?.length ?? file.traces.length}\u00a0${(file.displayTraces?.length ?? file.traces.length) === 1 ? "trace" : "traces"}`
+            : `${file.traces.length} ${file.traces.length === 1 ? "trace" : "traces"}`}
+          shortSummary={file.touchstoneNetwork
+            ? `${file.touchstoneNetwork.portCount} ${file.touchstoneNetwork.portCount === 1 ? 'port' : 'ports'} \u00b7 ${file.touchstoneNetwork.samples.length} pts`
+            : `${file.traces.length} ${file.traces.length === 1 ? 'trace' : 'traces'}`}
+          matrixOpen={file.touchstoneNetwork ? isMatrixTab : undefined}
+          onMatrix={file.touchstoneNetwork ? () => fileDispatch({ type: 'SET_MATRIX_OPEN', payload: { fileId, open: !isMatrixTab } }) : undefined}
+          onReplace={onReplaceFile && !device ? () => onReplaceFile(fileId) : undefined}
+          onRename={name => {
+            const action = { type: 'RENAME_FILE' as const, payload: { fileId, name } };
+            if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'files', action } }); else fileDispatch(action);
+          }}
+          onEdit={file.format !== 'spectre' && (file.format === 'tabular' || Boolean(file.wizardConfig) || Boolean(rawBinaryData?.[fileId])) ? () => onEditColumns ? onEditColumns(fileId) : fileDispatch({ type: 'RERUN_WIZARD', payload: { fileId, fileName: file.fileName } }) : undefined}
+          onVisibility={(visible) => {
+            const traces = allTraces.filter(item => displayTraceLocationByLegacyName.get(item.name)?.fileId === fileId);
+            const actions = traces.map(item => ({ slice: 'traces' as const, action: { type: 'SET_VISIBILITY' as const, name: item.name, visible } }));
+            if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } }); else actions.forEach(item => traceDispatch(item.action));
+          }}
+          onInfo={() => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], meta: !prev[fileId]?.meta } }))}
+          compact={compactSidebar}
+          showSummary={isMatrixTab || isMetaTab}
+          columnsOpen={isColumnsTab}
+          onColumns={!file.touchstoneNetwork && file.format === 'tabular' && (file.displayTraces?.length ?? 0) > 1
+            ? () => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], columns: !prev[fileId]?.columns } }))
+            : undefined}
+          onPlot={!file.touchstoneNetwork && file.displayTraces?.length === 1 && hiddenViewCount ? () => fileDispatch({ type: 'SHOW_ALL_DISPLAY_TRACES', payload: { fileId } }) : undefined}
+          multiTrace={(file.displayTraces?.length ?? file.traces.length) > 1}
+          onRemove={async () => {
+            const names = new Set([...file.traces.map(trace => trace.name), ...(file.displayTraces ?? []).map(display => display.compat?.legacyTraceName ?? display.id)]);
+            const traceCount = file.displayTraces?.length ?? file.traces.length;
+            const markerCount = markers.filter(marker => names.has(marker.trace)).length;
+            if ((traceCount > 1 || markerCount > 0) && await ask(removeFileText(file.fileName, traceCount, markerCount)) !== 'confirm') return;
+            const action = {type:'REMOVE_FILE' as const,payload:{fileId}};
+            if (aggregate) aggregate.historyDispatch({type:'change',toastMessage:`Closed ${file.fileName}`,toastKind:'close',command:{slice:'files',action}});
+            else fileDispatch(action);
+          }}
+        />
+
+        {file.error && <span role="alert" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{file.error}</span>}
+
+        {isMatrixTab && file.touchstoneNetwork && (
+          <div
+            data-testid="matrix-controls"
+            style={{
+              display: 'grid',
+              gap: '4px',
+              padding: '2px 0 5px',
+            }}
+          >
+            <Matrix ports={file.touchstoneNetwork.portCount} family={activeFamily} plotAsDisabled={smithTarget}
+              view={(activeView === 'Real' ? 'Re' : activeView === 'Imag' ? 'Im' : activeView) as MatrixView}
+              mmAllowed={mmAllowed}
+              seAllowed={seAllowed}
+              allSMeasured={allSMeasured}
+              abcdAllowed={file.touchstoneNetwork.portCount === 2 && seAllowed} cells={[]} moreViews={[]}
+              onFamily={family => setActiveFamily(fileId, family)}
+              onView={view => setActiveView(fileId, activeFamily, view === 'Re' ? 'Real' : view === 'Im' ? 'Imag' : view)}
+              onMore={() => {}} onToggleCell={(row, col) => toggleMatrix(row - 1, col - 1, activeView)}
+              pairsControl={activeFamily === 'MM' && mmAllowed ? (
+                <MixedModePairsControl
+                  portCount={file.touchstoneNetwork.portCount}
+                  nativeOrder={file.touchstoneNetwork.mixedModeOrder}
+                  config={mixedModeConfig}
+                  onChange={handleMixedModeConfigChange}
+                />
+              ) : null}
+              moreControl={<MoreViews family={activeFamily} view={activeView} onChange={view => setActiveView(fileId, activeFamily, view)} />}
+              quickControl={activeFamily === 'MM' && mixedModePorts?.some(p => p.kind === 'D') ? <div className="lp-picks">
+              {(['SDDii', 'SDDij', 'SCD', 'SCC'] as const).map(pick => {
+                const reflectionOnly = matrixView === 'VSWR' || matrixView === 'Return loss';
+                const hasMultipleDiff = mixedModePorts.filter(p => p.kind === 'D').length >= 2;
+                if (pick === 'SDDij' && !hasMultipleDiff) return null;
+                const label = pick === 'SCC' && (smithTarget || reflectionOnly) ? 'SCCii' : pick;
+                const disabled = !aggregate || ((smithTarget || reflectionOnly) && (pick === 'SDDij' || pick === 'SCD'));
+                const title = smithTarget && (pick === 'SDDij' || pick === 'SCD')
+                  ? 'Smith shows reflections (SDDii, SCCii …)'
+                  : reflectionOnly && (pick === 'SDDij' || pick === 'SCD')
+                    ? 'Reflection parameters only'
+                    : !aggregate
+                      ? 'Batch actions require workspace history'
+                      : pick === 'SDDii'
+                        ? 'Add all differential reflection (SDDii) parameters'
+                        : pick === 'SDDij'
+                          ? 'Add all differential transmission (SDDij, i ≠ j) parameters'
+                          : pick === 'SCD'
+                            ? 'Add all mode-conversion (SCD) parameters'
+                            : smithTarget || reflectionOnly
+                              ? 'Add all common-mode reflection (SCCii) parameters'
+                              : 'Add all common-mode (SCC) parameters';
+                return <button type="button" key={pick} className="lp-chip" onClick={() => {
+                  const n = file.touchstoneNetwork?.portCount ?? 0;
+                  if (!aggregate || !mixedModePorts) return;
+                  let candidate = aggregate.state;
+                  const actions: Extract<WorkspaceAction, { slice: 'transaction' }>['actions'][number][] = [];
+                  const apply = (action: typeof actions[number]) => { candidate = workspaceReducer(candidate, action); actions.push(action); };
+                  const component = ({
+                    dB: 'magnitude-db',
+                    Mag: 'magnitude-linear',
+                    Phase: 'phase',
+                    Real: 'real',
+                    Imag: 'imag',
+                    VSWR: 'vswr',
+                    'Return loss': 'return-loss',
+                    'Group delay': 'group-delay'
+                  } as const)[matrixView];
+                  const paneId = activePaneId ?? 'pane-1';
+                  for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
+                    const rp = mixedModePorts[row];
+                    const cp = mixedModePorts[col];
+                    if (!rp || !cp) continue;
+                    if (
+                      smithTarget
+                        && planMatrixAdd({
+                          family: activeFamily,
+                          row,
+                          col,
+                          view: matrixView,
+                          targetPaneId: paneId,
+                          targetPaneType: targetPane?.renderMode ?? 'cartesian',
+                          traces: []
+                        }).kind === 'refused'
+                    ) continue;
+                    if (reflectionOnly && row !== col) continue;
+                    const matches = pick === 'SDDii'
+                      ? rp.kind === 'D' && cp.kind === 'D' && row === col
+                      : pick === 'SDDij'
+                        ? rp.kind === 'D' && cp.kind === 'D' && row !== col
+                        : pick === 'SCD'
+                          ? rp.kind === 'C' && cp.kind === 'D'
+                          : rp.kind === 'C' && cp.kind === 'C' && (!(smithTarget || reflectionOnly) || row === col);
+                    if (!matches) continue;
+                    const currentFile = candidate.files.files.find(item => String(item.id) === fileId);
+                    if (!currentFile) continue;
+                    const projection = (currentFile.displayTraces ?? []).find(
+                      item => !item.hidden
+                        && item.source.sourceType === 'network-parameter'
+                        && item.source.parameterFamily === 'S'
+                        && item.source.basis === 'mixed-mode'
+                        && item.source.row === row
+                        && item.source.col === col
+                        && item.source.component === component
+                    );
+                    let currentView = traceView(candidate.files, candidate.traces);
+                    let trace = projection && currentView.allKnownTraces.find(item => item.name === (projection.compat?.legacyTraceName ?? projection.id));
+                    const selected = !!trace && (candidate.panes.tracePaneMap[trace.name] ?? []).includes(paneId);
+                    if (selected) continue;
+                    if (!trace) {
+                      const nextFile = appendTouchstoneDisplayTrace(currentFile, touchstoneState, 'MM', row + 1, col + 1, matrixView);
+                      const added = nextFile === currentFile ? undefined : nextFile.displayTraces?.at(-1);
+                      const created = added && adaptDisplayTracesToLegacyTraces(nextFile.datasets ?? [], [added], nextFile)[0];
+                      if (!created) continue;
+                      const entries = currentView.allKnownTraces.map(
+                        item => ({
+                          trace: item,
+                          paneIds: candidate.panes.tracePaneMap[item.name] ?? [],
+                          displayTrace: currentView.allDisplayTraces.find(display => display.id === item.id)
+                        })
+                      );
+                      if (!canPlaceMembership({ trace: created, paneIds: [], displayTrace: added }, paneId, candidate.panes.panes, entries).allowed) continue;
+                      apply({ slice: 'files', action: { type: 'APPEND_TOUCHSTONE_VIEW', payload: { fileId, family: 'MM', row: row + 1, col: col + 1, view: matrixView } } });
+                      currentView = traceView(candidate.files, candidate.traces);
+                      trace = currentView.allKnownTraces.find(item => item.id === created.id);
+                    }
+                    if (trace) apply({
+                      slice: 'panes',
+                      maxGrid,
+                      action: {
+                        type: 'ADD_MEMBERSHIP',
+                        payload: {
+                          trace,
+                          targetPaneId: paneId,
+                          allTraces: currentView.allKnownTraces,
+                          displayTraces: currentView.allDisplayTraces
+                        }
+                      }
+                    });
+                  }
+                  if (actions.length) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } });
+                }} disabled={disabled} title={title}>{label}</button>;
+              })}
+            </div> : file.touchstoneNetwork.portCount >= 3 && <div className="lp-picks">
+              {(['All Sii', 'All Sij', 'Lower'] as const).map(pick => {
+                const reflectionOnly = matrixView === 'VSWR' || matrixView === 'Return loss';
+                const label = pick === 'All Sii'
+                  ? `All ${activeFamily}ii`
+                  : pick === 'All Sij'
+                    ? `All ${activeFamily}ij`
+                    : 'Lower \u25e3';
+                const portCount = file.touchstoneNetwork?.portCount ?? 0;
+                let hasMeasuredQuickCell = true;
+                if (activeFamily === 'S' && !allSMeasured) {
+                  hasMeasuredQuickCell = false;
+                  for (let r = 0; r < portCount && !hasMeasuredQuickCell; r++) {
+                    for (let c = 0; c < portCount; c++) {
+                      const matchesPick = pick === 'All Sii' ? r === c : pick === 'All Sij' ? r !== c : r > c;
+                      if (!matchesPick) continue;
+                      if (reflectionOnly && r !== c) continue;
+                      if (!isCellUnmeasured(file.meta, r, c)) {
+                        hasMeasuredQuickCell = true;
+                        break;
+                      }
+                    }
+                  }
+                }
+                const disabled = !aggregate || ((smithTarget || reflectionOnly) && pick !== 'All Sii') || !hasMeasuredQuickCell;
+                const title = !hasMeasuredQuickCell
+                  ? 'Needs all S-parameters'
+                  : smithTarget && pick !== 'All Sii'
+                    ? 'Smith shows reflections (S11, S22 …)'
+                    : reflectionOnly && pick !== 'All Sii'
+                      ? 'Reflection parameters only'
+                      : !aggregate
+                        ? 'Batch actions require workspace history'
+                        : pick === 'All Sii'
+                          ? `Add all diagonal (${activeFamily}ii) parameters`
+                          : pick === 'All Sij'
+                            ? `Add all off-diagonal (${activeFamily}ij) parameters`
+                            : `Add lower-triangle (${activeFamily}ij, i > j) parameters`;
+                return <button type="button" key={pick} className="lp-chip" onClick={() => {
+                const n = file.touchstoneNetwork?.portCount ?? 0;
+                if (!aggregate) return;
+                let candidate = aggregate.state;
+                const actions: Extract<WorkspaceAction, { slice: 'transaction' }>['actions'][number][] = [];
+                const apply = (action: typeof actions[number]) => { candidate = workspaceReducer(candidate, action); actions.push(action); };
+                const component = ({
+                  dB: 'magnitude-db',
+                  Mag: 'magnitude-linear',
+                  Phase: 'phase',
+                  Real: 'real',
+                  Imag: 'imag',
+                  VSWR: 'vswr',
+                  'Return loss': 'return-loss',
+                  'Group delay': 'group-delay'
+                } as const)[matrixView];
+                const paneId = activePaneId ?? 'pane-1';
+                for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
+                  if (
+                    smithTarget
+                      && planMatrixAdd(
+                        {
+                          family: activeFamily,
+                          row,
+                          col,
+                          view: matrixView,
+                          targetPaneId: paneId,
+                          targetPaneType: targetPane?.renderMode ?? 'cartesian',
+                          traces: []
+                        }
+                      ).kind === 'refused'
+                  ) continue;
+                  if ((matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col) continue;
+                  if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) continue;
+                  const matches = pick === 'All Sii' ? row === col : pick === 'All Sij' ? row !== col : pick === 'Lower' ? row > col : true;
+                  if (!matches) continue;
+                  const currentFile = candidate.files.files.find(item => String(item.id) === fileId);
+                  if (!currentFile) continue;
+                  const projection = (currentFile.displayTraces ?? []).find(
+                    item => !item.hidden
+                      && item.source.sourceType === 'network-parameter'
+                      && item.source.parameterFamily === expectedParameterFamily
+                      && item.source.basis === expectedBasis
+                      && item.source.row === row
+                      && item.source.col === col
+                      && item.source.component === component
+                  );
+                  let currentView = traceView(candidate.files, candidate.traces);
+                  let trace = projection && currentView.allKnownTraces.find(item => item.name === (projection.compat?.legacyTraceName ?? projection.id));
+                  const selected = !!trace && (candidate.panes.tracePaneMap[trace.name] ?? []).includes(paneId);
+                  if (selected) continue;
+                  if (!trace) {
+                    const nextFile = appendTouchstoneDisplayTrace(currentFile, touchstoneState, activeFamily, row + 1, col + 1, matrixView);
+                    const added = nextFile === currentFile ? undefined : nextFile.displayTraces?.at(-1);
+                    const created = added && adaptDisplayTracesToLegacyTraces(nextFile.datasets ?? [], [added], nextFile)[0];
+                    if (!created) continue;
+                    const entries = currentView.allKnownTraces.map(
+                      item => ({
+                        trace: item,
+                        paneIds: candidate.panes.tracePaneMap[item.name] ?? [],
+                        displayTrace: currentView.allDisplayTraces.find(display => display.id === item.id)
+                      })
+                    );
+                    if (!canPlaceMembership({ trace: created, paneIds: [], displayTrace: added }, paneId, candidate.panes.panes, entries).allowed) continue;
+                    apply({ slice: 'files', action: { type: 'APPEND_TOUCHSTONE_VIEW', payload: { fileId, family: activeFamily, row: row + 1, col: col + 1, view: matrixView } } });
+                    currentView = traceView(candidate.files, candidate.traces);
+                    trace = currentView.allKnownTraces.find(item => item.id === created.id);
+                  }
+                  if (trace) apply(
+                    {
+                      slice: 'panes',
+                      maxGrid,
+                      action: {
+                        type: 'ADD_MEMBERSHIP',
+                        payload: {
+                          trace,
+                          targetPaneId: paneId,
+                          allTraces: currentView.allKnownTraces,
+                          displayTraces: currentView.allDisplayTraces
+                        }
+                      }
+                    }
+                  );
+                }
+                if (actions.length) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } });
+              }} disabled={disabled} title={title}>{label}</button>;
+              })}
+            </div>}
+              grid={<div style={{ marginLeft: file.touchstoneNetwork.portCount <= 2 ? 51 : 0, maxWidth: file.touchstoneNetwork.portCount <= 2 ? 168 : undefined }}><TouchstoneMatrixPicker
+              portCount={file.touchstoneNetwork.portCount}
+              family={activeFamily}
+              mixedModePorts={activeFamily === 'MM' ? mixedModePorts ?? undefined : undefined}
+              view={matrixView}
+              traces={matrixTraces}
+              targetPaneId={activePaneId ?? 'pane-1'}
+              targetPaneType={targetPane?.renderMode ?? 'cartesian'}
+              targetPaneTitle={targetPane ? paneName(panes, targetPane.id) : 'Pane 1'}
+              paneTitle={id => paneName(panes, id)}
+              disabledReason={(row, col) => {
+                if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) {
+                  return `${unmeasuredCellLabel(row, col, file.touchstoneNetwork?.portCount)} was not measured`;
+                }
+                if (
+                  smithTarget
+                  && planMatrixAdd(
+                    {
+                      family: activeFamily,
+                      row,
+                      col,
+                      view: matrixView,
+                      targetPaneId: activePaneId ?? 'pane-1',
+                      targetPaneType: targetPane?.renderMode ?? 'cartesian',
+                      traces: []
+                    }
+                  ).kind === 'refused'
+                ) {
+                  return 'Smith shows reflections (S11, S22 …)';
+                }
+                if ((matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col) {
+                  return 'Reflection parameters only';
+                }
+                return undefined;
+              }}
+              onToggle={toggleMatrix}
+            /></div>} />
+          </div>
+        )}
+
+        {isColumnsTab
+          && <div style={{ display: 'grid', padding: '0 0 5px 35px', fontSize: 'var(--font-caption)' }}>
+            {(file.displayTraces ?? []).map(
+              (display, index) => <label key={display.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input
+                  type="checkbox"
+                  checked={!display.hidden}
+                  onChange={event => fileDispatch(
+                    {
+                      type: 'SET_DISPLAY_TRACE_HIDDEN',
+                      payload: { fileId, displayTraceId: display.id, hidden: !event.target.checked }
+                    }
+                  )}
+                />
+                {file.columnIdentities?.[index]?.header || display.label.replace(`${file.fileName} `, '')}
+                {display.hidden ? ' \u00b7 not plotted' : ''}
+              </label>
+            )}
+          </div>}
+
+        {isMetaTab
+          && <MetadataPanel
+            meta={file.meta}
+            raw={rawFileData[fileId] ?? ''}
+            compact={compactSidebar}
+            onClose={() => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], meta: false } }))}
+          />}
+
+
+      </div>
+    );
+  };
+
   return (
     <LeftPanel width={effectiveWidth}>
-        <DeviceSection />
-        <PanelSection title="Files" count={files.length} actions={[{ label: 'Close all files…', disabled: !files.length, reason: 'No files open', run: () => {
-          const closedTraceIds = new Set(allKnownTraces.filter(trace => trace.kind !== 'derived').map(trace => trace.id));
+        <DeviceSection renderData={fileId => {
+          const file = files.find(item => String(item.id) === fileId);
+          return file ? renderFile(file) : null;
+        }} />
+        <PanelSection title="Files" count={listedFiles.length} actions={[{ label: 'Close all files…', disabled: !listedFiles.length, reason: 'No files open', run: () => {
+          const closedTraceIds = new Set(allKnownTraces.filter(trace => trace.kind !== 'derived'
+            && !deviceByFileId.has(displayTraceLocationByLegacyName.get(trace.name)?.fileId ?? '')).map(trace => trace.id));
           const childIds = new Set<string>();
           let grew = true;
           while (grew) {
@@ -293,576 +866,19 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
           const actions: Extract<WorkspaceAction, { slice: 'transaction' }>['actions'][number][] = [
             ...linkedAnalyses.map(item => ({ slice: 'analysis' as const, action: { type: 'REMOVE_ANALYSIS' as const, payload: { id: item.id } } })),
             ...(childIds.size > 0 ? [{ slice: 'traces' as const, action: { type: 'REMOVE_MULTIPLE_DERIVED' as const, payload: [...childIds] } }] : []),
-            ...files.map(file => ({ slice: 'files' as const, action: { type: 'REMOVE_FILE' as const, payload: { fileId: String(file.id) } } })),
+            ...listedFiles.map(file => ({ slice: 'files' as const, action: { type: 'REMOVE_FILE' as const, payload: { fileId: String(file.id) } } })),
           ];
-          if (aggregate) aggregate.historyDispatch({ type: 'change', toastMessage: `Closed ${files.length} files`, toastKind: 'close', command: { slice: 'transaction', actions } });
+          if (aggregate) aggregate.historyDispatch({ type: 'change', toastMessage: `Closed ${listedFiles.length} files`, toastKind: 'close', command: { slice: 'transaction', actions } });
           else {
-            files.forEach(file => fileDispatch({ type: 'REMOVE_FILE', payload: { fileId: String(file.id) } }));
+            listedFiles.forEach(file => fileDispatch({ type: 'REMOVE_FILE', payload: { fileId: String(file.id) } }));
             if (childIds.size > 0) traceDispatch({ type: 'REMOVE_MULTIPLE_DERIVED', payload: [...childIds] });
           }
         } }, ...(onOpenFolder ? [{ label: 'Open results folder…', separatorBefore: true, run: () => onOpenFolder() }] : []), { label: 'Try a demo…', separatorBefore: !onOpenFolder, run: () => onLoadDemo?.() }, { label: 'Clear workspace…', danger: true, separatorBefore: true, disabled: !canClear, reason: 'Nothing to clear', run: clearWorkspace }]} rightElement={
           // With no file open the drop area below offers Open… and Try a demo; the header button joins once a file is open.
-          files.length > 0 ? <OpenButton onOpen={() => onOpenFiles?.()} /> : undefined
+          listedFiles.length > 0 ? <OpenButton onOpen={() => onOpenFiles?.()} /> : undefined
         }>
-          {files.map((file) => {
-            const fileId = String(file.id);
-            const isMatrixTab = !!file.matrixOpen;
-            const isColumnsTab = !!expandedByFileId[fileId]?.columns;
-            const isMetaTab = !!expandedByFileId[fileId]?.meta;
-            const touchstoneState = touchstoneStateByFileId[fileId] ?? makeDefaultTouchstoneState(file);
-            const activeFamily = touchstoneState.activeFamily;
-            const activeView = touchstoneState.activeViewByFamily[activeFamily];
-            const targetPane = panes.find(pane => pane.id === activePaneId);
-            const smithTarget = targetPane?.renderMode === 'smith' || targetPane?.renderMode === 'smith-inverted';
-            const matrixView: TouchstoneView = smithTarget ? (activeFamily === 'S' || activeFamily === 'MM' ? 'dB' : 'Mag') : activeView;
-            const mixedModePorts = file.touchstoneNetwork ? resolveMixedModePorts(file) : null;
-            const mixedModeConfig = file.touchstoneNetwork ? effectiveMixedModeConfig(file) : null;
-            const mmAllowed = (file.touchstoneNetwork?.portCount ?? 0) >= 2;
-            const seAllowed = !file.touchstoneNetwork?.mixedModeOrder || canInvertMixedModeOrder(file.touchstoneNetwork.mixedModeOrder);
-            const allSMeasured = !hasUnmeasuredCells(file.meta);
-            const isLiveFile = (liveFileIds ?? []).includes(fileId);
-            const liveStatus: 'live' | 'paused' | undefined = isLiveFile
-              ? (device?.status.phase === 'continuous' ? 'live' : 'paused')
-              : undefined;
-            const expectedParameterFamily = activeFamily === 'MM' ? 'S' : activeFamily;
-            const expectedBasis = activeFamily === 'MM' ? 'mixed-mode' : 'single-ended';
-            const componentViews: Record<string, TouchstoneView> = {
-              'magnitude-db': 'dB',
-              'magnitude-linear': 'Mag',
-              phase: 'Phase',
-              real: 'Real',
-              imag: 'Imag',
-              vswr: 'VSWR',
-              'return-loss': 'Return loss',
-              'group-delay': 'Group delay'
-            };
-            const matrixTraces: MatrixTrace[] = (file.displayTraces ?? []).flatMap(display => {
-              const source = display.source;
-              if (display.hidden || source.sourceType !== 'network-parameter') return [];
-              const traceFamily = source.parameterFamily === 'S' && source.basis === 'mixed-mode'
-                ? 'MM'
-                : source.parameterFamily;
-              if (traceFamily !== 'S' && traceFamily !== 'MM' && traceFamily !== 'Y' && traceFamily !== 'Z' && traceFamily !== 'ABCD') return [];
-              const view = componentViews[source.component];
-              if (!view) return [];
-              const name = display.compat?.legacyTraceName ?? display.id;
-              return [{ name, family: traceFamily, row: source.row, col: source.col, view, paneIds: tracePaneMap[name] ?? [] }];
-            });
-            const handleMixedModeConfigChange = (nextConfig: MixedModeConfig) => {
-              const { file: nextFile, removedTraceNames } = recomputeMixedModeFile(file, nextConfig);
-              if (nextFile === file) return;
-              const fileAction = { type: 'SET_MIXED_MODE_CONFIG' as const, payload: { fileId, config: nextConfig } };
-              const paneActions = removedTraceNames.flatMap(traceName =>
-                (tracePaneMap[traceName] ?? []).map(paneId => ({
-                  slice: 'panes' as const,
-                  maxGrid,
-                  action: { type: 'REMOVE_MEMBERSHIP' as const, payload: { traceName, paneId } },
-                })),
-              );
-              if (aggregate) {
-                aggregate.historyDispatch({
-                  type: 'change',
-                  command: paneActions.length
-                    ? { slice: 'transaction', actions: [{ slice: 'files', action: fileAction }, ...paneActions] }
-                    : { slice: 'files', action: fileAction },
-                });
-              } else {
-                fileDispatch(fileAction);
-                paneActions.forEach(item => paneDispatch(item.action));
-              }
-            };
-            const hiddenViewCount = (file.displayTraces ?? []).filter((displayTrace) => displayTrace.hidden).length;
-
-            const toggleMatrix = (row: number, col: number, view: TouchstoneView) => {
-                        view = smithTarget ? matrixView : view;
-                        const plan = planMatrixAdd(
-                          {
-                            family: activeFamily,
-                            row,
-                            col,
-                            view,
-                            targetPaneId: activePaneId ?? 'pane-1',
-                            targetPaneType: targetPane?.renderMode ?? 'cartesian',
-                            traces: matrixTraces
-                          }
-                        );
-                        if (plan.kind === 'refused') return;
-                        if (plan.kind === 'duplicate') {
-                          selectTrace(plan.traceName);
-                          const rowElement = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="trace-row-"]')).find(
-                            element => element.dataset.testid === `trace-row-${plan.traceName}`
-                          );
-                          rowElement?.scrollIntoView({ block: 'nearest' });
-                          rowElement?.classList.add('matrix-highlight');
-                          window.setTimeout(() => rowElement?.classList.remove('matrix-highlight'), 1000);
-                          return;
-                        }
-                        const component = ({
-                          dB: 'magnitude-db',
-                          Mag: 'magnitude-linear',
-                          Phase: 'phase',
-                          Real: 'real',
-                          Imag: 'imag',
-                          VSWR: 'vswr',
-                          'Return loss': 'return-loss',
-                          'Group delay': 'group-delay'
-                        } as const)[view];
-                        const display = (file.displayTraces ?? []).find(
-                          item => !item.hidden
-                            && item.source.sourceType === 'network-parameter'
-                            && item.source.parameterFamily === expectedParameterFamily
-                            && item.source.basis === expectedBasis
-                            && item.source.row === row
-                            && item.source.col === col
-                            && item.source.component === component
-                        );
-                        const trace = display && allKnownTraces.find(item => item.name === (display.compat?.legacyTraceName ?? display.id));
-                        const paneId = activePaneId ?? 'pane-1';
-                        if (!trace) {
-                          const nextFile = appendTouchstoneDisplayTrace(file, touchstoneState, activeFamily, row + 1, col + 1, view);
-                          const added = nextFile.displayTraces?.[nextFile.displayTraces.length - 1];
-                          const created = added && adaptDisplayTracesToLegacyTraces(nextFile.datasets ?? [], [added], nextFile)[0];
-                          if (!created || nextFile === file) return;
-                          const fileAction = { type: 'APPEND_TOUCHSTONE_VIEW' as const, payload: { fileId, family: activeFamily, row: row + 1, col: col + 1, view } };
-                          const paneAction = {
-                            type: 'ADD_MEMBERSHIP' as const,
-                            payload: {
-                              trace: created,
-                              targetPaneId: paneId,
-                              allTraces: [...allKnownTraces, created],
-                              displayTraces: [...allDisplayTraces, added]
-                            }
-                          };
-                          const entries = allKnownTraces.map(
-                            item => ({
-                              trace: item,
-                              paneIds: tracePaneMap[item.name] ?? [],
-                              displayTrace: allDisplayTraces.find(itemDisplay => itemDisplay.id === item.id)
-                            })
-                          );
-                          const result = canPlaceMembership({ trace: created, paneIds: [], displayTrace: added }, paneId, panes, entries);
-                          if (!result.allowed) { uiDispatch({ type: 'SET', payload: { key: 'paneAssignmentWarning', value: { message: result.reason, paneId, traceName: created.name } } }); return; }
-                          if (aggregate) aggregate.historyDispatch(
-                            {
-                              type: 'change',
-                              command: {
-                                slice: 'transaction',
-                                actions: [{ slice: 'files', action: fileAction }, { slice: 'panes', action: paneAction, maxGrid }]
-                              }
-                            }
-                          );
-                          else { appendCell(fileId, activeFamily, row + 1, col + 1, view); paneDispatch(paneAction); }
-                          return;
-                        }
-                        if ((tracePaneMap[trace.name] ?? []).includes(paneId)) { selectTrace(trace.name); return; }
-                        const action = { type: 'ADD_MEMBERSHIP' as const, payload: { trace, targetPaneId: paneId, allTraces: allKnownTraces, displayTraces: allDisplayTraces } };
-                        if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'panes', action, maxGrid } });
-                        else paneDispatch(action);
-            };
-
-            return (
-              <div
-                key={fileId}
-                style={{
-                  border: `1px ${!file.touchstoneNetwork && file.displayTraces?.length === 1 && hiddenViewCount ? 'dashed' : 'solid'} ${file.error ? 'var(--danger-line)' : 'var(--border)'}`,
-                  color: file.error ? 'var(--danger-ink)' : undefined,
-                  borderRadius: fileCardRadius,
-                  padding: '0 5px',
-                  background: file.error ? 'var(--danger-fill)' : 'var(--raised)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 0,
-                  minWidth: 0,
-                }}
-              >
-                <FileTitleRow
-                  fileName={file.fileName}
-                  fileFormat={file.format}
-                  liveStatus={liveStatus}
-                  error={file.error}
-                  summary={file.touchstoneNetwork
-                    ? `${file.touchstoneNetwork.portCount} ports \u00b7 ${file.touchstoneNetwork.samples.length} pts${file.touchstoneNetwork.samples.length
-                      ? ` \u00b7 ${formatWithUnit(
-                        (file.touchstoneNetwork.samples[0]?.freq ?? 0), "Hz"
-                      )}\u2013${formatWithUnit(
-                        (file.touchstoneNetwork.samples[file.touchstoneNetwork.samples.length - 1]?.freq ?? 0), "Hz"
-                      )}`
-                      : ""} \u00b7 ${file.displayTraces?.length ?? file.traces.length}\u00a0${(file.displayTraces?.length ?? file.traces.length) === 1 ? "trace" : "traces"}`
-                    : `${file.traces.length} ${file.traces.length === 1 ? "trace" : "traces"}`}
-                  matrixOpen={file.touchstoneNetwork ? isMatrixTab : undefined}
-                  onMatrix={file.touchstoneNetwork ? () => fileDispatch({ type: 'SET_MATRIX_OPEN', payload: { fileId, open: !isMatrixTab } }) : undefined}
-                  onReplace={onReplaceFile ? () => onReplaceFile(fileId) : undefined}
-                  onRename={name => {
-                    const action = { type: 'RENAME_FILE' as const, payload: { fileId, name } };
-                    if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'files', action } }); else fileDispatch(action);
-                  }}
-                  onEdit={file.format !== 'spectre' && (file.format === 'tabular' || Boolean(file.wizardConfig) || Boolean(rawBinaryData?.[fileId])) ? () => onEditColumns ? onEditColumns(fileId) : fileDispatch({ type: 'RERUN_WIZARD', payload: { fileId, fileName: file.fileName } }) : undefined}
-                  onVisibility={(visible) => {
-                    const traces = allTraces.filter(item => displayTraceLocationByLegacyName.get(item.name)?.fileId === fileId);
-                    const actions = traces.map(item => ({ slice: 'traces' as const, action: { type: 'SET_VISIBILITY' as const, name: item.name, visible } }));
-                    if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } }); else actions.forEach(item => traceDispatch(item.action));
-                  }}
-                  onInfo={() => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], meta: !prev[fileId]?.meta } }))}
-                  compact={compactSidebar}
-                  showSummary={isMatrixTab || isMetaTab}
-                  columnsOpen={isColumnsTab}
-                  onColumns={!file.touchstoneNetwork && file.format === 'tabular' && (file.displayTraces?.length ?? 0) > 1
-                    ? () => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], columns: !prev[fileId]?.columns } }))
-                    : undefined}
-                  onPlot={!file.touchstoneNetwork && file.displayTraces?.length === 1 && hiddenViewCount ? () => fileDispatch({ type: 'SHOW_ALL_DISPLAY_TRACES', payload: { fileId } }) : undefined}
-                  multiTrace={(file.displayTraces?.length ?? file.traces.length) > 1}
-                  onRemove={async () => {
-                    const names = new Set([...file.traces.map(trace => trace.name), ...(file.displayTraces ?? []).map(display => display.compat?.legacyTraceName ?? display.id)]);
-                    const traceCount = file.displayTraces?.length ?? file.traces.length;
-                    const markerCount = markers.filter(marker => names.has(marker.trace)).length;
-                    if ((traceCount > 1 || markerCount > 0) && await ask(removeFileText(file.fileName, traceCount, markerCount)) !== 'confirm') return;
-                    const action = {type:'REMOVE_FILE' as const,payload:{fileId}};
-                    if (aggregate) aggregate.historyDispatch({type:'change',toastMessage:`Closed ${file.fileName}`,toastKind:'close',command:{slice:'files',action}});
-                    else fileDispatch(action);
-                  }}
-                />
-
-                {file.error && <span role="alert" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{file.error}</span>}
-
-                {isMatrixTab && file.touchstoneNetwork && (
-                  <div
-                    data-testid="matrix-controls"
-                    style={{
-                      display: 'grid',
-                      gap: '4px',
-                      padding: '2px 0 5px',
-                    }}
-                  >
-                    <Matrix ports={file.touchstoneNetwork.portCount} family={activeFamily} plotAsDisabled={smithTarget}
-                      view={(activeView === 'Real' ? 'Re' : activeView === 'Imag' ? 'Im' : activeView) as MatrixView}
-                      mmAllowed={mmAllowed}
-                      seAllowed={seAllowed}
-                      allSMeasured={allSMeasured}
-                      abcdAllowed={file.touchstoneNetwork.portCount === 2 && seAllowed} cells={[]} moreViews={[]}
-                      onFamily={family => setActiveFamily(fileId, family)}
-                      onView={view => setActiveView(fileId, activeFamily, view === 'Re' ? 'Real' : view === 'Im' ? 'Imag' : view)}
-                      onMore={() => {}} onToggleCell={(row, col) => toggleMatrix(row - 1, col - 1, activeView)}
-                      pairsControl={activeFamily === 'MM' && mmAllowed ? (
-                        <MixedModePairsControl
-                          portCount={file.touchstoneNetwork.portCount}
-                          nativeOrder={file.touchstoneNetwork.mixedModeOrder}
-                          config={mixedModeConfig}
-                          onChange={handleMixedModeConfigChange}
-                        />
-                      ) : null}
-                      moreControl={<MoreViews family={activeFamily} view={activeView} onChange={view => setActiveView(fileId, activeFamily, view)} />}
-                      quickControl={activeFamily === 'MM' && mixedModePorts?.some(p => p.kind === 'D') ? <div className="lp-picks">
-                      {(['SDDii', 'SDDij', 'SCD', 'SCC'] as const).map(pick => {
-                        const reflectionOnly = matrixView === 'VSWR' || matrixView === 'Return loss';
-                        const hasMultipleDiff = mixedModePorts.filter(p => p.kind === 'D').length >= 2;
-                        if (pick === 'SDDij' && !hasMultipleDiff) return null;
-                        const label = pick === 'SCC' && (smithTarget || reflectionOnly) ? 'SCCii' : pick;
-                        const disabled = !aggregate || ((smithTarget || reflectionOnly) && (pick === 'SDDij' || pick === 'SCD'));
-                        const title = smithTarget && (pick === 'SDDij' || pick === 'SCD')
-                          ? 'Smith shows reflections (SDDii, SCCii …)'
-                          : reflectionOnly && (pick === 'SDDij' || pick === 'SCD')
-                            ? 'Reflection parameters only'
-                            : !aggregate
-                              ? 'Batch actions require workspace history'
-                              : pick === 'SDDii'
-                                ? 'Add all differential reflection (SDDii) parameters'
-                                : pick === 'SDDij'
-                                  ? 'Add all differential transmission (SDDij, i ≠ j) parameters'
-                                  : pick === 'SCD'
-                                    ? 'Add all mode-conversion (SCD) parameters'
-                                    : smithTarget || reflectionOnly
-                                      ? 'Add all common-mode reflection (SCCii) parameters'
-                                      : 'Add all common-mode (SCC) parameters';
-                        return <button type="button" key={pick} className="lp-chip" onClick={() => {
-                          const n = file.touchstoneNetwork?.portCount ?? 0;
-                          if (!aggregate || !mixedModePorts) return;
-                          let candidate = aggregate.state;
-                          const actions: Extract<WorkspaceAction, { slice: 'transaction' }>['actions'][number][] = [];
-                          const apply = (action: typeof actions[number]) => { candidate = workspaceReducer(candidate, action); actions.push(action); };
-                          const component = ({
-                            dB: 'magnitude-db',
-                            Mag: 'magnitude-linear',
-                            Phase: 'phase',
-                            Real: 'real',
-                            Imag: 'imag',
-                            VSWR: 'vswr',
-                            'Return loss': 'return-loss',
-                            'Group delay': 'group-delay'
-                          } as const)[matrixView];
-                          const paneId = activePaneId ?? 'pane-1';
-                          for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
-                            const rp = mixedModePorts[row];
-                            const cp = mixedModePorts[col];
-                            if (!rp || !cp) continue;
-                            if (
-                              smithTarget
-                                && planMatrixAdd({
-                                  family: activeFamily,
-                                  row,
-                                  col,
-                                  view: matrixView,
-                                  targetPaneId: paneId,
-                                  targetPaneType: targetPane?.renderMode ?? 'cartesian',
-                                  traces: []
-                                }).kind === 'refused'
-                            ) continue;
-                            if (reflectionOnly && row !== col) continue;
-                            const matches = pick === 'SDDii'
-                              ? rp.kind === 'D' && cp.kind === 'D' && row === col
-                              : pick === 'SDDij'
-                                ? rp.kind === 'D' && cp.kind === 'D' && row !== col
-                                : pick === 'SCD'
-                                  ? rp.kind === 'C' && cp.kind === 'D'
-                                  : rp.kind === 'C' && cp.kind === 'C' && (!(smithTarget || reflectionOnly) || row === col);
-                            if (!matches) continue;
-                            const currentFile = candidate.files.files.find(item => String(item.id) === fileId);
-                            if (!currentFile) continue;
-                            const projection = (currentFile.displayTraces ?? []).find(
-                              item => !item.hidden
-                                && item.source.sourceType === 'network-parameter'
-                                && item.source.parameterFamily === 'S'
-                                && item.source.basis === 'mixed-mode'
-                                && item.source.row === row
-                                && item.source.col === col
-                                && item.source.component === component
-                            );
-                            let currentView = traceView(candidate.files, candidate.traces);
-                            let trace = projection && currentView.allKnownTraces.find(item => item.name === (projection.compat?.legacyTraceName ?? projection.id));
-                            const selected = !!trace && (candidate.panes.tracePaneMap[trace.name] ?? []).includes(paneId);
-                            if (selected) continue;
-                            if (!trace) {
-                              const nextFile = appendTouchstoneDisplayTrace(currentFile, touchstoneState, 'MM', row + 1, col + 1, matrixView);
-                              const added = nextFile === currentFile ? undefined : nextFile.displayTraces?.at(-1);
-                              const created = added && adaptDisplayTracesToLegacyTraces(nextFile.datasets ?? [], [added], nextFile)[0];
-                              if (!created) continue;
-                              const entries = currentView.allKnownTraces.map(
-                                item => ({
-                                  trace: item,
-                                  paneIds: candidate.panes.tracePaneMap[item.name] ?? [],
-                                  displayTrace: currentView.allDisplayTraces.find(display => display.id === item.id)
-                                })
-                              );
-                              if (!canPlaceMembership({ trace: created, paneIds: [], displayTrace: added }, paneId, candidate.panes.panes, entries).allowed) continue;
-                              apply({ slice: 'files', action: { type: 'APPEND_TOUCHSTONE_VIEW', payload: { fileId, family: 'MM', row: row + 1, col: col + 1, view: matrixView } } });
-                              currentView = traceView(candidate.files, candidate.traces);
-                              trace = currentView.allKnownTraces.find(item => item.id === created.id);
-                            }
-                            if (trace) apply({
-                              slice: 'panes',
-                              maxGrid,
-                              action: {
-                                type: 'ADD_MEMBERSHIP',
-                                payload: {
-                                  trace,
-                                  targetPaneId: paneId,
-                                  allTraces: currentView.allKnownTraces,
-                                  displayTraces: currentView.allDisplayTraces
-                                }
-                              }
-                            });
-                          }
-                          if (actions.length) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } });
-                        }} disabled={disabled} title={title}>{label}</button>;
-                      })}
-                    </div> : file.touchstoneNetwork.portCount >= 3 && <div className="lp-picks">
-                      {(['All Sii', 'All Sij', 'Lower'] as const).map(pick => {
-                        const reflectionOnly = matrixView === 'VSWR' || matrixView === 'Return loss';
-                        const label = pick === 'All Sii'
-                          ? `All ${activeFamily}ii`
-                          : pick === 'All Sij'
-                            ? `All ${activeFamily}ij`
-                            : 'Lower \u25e3';
-                        const portCount = file.touchstoneNetwork?.portCount ?? 0;
-                        let hasMeasuredQuickCell = true;
-                        if (activeFamily === 'S' && !allSMeasured) {
-                          hasMeasuredQuickCell = false;
-                          for (let r = 0; r < portCount && !hasMeasuredQuickCell; r++) {
-                            for (let c = 0; c < portCount; c++) {
-                              const matchesPick = pick === 'All Sii' ? r === c : pick === 'All Sij' ? r !== c : r > c;
-                              if (!matchesPick) continue;
-                              if (reflectionOnly && r !== c) continue;
-                              if (!isCellUnmeasured(file.meta, r, c)) {
-                                hasMeasuredQuickCell = true;
-                                break;
-                              }
-                            }
-                          }
-                        }
-                        const disabled = !aggregate || ((smithTarget || reflectionOnly) && pick !== 'All Sii') || !hasMeasuredQuickCell;
-                        const title = !hasMeasuredQuickCell
-                          ? 'Needs all S-parameters'
-                          : smithTarget && pick !== 'All Sii'
-                            ? 'Smith shows reflections (S11, S22 …)'
-                            : reflectionOnly && pick !== 'All Sii'
-                              ? 'Reflection parameters only'
-                              : !aggregate
-                                ? 'Batch actions require workspace history'
-                                : pick === 'All Sii'
-                                  ? `Add all diagonal (${activeFamily}ii) parameters`
-                                  : pick === 'All Sij'
-                                    ? `Add all off-diagonal (${activeFamily}ij) parameters`
-                                    : `Add lower-triangle (${activeFamily}ij, i > j) parameters`;
-                        return <button type="button" key={pick} className="lp-chip" onClick={() => {
-                        const n = file.touchstoneNetwork?.portCount ?? 0;
-                        if (!aggregate) return;
-                        let candidate = aggregate.state;
-                        const actions: Extract<WorkspaceAction, { slice: 'transaction' }>['actions'][number][] = [];
-                        const apply = (action: typeof actions[number]) => { candidate = workspaceReducer(candidate, action); actions.push(action); };
-                        const component = ({
-                          dB: 'magnitude-db',
-                          Mag: 'magnitude-linear',
-                          Phase: 'phase',
-                          Real: 'real',
-                          Imag: 'imag',
-                          VSWR: 'vswr',
-                          'Return loss': 'return-loss',
-                          'Group delay': 'group-delay'
-                        } as const)[matrixView];
-                        const paneId = activePaneId ?? 'pane-1';
-                        for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
-                          if (
-                            smithTarget
-                              && planMatrixAdd(
-                                {
-                                  family: activeFamily,
-                                  row,
-                                  col,
-                                  view: matrixView,
-                                  targetPaneId: paneId,
-                                  targetPaneType: targetPane?.renderMode ?? 'cartesian',
-                                  traces: []
-                                }
-                              ).kind === 'refused'
-                          ) continue;
-                          if ((matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col) continue;
-                          if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) continue;
-                          const matches = pick === 'All Sii' ? row === col : pick === 'All Sij' ? row !== col : pick === 'Lower' ? row > col : true;
-                          if (!matches) continue;
-                          const currentFile = candidate.files.files.find(item => String(item.id) === fileId);
-                          if (!currentFile) continue;
-                          const projection = (currentFile.displayTraces ?? []).find(
-                            item => !item.hidden
-                              && item.source.sourceType === 'network-parameter'
-                              && item.source.parameterFamily === expectedParameterFamily
-                              && item.source.basis === expectedBasis
-                              && item.source.row === row
-                              && item.source.col === col
-                              && item.source.component === component
-                          );
-                          let currentView = traceView(candidate.files, candidate.traces);
-                          let trace = projection && currentView.allKnownTraces.find(item => item.name === (projection.compat?.legacyTraceName ?? projection.id));
-                          const selected = !!trace && (candidate.panes.tracePaneMap[trace.name] ?? []).includes(paneId);
-                          if (selected) continue;
-                          if (!trace) {
-                            const nextFile = appendTouchstoneDisplayTrace(currentFile, touchstoneState, activeFamily, row + 1, col + 1, matrixView);
-                            const added = nextFile === currentFile ? undefined : nextFile.displayTraces?.at(-1);
-                            const created = added && adaptDisplayTracesToLegacyTraces(nextFile.datasets ?? [], [added], nextFile)[0];
-                            if (!created) continue;
-                            const entries = currentView.allKnownTraces.map(
-                              item => ({
-                                trace: item,
-                                paneIds: candidate.panes.tracePaneMap[item.name] ?? [],
-                                displayTrace: currentView.allDisplayTraces.find(display => display.id === item.id)
-                              })
-                            );
-                            if (!canPlaceMembership({ trace: created, paneIds: [], displayTrace: added }, paneId, candidate.panes.panes, entries).allowed) continue;
-                            apply({ slice: 'files', action: { type: 'APPEND_TOUCHSTONE_VIEW', payload: { fileId, family: activeFamily, row: row + 1, col: col + 1, view: matrixView } } });
-                            currentView = traceView(candidate.files, candidate.traces);
-                            trace = currentView.allKnownTraces.find(item => item.id === created.id);
-                          }
-                          if (trace) apply(
-                            {
-                              slice: 'panes',
-                              maxGrid,
-                              action: {
-                                type: 'ADD_MEMBERSHIP',
-                                payload: {
-                                  trace,
-                                  targetPaneId: paneId,
-                                  allTraces: currentView.allKnownTraces,
-                                  displayTraces: currentView.allDisplayTraces
-                                }
-                              }
-                            }
-                          );
-                        }
-                        if (actions.length) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } });
-                      }} disabled={disabled} title={title}>{label}</button>;
-                      })}
-                    </div>}
-                      grid={<div style={{ marginLeft: file.touchstoneNetwork.portCount <= 2 ? 51 : 0, maxWidth: file.touchstoneNetwork.portCount <= 2 ? 168 : undefined }}><TouchstoneMatrixPicker
-                      portCount={file.touchstoneNetwork.portCount}
-                      family={activeFamily}
-                      mixedModePorts={activeFamily === 'MM' ? mixedModePorts ?? undefined : undefined}
-                      view={matrixView}
-                      traces={matrixTraces}
-                      targetPaneId={activePaneId ?? 'pane-1'}
-                      targetPaneType={targetPane?.renderMode ?? 'cartesian'}
-                      targetPaneTitle={targetPane ? paneName(panes, targetPane.id) : 'Pane 1'}
-                      paneTitle={id => paneName(panes, id)}
-                      disabledReason={(row, col) => {
-                        if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) {
-                          return `${unmeasuredCellLabel(row, col, file.touchstoneNetwork?.portCount)} was not measured`;
-                        }
-                        if (
-                          smithTarget
-                          && planMatrixAdd(
-                            {
-                              family: activeFamily,
-                              row,
-                              col,
-                              view: matrixView,
-                              targetPaneId: activePaneId ?? 'pane-1',
-                              targetPaneType: targetPane?.renderMode ?? 'cartesian',
-                              traces: []
-                            }
-                          ).kind === 'refused'
-                        ) {
-                          return 'Smith shows reflections (S11, S22 …)';
-                        }
-                        if ((matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col) {
-                          return 'Reflection parameters only';
-                        }
-                        return undefined;
-                      }}
-                      onToggle={toggleMatrix}
-                    /></div>} />
-                  </div>
-                )}
-
-                {isColumnsTab
-                  && <div style={{ display: 'grid', padding: '0 0 5px 35px', fontSize: 'var(--font-caption)' }}>
-                    {(file.displayTraces ?? []).map(
-                      (display, index) => <label key={display.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <input
-                          type="checkbox"
-                          checked={!display.hidden}
-                          onChange={event => fileDispatch(
-                            {
-                              type: 'SET_DISPLAY_TRACE_HIDDEN',
-                              payload: { fileId, displayTraceId: display.id, hidden: !event.target.checked }
-                            }
-                          )}
-                        />
-                        {file.columnIdentities?.[index]?.header || display.label.replace(`${file.fileName} `, '')}
-                        {display.hidden ? ' \u00b7 not plotted' : ''}
-                      </label>
-                    )}
-                  </div>}
-
-                {isMetaTab
-                  && <MetadataPanel
-                    meta={file.meta}
-                    raw={rawFileData[fileId] ?? ''}
-                    compact={compactSidebar}
-                    onClose={() => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], meta: false } }))}
-                  />}
-
-
-              </div>
-            );
-          })}
-          {files.length === 0
+          {listedFiles.map(file => renderFile(file))}
+          {listedFiles.length === 0
             && <div
               onDragOver={onDropFiles ? event => event.preventDefault() : undefined}
               onDrop={onDropFiles
@@ -1289,14 +1305,18 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
 }
 
 function FileTitleRow({
-  fileName, fileFormat, liveStatus, error, summary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
+  inDevice, fileName, fileFormat, liveStatus, error, summary, shortSummary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
   columnsOpen, onColumns, onPlot, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
 }: {
+  /** Shown in a device card: names the data by its contents and has no file badge. */
+  inDevice: boolean;
   fileName: string;
   fileFormat?: string;
   liveStatus?: 'live' | 'paused';
   error?: string;
   summary: string;
+  /** Short form for the device card, where the sweep range is already in the form above. */
+  shortSummary: string;
   matrixOpen?: boolean;
   onMatrix?: () => void;
   compact?: boolean;
@@ -1338,22 +1358,22 @@ function FileTitleRow({
         { label: 'Hide all', run: () => onVisibility(false) }
       ]
       : []),
-    { label: 'Remove file\u2026', danger: true, run: onRemove }
+    { label: inDevice ? 'Remove data\u2026' : 'Remove file\u2026', danger: true, run: onRemove }
   ];
   return <KitFileRow
     headerOnly
-    format={format}
-    name={fileName}
+    format={inDevice ? undefined : format}
+    name={inDevice && !editing ? shortSummary : fileName}
     liveStatus={liveStatus}
-    title={`${fileName} \u00b7 ${summary}`}
+    title={inDevice ? `${summary}. Moves to Files as ${fileName} when you disconnect.` : `${fileName} \u00b7 ${summary}`}
     state={error ? 'error' : onPlot ? 'traceRemoved' : 'ready'}
     errorReason={error}
-    summary={showSummary ? summary : undefined}
+    summary={showSummary && !inDevice ? summary : undefined}
     matrix={onMatrix ? { open: !!matrixOpen, onToggle: onMatrix } : undefined}
     columns={onColumns ? { open: !!columnsOpen, onToggle: onColumns, items: [] } : undefined}
     editingName={editing} onCommitName={value => { setEditing(false); if (value.trim() && value.trim() !== fileName) onRename(value); }} onCancelName={() => setEditing(false)}
-    onPlot={onPlot} onFix={onEdit ?? onReplace} onMenu={() => {}} onRemove={onRemove}
-    menuControl={<ActionMenu label={`Actions for ${fileName}`} actions={actions} />} />;
+    onPlot={onPlot} onFix={onEdit ?? onReplace} onMenu={() => {}} onRemove={inDevice ? undefined : onRemove}
+    menuControl={<ActionMenu label={inDevice ? 'Data actions' : `Actions for ${fileName}`} actions={actions} />} />;
 }
 
 function SidebarEmpty({ text, compact = false }: { text: string; compact?: boolean }) {

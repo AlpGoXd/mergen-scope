@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { DeviceErrorKind } from '../../domain/device-runner';
-import { useDeviceLive, useOptionalDevice } from '../../stores/device-store';
-import type { DeviceDiagnostics } from '../../stores/device-store';
+import type { DeviceDiagnostics } from '../../stores/device-connection';
+import { useDeviceLive, useOptionalDevices } from '../../stores/device-store';
+import type { ConnectedDevice } from '../../stores/device-store';
 import { Btn } from '../shared/Btn';
 import { Menu, MessageBar, Tooltip } from '../shared/Controls';
+import { CaretDownIcon } from '../shared/Icons';
 import { PluginForm } from '../shared/PluginForm';
 import './device-section.css';
 
@@ -52,22 +55,55 @@ function DeviceLog({
   );
 }
 
-export function DeviceSection() {
-  const device = useOptionalDevice();
-  const { readouts, lastReadMs, progress } = useDeviceLive();
-  const progressTextId = useId();
-  const sectionRef = useRef<HTMLElement>(null);
-  const [showLog, setShowLog] = useState(false);
-  const [showReadingStatus, setShowReadingStatus] = useState(false);
+/** Connected devices. `renderData` draws a device's live file inside its card, so it is not also listed as a file. */
+export function DeviceSection({ renderData }: { readonly renderData?: (fileId: string) => ReactNode }) {
+  const hub = useOptionalDevices();
+  if (!hub || hub.connections.length === 0) return null;
+  const { connections, connect, disconnect, focus } = hub;
+  const title = connections.length === 1 ? 'Device' : 'Devices';
+  return (
+    <section className="lp-section device-section" aria-label={title}>
+      <div className="lp-head">
+        <span className="lp-head__title">{title}</span>
+        {connections.length > 1 ? <span className="lp-head__count">{connections.length}</span> : null}
+      </div>
+      {connections.map((connection) => (
+        <DeviceCard
+          key={connection.device.id}
+          connection={connection}
+          focusSequence={focus?.deviceId === connection.device.id ? focus.sequence : 0}
+          data={connection.liveFileId !== null ? renderData?.(connection.liveFileId) : null}
+          onReconnect={() => { void connect(connection.device.id); }}
+          onDisconnect={() => { void disconnect(connection.device.id); }}
+        />
+      ))}
+    </section>
+  );
+}
 
-  const phase = device?.status.phase ?? 'idle';
-  const panelFocusSeq = device?.panelFocusSeq ?? 0;
+function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect }: {
+  readonly connection: ConnectedDevice;
+  readonly focusSequence: number;
+  readonly data: ReactNode;
+  readonly onReconnect: () => void;
+  readonly onDisconnect: () => void;
+}) {
+  const {
+    device, status, logs, settings, settingsErrors, settingsPending, diagnostics, liveFileId,
+    readOnce, start, pause, setSettings, action, capture,
+  } = connection;
+  const { readouts, lastReadMs, progress } = useDeviceLive(connection);
+  const progressTextId = useId();
+  const settingsId = useId();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [showLog, setShowLog] = useState(false);
+  const [showSettings, setShowSettings] = useState(true);
+  const [showReadingStatus, setShowReadingStatus] = useState(false);
+  const { phase } = status;
 
   useEffect(() => {
-    if (panelFocusSeq > 0 && phase !== 'idle') {
-      sectionRef.current?.scrollIntoView?.({ block: 'nearest' });
-    }
-  }, [panelFocusSeq, phase]);
+    if (focusSequence > 0) cardRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [focusSequence]);
 
   useEffect(() => {
     if (phase !== 'reading' && phase !== 'action') {
@@ -80,83 +116,37 @@ export function DeviceSection() {
     return () => clearTimeout(timer);
   }, [phase]);
 
-  if (!device || phase === 'idle') {
-    return null;
-  }
-
-  const {
-    status,
-    logs,
-    settings,
-    settingsErrors,
-    settingsPending,
-    diagnostics,
-    liveFileId,
-    activeDevice,
-    connect,
-    readOnce,
-    start,
-    pause,
-    setSettings,
-    action,
-    capture,
-    disconnect,
-  } = device;
-
-  const deviceTitle = status.identity?.model ?? activeDevice?.name ?? 'Device';
-
-  if (phase === 'connecting') {
+  if (phase === 'connecting' || phase === 'idle') {
     return (
-      <section ref={sectionRef} className="lp-section device-section" aria-label="Device">
-        <div className="lp-head">
-          <span className="lp-head__title">Device</span>
-        </div>
-        <div className="device-section__card">
-          <div className="device-section__title-row">
-            <div className="device-section__identity">
-              <span className="t-card-title device-section__name">{activeDevice?.name ?? 'Device'}</span>
-              <span className="t-caption">Connecting…</span>
-            </div>
-            <Btn small onClick={() => void disconnect()}>Cancel</Btn>
+      <div ref={cardRef} className="device-section__card" role="group" aria-label={device.name}>
+        <div className="device-section__title-row">
+          <div className="device-section__identity">
+            <span className="t-card-title device-section__name">{device.name}</span>
+            <span className="t-caption">Connecting…</span>
           </div>
+          <Btn small onClick={onDisconnect}>Cancel</Btn>
         </div>
-      </section>
+        {data}
+      </div>
     );
   }
 
   if (phase === 'error') {
     return (
-      <section ref={sectionRef} className="lp-section device-section" aria-label="Device">
-        <div className="lp-head">
-          <span className="lp-head__title">Device</span>
+      <div ref={cardRef} className="device-section__card" role="group" aria-label={device.name}>
+        <div className="device-section__identity">
+          <span className="t-card-title device-section__name">{device.name}</span>
+          {status.errorKind ? <span className="t-caption">{ERROR_KIND_LABEL[status.errorKind]}</span> : null}
         </div>
-        <div className="device-section__card">
-          <div className="device-section__identity">
-            <span className="t-card-title device-section__name">
-              {activeDevice?.name ?? status.identity?.model ?? 'Device'}
-            </span>
-            {status.errorKind ? <span className="t-caption">{ERROR_KIND_LABEL[status.errorKind]}</span> : null}
-          </div>
-          <MessageBar status="danger">{status.error || 'Device error.'}</MessageBar>
-          {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}
-          <div className="device-section__actions">
-            <Btn
-              variant="solid"
-              small
-              disabled={!activeDevice}
-              onClick={() => {
-                if (activeDevice) {
-                  void connect(activeDevice.id);
-                }
-              }}
-            >
-              Reconnect
-            </Btn>
-            <Btn small onClick={() => void disconnect()}>Close</Btn>
-            <Btn small variant="chip" active={showLog} onClick={() => setShowLog((prev) => !prev)}>Log</Btn>
-          </div>
+        <MessageBar status="danger">{status.error || 'Device error.'}</MessageBar>
+        {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}
+        <div className="device-section__actions">
+          <Btn variant="solid" small onClick={onReconnect}>Reconnect</Btn>
+          <Btn small onClick={onDisconnect}>Close</Btn>
+          <Btn small variant="chip" active={showLog} onClick={() => setShowLog((prev) => !prev)}>Log</Btn>
         </div>
-      </section>
+        {data}
+      </div>
     );
   }
 
@@ -166,7 +156,10 @@ export function DeviceSection() {
   const settingsErrorValues = Object.values(settingsErrors);
   const hasSettingsErrors = settingsErrorValues.length > 0;
   const firstSettingsError = settingsErrorValues[0] ?? null;
-  const schema = status.panel ?? activeDevice?.panel ?? {};
+  const schema = status.panel ?? device.panel ?? {};
+  const hasSettings = Object.keys(schema).length > 0;
+  // A refused setting must stay visible, because it blocks reading.
+  const settingsOpen = showSettings || hasSettingsErrors;
   const runningAction = isActing && status.action !== undefined ? schema[status.action] : undefined;
   const actionBusyText = `Running ${runningAction?.title ?? 'action'}…`;
 
@@ -224,37 +217,46 @@ export function DeviceSection() {
   );
 
   return (
-    <section ref={sectionRef} className="lp-section device-section" aria-label="Device">
-      <div className="lp-head">
-        <span className="lp-head__title">Device</span>
-      </div>
-      <div className="device-section__card">
-        <div className="device-section__title-row">
-          <div className="device-section__identity">
-            <span className="t-card-title device-section__name">{deviceTitle}</span>
-            {status.identity?.firmware ? (
-              <span className="t-caption">{status.identity.firmware}</span>
-            ) : null}
-          </div>
-          <Menu
-            icon="more"
-            iconOnly
-            label="Device actions"
-            items={[
-              {
-                label: 'Log',
-                onSelect: () => setShowLog((prev) => !prev),
-              },
-              {
-                label: 'Disconnect',
-                onSelect: () => { void disconnect(); },
-              },
-            ]}
-          />
+    <div ref={cardRef} className="device-section__card" role="group" aria-label={device.name}>
+      <div className="device-section__title-row">
+        {hasSettings ? (
+          <button
+            type="button"
+            className="lp-icon-btn device-section__fold"
+            aria-label={`${settingsOpen ? 'Hide' : 'Show'} ${device.name} settings`}
+            aria-expanded={settingsOpen}
+            aria-controls={settingsId}
+            onClick={() => setShowSettings(!settingsOpen)}
+          >
+            <CaretDownIcon />
+          </button>
+        ) : null}
+        <div className="device-section__identity">
+          <span className="t-card-title device-section__name">{status.identity?.model ?? device.name}</span>
+          {status.identity?.firmware ? (
+            <span className="t-caption">{status.identity.firmware}</span>
+          ) : null}
         </div>
+        <Menu
+          icon="more"
+          iconOnly
+          label="Device actions"
+          items={[
+            {
+              label: 'Log',
+              onSelect: () => setShowLog((prev) => !prev),
+            },
+            {
+              label: 'Disconnect',
+              onSelect: onDisconnect,
+            },
+          ]}
+        />
+      </div>
 
-        {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}
+      {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}
 
+      <div id={settingsId} hidden={!settingsOpen}>
         <PluginForm
           schema={schema}
           values={settings}
@@ -264,36 +266,37 @@ export function DeviceSection() {
           onChange={setSettings}
           onAction={(id, values) => action(id, values, status)}
         />
-
-        <div className="device-section__actions">
-          {readDisabled && readReason ? <Tooltip text={readReason}>{readButton}</Tooltip> : readButton}
-          {continuousDisabled && continuousReason ? (
-            <Tooltip text={continuousReason}>{continuousButton}</Tooltip>
-          ) : (
-            continuousButton
-          )}
-          {!liveFileId ? <Tooltip text="Take a reading first">{captureButton}</Tooltip> : captureButton}
-        </div>
-
-        {progress && (isReading || isContinuous || isActing) ? (
-          <div>
-            <progress
-              className="device-section__progress"
-              aria-label={isActing ? 'Action progress' : 'Reading progress'}
-              aria-describedby={progress.text ? progressTextId : undefined}
-              value={progress.fraction ?? undefined}
-              max={1}
-            />
-            {progress.text && <div id={progressTextId} className="t-caption">{progress.text}</div>}
-          </div>
-        ) : isReading && showReadingStatus ? (
-          <div className="t-caption" role="status">Reading…</div>
-        ) : isActing && showReadingStatus ? (
-          <div className="t-caption" role="status">{actionBusyText}</div>
-        ) : phase === 'ready' && status.error ? (
-          <MessageBar status="warning">{status.error}</MessageBar>
-        ) : null}
       </div>
-    </section>
+
+      <div className="device-section__actions">
+        {readDisabled && readReason ? <Tooltip text={readReason}>{readButton}</Tooltip> : readButton}
+        {continuousDisabled && continuousReason ? (
+          <Tooltip text={continuousReason}>{continuousButton}</Tooltip>
+        ) : (
+          continuousButton
+        )}
+        {!liveFileId ? <Tooltip text="Take a reading first">{captureButton}</Tooltip> : captureButton}
+      </div>
+
+      {progress && (isReading || isContinuous || isActing) ? (
+        <div>
+          <progress
+            className="device-section__progress"
+            aria-label={isActing ? 'Action progress' : 'Reading progress'}
+            aria-describedby={progress.text ? progressTextId : undefined}
+            value={progress.fraction ?? undefined}
+            max={1}
+          />
+          {progress.text && <div id={progressTextId} className="t-caption">{progress.text}</div>}
+        </div>
+      ) : isReading && showReadingStatus ? (
+        <div className="t-caption" role="status">Reading…</div>
+      ) : isActing && showReadingStatus ? (
+        <div className="t-caption" role="status">{actionBusyText}</div>
+      ) : phase === 'ready' && status.error ? (
+        <MessageBar status="warning">{status.error}</MessageBar>
+      ) : null}
+      {data}
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import {
-  choosePlugin, choosePluginWithInput, connectButton, connectDevice, fixturePluginSource, installExample,
+  choosePlugin, choosePluginWithInput, connectButton, connectDevice, deviceData, fixturePluginSource, installExample,
   pluginSettings, settingsButton, settingsSheet, test, writePluginFile,
 } from '../support/plugin-fixtures';
 import { listenOnLoopback } from '../support/plugin-loopback';
@@ -24,7 +24,7 @@ test('installs the example, restores it after reload, reads, streams, captures a
   await read.click();
   const files = page.locator('.lp-file');
   await expect(files).toHaveCount(1);
-  await expect(files.first()).toContainText('Bench VNA.s2p');
+  await expect(deviceData(page, 'Bench VNA.s2p')).toBeVisible();
   await expect(files.first().locator('.lp-badge--paused')).toHaveText('Paused');
   expect(vna.requests.slice(0, 2)).toEqual([
     { id: 1, op: 'identify' },
@@ -118,7 +118,7 @@ test('reloads edited data from the remembered file before and after a page reloa
   const readSweep = async (name: string) => {
     const panel = await connectDevice(page, 'Fixture device');
     await panel.getByRole('button', { name: 'Read', exact: true }).click();
-    await expect(page.locator('.lp-file').filter({ hasText: `${name}.s1p` })).toBeVisible();
+    await expect(deviceData(page, `${name}.s1p`)).toBeVisible();
   };
   const reloadSweep = async (name: string, magnitude: number) => {
     await writePluginFile(page, reloadSource(name, magnitude), reloadFile);
@@ -154,7 +154,7 @@ test('installs and reloads through the file input when the picker API is unavail
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
   const panel = await connectDevice(page, 'Fixture device');
   await panel.getByRole('button', { name: 'Read', exact: true }).click();
-  await expect(page.locator('.lp-file')).toContainText('Second input sweep.s1p');
+  await expect(deviceData(page, 'Second input sweep.s1p')).toBeVisible();
 });
 
 for (const fixture of [
@@ -229,7 +229,7 @@ test('shows sandboxed readouts and runs a confirmed action only with checked set
   await expect(mode).toHaveText('Idle');
 
   await panel.getByRole('button', { name: 'Read', exact: true }).click();
-  await expect(page.locator('.lp-file')).toContainText('Readout sweep.s1p');
+  await expect(deviceData(page, 'Readout sweep.s1p')).toBeVisible();
   await expect(mode).toHaveText('Measured');
 
   const save = panel.getByRole('button', { name: 'Save calibration', exact: true });

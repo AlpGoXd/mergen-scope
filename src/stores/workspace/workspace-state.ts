@@ -79,6 +79,8 @@ export type WorkspaceAction =
   | { slice: 'remove-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean }
   | {
       slice: 'open-data';
+      /** Set for data from a device rather than an opened file; it words the message. */
+      source?: 'device' | 'capture';
       inputs: readonly OpenDataCommand[];
       targetPaneId?: string;
       drop?: boolean;

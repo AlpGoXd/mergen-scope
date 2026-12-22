@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { connectDevice, installFixturePlugin, settingsButton, settingsSheet } from './plugin-fixtures';
+import { connectDevice, deviceData, installFixturePlugin, settingsButton, settingsSheet } from './plugin-fixtures';
 import { startLoopbackWebSocket } from './plugin-loopback';
 
 const probeNames = [
@@ -114,7 +114,7 @@ export async function expectSandboxIsolation(
     await panel.getByRole('button', { name: 'Device actions' }).click();
     await page.getByRole('menuitem', { name: 'Log', exact: true }).click();
     await panel.getByRole('button', { name: 'Read', exact: true }).click();
-    await expect(page.locator('.lp-file')).toContainText('Sandbox sweep.s1p');
+    await expect(deviceData(page, 'Sandbox sweep.s1p')).toBeVisible();
     for (const name of probeNames) {
       await expect(panel.locator('.device-section__log')).toContainText(`${name}: blocked`);
     }
