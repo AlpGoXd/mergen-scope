@@ -12,7 +12,7 @@ function isNoneDevice(device: DeviceDefinition): device is NoneDevice {
   return device.transport.kind === 'none';
 }
 
-async function connect(device: DeviceDefinition, updates: Partial<Pick<DeviceContext, 'setSettings' | 'setProgress' | 'setPartialReading' | 'signal'>> = {}) {
+async function connect(device: DeviceDefinition, updates: Partial<Pick<DeviceContext, 'setSettings' | 'setProgress' | 'setPartialReading' | 'setReadouts' | 'signal'>> = {}) {
   if (!isNoneDevice(device)) throw new Error('Expected a simulated device with no transport.');
   return device.connect({
     link: null, signal: new AbortController().signal, appVersion: '0.7.0', has: () => false,
@@ -99,6 +99,32 @@ describe('simulated trace devices', () => {
     expect([left?.y[0], middle?.y[128], right?.y[255]]).toEqual([0, 0, 0]);
     expect(left?.y[1]).toBeCloseTo(middle?.y[129] ?? NaN, 6);
     await expect(read(device, { ...settings, trigger: 101 })).rejects.toThrow(/trigger position/);
+  });
+
+  it.each(['Sine', 'Square', 'PRBS'])('starts a %s capture where channel 1 crosses the trigger level', async (waveform) => {
+    const settings = { sampleRate: 1e6, recordLength: 2048, noise: 0, waveform, amplitude: 1 };
+    for (const [edge, level] of [['Rising', 0.5], ['Rising', -0.5], ['Falling', 0.5]] as const) {
+      const [first] = await read(createSimulatedOscilloscopeDevice(7), { ...settings, edge, level });
+      const at = first?.x.indexOf(0) ?? -1;
+      expect(at).toBe(1024);
+      const direction = edge === 'Rising' ? 1 : -1;
+      expect(((first?.y[at - 1] ?? 0) - level) * direction).toBeLessThan(0);
+      expect(((first?.y[at + 1] ?? 0) - level) * direction).toBeGreaterThan(0);
+      if (waveform === 'Sine') expect(first?.y[at]).toBeCloseTo(level, 5);
+    }
+  });
+
+  it('captures anyway when the level is outside the signal, starting somewhere else each time', async () => {
+    const device = createSimulatedOscilloscopeDevice(7);
+    const setReadouts = vi.fn();
+    const session = await connect(device, { setReadouts });
+    const settings = { ...defaultFormValues(device.panel ?? {}), noise: 0, level: 2 };
+    const starts = [];
+    for (let i = 0; i < 3; i += 1) starts.push(checkedTraces(await session.read(settings))[0]?.y[1024]);
+    expect(new Set(starts).size).toBe(3);
+    expect(setReadouts).toHaveBeenLastCalledWith({ triggered: 'Not found (Auto)' });
+    await session.read({ ...settings, level: 0 });
+    expect(setReadouts).toHaveBeenLastCalledWith({ triggered: 'Found' });
   });
 
   it('draws a slow spectrum sweep while it is measured, with the same result as a fast one', async () => {

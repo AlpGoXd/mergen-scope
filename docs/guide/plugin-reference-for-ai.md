@@ -122,6 +122,13 @@ export type FormField = { readonly shownWhen?: FormCondition } & (
       readonly max?: number;
       readonly step?: number;
       readonly integer?: boolean;
+      /**
+       * Device panels only: also show this setting on the device's time charts as a mark the user
+       * can drag, at most one of each. `trigger-position` is where time zero sits in the record,
+       * from 0 (left edge) to 100 (right edge) percent. `trigger-level` is a value on the Y axis,
+       * in the field's `unit`, which must match the `yUnit` of the traces.
+       */
+      readonly marker?: 'trigger-position' | 'trigger-level';
     }
   | {
       readonly kind: 'frequency';
@@ -454,11 +461,12 @@ declare function definePlugin(definition: PluginDefinition): void;
 | --- | --- |
 | Plugin source | 1 MiB (UTF-8) per installed plugin; up to 20 installed plugins. Bundled source total: 20 MiB. |
 | Contributions | At least 1 entry total; at most 8 `devices`, 8 `parsers`, 16 `analyses`, 8 `exporters`. `permissions` is refused until implemented. |
-| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`. Unknown names return `false`. |
+| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`. Unknown names return `false`. |
 | IDs | Plugin and contribution IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/` (unique per list). Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `/^[a-zA-Z0-9_-]{1,40}$/` (unique per reading/result). |
 | Text | Plugin/device/parser name, analysis/secondTrace/exporter/field title: 1–60 chars (nonblank). Author: 1–80. Device note: up to 80. Plugin/analysis description: 1–200. Field `help`: up to 200. Version and `minAppVersion`: `x.y.z` (digits, up to 64 chars). Number/readout `unit`: up to 40. Trace `yUnit`: up to 20. |
 | Forms | At most 40 fields. `readout` and `action` are device-panel only. `step` is positive finite and `number` only. `choice` has 1–100 distinct options (1–120 chars each) containing `defaultValue`. `text.maxLength` is integer 1–500 (default 120). `shownWhen` lists 1–100 matching values for an unconditional `choice` or `boolean` in the same form. |
 | Device updates | `ctx.setReadouts?.(values)`: up to 40 keys (each a `readout` field), text up to 120 chars, finite number, boolean or `null` (16 KiB wire budget). `ctx.setSettings`: up to 40 keys, strings up to 500 chars (48 KiB wire budget). `ctx.setPanel`: up to 2 MiB wire budget. Settings/panel updates are rate-limited (100 ms interval, short burst) and ignored during `check`. |
+| Trigger marks | `marker: 'trigger-position'` (percent of the record, `min`/`max` within 0–100) or `marker: 'trigger-level'` (`unit` must equal the traces' `yUnit`) on a `number` field of a device panel; at most one of each. The user can then drag it on the device's time charts. Older versions ignore it. |
 | Partial readings | `ctx.setPartialReading?.(reading, endX?)` only while `read` runs: same limits and shape as the finished reading, from its first point. At most 10 a second are shown; the first refused one is logged. |
 | Transport & WebSocket | `none` or `websocket` (integer `defaultPort` 1024–65535, optional `binary?: boolean`). External `serial` is refused. Loopback `ws://127.0.0.1:<port>/` only; 5 s open timeout; 30 s default `receive` timeout (caller `timeoutMs` integer 1–600,000 ms); 16 MiB max message (UTF-8 JSON or `Uint8Array`); one JSON message holds up to 700,000 values and about 8 million text characters, so send more as binary; 100 messages / 64 MiB unread queue; 16 MiB send buffer. |
 | Identity | `model` 1–120 chars (nonblank); optional `firmware` and `serialNumber` up to 120 chars. |

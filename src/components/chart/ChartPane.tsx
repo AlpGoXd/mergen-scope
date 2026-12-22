@@ -13,7 +13,7 @@ import { useUiState, useUiDispatch } from '../../stores/ui-store';
 import type { UiAction } from '../../stores/ui-store';
 import { useTraceState } from '../../stores/trace-store';
 import { useFileState } from '../../stores/file-store';
-import { useLivePreviews, useRunningDeviceFiles } from '../../stores/device-store';
+import { useDeviceTriggers, useLivePreviews, useRunningDeviceFiles } from '../../stores/device-store';
 import { isTraceFromLiveFiles, rawTraceFileId } from '../../domain/live-traces';
 import { paneCapture, previewTrace } from '../../domain/live-preview';
 import type { CaptureCursor } from '../../domain/live-preview';
@@ -69,6 +69,8 @@ import type { HuePalette } from '../../domain/trace-colors';
 import { Btn } from '../shared/Btn';
 import { ChartHoverLegend } from './ChartHoverLegend';
 import { ChartReferenceEdgeTags } from './ChartReferenceEdgeTags';
+import { TriggerMarkers } from './TriggerMarkers';
+import type { PaneTrigger } from './TriggerMarkers';
 import { CloseIcon } from '../shared/Icons';
 import { ChartPanePlot } from './ChartPanePlot';
 import type { ChartMouseEvent } from './ChartPanePlot';
@@ -136,6 +138,7 @@ const EMPTY_TRACES: Trace[] = [];
 const EMPTY_VIS: Readonly<Record<string, boolean>> = {};
 const EMPTY_PANE_MARKERS: readonly { marker: Marker; index: number }[] = [];
 const NO_CURSORS: readonly CaptureCursor[] = [];
+const NO_TRIGGERS: readonly PaneTrigger[] = [];
 const EMPTY_REF_LINES: readonly RefLine[] = [];
 const EMPTY_COLOR_MAP: ReadonlyMap<string, string> = new Map();
 const EMPTY_SYMBOL_MAP: ReadonlyMap<string, SymbolKind | null> = new Map();
@@ -360,6 +363,7 @@ interface ChartPaneInnerProps {
   hasLiveTrace: boolean;
   liveWord: 'live' | 'paused';
   captureCursors: readonly CaptureCursor[];
+  triggers: readonly PaneTrigger[];
   huePalette: HuePalette;
   paneColorMap: ReadonlyMap<string, string>;
   paneSymbolMap: ReadonlyMap<string, SymbolKind | null>;
@@ -387,7 +391,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   hasAggregate, hasImageExport, currentXZoom, currentYZoom, activeTraceName,
   traceNamesInPane, sourceTraces, eyeCards, paneMembers, paneVis, hasAnyTraces, linkedFit,
   paneSourceMarkers, selectedPaneMkrIdx, paneSourceRefLines, litPaneRefLineId, selectedPaneRefLineId,
-  hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, hasLiveTrace, liveWord, captureCursors, huePalette,
+  hoveredPaneRefLineType, selectedPaneTraceName, paneDropWarning, hasLiveTrace, liveWord, captureCursors, triggers, huePalette,
   paneColorMap, paneSymbolMap, paneColorAssignments, tableView, eyeOwner, eyeSourceName = 'source trace', eyeChrome, eyePlot, colors, ask, importFiles,
   publishPaneView, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
   getDropHintInput, latestRef,
@@ -2121,6 +2125,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
                 </div>
               </div>
             </PopoverAt>}
+            {plotView && triggers.length > 0 ? <TriggerMarkers triggers={triggers} plotView={plotView} xScale={xScale} yScale={yScale} /> : null}
             {settings.showReferenceLines && plotView && (
               <ChartReferenceEdgeTags
                 paneRefLines={paneRefLines} plotView={plotView} activePaneTrace={activePaneTrace}
@@ -2329,6 +2334,19 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
     return { cursors, members, traces, range };
   }, [previews, sourceTraces, paneMembers, xRangeTraces, files, previewZoom, linkedFit]);
 
+  const deviceTriggers = useDeviceTriggers();
+  const paneTriggers = useMemo((): readonly PaneTrigger[] => {
+    if (isExport || deviceTriggers.length === 0 || rawPane?.renderMode !== 'cartesian') return NO_TRIGGERS;
+    const found = deviceTriggers.flatMap((trigger): PaneTrigger[] => {
+      const shown = (drawn?.traces ?? sourceTraces).filter(trace => trace.domain === 'time' && rawTraceFileId(trace, files) === trigger.fileId);
+      const start = shown[0]?.data[0]?.freq;
+      const end = previews?.get(trigger.fileId)?.endX ?? shown[0]?.data.at(-1)?.freq;
+      if (start === undefined || end === undefined || !(end > start)) return [];
+      return [{ trigger, record: { start, end }, yUnits: [...new Set(shown.map(trace => trace.units.y ?? ''))] }];
+    });
+    return found.length ? found : NO_TRIGGERS;
+  }, [isExport, deviceTriggers, rawPane?.renderMode, drawn, sourceTraces, files, previews]);
+
   const prevMarkersRef = useRef<readonly { marker: Marker; index: number }[]>(EMPTY_PANE_MARKERS);
   const paneSourceMarkers = useMemo(() => {
     const next = markers.flatMap((marker, index) => traceNamesInPane.includes(marker.trace) ? [{ marker, index }] : []);
@@ -2491,6 +2509,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
       hasLiveTrace={liveWord !== null}
       liveWord={liveWord ?? 'paused'}
       captureCursors={drawn?.cursors ?? NO_CURSORS}
+      triggers={paneTriggers}
       huePalette={huePalette}
       paneColorMap={paneColorMap}
       paneSymbolMap={paneSymbolMap}

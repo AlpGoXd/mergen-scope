@@ -764,7 +764,7 @@ Because built-in and external plugins use the same contract, an external plugin 
 - Within v1 only additive changes are allowed once the API is published.
 - **`minAppVersion: 'x.y.z'`** in the plugin definition (implemented). An older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error.
 - Unknown keys at the top level of the definition are ignored, except `permissions`: a plugin that declares permissions is refused until they work, so nobody believes they protect something.
-- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters` and `partial-readings`. A later app never removes a name within v1.
+- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings` and `trigger-markers`. A later app never removes a name within v1.
 - `ctx.has` can't help with the manifest, which is checked before any plugin code runs. A plugin that wants a newer field kind only where it exists returns that panel from `connect` as `session.panel`; otherwise it sets `minAppVersion`.
 - Manifest errors name the offending device and field, for example `Device "bench": Invalid device panel field "start": defaultValue must lie between min and max.`
 

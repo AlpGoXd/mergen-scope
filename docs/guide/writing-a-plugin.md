@@ -92,7 +92,7 @@ Give every field a one-line `help`: it is the explanation shown when the user po
 Every handler receives a `PluginContext` (`ctx`):
 
 - `ctx.appVersion`: host version string (`x.y.z`).
-- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`.
+- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`.
 - `ctx.signal`: `AbortSignal` aborted when the user cancels, disconnects or a deadline expires. Check `ctx.signal.throwIfAborted()` in long loops.
 - `ctx.log(message)`: diagnostic line (shown in the device panel's **Log**).
 - `ctx.setProgress(fraction, text?)`: report `0` to `1` or `null` (indeterminate) with optional text, throttled to 10 updates per second.
@@ -111,6 +111,21 @@ A device returns either a `network` (`PluginNetwork`) or `traces` (`kind: 'trace
 - `ctx.setPanel(schema)` replaces the panel, keeping still-valid values of fields whose kind stayed the same.
 - `ctx.setPartialReading?.(reading, endX?)` shows the points measured so far while `read` runs: see below.
 - `ctx.onFailure(reason)` reports a fatal background failure even while idle.
+
+### Trigger marks on the chart
+
+An oscilloscope plugin can let the user drag its trigger on the chart. Add `marker` to the two number fields:
+
+```js
+panel: {
+  position: { kind: 'number', title: 'Trigger position', unit: '%', defaultValue: 50, min: 0, max: 100, marker: 'trigger-position' },
+  level: { kind: 'number', title: 'Trigger level', unit: 'V', defaultValue: 0, min: -10, max: 10, marker: 'trigger-level' },
+}
+```
+
+- `trigger-position` is where time zero sits in the record, in percent from the left edge. Convert it if your instrument uses a delay in seconds.
+- `trigger-level` is a value on the Y axis. The mark shows only when the field's `unit` equals the `yUnit` of the traces.
+- Dragging a mark changes the field like typing in it, so `check` and the next `read` receive the new value. Older versions of the app ignore `marker`.
 
 ### Long captures and slow sweeps
 

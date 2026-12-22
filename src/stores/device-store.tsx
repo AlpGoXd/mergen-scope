@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DeviceDefinition, PluginDefinition } from '../types/plugin';
+import { triggerSettings } from '../domain/trigger-markers';
+import type { TriggerSetting } from '../domain/trigger-markers';
 import { findDevice, listDevices } from '../plugins/registry';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
 import { createDeviceConnection, EMPTY_DEVICE_LIVE } from './device-connection';
@@ -30,13 +32,23 @@ export interface DevicesContextValue {
   requestFocus(deviceId: string): void;
 }
 
+/** The trigger settings of a connected device, for the charts that show its live file. */
+export interface DeviceTrigger {
+  readonly fileId: string;
+  readonly deviceName: string;
+  readonly settings: readonly TriggerSetting[];
+  set(fieldId: string, value: number): void;
+}
+
 const EMPTY_PLUGINS: readonly PluginDefinition[] = [];
 const NO_FILES: readonly string[] = [];
+const NO_TRIGGERS: readonly DeviceTrigger[] = [];
 const noSubscription = () => () => {};
 const emptyLive = () => EMPTY_DEVICE_LIVE;
 
 const DevicesContext = createContext<DevicesContextValue | null>(null);
 const RunningFilesContext = createContext<readonly string[]>(NO_FILES);
+const DeviceTriggersContext = createContext<readonly DeviceTrigger[]>(NO_TRIGGERS);
 const LivePreviewContext = createContext<LivePreviewStore>(createLivePreviewStore());
 
 export function DeviceProvider({
@@ -185,10 +197,30 @@ export function DeviceProvider({
   const runningKey = connections.flatMap((item) => ((item.status.phase === 'continuous' || item.drawing) && item.liveFileId !== null ? [item.liveFileId] : [])).join('\n');
   const runningFiles = useMemo(() => (runningKey ? runningKey.split('\n') : NO_FILES), [runningKey]);
 
+  const connectionsRef = useRef(connections);
+  connectionsRef.current = connections;
+  const triggerKey = JSON.stringify(connections.flatMap((item) => {
+    if (item.liveFileId === null || item.status.phase === 'error') return [];
+    const settings = triggerSettings(item.status.panel ?? item.device.panel ?? {}, item.settings);
+    return settings.length ? [{ fileId: item.liveFileId, deviceId: item.device.id, deviceName: item.device.name, settings }] : [];
+  }));
+  const triggers = useMemo(() => {
+    const found = JSON.parse(triggerKey) as (Omit<DeviceTrigger, 'set'> & { readonly deviceId: string })[];
+    return found.length ? found.map(({ deviceId, ...trigger }): DeviceTrigger => ({
+      ...trigger,
+      set(fieldId, next) {
+        const connection = connectionsRef.current.find((item) => item.device.id === deviceId);
+        connection?.setSettings({ ...connection.settings, [fieldId]: next });
+      },
+    })) : NO_TRIGGERS;
+  }, [triggerKey]);
+
   return (
     <DevicesContext.Provider value={value}>
       <RunningFilesContext.Provider value={runningFiles}>
-        <LivePreviewContext.Provider value={previews}>{children}</LivePreviewContext.Provider>
+        <DeviceTriggersContext.Provider value={triggers}>
+          <LivePreviewContext.Provider value={previews}>{children}</LivePreviewContext.Provider>
+        </DeviceTriggersContext.Provider>
       </RunningFilesContext.Provider>
     </DevicesContext.Provider>
   );
@@ -202,6 +234,11 @@ export function useDeviceLive(connection: Pick<ConnectedDevice, 'getLive' | 'sub
 /** Files that a device is updating now: continuously, or point by point during one long read. */
 export function useRunningDeviceFiles(): readonly string[] {
   return useContext(RunningFilesContext);
+}
+
+/** Trigger settings of the connected devices. Changes only when one of them does. */
+export function useDeviceTriggers(): readonly DeviceTrigger[] {
+  return useContext(DeviceTriggersContext);
 }
 
 /** Readings still being measured into these files, or null. Re-renders only when one of them changes. */

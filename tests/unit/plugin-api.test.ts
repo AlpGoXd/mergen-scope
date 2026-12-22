@@ -223,9 +223,22 @@ describe('first public manifest and form rules', () => {
     expect(validatePluginManifest({ ...manifestInput, contributes: { parsers: [] } }).ok).toBe(false);
   });
 
+  it('accepts one trigger marker of each kind, on number fields of a device panel only', () => {
+    const position = { kind: 'number', title: 'Position', defaultValue: 50, min: 0, max: 100, unit: '%', marker: 'trigger-position' };
+    const level = { kind: 'number', title: 'Level', defaultValue: 0, unit: 'V', marker: 'trigger-level' };
+    expect(validateFormSchema({ position, level })).toEqual({ ok: true, schema: { position, level } });
+    for (const [panel, reason] of [
+      [{ level, other: level }, /only one field/],
+      [{ level: { ...level, marker: 'cursor' } }, /marker must be/],
+      [{ level: { kind: 'boolean', title: 'Level', defaultValue: true, marker: 'trigger-level' } }, /only supported for number/],
+      [{ position: { ...position, max: 200 } }, /0 to 100 percent/],
+    ] as const) expect(validateFormSchema(panel)).toMatchObject({ ok: false, reason: expect.stringMatching(reason) });
+    expect(validateFormSchema({ level }, 'export option')).toMatchObject({ ok: false, reason: expect.stringMatching(/device panels/) });
+  });
+
   it('advertises exactly the v1 feature names', () => {
     expect(PLUGIN_FEATURES).toEqual(['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages',
-      'parsers', 'analyses', 'exporters', 'partial-readings']);
+      'parsers', 'analyses', 'exporters', 'partial-readings', 'trigger-markers']);
     expect(PLUGIN_FEATURES.every(hasPluginFeature)).toBe(true);
     expect(hasPluginFeature('unknown')).toBe(false);
   });

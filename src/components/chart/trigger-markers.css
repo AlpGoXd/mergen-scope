@@ -1,0 +1,24 @@
+/* Trigger marks (see TriggerMarkers.tsx). Neutral like a tool, so they never read as a trace or as the accent-coloured capture cursor. */
+.tg-line { position: absolute; z-index: 2; pointer-events: none; }
+.tg-line--x { width: 0; margin-left: -0.5px; border-left: 1px dashed var(--text-muted); }
+.tg-line--y { height: 0; margin-top: -0.5px; border-top: 1px dashed var(--text-muted); visibility: hidden; }
+.tg-line--y.is-dragged { visibility: visible; }
+
+.tg-mark { position: absolute; z-index: 3; display: flex; touch-action: none; user-select: none; outline: none; }
+.tg-mark svg { display: block; flex: none; overflow: visible; }
+.tg-mark path { fill: var(--text); stroke: var(--bg); stroke-width: 1; }
+.tg-mark text { fill: var(--bg); font: 700 9px var(--font-sans); text-anchor: middle; dominant-baseline: central; }
+.tg-mark--x { cursor: ew-resize; transform: translateX(-7px); }
+.tg-mark--y { cursor: ns-resize; transform: translateY(-7px); }
+.tg-mark.is-outside path { fill: var(--bg); stroke: var(--text); stroke-dasharray: 2 2; }
+.tg-mark.is-outside text { fill: var(--text); }
+.tg-mark:hover path, .tg-mark.is-dragged path { fill: var(--accent); }
+.tg-mark.is-outside:hover text { fill: var(--bg); }
+.tg-mark:focus-visible svg { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+
+.tg-value {
+  position: absolute; left: 100%; top: 0; margin-left: 4px; padding: 0 5px; line-height: 16px; white-space: nowrap; pointer-events: none;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-badge); background: var(--raised); color: var(--text);
+  font-family: var(--font-mono); font-size: var(--font-caption);
+}
+.tg-value--before { left: auto; right: 100%; margin: 0 4px 0 0; }

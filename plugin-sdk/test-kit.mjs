@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 const APP_VERSION = "0.7.0";
-const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings"];
+const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings", "trigger-markers"];
 const DEVICE_UPDATE_INTERVAL_MS = 100;
 const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
 function makeDeviceUpdateLimit(interval, capacity) {
@@ -382,7 +382,7 @@ const KNOWN_KINDS = "number, frequency, choice, boolean, text, section, readout 
 function cleanField(value) {
   const record2 = dataRecord(value);
   if (!record2) return { reason: "must be an object." };
-  const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger, maxLength } = record2;
+  const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger, maxLength, marker } = record2;
   if (!text$1(title, 60)) return { reason: "title must contain 1 to 60 characters." };
   if (!optionalText(help, 200)) return { reason: "help may contain at most 200 characters." };
   let shownWhen;
@@ -396,6 +396,7 @@ function cleanField(value) {
   }
   const common = { title, ...help !== void 0 ? { help } : {}, ...shownWhen ? { shownWhen } : {} };
   if (kind !== "number" && step !== void 0) return { reason: "step is only supported for number fields." };
+  if (kind !== "number" && marker !== void 0) return { reason: "marker is only supported for number fields." };
   switch (kind) {
     case "frequency":
     case "number": {
@@ -417,6 +418,12 @@ function cleanField(value) {
       if (!optionalFinite(step) || step !== void 0 && step <= 0) return { reason: "step must be a positive number." };
       if (!optionalBoolean(integer)) return { reason: "integer must be true or false." };
       if (integer && !Number.isInteger(defaultValue)) return { reason: "defaultValue must be an integer." };
+      if (marker !== void 0 && marker !== "trigger-position" && marker !== "trigger-level") {
+        return { reason: "marker must be 'trigger-position' or 'trigger-level'." };
+      }
+      if (marker === "trigger-position" && !(min !== void 0 && min >= 0 && max !== void 0 && max <= 100)) {
+        return { reason: "a trigger-position marker needs min and max within 0 to 100 percent." };
+      }
       return {
         field: {
           kind,
@@ -424,7 +431,8 @@ function cleanField(value) {
           ...range,
           ...unit !== void 0 ? { unit } : {},
           ...step !== void 0 ? { step } : {},
-          ...integer !== void 0 ? { integer } : {}
+          ...integer !== void 0 ? { integer } : {},
+          ...marker !== void 0 ? { marker } : {}
         }
       };
     }
@@ -478,6 +486,7 @@ function cleanFormSchema(value, form) {
   const schema = {};
   const ids = Object.keys(value);
   if (ids.length > 40) return { ok: false, reason: `${title} may contain at most 40 fields.` };
+  const markers = /* @__PURE__ */ new Set();
   const fieldError = (id, reason) => ({ ok: false, reason: `Invalid ${form} field "${id}": ${reason}` });
   for (const id of ids) {
     if (!FIELD_ID.test(id) || RESERVED_FIELDS.has(id)) {
@@ -488,6 +497,12 @@ function cleanFormSchema(value, form) {
       if ("reason" in checked) return fieldError(id, checked.reason);
       if (form !== "device panel" && (checked.field.kind === "readout" || checked.field.kind === "action")) {
         return fieldError(id, `${checked.field.kind} is only supported in device panels.`);
+      }
+      const marker = checked.field.kind === "number" ? checked.field.marker : void 0;
+      if (marker) {
+        if (form !== "device panel") return fieldError(id, "marker is only supported in device panels.");
+        if (markers.has(marker)) return fieldError(id, `only one field can have the ${marker} marker.`);
+        markers.add(marker);
       }
       schema[id] = checked.field;
     } catch (error) {

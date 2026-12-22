@@ -9,11 +9,23 @@ const SIGNAL_HZ = 1000;
 const PANEL = {
   sampleRate: { kind: 'frequency', title: 'Sample rate', help: 'Samples per second.', defaultValue: 1e6, min: 10e3, max: 1e9 },
   recordLength: { kind: 'number', title: 'Record length', help: 'Samples per channel in one reading. Capture time is record length divided by sample rate.', defaultValue: 2048, min: 2, max: MAX_RECORD_LENGTH, integer: true },
-  trigger: { kind: 'number', title: 'Trigger position', help: 'Where time zero sits in the capture: 0 % is the left edge, 50 % the middle, 100 % the right edge.', unit: '%', defaultValue: 50, min: 0, max: 100 },
+  trigger: { kind: 'number', title: 'Trigger position', help: 'Where time zero sits in the capture: 0 % is the left edge, 50 % the middle, 100 % the right edge.', unit: '%', defaultValue: 50, min: 0, max: 100, marker: 'trigger-position' },
+  level: { kind: 'number', title: 'Trigger level', help: 'Channel 1 voltage at time zero. Outside the signal nothing triggers, and the scope captures anyway (Auto).', unit: 'V', defaultValue: 0, min: -10, max: 10, marker: 'trigger-level' },
+  edge: { kind: 'choice', title: 'Trigger edge', help: 'Direction in which channel 1 crosses the level at time zero.', defaultValue: 'Rising', options: ['Rising', 'Falling'] },
   waveform: { kind: 'choice', title: 'Waveform', help: 'Shape of the simulated signal.', defaultValue: 'Sine', options: ['Sine', 'Square', 'PRBS'] },
   amplitude: { kind: 'number', title: 'Amplitude', help: 'Peak level of the signal.', unit: 'V', defaultValue: 1, min: 0, max: 10 },
   noise: { kind: 'number', title: 'Noise', help: 'Level of the random noise added to the signal.', unit: 'V', defaultValue: 0.01, min: 0, max: 1, step: 0.01 },
+  triggered: { kind: 'readout', title: 'Trigger', help: 'Whether the last capture found the trigger.' },
 } satisfies FormSchema;
+
+/** One period of PRBS7 as levels, from a nonzero starting state. */
+function prbs7(start: number): number[] {
+  let state = start;
+  return Array.from({ length: 127 }, () => {
+    state = ((state << 1) | (((state >> 6) ^ (state >> 5)) & 1)) & 0x7f;
+    return state & 1 ? 1 : -1;
+  });
+}
 
 function check(settings: FormValues): string | null {
   const recordLength = Number(settings['recordLength']);
@@ -52,35 +64,48 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
           const amplitude = Number(settings['amplitude']);
           const noise = Number(settings['noise']);
           const trigger = Number(settings['trigger'] ?? PANEL.trigger.defaultValue);
+          const level = Number(settings['level'] ?? PANEL.level.defaultValue);
+          const falling = settings['edge'] === 'Falling';
           if (!PANEL.waveform.options.includes(waveform) || !Number.isFinite(amplitude) || !Number.isFinite(noise)
-            || !(trigger >= 0 && trigger <= 100)) {
-            throw new Error('Invalid waveform, amplitude, noise or trigger position.');
+            || !Number.isFinite(level) || !(trigger >= 0 && trigger <= 100)) {
+            throw new Error('Invalid waveform, amplitude, noise, trigger position or trigger level.');
           }
           const step = 1 / sampleRate;
-          // As on a real scope, time zero is the trigger: a rising edge of channel 1.
+          // As on a real scope, time zero is the trigger.
           const triggerAt = Math.min(recordLength - 1, Math.round(recordLength * trigger / 100));
           const start = triggerAt === 0 ? 0 : -triggerAt * step;
           const phaseStep = 2 * Math.PI * SIGNAL_HZ / sampleRate;
           const samplesPerBit = Math.max(2, Math.round(sampleRate / (8 * SIGNAL_HZ)));
+          const nextRandom = () => {
+            noiseState = (Math.imul(noiseState, 1664525) + 1013904223) >>> 0;
+            return noiseState / 2 ** 32;
+          };
+          const triggered = Math.abs(level) < amplitude;
+          ctx.setReadouts?.({ triggered: triggered ? 'Found' : 'Not found (Auto)' });
+          // Phase of channel 1 at time zero. Without a trigger each capture starts anywhere, so the signal jumps around.
+          const rising = waveform === 'Sine' ? Math.asin(triggered ? level / amplitude : 0) : 0;
+          const phaseAtZero = !triggered ? 2 * Math.PI * nextRandom() : falling ? Math.PI - rising + 1e-9 : rising;
           const channels = Array.from({ length: CHANNEL_COUNT }, (_, index) => ({
             y: new Float32Array(recordLength),
-            phase: index * Math.PI / 2,
-            // PRBS7, with a different nonzero starting state for each channel.
-            prbs: ((seed + index + 1) & 0x7f) || 1,
+            phase: phaseAtZero + index * Math.PI / 2,
+            // A different pattern for each channel.
+            bits: prbs7(((seed + index + 1) & 0x7f) || 1),
           }));
+          const triggerBits = channels[0]?.bits ?? [];
+          const bitAtZero = triggered
+            ? triggerBits.findIndex((bit, i) => bit === (falling ? -1 : 1) && triggerBits.at(i - 1) === -bit)
+            : Math.floor(127 * nextRandom());
           const acquire = (from: number, to: number) => {
             for (const channel of channels) {
               for (let i = from; i < to; i += 1) {
                 let signal: number;
                 if (waveform === 'PRBS') {
-                  if ((i - triggerAt) % samplesPerBit === 0) channel.prbs = ((channel.prbs << 1) | (((channel.prbs >> 6) ^ (channel.prbs >> 5)) & 1)) & 0x7f;
-                  signal = channel.prbs & 1 ? 1 : -1;
+                  signal = channel.bits.at((bitAtZero + Math.floor((i - triggerAt) / samplesPerBit)) % 127) ?? 1;
                 } else {
                   const sine = Math.sin(channel.phase + (i - triggerAt) * phaseStep);
                   signal = waveform === 'Square' ? (sine >= 0 ? 1 : -1) : sine;
                 }
-                noiseState = (Math.imul(noiseState, 1664525) + 1013904223) >>> 0;
-                channel.y[i] = amplitude * signal + noise * (2 * noiseState / 2 ** 32 - 1);
+                channel.y[i] = amplitude * signal + noise * (2 * nextRandom() - 1);
               }
             }
           };
