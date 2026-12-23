@@ -23,6 +23,9 @@ jobs:
       - run: npm run test:unit
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      # Bundling opens unchecked plugin code, so it always uses the Chromium sandbox. Ubuntu 24.04 blocks
+      # that sandbox by default; this allows it on the throwaway test machine.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run test:static
 
   e2e:
