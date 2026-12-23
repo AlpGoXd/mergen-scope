@@ -8,7 +8,7 @@
 
 **A browser workspace for spectrum analyzer, oscilloscope, VNA Touchstone and serial-link eye diagram files. Nothing is uploaded.**
 
-[**Open the app**](https://mergenscope.com/app.html) · [**Try the demos**](https://mergenscope.com/app.html?demo=1) · [User guide](docs/guide/README.md) · [Design docs](docs/design/README.md) · [Sample files](test%20files/) · [Feedback](https://github.com/AlpGoXd/mergen-scope/discussions)
+[**Open the app**](https://mergenscope.com/app.html) · [**Try the demos**](https://mergenscope.com/app.html?demo=1) · [User guide](docs/guide/README.md) · [**Plugin reference for AI**](docs/guide/plugin-reference-for-ai.md) · [Design docs](docs/design/README.md) · [Sample files](test%20files/) · [Feedback](https://github.com/AlpGoXd/mergen-scope/discussions)
 
 ![Mergen Scope VNA workspace showing a 1450 MHz band-pass filter with S21 3 dB bandwidth, Smith chart and S11 return loss](docs/images/mergen-scope-workspace.png)
 
@@ -122,7 +122,19 @@ Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.
 
 ## Write a plugin with your AI assistant
 
-Add live devices, file parsers, analysis cards or export formats in a single `.js` file. Share the [plugin reference for AI assistants](docs/guide/plugin-reference-for-ai.md) with your assistant, or use [`plugin-sdk/mergen-plugin.d.ts`](plugin-sdk/mergen-plugin.d.ts) and [`plugin-sdk/test-kit.mjs`](plugin-sdk/test-kit.mjs) to type-check and test locally (see [Writing a plugin](docs/guide/writing-a-plugin.md) and [`examples/plugins/`](examples/plugins/)). External plugins run in a sandbox with no direct network, DOM or file access; the install dialog lists what a plugin adds and notes that it is not reviewed.
+Add live devices, file parsers, analysis cards or export formats in a single `.js` file.
+
+### 👉 [Open the plugin reference for AI](docs/guide/plugin-reference-for-ai.md)
+
+Give it to your AI assistant and say what you want to build. Or copy this link into the chat:
+
+```text
+https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-reference-for-ai.md
+```
+
+Writing it yourself? Read [Writing a plugin](docs/guide/writing-a-plugin.md), start from [`examples/plugins/`](examples/plugins/), and type-check and test with the [plugin SDK](plugin-sdk/).
+
+External plugins run in a sandbox with no direct network, DOM or file access; the install dialog lists what a plugin adds and notes that it is not reviewed.
 
 ## Design
 
