@@ -8,7 +8,7 @@ import type { Trace } from '../types/trace';
 import { buildNetworkDatasetFromTouchstone, buildNetworkDerivedScalarTrace, buildNetworkProjectionDisplayTrace, buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace, convertNetworkDataset } from './dataset-builders';
 import { adaptDisplayTraceToLegacyTrace } from './display-trace-adapter';
 import { PLUGIN_TRACES_FORMAT } from './plugin-conversion';
-import { defaultNetworkCells, parseUnmeasuredCells, unmeasuredCellLabel } from './touchstone/unmeasured';
+import { defaultNetworkCells, hasUnmeasuredCells, isViewMeasured } from './touchstone/unmeasured';
 
 type Selection = Extract<OpenData['result'], { ok: true }>['selection'];
 export interface PrepareOpenInput {
@@ -114,7 +114,7 @@ export function prepareOpenInput(input: PrepareOpenInput): PreparedOpenInput {
     ...(parsed.touchstoneNetwork ? { touchstoneNetwork: parsed.touchstoneNetwork } : {}),
     ...(wizardConfig ? { wizardConfig } : {}),
     ...(columns ? { columnIdentities: columns } : {}),
-    ...(prior?.touchstoneControls ? { touchstoneControls: prior.touchstoneControls } : {}),
+    ...(prior?.touchstoneControls ? { touchstoneControls: hasUnmeasuredCells(parsed.meta) ? { ...prior.touchstoneControls, activeFamily: 'S' as const } : prior.touchstoneControls } : {}),
     ...(prior?.matrixOpen !== undefined ? { matrixOpen: prior.matrixOpen } : {}) };
   const oldDisplays = prior?.displayTraces?.length ? prior.displayTraces : legacyTabularDisplays(prior,legacyColumns);
   if (prior && prior.traces.length && !oldDisplays.length) return fail('Prior traces lack structured display projection identities.');
@@ -171,10 +171,8 @@ export function prepareOpenInput(input: PrepareOpenInput): PreparedOpenInput {
     const defaultRef = (row: number, col: number): NetworkRef => ({ sourceType: 'network-parameter', parameterFamily: 'S', basis: 'single-ended', row, col, component: 'magnitude-db' });
     const defaults = defaultNetworkCells(source.portCount, parsed.meta).map(({ row, col }) => defaultRef(row, col));
     for (const ref of [...defaults].sort((a, b) => a.row - b.row)) requests.set(networkKey(ref), ref);
-    const unmeasured = parseUnmeasuredCells(parsed.meta);
-    // Everything else is calculated from all four S-parameters.
-    const isMeasured = (ref: NetworkRef) => unmeasured.size === 0
-      || (ref.parameterFamily === 'S' && !ref.component.startsWith('stability') && !unmeasured.has(unmeasuredCellLabel(ref.row, ref.col)));
+    // Stability is an S view, but calculated from all four S-parameters.
+    const isMeasured = (ref: NetworkRef) => isViewMeasured(parsed.meta, ref.component.startsWith('stability') ? ref.component : ref.parameterFamily, ref.row, ref.col);
     const removedKeys: string[] = [];
     for (const [key, ref] of requests) {
       if (ref.row < 0 || ref.col < 0 || !Number.isInteger(ref.row) || !Number.isInteger(ref.col)) return fail('Invalid network projection coordinates.');

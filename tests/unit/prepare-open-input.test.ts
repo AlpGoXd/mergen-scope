@@ -4,7 +4,7 @@ import { parseTouchstoneFile } from '../../src/domain/parsers/touchstone';
 import { parseRSDat } from '../../src/domain/parsers/rs-dat';
 import { adaptDisplayTraceToLegacyTrace } from '../../src/domain/display-trace-adapter';
 import { parseTabularFile } from '../../src/domain/parsers/tabular';
-import { appendTouchstoneDisplayTrace, makeDefaultTouchstoneState } from '../../src/domain/touchstone/selections';
+import { appendTouchstoneDisplayTrace, makeDefaultTouchstoneState, touchstoneStateFromFile, updateNetworkFile } from '../../src/domain/touchstone/selections';
 import type { WizardConfig } from '../../src/types/file';
 
 function network(ports: number, value = 0.2) {
@@ -47,6 +47,28 @@ describe('prepareOpenInput', () => {
     const replaced = open('S11, S12, S21', first.file);
     expect(replaced.cells).toEqual(['S22']);
     expect(replaced.result.removedKeys).toHaveLength(2);
+  });
+  it('does not keep or calculate Y, Z, ABCD or mixed-mode views without all S-parameters', () => {
+    const first = prepare(2); if (!first.ok) throw Error(first.reason);
+    const state = makeDefaultTouchstoneState(first.file);
+    const withY = { ...appendTouchstoneDisplayTrace(first.file, state, 'Y', 1, 1, 'Mag'), touchstoneControls: { activeFamily: 'Y' as const, activeViewByFamily: state.activeViewByFamily } };
+    expect(withY.displayTraces).toHaveLength(3);
+    const complete = prepare(2, withY); if (!complete.ok) throw Error(complete.reason);
+    expect(complete.file.touchstoneControls?.activeFamily).toBe('Y');
+    expect(complete.file.displayTraces).toHaveLength(3);
+
+    const parsed = network(2);
+    const next = prepareOpenInput({ parsed: { ...parsed, meta: { ...parsed.meta, 'Not measured': 'S11, S12, S21' } }, rawText: '', fileId: 'f', fileName: 'n.s2p', prior: withY });
+    if (!next.ok) throw Error(next.reason);
+    expect(next.file.displayTraces).toHaveLength(1);
+    expect(next.file.touchstoneControls?.activeFamily).toBe('S');
+    expect(touchstoneStateFromFile({ ...next.file, touchstoneControls: withY.touchstoneControls }).activeFamily).toBe('S');
+    for (const family of ['Y', 'Z', 'ABCD', 'MM'] as const) expect(appendTouchstoneDisplayTrace(next.file, state, family, 1, 1), family).toBe(next.file);
+    expect(appendTouchstoneDisplayTrace(next.file, state, 'S', 1, 1)).toBe(next.file);
+    expect(appendTouchstoneDisplayTrace(next.file, state, 'S', 2, 2, 'Phase').displayTraces).toHaveLength(2);
+    // A view from before, for example in a saved workspace, stays empty instead of showing zeros.
+    const old = updateNetworkFile({ ...withY, meta: next.file.meta }, network(2, 0.5).touchstoneNetwork!);
+    expect(old.traces.find(trace => trace.id === withY.displayTraces?.[2]?.id)?.data ?? []).toHaveLength(0);
   });
   it('preserves a closed matrix when replacing a network file', () => {
     const first = prepare(2); if (!first.ok) throw Error(first.reason);

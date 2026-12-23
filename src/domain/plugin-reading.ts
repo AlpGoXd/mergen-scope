@@ -416,7 +416,8 @@ export function metadataFromReading(network: PluginNetworkInput): FileMetadata {
   const meta: FileMetadata = {};
   if (network.meta) {
     for (const [key, val] of Object.entries(network.meta)) {
-      if (key === '__proto__') continue;
+      // Only the app says what was not measured, in any spelling it reads.
+      if (key === '__proto__' || key.toLowerCase() === 'not measured') continue;
       meta[key] = typeof val === 'string' ? val : String(val);
     }
   }
@@ -428,8 +429,6 @@ export function metadataFromReading(network: PluginNetworkInput): FileMetadata {
   meta['Reference'] = String(network.z0);
   if (missingCells.length > 0) {
     meta['Not measured'] = missingCells.join(', ');
-  } else {
-    delete meta['Not measured'];
   }
 
   return meta;

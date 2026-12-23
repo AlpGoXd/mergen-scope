@@ -515,6 +515,13 @@ describe('metadataFromReading', () => {
     expect(Object.hasOwn(meta, 'Not measured')).toBe(false);
   });
 
+  it('ignores what a plugin says was not measured in other spellings too', () => {
+    for (const key of ['not measured', 'NOT MEASURED', 'Not Measured']) {
+      const meta = metadataFromReading({ name: 'One', ports: 1, z0: 50, freqHz: [1, 2], s: { S11: { re: [0, 0], im: [0, 0] } }, meta: { [key]: 'S11' } });
+      expect(parseUnmeasuredCells(meta).size, key).toBe(0);
+    }
+  });
+
   it('prevents network.meta from overwriting or injecting "Not measured"', () => {
     const partialMeta = metadataFromReading(
       makeValid2PortNetwork({
