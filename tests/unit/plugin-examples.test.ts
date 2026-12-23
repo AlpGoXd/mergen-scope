@@ -138,6 +138,18 @@ describe('esp32-voltage.plugin.js', () => {
     await expect(connectDevice(file, {})).rejects.toThrow('pass { serial: createFakeSerial(...) }');
   });
 
+  it('asks for nothing when it is stopped while it clears old data, and refuses endless readings', async () => {
+    const serial = createFakeSerial(board());
+    const dev = await connectDevice(file, { serial });
+    expect(await dev.check({ rate: 10, points: 20000 })).toMatchObject({ ok: false, reason: expect.stringContaining('at most 500 s') });
+    const reading = dev.read({ rate: 1000, points: 100 });
+    await vi.waitFor(() => expect(dev.status.phase).toBe('reading'), { interval: 1 });
+    dev.stop();
+    expect(await reading).toEqual({ kind: 'skipped' });
+    expect(serial.written.some((text: string) => text.startsWith('capture'))).toBe(false);
+    await dev.close();
+  });
+
   it('says what to do when the board runs another program', async () => {
     await expect(connectDevice(file, { serial: createFakeSerial(() => 'ESP32 got "id"\n') })).rejects.toThrow('Upload examples/esp32/voltage');
   });
@@ -170,13 +182,13 @@ describe('esp32-voltage.plugin.js', () => {
       expect(readings[0]?.kind === 'traces' && readings[0].traces[0]?.y).toHaveLength(1000);
 
       answering = false;
-      const stopped = runner.readOnce({ rate: 1000, points: 1000 });
-      await vi.waitFor(() => expect(written.at(-1)).toBe('capture 1000 1000\n'));
+      const stopped = runner.readOnce({ rate: 1000, points: 900 });
+      await vi.waitFor(() => expect(written.at(-1)).toBe('capture 1000 900\n'));
       runner.pause();
       await stopped;
       expect(statuses.at(-1)?.phase).toBe('ready');
       expect(written.at(-1)).toBe('stop\n');
-      output?.enqueue(new TextEncoder().encode('DATA 1000\nleft over'));
+      output?.enqueue(new TextEncoder().encode('DATA 900\nleft over'));
       answering = true;
       await runner.readOnce({ rate: 1000, points: 20 });
       expect(readings.at(-1)?.kind === 'traces' && readings).toHaveLength(2);

@@ -260,7 +260,7 @@ function parseNutmegPlots(buffer: ArrayBuffer): { ok: true; plots: readonly Nutm
         const idx = Number(parts[0]);
         const varName = parts[1] ?? "";
         const rawType = parts[2] ?? "notype";
-        if (!Number.isInteger(idx) || idx < 0 || idx > MAX_DECLARATIONS) {
+        if (idx !== variables.length) { // The index says where the values are, so it must count from 0.
           return `Invalid Nutmeg variable index "${parts[0]}".`;
         }
         if (varName.length > MAX_NAME_LENGTH) {
@@ -777,7 +777,7 @@ export async function inspectNutmegLazy(
           const idx = Number(parts[0]);
           const varName = parts[1] ?? "";
           const rawType = parts[2] ?? "notype";
-          if (!Number.isInteger(idx) || idx < 0 || idx > MAX_DECLARATIONS) {
+          if (idx !== variables.length) { // The index says where the values are, so it must count from 0.
             return `Invalid Nutmeg variable index "${parts[0]}".`;
           }
           if (varName.length > MAX_NAME_LENGTH) {

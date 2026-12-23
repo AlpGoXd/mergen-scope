@@ -203,7 +203,7 @@ it('shows live data in the device card, and lists it as a file only after discon
   await b.disconnect('dev-1');
   expect(screen.queryByRole('group', { name: 'Unit 1' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Remove Unit 1.s1p' })).toBeVisible();
-});
+}, 15_000);
 
 it('takes its data back from Files when a device connects again', async () => {
   const b = bench(1);

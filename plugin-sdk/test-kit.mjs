@@ -770,7 +770,7 @@ function validatePluginManifest(value) {
 const MIN_POINTS = 2;
 const MAX_POINTS = 100001;
 const MAX_PORTS = 16;
-const MAX_NETWORK_VALUES = 1e6;
+const MAX_NETWORK_CELLS = 1e6;
 const MAX_NAME_LENGTH = 120;
 const MAX_META_ENTRIES = 50;
 const MAX_META_KEY_LENGTH = 120;
@@ -779,6 +779,9 @@ const S_PARAM_KEY_RE = /^S(?:([1-9])([1-9])|([1-9]\d?)_([1-9]\d?))$/;
 const TRACE_ID = /^[a-zA-Z0-9_-]{1,40}$/;
 function networkParameterKey(family, row, col) {
   return `${family}${row}${row > 9 || col > 9 ? "_" : ""}${col}`;
+}
+function pluginNetworkFits(ports, points) {
+  return Number.isInteger(ports) && ports >= 1 && ports <= MAX_PORTS && points >= MIN_POINTS && points <= MAX_POINTS && points * ports * ports <= MAX_NETWORK_CELLS;
 }
 const MAX_PLUGIN_TRACE_POINTS = 1e6;
 const MAX_PLUGIN_TRACES = 64;
@@ -948,6 +951,9 @@ function validateReading(input) {
   if (frequencyCount === void 0 || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
     return { ok: false, reason: "Frequency array must contain between 2 and 100,001 points." };
   }
+  if (!pluginNetworkFits(ports, frequencyCount)) {
+    return { ok: false, reason: `A ${ports}-port network may have at most ${Math.min(MAX_POINTS, Math.floor(MAX_NETWORK_CELLS / (ports * ports)))} points.` };
+  }
   const badFrequencies = "Frequencies must be finite, non-negative, and strictly increasing.";
   let freqHz;
   try {
@@ -967,9 +973,6 @@ function validateReading(input) {
       ok: false,
       reason: "Network reading must include at least one S-parameter entry."
     };
-  }
-  if (Object.keys(rawS).length * frequencyCount > MAX_NETWORK_VALUES) {
-    return { ok: false, reason: "A network may hold at most 1,000,000 values (points times S-parameters)." };
   }
   const normalizedS = {};
   for (const [key, rawEntry] of Object.entries(rawS)) {

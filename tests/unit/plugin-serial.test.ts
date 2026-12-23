@@ -189,21 +189,21 @@ describe('USB serial port', () => {
     expect(usb.port.open).not.toHaveBeenCalled();
   });
 
-  it('reconnects to the chosen device without asking, unless it is not clear which one that is', async () => {
+  it('reconnects to the same port without asking, and never to another device with the same USB IDs', async () => {
     const first = fakePort();
     const choice: SerialChoice = {};
     const requestPort = useSerial([first.port]);
     await (await openSerialLink(transport, vi.fn(), signal, choice)).close();
     await (await openSerialLink(transport, vi.fn(), signal, choice)).close();
-    const again = fakePort();
-    useSerial([fakePort({ usbVendorId: 1, usbProductId: 2 }).port, again.port], requestPort);
-    await (await openSerialLink(transport, vi.fn(), signal, choice)).close();
-    expect(again.port.open).toHaveBeenCalledOnce();
     expect(requestPort).toHaveBeenCalledTimes(1);
-    useSerial([fakePort().port, fakePort().port], requestPort);
-    requestPort.mockResolvedValueOnce(fakePort().port);
+    const other = fakePort();
+    const picked = fakePort();
+    useSerial([other.port], requestPort);
+    requestPort.mockResolvedValueOnce(picked.port);
     await (await openSerialLink(transport, vi.fn(), signal, choice)).close();
     expect(requestPort).toHaveBeenCalledTimes(2);
+    expect(other.port.open).not.toHaveBeenCalled();
+    expect(picked.port.open).toHaveBeenCalledOnce();
   });
 
   it('goes on after damaged bytes, reports a pulled cable once and still closes', async () => {

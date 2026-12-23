@@ -5,9 +5,7 @@ function selectTraces(selection: Extract<OpenData['result'], { ok: true }>['sele
   if (selection.kind === 'single') return { traces: [selection.trace], matrixOpen: false };
   if (selection.kind === 'columns') return selection.selected.length ? { traces: selection.recognized ? selection.selected.slice(0, 8) : selection.selected, matrixOpen: false } : null;
   if (!Number.isInteger(selection.ports) || selection.ports < 1) return null;
-  if (selection.ports >= 3) return { traces: [], matrixOpen: true };
-  if (!selection.s11 || (selection.ports === 2 && !selection.s21)) return null;
-  return { traces: selection.ports === 1 ? [selection.s11] : [selection.s21 as OpenTrace, selection.s11], matrixOpen: true };
+  return { traces: selection.defaults, matrixOpen: true };
 }
 
 /** "name (2)", or the next free number: the name a second copy of an open file gets. */

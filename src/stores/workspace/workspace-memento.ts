@@ -68,8 +68,8 @@ export function sameWorkspaceMemento(a: WorkspaceMemento, b: WorkspaceMemento): 
 
 export function restoreWorkspaceMemento(state: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
   const restoredIds = new Set(memento.files.files.map(file => String(file.id)));
-  const liveFileIds = (state.files.liveFileIds ?? []).filter(id => restoredIds.has(id));
   const sameWorkspace = state.workspaceIdentity === memento.workspaceIdentity;
+  const liveFileIds = sameWorkspace ? (state.files.liveFileIds ?? []).filter(id => restoredIds.has(id)) : [];
   const currentPluginCards = new Map(state.analysis.analyses.filter(card => card.plugin).map(card => [card.id, card]));
   const analyses = sameWorkspace ? memento.analysis.analyses.map(card => {
     const current = currentPluginCards.get(card.id);

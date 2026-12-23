@@ -15,8 +15,8 @@ import { dataArrayLength, dataField, dataList, dataRecord, inspectPluginTypedArr
 const MIN_POINTS = 2;
 const MAX_POINTS = 100_001;
 const MAX_PORTS = 16;
-/** Points times measured S-parameters in one network. Fits the sandbox's reading budget. */
-const MAX_NETWORK_VALUES = 1_000_000;
+/** Points times ports squared: the app stores the whole matrix at every point, also the cells nobody measured. */
+const MAX_NETWORK_CELLS = 1_000_000;
 const MAX_NAME_LENGTH = 120;
 const MAX_META_ENTRIES = 50;
 const MAX_META_KEY_LENGTH = 120;
@@ -30,9 +30,9 @@ export function networkParameterKey(family: string, row: number, col: number): s
 }
 
 /** Whether a network fits the public plugin shape. */
-export function pluginNetworkFits(ports: number, points: number, parameters: number): boolean {
+export function pluginNetworkFits(ports: number, points: number): boolean {
   return Number.isInteger(ports) && ports >= 1 && ports <= MAX_PORTS
-    && points >= MIN_POINTS && points <= MAX_POINTS && points * parameters <= MAX_NETWORK_VALUES;
+    && points >= MIN_POINTS && points <= MAX_POINTS && points * ports * ports <= MAX_NETWORK_CELLS;
 }
 
 export type ValidateDeviceReadingResult =
@@ -262,6 +262,10 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
     return { ok: false, reason: 'Frequency array must contain between 2 and 100,001 points.' };
   }
 
+  if (!pluginNetworkFits(ports, frequencyCount)) {
+    return { ok: false, reason: `A ${ports}-port network may have at most ${Math.min(MAX_POINTS, Math.floor(MAX_NETWORK_CELLS / (ports * ports)))} points.` };
+  }
+
   const badFrequencies = 'Frequencies must be finite, non-negative, and strictly increasing.';
   let freqHz: number[] | null;
   try {
@@ -282,10 +286,6 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
       ok: false,
       reason: 'Network reading must include at least one S-parameter entry.',
     };
-  }
-
-  if (Object.keys(rawS).length * frequencyCount > MAX_NETWORK_VALUES) {
-    return { ok: false, reason: 'A network may hold at most 1,000,000 values (points times S-parameters).' };
   }
 
   const normalizedS: Record<string, PluginNetworkInput['s'][string]> = {};

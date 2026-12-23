@@ -16,9 +16,9 @@ describe('file opening plans', () => {
     const s11 = trace('11', 'Hz:S11'); const s21 = trace('21', 'Hz:S21');
     const cases: [Extract<OpenData['result'], { ok: true }>['selection'], string[], boolean][] = [
       [{ kind: 'single', trace: s11 }, ['11'], false],
-      [{ kind: 'network', ports: 1, s11 }, ['11'], true],
-      [{ kind: 'network', ports: 2, s11, s21 }, ['21', '11'], true],
-      [{ kind: 'network', ports: 3 }, [], true],
+      [{ kind: 'network', ports: 1, defaults: [s11] }, ['11'], true],
+      [{ kind: 'network', ports: 2, defaults: [s21, s11] }, ['21', '11'], true],
+      [{ kind: 'network', ports: 3, defaults: [] }, [], true],
       [{ kind: 'columns', selected: Array.from({ length: 10 }, (_, i) => trace(`${i}`, `Hz:${i}`)), recognized: true }, ['0','1','2','3','4','5','6','7'], false],
       [{ kind: 'columns', selected: Array.from({ length: 10 }, (_, i) => trace(`${i}`, `Hz:${i}`)), recognized: false }, ['0','1','2','3','4','5','6','7','8','9'], false],
     ];
@@ -121,7 +121,7 @@ describe('file opening plans', () => {
     const oldDefault = { trace: trace('old-11', 'Hz:S11'), paneIds: ['alpha'] };
     const oldExtra = { trace: trace('old-22', 'Hz:S22'), paneIds: [] };
     const state: OpenState = { ...empty, files: [{ id: 'old', name: 'net', members: [oldDefault, oldExtra] }], members: [oldDefault, oldExtra] };
-    const input: OpenData = { kind: 'data', inputId: 'new', name: 'net', result: { ok: true, fileId: 'newfile', selection: { kind: 'network', ports: 1, s11: trace('new-11', 'Hz:S11') }, replacementMatches: [trace('new-11', 'Hz:S11'), trace('new-22', 'Hz:S22')] } };
+    const input: OpenData = { kind: 'data', inputId: 'new', name: 'net', result: { ok: true, fileId: 'newfile', selection: { kind: 'network', ports: 1, defaults: [trace('new-11', 'Hz:S11')] }, replacementMatches: [trace('new-11', 'Hz:S11'), trace('new-22', 'Hz:S22')] } };
     const result = planOpenFiles([input], { ...ctx(state), duplicateChoices: { new: 'replace' } });
     expect(fileSteps(result)[0]?.traces).toMatchObject([{ preserveFrom: oldDefault.trace, paneIds: ['alpha'] }, { preserveFrom: oldExtra.trace, paneIds: [] }]);
     const bad: OpenData = { ...input, result: { ...input.result as Extract<OpenData['result'], { ok: true }>, replacementMatches: [trace('a','Hz:S22'), trace('b','Hz:S22')] } };

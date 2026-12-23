@@ -346,14 +346,16 @@ describe('validateDeviceReading', () => {
     }
   });
 
-  it('limits points times S-parameters, not only points', () => {
+  it('limits the whole matrix the app has to store, also when few S-parameters are measured', () => {
     const freqHz = Array.from({ length: 100_001 }, (_, i) => i + 1);
     const zeros = freqHz.map(() => 0);
-    const keys = ['S11', 'S12', 'S13', 'S14', 'S21', 'S22', 'S23', 'S24', 'S31', 'S32'];
-    const s = (count: number) => Object.fromEntries(keys.slice(0, count).map(key => [key, { re: zeros, im: zeros }]));
-    const base = { name: 'Dense', ports: 4, z0: 50, freqHz };
-    expect(validateDeviceReading({ kind: 'network', network: { ...base, s: s(9) } }).ok).toBe(true);
-    assertRejection({ kind: 'network', network: { ...base, s: s(10) } }, /1,000,000 values/);
+    const network = (ports: number, points: number) => ({ kind: 'network', network: {
+      name: 'Dense', ports, z0: 50, freqHz: freqHz.slice(0, points), s: { S11: { re: zeros.slice(0, points), im: zeros.slice(0, points) } },
+    } });
+    expect(validateDeviceReading(network(3, 100_001)).ok).toBe(true);
+    expect(validateDeviceReading(network(16, 3906)).ok).toBe(true);
+    assertRejection(network(16, 3907), /A 16-port network may have at most 3906 points/);
+    assertRejection(network(4, 62_501), /at most 62500 points/);
   });
 
   it('rejects mismatched re/im lengths, non-arrays, and NaN/Infinity in re/im', () => {

@@ -177,6 +177,10 @@ export function DeviceProvider({
 
   useEffect(() => {
     for (const connection of openRef.current.values()) connection.syncWorkspace();
+    // A removed file cannot be continued, so do not hold its samples.
+    for (const [deviceId, { settings, data }] of earlierRef.current) {
+      if (data && !workspace.state.files.files.some((file) => String(file.id) === data.tracker.fileId)) earlierRef.current.set(deviceId, { settings, data: null });
+    }
   }, [
     workspace.state.files.files,
     workspace.state.files.liveFileIds,

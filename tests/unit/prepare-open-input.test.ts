@@ -30,6 +30,24 @@ describe('prepareOpenInput', () => {
       expect(result.file.datasets?.[0]?.fileId).toBe(`new-${ports}`);
     }
   });
+  it('plots only S-parameters that were measured, also when it replaces a file', () => {
+    const measuring = (missing: string) => { const parsed = network(2); return { ...parsed, meta: { ...parsed.meta, 'Not measured': missing } }; };
+    const open = (missing: string, prior?: Parameters<typeof prepareOpenInput>[0]['prior']) => {
+      const result = prepareOpenInput({ parsed: measuring(missing), rawText: '', fileId: 'f', fileName: 'n.s2p', prior });
+      if (!result.ok) throw Error(result.reason);
+      const cells = result.file.displayTraces?.map(({ source }) => source.sourceType === 'network-parameter' ? `S${source.row + 1}${source.col + 1}` : '?');
+      return { result, cells };
+    };
+    expect(open('S11, S12, S21').cells).toEqual(['S22']);
+    expect(open('S21, S22').cells).toEqual(['S11']);
+    expect(open('S11, S21').cells).toEqual(['S12', 'S22']);
+    const only = open('S11, S12, S21').result;
+    expect(only.selection).toMatchObject({ kind: 'network', defaults: [{ id: only.file.traces[0]?.id }] });
+    const first = prepare(2); if (!first.ok) throw Error(first.reason);
+    const replaced = open('S11, S12, S21', first.file);
+    expect(replaced.cells).toEqual(['S22']);
+    expect(replaced.result.removedKeys).toHaveLength(2);
+  });
   it('preserves a closed matrix when replacing a network file', () => {
     const first = prepare(2); if (!first.ok) throw Error(first.reason);
     const next = prepare(2, { ...first.file, matrixOpen: false });

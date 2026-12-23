@@ -12,6 +12,7 @@ import {
 } from '../dataset-builders.ts';
 import { resolveDatasetCapabilities } from '../dataset-capabilities.ts';
 import { adaptDisplayTracesToLegacyTraces } from '../display-trace-adapter.ts';
+import { defaultNetworkCells } from './unmeasured.ts';
 import {
   defaultMixedModeConfig,
   mixedModeCellLabel,
@@ -201,11 +202,8 @@ export function makeDefaultTouchstoneState(file: RawFileRecord): TouchstoneSelec
   };
 
   if (!isNativeMixed) {
-    if (portCount === 1) {
-      selectedCellsByFamily.S['1:1'] = ['dB'];
-    } else if (portCount === 2) {
-      selectedCellsByFamily.S['2:1'] = ['dB'];
-      selectedCellsByFamily.S['1:1'] = ['dB'];
+    for (const { row, col } of defaultNetworkCells(portCount, file.meta)) {
+      selectedCellsByFamily.S[`${row + 1}:${col + 1}`] = ['dB'];
     }
   }
 
