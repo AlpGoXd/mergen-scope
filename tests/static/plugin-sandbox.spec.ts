@@ -163,6 +163,17 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
   });
 }
 
+test('the published app has no simulated devices', async ({ openApp, page }) => {
+  expect(await readFile(appFile, 'utf8')).not.toMatch(/Simulated (VNA|Oscilloscope|Spectrum Analyzer)|Synthetic data, no hardware/);
+  // A choice saved by an earlier version changes nothing.
+  await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-vna': true })));
+  await openApp(appFile);
+  await settingsButton(page).click();
+  await expect(pluginSettings(page)).toContainText('None installed.');
+  await expect(pluginSettings(page).getByRole('group')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+});
+
 test('bundle command refuses invalid inputs without changing the original or writing partial output', async ({ scratch }) => {
   test.setTimeout(60_000);
   const example = resolve('examples/plugins/bridge-vna.plugin.js');

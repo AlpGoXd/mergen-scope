@@ -17,8 +17,17 @@ import { simulatedOscilloscopePlugin } from './builtin/simulated-oscilloscope';
 import { simulatedSpectrumAnalyzerPlugin } from './builtin/simulated-spectrum-analyzer';
 import { externalDevice } from './sandbox';
 
-export const BUILTIN_PLUGINS: readonly PluginDefinition[] = [
-  simulatedVnaPlugin, simulatedSpectrumAnalyzerPlugin, simulatedOscilloscopePlugin,
+/**
+ * Simulated devices for people who work on the app or on plugins. A published app that offers
+ * invented measurements would confuse, so the production build leaves them and their code out.
+ */
+export const BUILTIN_PLUGINS: readonly PluginDefinition[] = import.meta.env.DEV
+  ? [simulatedVnaPlugin, simulatedSpectrumAnalyzerPlugin, simulatedOscilloscopePlugin]
+  : [];
+
+/** No other plugin may use these IDs, also where the built-in plugins are left out. */
+export const BUILTIN_PLUGIN_IDS: readonly string[] = [
+  'builtin-simulated-vna', 'builtin-simulated-spectrum-analyzer', 'builtin-simulated-oscilloscope',
 ];
 
 export const DEFAULT_ENABLED_PLUGIN_IDS: readonly string[] = [];

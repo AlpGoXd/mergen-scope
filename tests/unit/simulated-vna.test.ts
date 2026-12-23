@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { defaultFormValues } from '../../src/domain/plugin-form';
 import { validateDeviceReading } from '../../src/domain/plugin-reading';
 import { createSimulatedVnaDevice, createSimulatedVnaPlugin } from '../../src/plugins/builtin/simulated-vna';
-import { BUILTIN_PLUGINS, findDevice, listDevices } from '../../src/plugins/registry';
+import { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGINS, findDevice, listDevices } from '../../src/plugins/registry';
 import type { DeviceContext, DeviceDefinition, DeviceSession } from '../../src/types/plugin';
 
 /** A read that nobody stops. */
@@ -49,6 +49,7 @@ async function connectSimulated(
 
 describe('Built-in plugin registry', () => {
   it('registers simulated-vna in BUILTIN_PLUGINS and exposes listDevices/findDevice', () => {
+    expect(BUILTIN_PLUGIN_IDS).toEqual(BUILTIN_PLUGINS.map(({ id }) => id));
     const devices = listDevices(BUILTIN_PLUGINS);
     expect(devices.some((d) => d.id === 'simulated-vna')).toBe(true);
     const found = findDevice(BUILTIN_PLUGINS, 'simulated-vna');

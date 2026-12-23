@@ -4,7 +4,7 @@ import { isPlainRecord } from '../domain/plugin-manifest';
 import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest, PluginSource } from '../types/plugin';
 import { MAX_INSTALLED_PLUGINS, openPluginStorage } from '../plugins/plugin-storage';
 import type { PluginStorage } from '../plugins/plugin-storage';
-import { BUILTIN_PLUGINS, DEFAULT_ENABLED_PLUGIN_IDS, enabledPlugins, externalPluginDefinition, pluginChoiceKey, pluginIsEnabled } from '../plugins/registry';
+import { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGINS, DEFAULT_ENABLED_PLUGIN_IDS, enabledPlugins, externalPluginDefinition, pluginChoiceKey, pluginIsEnabled } from '../plugins/registry';
 import { stopPluginRunners } from '../plugins/plugin-runner';
 import { readPluginManifest } from '../plugins/sandbox';
 import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES } from '../plugins/plugin-source';
@@ -141,7 +141,7 @@ export function PluginProvider({
   const getLifetime = useCallback((): PluginLifetime => {
     if (lifetimeRef.current) return lifetimeRef.current;
     const controller = new AbortController();
-    const excluded = new Set([...BUILTIN_PLUGINS, ...catalog.current.builtins].map((plugin) => plugin.id));
+    const excluded = new Set([...BUILTIN_PLUGIN_IDS, ...catalog.current.builtins.map((plugin) => plugin.id)]);
     const ready = openPluginStorage(excluded, controller.signal).then((storage) => {
       if (controller.signal.aborted) {
         storage?.close();
@@ -257,7 +257,7 @@ export function PluginProvider({
     if (included.has(manifest.id)) {
       throw new Error('This plugin is included in this copy of Mergen Scope.');
     }
-    if ([...BUILTIN_PLUGINS, ...builtins].some(({ id }) => id === manifest.id)) {
+    if (BUILTIN_PLUGIN_IDS.includes(manifest.id) || builtins.some(({ id }) => id === manifest.id)) {
       throw new Error('This plugin ID belongs to a built-in plugin.');
     }
     const target = entriesRef.current.find(({ record }) => record.id === manifest.id)?.record;

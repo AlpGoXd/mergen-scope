@@ -162,7 +162,7 @@ interface PluginTraceInput {
 ```
 
 - A **network** shows up exactly like an imported Touchstone file: SWR, return loss, Smith, polar, markers and the existing analyses all work on it with no extra code.
-- **Frequency traces** from devices now open like imported spectrum files, and **time traces** like oscilloscope files, so peaks, channel power, FFT, waveform measurements and the eye diagram work on them. The built-in simulated spectrum analyzer and oscilloscope can be enabled in Settings → Plugins.
+- **Frequency traces** from devices now open like imported spectrum files, and **time traces** like oscilloscope files, so peaks, channel power, FFT, waveform measurements and the eye diagram work on them. The simulated spectrum analyzer and oscilloscope can be enabled in Settings → Plugins of the development version.
 - One reading holds one domain. An instrument that has both returns them in separate readings.
 - One `traces` value may hold 1,000,000 points in total. Text and metadata have the same limits as a network.
 - `yUnit` is shown as written. Units the app knows (`dBm`, `dBV`, `dBuV`, `dB`, `V`, `A`, `W`, `Hz`...) also enable the unit conversions and analyses that need them.

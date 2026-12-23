@@ -73,7 +73,7 @@ async function readPlugins(filenames) {
     await page.addScriptTag({ content: script });
     const { limit, builtins } = await page.evaluate(() => ({
       limit: window.MergenPluginBundler.MAX_BUNDLED_SOURCE_BYTES,
-      builtins: window.MergenPluginBundler.BUILTIN_PLUGINS.map(({ id }) => id),
+      builtins: window.MergenPluginBundler.BUILTIN_PLUGIN_IDS,
     }));
     const ids = new Set(builtins);
     const accepted = [];

@@ -11,7 +11,7 @@ The guide describes what the app does and why it refuses or warns when it does. 
 | [R&S spectrum analyzer .DAT files](rs-spectrum-analyzer-dat.md) | What is read from an R&S export, which instruments are tested, and the spectrum tools. |
 | [Trace math](trace-math.md) | Combining two traces with +, −, ×, ÷: lining up different X points, and the unit rules that warn you about nonsense such as dBm + dBm. |
 | [Analysis tools](analysis-tools.md) | Every tool in **+ Add analysis**: what it needs, what it reports, and the reason it gives when it cannot run. |
-| [Live devices and simulated instruments](devices.md) | Installing plugins, connecting to devices, streaming networks and traces, capturing snapshots, and using the built-in simulated devices. |
+| [Live devices](devices.md) | Installing plugins, connecting to devices, streaming networks and traces, and capturing snapshots. |
 | [Writing a plugin](writing-a-plugin.md) | Authoring device, parser, analysis and exporter plugins, using `mergen-plugin.d.ts` and `test-kit.mjs`, and bundling plugins. |
 | [Plugin reference for AI assistants](plugin-reference-for-ai.md) | Complete contract types, limits, templates and testing workflow for AI-assisted plugin writing. |
 

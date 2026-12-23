@@ -1,12 +1,12 @@
-# Live devices and simulated instruments
+# Live devices
 
-Mergen Scope can connect to live measurement devices, stream sweeps into the workspace, and capture snapshots for comparison. A device can stream **S-parameter networks**, **frequency-domain spectrum traces**, or **time-domain waveforms**. Use the built-in simulated devices to try the workflow, or install a plugin for your instrument.
+Mergen Scope can connect to live measurement devices, stream sweeps into the workspace, and capture snapshots for comparison. A device can stream **S-parameter networks**, **frequency-domain spectrum traces**, or **time-domain waveforms**. Every device comes from a plugin, so first [install one](#installing-a-plugin) for your instrument, or [write one](writing-a-plugin.md).
 
-> **Note:** The built-in devices (**Simulated VNA**, **Simulated Spectrum Analyzer**, and **Simulated Oscilloscope**) generate synthetic data for testing and demos and are **not real hardware measurements**.
+> **No instrument at hand?** Save [`simulated-scope.plugin.js`](../../examples/plugins/simulated-scope.plugin.js) or [`simulated-spectrum.plugin.js`](../../examples/plugins/simulated-spectrum.plugin.js) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated Spectrum Analyzer** and a **Simulated Oscilloscope** under **App settings → Plugins**, switched off at first. The published app does not.
 
 ## Connecting to a device
 
-1. Open **App settings → Plugins** (from the **Settings** button in the footer) and switch a device plugin (such as **Simulated VNA**, **Simulated Spectrum Analyzer**, or **Simulated Oscilloscope**) to **On**. The **Connect** button, a chain, appears in the top bar while at least one enabled plugin provides a device (your choice is saved in this browser).
+1. Install a device plugin, or switch an installed one to **On** in **App settings → Plugins** (from the **Settings** button in the footer). The **Connect** button, a chain, appears in the top bar while at least one enabled plugin provides a device (your choice is saved in this browser).
 2. Click **Connect** in the top bar and pick a device.
 3. The **Device** section opens at the top of the left panel, and the links of the chain in the top bar join. An outline means a device is measuring, a number counts several devices, and a red **!** means one failed.
 4. To add another device, open the same button again. Up to four devices can be connected at once. Each has its own card with its own settings, readouts and data, and works on its own: pausing or losing one does not affect the others. The arrow beside a device's name hides its settings to save space.
@@ -20,7 +20,7 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 
 Installations are saved in this browser and available offline. If browser storage is unavailable, the Plugins section tells you they will last until the page closes. Use **Remove** to uninstall a plugin, or use **Reload** to read an updated file and keep your **Off / On** choice. Your browser may ask you to choose the file again. Removing or successfully reloading a plugin disconnects its devices and moves their data to **Files**.
 
-Plugins marked **Included** ship with this copy of the app. They start **On** and can be switched off. **Reset all to defaults** turns included plugins on and turns installed and built-in plugins off. It keeps installed files.
+Plugins marked **Included** ship with this copy of the app. They start **On** and can be switched off. **Reset all to defaults** turns included plugins on and turns the others off. It keeps installed files.
 
 ## Taking readings
 
@@ -31,13 +31,11 @@ Plugins marked **Included** ship with this copy of the app. They start **On** an
 
 ### Long captures
 
-When a reading takes a while, the chart draws it from left to right while it is measured. A line in the theme's colour marks the newest point, and the previous reading stays dimmed after it until it is overwritten. The device must support this; all three simulated devices do.
+When a reading takes a while, the chart draws it from left to right while it is measured. A line in the theme's colour marks the newest point, and the previous reading stays dimmed after it until it is overwritten. The device must support this.
 
-To try it, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger. It starts in the middle, so this capture runs from −2.5 s to 2.5 s. **Trigger position** moves it: `0 %` puts it at the left edge (0 to 5 s) and `100 %` at the right edge (−5 s to 0). The change applies to the next reading.
+To try it on the Simulated Oscilloscope of the development version, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger. It starts in the middle, so this capture runs from −2.5 s to 2.5 s. **Trigger position** moves it: `0 %` puts it at the left edge (0 to 5 s) and `100 %` at the right edge (−5 s to 0). The change applies to the next reading.
 
-The chart shows the trigger too. Drag the **T** above the plot to move time zero, or the **T** arrow beside its right edge to change **Trigger level**, the channel 1 voltage at time zero; **Trigger edge** picks rising or falling. You can also select a mark and use the arrow keys (**Shift** for bigger steps). A dashed outline means the mark lies outside the visible range. If the level is outside the signal, the simulated scope captures anyway, like Auto mode, and its **Trigger** readout says so.
-
-For a slow frequency sweep, raise **Sweep time** on the **Simulated VNA** or the **Simulated Spectrum Analyzer**.
+If the device supports it, the chart shows the trigger too. Drag the **T** above the plot to move time zero, or the **T** arrow beside its right edge to change **Trigger level**, the channel 1 voltage at time zero; **Trigger edge** picks rising or falling. You can also select a mark and use the arrow keys (**Shift** for bigger steps). A dashed outline means the mark lies outside the visible range. If the level is outside the signal, the simulated scope captures anyway, like Auto mode, and its **Trigger** readout says so.
 
 Until the reading is complete, only charts show the new points. Tables, Smith charts, other non-chart panes, analysis results, saved workspaces and **Capture** keep the last complete reading. If you stop or disconnect during the very first reading, the points measured so far are kept and the file's info says **Capture: Incomplete**.
 
@@ -47,8 +45,8 @@ All normal tools work on live traces: Smith and S-parameter tools on live networ
 
 - You can edit device settings during a continuous run. A device can also adjust its own settings or panel controls when a mode or span changes.
 - If a setting is invalid (for example **Stop** below **Start**), the field or form shows the reason and **Read** / **Continuous** stay disabled until fixed, while keeping the device connected and the last valid settings active.
-- Readouts show values the device reports, such as the Simulated VNA's **Temperature** and **Sweeps** count. A readout shows **—** until the device sends a value, and readouts reset when you disconnect.
-- Action buttons (such as **Restart drift**) run with the settings you see, and only after they are accepted. While settings are invalid or still being checked, or while a reading runs, the button is disabled and its tooltip says why. If you change settings while a confirmation is open, the action is not run; check the settings and run it again. While an action runs, the panel shows **Running …**.
+- Readouts show values the device reports, such as a temperature or a count of sweeps. A readout shows **—** until the device sends a value, and readouts reset when you disconnect.
+- Action buttons run with the settings you see, and only after they are accepted. While settings are invalid or still being checked, or while a reading runs, the button is disabled and its tooltip says why. If you change settings while a confirmation is open, the action is not run; check the settings and run it again. While an action runs, the panel shows **Running …**.
 - Long readings and actions can show a progress bar below the buttons.
 - Each reading updates the data's metadata too. **Capture** keeps the data and metadata of that moment.
 - After an error the data stays in the card. **Reconnect** continues the same data and keeps your settings where they still fit.
