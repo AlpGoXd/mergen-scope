@@ -1,28 +1,28 @@
-/* Connect button status dot and menu tooltip alignment. Tokens only. */
-.connect-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--success-color);
-}
+/* Devices button (chain only) and its menu. Tokens only. */
+.devices-btn { position: relative; }
+.devices-btn.is-measuring,
+.devices-btn.is-measuring:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
-.connect-status-dot--error {
-  background: var(--danger-color);
+/* The corner sits on the button's edge, so it never changes the button's size. The number is ink, not tint: a reddish
+   tint would make it look like an error. */
+.devices-btn__mark {
+  position: absolute; top: -5px; right: -5px; box-sizing: border-box; min-width: 14px; height: 14px; padding: 0 3px;
+  display: grid; place-items: center; border-radius: 7px; background: var(--on-ink); color: var(--bg);
+  box-shadow: 0 0 0 1.5px var(--panel); font: var(--fw-semibold) var(--font-caption)/1 var(--font-ui); font-size: 9.5px; font-variant-numeric: tabular-nums;
 }
+.devices-btn__mark.is-error { background: var(--solid-danger); color: var(--solid-ink); }
 
-/* A connected device: its name shows the card, the action beside it disconnects. */
-.xm-device {
-  display: flex;
-  align-items: stretch;
-}
+:root[data-contrast="high"] .devices-btn.is-measuring { box-shadow: inset 0 0 0 1.5px var(--on-line), inset 0 0 0 3px var(--on-ink); }
+:root[data-contrast="high"] .devices-btn__mark { background: var(--text); }
+:root[data-contrast="high"] .devices-btn__mark.is-error { background: var(--danger-line); }
 
-.ui-popover .xm .xm-device [role=menuitem].xm-item:first-child {
-  flex: 1;
-  min-width: 0;
+.xm-caption { padding: var(--space-1) var(--space-2) 0; color: var(--text-muted); }
+.xm-device { display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-1); }
+.xm-device .live-mark { margin-right: var(--space-1); }
+.ui-popover .xm .xm-device [role=menuitem].xm-item { flex: 1; width: auto; min-width: 0; min-height: var(--control-height); align-items: center; }
+.xm .xm-device__error.t-caption { display: flex; align-items: center; gap: 3px; color: var(--danger-ink); }
+.xm-device__error svg { width: 12px; height: 12px; }
+.ui-popover .xm .xm-device [role=menuitem].ui-btn {
+  flex: none; width: auto; display: inline-flex; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--raised); font-size: var(--font-label);
 }
-
-.ui-popover .xm .xm-device [role=menuitem].xm-item:last-child {
-  flex: none;
-  width: auto;
-}
+.ui-popover .xm .xm-device [role=menuitem].ui-btn:is(:hover, :focus-visible) { border-color: var(--border-strong); background: var(--raised); }

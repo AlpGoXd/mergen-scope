@@ -171,7 +171,7 @@ test('opens a Siglent SDS .bin capture directly as one trace', async ({ page }) 
   await expect(page.getByTestId('chart-plot-pane-1').locator('.trace-source .recharts-line-curve')).toHaveCount(1);
 });
 
-test('Close all files… removes linked derived child traces (e.g. FFT) alongside their parent files and is undoable', async ({ page }) => {
+test('Remove all files… removes linked derived child traces (e.g. FFT) alongside their parent files and is undoable', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/keysight_dsox_sample.bin'));
@@ -182,9 +182,9 @@ test('Close all files… removes linked derived child traces (e.g. FFT) alongsid
   await fft.getByRole('button', { name: 'Create trace' }).click();
   await expect(page.locator('[data-testid^="trace-row-"]')).toHaveCount(3);
 
-  // Close all files… removes both the parent files and the linked FFT child trace.
+  // Remove all files… removes both the parent files and the linked FFT child trace.
   await page.getByRole('button', { name: 'Files actions' }).click();
-  await page.getByRole('menuitem', { name: 'Close all files…' }).click();
+  await page.getByRole('menuitem', { name: 'Remove all files…' }).click();
   await expect(page.locator('[data-testid^="trace-row-"]')).toHaveCount(0);
   await expect(page.getByTestId('empty-chart-dropzone').first()).toBeVisible();
 

@@ -110,7 +110,8 @@ export function formatAdaptiveEngineeringValue(
   const choice = choosePrefixEntry(reference);
   const digits = getAdaptiveDecimalsForSpan(visibleSpan, choice.factor);
   const scaled = n / choice.factor;
-  return `${trimFixedNumber(scaled.toFixed(digits))} ${choice.prefix}${baseUnit}`;
+  const text = trimFixedNumber(scaled.toFixed(digits));
+  return `${text === '-0' ? '0' : text} ${choice.prefix}${baseUnit}`;
 }
 
 function formatFixedEngineeringValue(

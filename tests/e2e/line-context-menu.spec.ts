@@ -54,16 +54,16 @@ test('right-click on an empty chart does nothing except cancel an armed tool', a
   await expect(newMarker).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('a V line menu lists Show in, Edit value, List crossings, Remove from Pane N and a danger Delete V1', async ({ page }) => {
+test('a V line menu lists Show in, Edit value, List crossings, Remove from Pane N and a danger Remove V1', async ({ page }) => {
   await loaded(page);
   await page.getByRole('button', { name: 'V-Line' }).click();
   await page.getByTestId('chart-plot-pane-1').click({ position: { x: 260, y: 60 } });
   await page.getByTestId('chart-plot-pane-1').locator('.ln-label').click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'V1 line' });
-  await expect(menu.getByRole('menuitem')).toHaveText([/^Show in/, /^Edit value/, /^List crossings/, /^Remove from Pane 1/, /^Delete V1/]);
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Show in/, /^Edit value/, /^List crossings/, /^Remove from Pane 1/, /^Remove V1/]);
   await expect(menu.getByRole('separator')).toHaveCount(1);
-  await expect(menu.getByRole('menuitem', { name: /^Delete V1/ })).toHaveClass(/lp-menu__item--danger/);
-  await expect(menu.getByRole('menuitem', { name: /^Delete V1/ })).toContainText('Del');
+  await expect(menu.getByRole('menuitem', { name: /^Remove V1/ })).toHaveClass(/lp-menu__item--danger/);
+  await expect(menu.getByRole('menuitem', { name: /^Remove V1/ })).toContainText('Del');
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 });
@@ -74,9 +74,9 @@ test('an H line menu has only Edit value, List crossings and Delete', async ({ p
   await page.getByTestId('chart-plot-pane-1').click({ position: { x: 260, y: 120 } });
   await page.getByTestId('chart-plot-pane-1').locator('.ln-label').click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'H1 line' });
-  await expect(menu.getByRole('menuitem')).toHaveText([/^Edit value/, /^List crossings/, /^Delete H1/]);
-  await expect(menu.getByRole('menuitem', { name: /^Delete H1/ })).toHaveClass(/lp-menu__item--danger/);
-  await menu.getByRole('menuitem', { name: /^Delete H1/ }).click();
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Edit value/, /^List crossings/, /^Remove H1/]);
+  await expect(menu.getByRole('menuitem', { name: /^Remove H1/ })).toHaveClass(/lp-menu__item--danger/);
+  await menu.getByRole('menuitem', { name: /^Remove H1/ }).click();
   await expect(page.locator('[data-testid^="ref-line-row-"]')).toHaveCount(0);
 });
 

@@ -90,7 +90,7 @@ test('right-click menu: Show in, Remove from pane with Undo, List crossings and 
   await expect(page.locator('.an-card').filter({ hasText: 'V1 crossings' })).toBeVisible();
 
   await page.getByTestId('chart-plot-pane-1').locator('.ln-label').click({ button: 'right' });
-  await page.getByRole('menu', { name: 'V1 line' }).getByRole('menuitem', { name: 'Delete V1' }).click();
+  await page.getByRole('menu', { name: 'V1 line' }).getByRole('menuitem', { name: 'Remove V1' }).click();
   await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
   await expect(page.getByTestId('ref-line-row-V1')).toBeVisible();

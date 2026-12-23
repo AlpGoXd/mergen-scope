@@ -26,7 +26,7 @@ test('line pane membership and deletion can be undone', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
   await expect(row).toContainText('Shown in P1, P2');
-  await row.getByRole('button', { name: 'Delete V1' }).click();
+  await row.getByRole('button', { name: 'Remove V1' }).click();
   await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
   await expect(row).toBeVisible();

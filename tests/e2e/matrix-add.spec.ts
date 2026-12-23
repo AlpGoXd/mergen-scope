@@ -15,6 +15,8 @@ test('matrix cells add views and identify duplicates', async ({ page }) => {
   await cell.click();
   await expect(rows).toHaveCount(before + 1);
   await expect(cell.locator('.lp-cell__count')).toHaveText('2');
+  // A plain hint, like every button: nothing pops up over the neighbouring cells.
+  await expect(cell).toHaveAttribute('title', /S11 · Mag · Pane 1/);
   await cell.hover();
-  await expect(page.getByRole('tooltip').filter({ hasText: 'S11 · Mag' })).toBeVisible();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
 });

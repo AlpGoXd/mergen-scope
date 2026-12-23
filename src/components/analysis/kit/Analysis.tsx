@@ -76,11 +76,11 @@ export function AnalysisCard(p: AnalysisCardProps): ReactElement {
           </button>
         ) : null}
         {p.onMenu ? (
-          <button type="button" className="an-icon-btn an-icon-btn--more" aria-label={`${p.title} actions`} aria-haspopup="menu"
+          <button type="button" className="an-icon-btn an-icon-btn--more" aria-label={`${p.title} actions`} title="More actions" aria-haspopup="menu"
             aria-expanded={p.menuOpen ?? false} onClick={(e) => { e.stopPropagation(); p.onMenu?.(e.currentTarget); }}>···</button>
         ) : null}
         {p.onRemove ? (
-          <button type="button" className="an-icon-btn" aria-label={`Remove ${p.title}`}
+          <button type="button" className="an-icon-btn" aria-label={`Remove ${p.title}`} title="Remove card"
             onClick={(e) => { e.stopPropagation(); p.onRemove?.(); }}><CloseIcon /></button>
         ) : null}
       </div>

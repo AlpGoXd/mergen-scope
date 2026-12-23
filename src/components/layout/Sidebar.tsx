@@ -1,12 +1,9 @@
 import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
 import '../left-panel/left-panel.css';
-import { LeftPanel, Section, DropZone, OpenButton, EMPTY_TEXT } from '../left-panel/LeftPanel';
+import { LeftPanel, DropZone, OpenButton, EMPTY_TEXT } from '../left-panel/LeftPanel';
 import { TraceColumnsHeader, TraceSecondaryOutputLink } from '../left-panel/Rows';
 import { FileRow as KitFileRow, Info, Matrix } from '../left-panel/FileRow';
 import type { FileFormat, MatrixView } from '../left-panel/types';
-import { Popover } from '../shared/Controls';
-import { Menu as KitMenu } from '../left-panel/Menu';
-import type { MenuEntry } from '../left-panel/Menu';
 import type { ToastKind } from '../../stores/toast-store';
 import { useAsk } from '../../stores/dialog-store';
 import { removeFileText, removeTraceText } from '../../domain/confirm-text';
@@ -21,7 +18,7 @@ import { defaultTraceForPane } from '../../domain/default-trace';
 import { paneName } from '../../domain/line-view';
 import { canPlaceMembership } from '../../domain/pane-placement';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent } from 'react';
 import { computeLineIntersections } from '../../domain/ref-lines';
 import { getInterpolationOptionDisabledReason, getResolvedInterpolationStrategy } from '../../domain/interpolation';
 import { placeMarker } from '../../domain/markers';
@@ -46,6 +43,10 @@ import type { FileMetadata, MetadataEntry, RawFileRecord } from '../../types/fil
 import type { MixedModeConfig, TouchstoneView } from '../../types/touchstone';
 import type { Trace } from '../../types/trace';
 import type { InterpolationStrategy } from '../../types/interpolation';
+import { Menu as KitMenu } from '../left-panel/Menu';
+import { Popover } from '../shared/Controls';
+import { ActionMenu, PanelSection } from '../sidebar/PanelSection';
+import type { SidebarAction } from '../sidebar/PanelSection';
 import { SignalPicker } from '../sidebar/SignalPicker';
 import type { SignalCell } from '../sidebar/SignalPicker';
 import { TouchstoneMatrixPicker } from '../sidebar/TouchstoneMatrixPicker';
@@ -254,7 +255,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
     const tracesInPane = allTraces.filter((t) => tracePaneMap[t.name]?.includes(pid));
     for (const trace of tracesInPane) {
       const span = getTraceDataSpan(trace);
-      if (span > 1) return span;
+      if (span > 0) return span;
     }
     return 1;
   };
@@ -529,7 +530,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
             const markerCount = markers.filter(marker => names.has(marker.trace)).length;
             if ((traceCount > 1 || markerCount > 0) && await ask(removeFileText(file.fileName, traceCount, markerCount)) !== 'confirm') return;
             const action = {type:'REMOVE_FILE' as const,payload:{fileId}};
-            if (aggregate) aggregate.historyDispatch({type:'change',toastMessage:`Closed ${file.fileName}`,toastKind:'close',command:{slice:'files',action}});
+            if (aggregate) aggregate.historyDispatch({type:'change',toastMessage:`Removed ${file.fileName}`,toastKind:'close',command:{slice:'files',action}});
             else fileDispatch(action);
           }}
         />
@@ -865,7 +866,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
           const file = files.find(item => String(item.id) === fileId);
           return file ? renderFile(file) : null;
         }} />
-        <PanelSection title="Files" count={listedFiles.length} actions={[{ label: 'Close all files…', disabled: !listedFiles.length, reason: 'No files open', run: () => {
+        <PanelSection title="Files" count={listedFiles.length} actions={[{ label: 'Remove all files…', disabled: !listedFiles.length, reason: 'No files open', run: () => {
           const closedTraceIds = new Set(allKnownTraces.filter(trace => trace.kind !== 'derived'
             && !deviceByFileId.has(displayTraceLocationByLegacyName.get(trace.name)?.fileId ?? '')).map(trace => trace.id));
           const childIds = new Set<string>();
@@ -890,7 +891,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
             ...(childIds.size > 0 ? [{ slice: 'traces' as const, action: { type: 'REMOVE_MULTIPLE_DERIVED' as const, payload: [...childIds] } }] : []),
             ...listedFiles.map(file => ({ slice: 'files' as const, action: { type: 'REMOVE_FILE' as const, payload: { fileId: String(file.id) } } })),
           ];
-          if (aggregate) aggregate.historyDispatch({ type: 'change', toastMessage: `Closed ${listedFiles.length} files`, toastKind: 'close', command: { slice: 'transaction', actions } });
+          if (aggregate) aggregate.historyDispatch({ type: 'change', toastMessage: `Removed ${listedFiles.length} files`, toastKind: 'close', command: { slice: 'transaction', actions } });
           else {
             listedFiles.forEach(file => fileDispatch({ type: 'REMOVE_FILE', payload: { fileId: String(file.id) } }));
             if (childIds.size > 0) traceDispatch({ type: 'REMOVE_MULTIPLE_DERIVED', payload: [...childIds] });
@@ -1171,10 +1172,10 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                   compact={compactSidebar}
                   removeLabel={
                     trace.kind === 'derived'
-                      ? 'Delete derived trace'
+                      ? 'Remove derived trace'
                       : isBackedByDisplayTrace
                         ? 'Hide view'
-                        : 'Delete source file'
+                        : 'Remove source file'
                   }
                 />
               );
@@ -1415,8 +1416,6 @@ function SidebarEmpty({ text, compact = false }: { text: string; compact?: boole
   );
 }
 
-/** `reason` replaces the generic tooltip of a disabled action; `separatorBefore` draws a line above it. */
-type SidebarAction = { label: string; run: () => void; disabled?: boolean; reason?: string; note?: string; danger?: boolean; separatorBefore?: boolean };
 function MoreViews({ family, view, onChange }: { family: string; view: TouchstoneView; onChange: (view: TouchstoneView) => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   const moreViews: TouchstoneView[] = ['VSWR', 'Return loss', 'Group delay'];
@@ -1440,55 +1439,6 @@ function MoreViews({ family, view, onChange }: { family: string; view: Touchston
     <span className="lp-more-trigger__face" aria-hidden="true">{text} <CaretDownIcon /></span>
   </span>;
 }
-function ActionMenu({ label, title, actions }: { label: string; title?: string; actions: SidebarAction[] }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  return <span ref={ref} className="lp-action-menu">
-    <Popover label={label} title={title}>
-      <KitMenu
-        label={label}
-        entries={actions.flatMap(
-          (action): MenuEntry[] => [
-            ...(action.separatorBefore ? ['separator' as const] : []),
-            {
-              label: action.label,
-              note: action.note,
-              danger: action.danger,
-              disabledReason: action.disabled ? (action.reason ?? 'Unavailable until the required data or integration is present') : undefined,
-              onSelect: () => {
-                action.run();
-                ref.current?.querySelector<HTMLButtonElement>('.ui-menu-root > button')?.click();
-              }
-            }
-          ]
-        )}
-      />
-    </Popover>
-  </span>;
-}
-function PanelSection({ title, count, countDetail, children, rightElement, actions = [] }: { title: string; count: number; countDetail?: string; children: ReactNode; rightElement?: ReactNode; actions?: SidebarAction[] }) {
-  const key = `mergen.sidebar.collapsed.${title.toLowerCase()}`;
-  const [collapsed, setCollapsed] = useState(() => {
-    try { return localStorage.getItem(key) === 'true'; } catch { return false; }
-  });
-  const toggle = () => {
-    const next = !collapsed;
-    setCollapsed(next);
-    try { localStorage.setItem(key, String(next)); } catch { /* Storage can be unavailable. */ }
-  };
-  return <Section
-    title={title}
-    count={count}
-    countDetail={countDetail}
-    collapsed={collapsed}
-    onToggle={toggle}
-    action={rightElement}
-    menu={<ActionMenu label={`${title} actions`} actions={actions} />}
-    emptyText=""
-  >
-    {children}
-  </Section>;
-}
-
 function metadataEntryToDisplay(entry: MetadataEntry): string {
   if (typeof entry === 'string') {
     return entry;

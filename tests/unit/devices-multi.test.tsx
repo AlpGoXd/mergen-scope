@@ -190,7 +190,7 @@ it('shows live data in the device card, and lists it as a file only after discon
 
   // Closing all files leaves connected devices alone.
   await user.click(screen.getByRole('button', { name: 'Files actions' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Close all files…' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Remove all files…' }));
   await waitFor(() => expect(b.files()).toHaveLength(2));
   expect(b.device('dev-2').status.error).toBeUndefined();
 

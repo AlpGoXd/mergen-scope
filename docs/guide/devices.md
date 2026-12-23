@@ -6,9 +6,9 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 
 ## Connecting to a device
 
-1. Open **App settings → Plugins** (from the **Settings** button in the footer) and switch a device plugin (such as **Simulated VNA**, **Simulated Spectrum Analyzer**, or **Simulated Oscilloscope**) to **On**. The **Connect** button appears in the top bar while at least one enabled plugin provides a device (your choice is saved in this browser).
+1. Open **App settings → Plugins** (from the **Settings** button in the footer) and switch a device plugin (such as **Simulated VNA**, **Simulated Spectrum Analyzer**, or **Simulated Oscilloscope**) to **On**. The **Connect** button, a chain, appears in the top bar while at least one enabled plugin provides a device (your choice is saved in this browser).
 2. Click **Connect** in the top bar and pick a device.
-3. The **Device** section opens at the top of the left panel, and the top bar button shows the device name with a status dot.
+3. The **Device** section opens at the top of the left panel, and the links of the chain in the top bar join. An outline means a device is measuring, a number counts several devices, and a red **!** means one failed.
 4. To add another device, open the same button again. Up to four devices can be connected at once. Each has its own card with its own settings, readouts and data, and works on its own: pausing or losing one does not affect the others. The arrow beside a device's name hides its settings to save space.
 5. **Disconnect** is in the Connect menu and in each card's **⋯** menu. The device's last data then moves to **Files**, so nothing is lost. Turning a plugin off in **App settings → Plugins** does the same.
 

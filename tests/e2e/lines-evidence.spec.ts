@@ -49,7 +49,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.mouse.up({ button: 'right' });
     await expect(page.getByTestId('chart-plot-pane-1').locator('.ln-edge').first()).toBeVisible();
     await page.getByTestId('chart-plot-pane-1').screenshot({ path: `${dir}/${theme}-pane-edge-tag.png` });
-    await page.getByTestId('ref-line-row-V1').getByRole('button', { name: 'Delete V1' }).click();
+    await page.getByTestId('ref-line-row-V1').getByRole('button', { name: 'Remove V1' }).click();
     await page.getByTestId('ref-line-row-H1').screenshot({ path: `${dir}/${theme}-row-h.png` });
   });
 }

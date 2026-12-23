@@ -1,17 +1,10 @@
 import { MAX_CONNECTED_DEVICES, useOptionalDevices } from '../../stores/device-store';
-import type { ConnectedDevice } from '../../stores/device-store';
 import { useUiDispatch } from '../../stores/ui-store';
+import { Icon } from '../shared/Controls';
+import { LiveMark } from '../shared/LiveMark';
+import { ERROR_KIND_LABEL } from '../sidebar/DeviceSection';
 import './export-menu.css';
 import './connect-menu.css';
-
-function stateText({ status }: ConnectedDevice): string {
-  switch (status.phase) {
-    case 'connecting': return 'Connecting…';
-    case 'error': return 'Error';
-    case 'continuous': return 'Live';
-    default: return 'Connected';
-  }
-}
 
 /** Connected devices first, then the ones that can be added. */
 export function ConnectMenu({ onClose }: { onClose: () => void }) {
@@ -30,8 +23,10 @@ export function ConnectMenu({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="xm" role="menu" aria-label="Connect">
-      {connections.map((connection) => {
-        const { device, status } = connection;
+      {connections.length > 0 ? <div className="xm-caption t-caption" role="none">Devices</div> : null}
+      {connections.map(({ device, status, drawing }) => {
+        const failed = status.phase === 'error';
+        const end = status.phase === 'connecting' ? 'Cancel' : 'Disconnect';
         return (
           <div key={device.id} className="xm-device" role="none">
             <button
@@ -39,6 +34,7 @@ export function ConnectMenu({ onClose }: { onClose: () => void }) {
               role="menuitem"
               className="xm-item"
               aria-label={`Show ${device.name}`}
+              title={failed ? status.error : 'Show its card in the left panel'}
               onClick={() => {
                 onClose();
                 uiDispatch({ type: 'SET', payload: { key: 'showSidebar', value: true } });
@@ -47,25 +43,28 @@ export function ConnectMenu({ onClose }: { onClose: () => void }) {
             >
               <span className="xm-item__label t-label">
                 {device.name}
-                <span className="xm-item__note t-caption">{stateText(connection)}</span>
+                {failed ? (
+                  <span className="xm-device__error t-caption"><Icon name="error" />{status.errorKind ? ERROR_KIND_LABEL[status.errorKind] : 'Error'}</span>
+                ) : status.phase === 'connecting' ? <span className="xm-item__note t-caption">Connecting…</span> : null}
               </span>
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="xm-item t-label"
-              aria-label={`${status.phase === 'connecting' ? 'Cancel' : 'Disconnect'} ${device.name}`}
-              onClick={() => {
-                onClose();
-                void disconnect(device.id);
-              }}
-            >
-              {status.phase === 'connecting' ? 'Cancel' : 'Disconnect'}
-            </button>
+            {status.phase === 'continuous' || drawing ? <LiveMark state="live" /> : null}
+            {failed ? (
+              <button type="button" role="menuitem" className="ui-btn is-small" aria-label={`Reconnect ${device.name}`} title="Connect again and continue the same data"
+                onClick={() => { onClose(); void connect(device.id); }}>Reconnect</button>
+            ) : null}
+            <button type="button" role="menuitem" className="ui-btn is-small" aria-label={`${end} ${device.name}`}
+              title={end === 'Cancel' ? 'Stop connecting' : 'Disconnect; its data moves to Files'}
+              onClick={() => { onClose(); void disconnect(device.id); }}>{end}</button>
           </div>
         );
       })}
-      {connections.length > 0 && available.length > 0 ? <div className="xm-sep" role="separator" /> : null}
+      {connections.length > 0 && available.length > 0 ? (
+        <>
+          <div className="xm-sep" role="separator" />
+          <div className="xm-caption t-caption" role="none">Add a device</div>
+        </>
+      ) : null}
       {available.map((item) => (
         <button
           key={item.id}

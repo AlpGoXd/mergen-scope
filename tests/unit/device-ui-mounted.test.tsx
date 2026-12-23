@@ -373,7 +373,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     expect(errorRegion).toHaveTextContent('Bench VNA');
     expect(within(errorRegion).getByRole('alert')).toHaveTextContent('Cable disconnected.');
     expect(within(errorRegion).getByRole('button', { name: 'Reconnect' })).toBeEnabled();
-    expect(within(errorRegion).getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(within(errorRegion).getByRole('button', { name: 'Disconnect' })).toBeEnabled();
   });
 
   it('shows readouts, explains disabled actions, refuses changed settings after confirmation, and shows the busy action', async () => {
@@ -645,7 +645,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     await user.click(screen.getByRole('button', { name: 'Connect' }));
     await user.click(within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: /Simulated VNA/ }));
     const connectedBtn = await screen.findByRole('button', { name: 'Simulated VNA' });
-    expect(connectedBtn.querySelector('.connect-status-dot')).not.toBeNull();
+    expect(connectedBtn).toHaveClass('is-active');
 
     // Hide sidebar first, then show the device from the menu
     act(() => {

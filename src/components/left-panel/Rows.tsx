@@ -123,7 +123,7 @@ export function TraceRow(p: TraceRowProps): ReactElement {
           onClick={(e) => { e.stopPropagation(); p.onPanes(e.currentTarget); }}>
           <PaneBadgeFace numbers={p.panes} />
         </button>}
-        <button type="button" className="lp-icon-btn" aria-label={`Remove trace ${p.removeName ?? fullName}`} onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
+        <button type="button" className="lp-icon-btn" aria-label={`Remove trace ${p.removeName ?? fullName}`} title="Remove trace" onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
       </div>
     </div>
   );
@@ -136,7 +136,7 @@ export function MarkerItem(p: MarkerItemProps): ReactElement {
         <span className={`lp-tag${p.delta ? ' lp-tag--delta' : ''}`}>{p.label}</span>
         <EditableValue className="lp-ev" label={`${p.label} position`} value={p.delta ? `Δ ${p.x}` : p.x} editValue={p.x} onCommit={(text) => p.onX(text.replace(/^Δs*/, ''))} />
         <span className="lp-value">{p.y}</span>
-        <button type="button" className="lp-icon-btn" aria-label={`Remove ${p.label}`} onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
+        <button type="button" className="lp-icon-btn" aria-label={`Remove ${p.label}`} title={`Remove ${p.label}`} onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
       </div>
       <div className="lp-sub">
         <span className="lp-sub__text">

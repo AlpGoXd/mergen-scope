@@ -44,12 +44,12 @@ test('deleting raises one toast at bottom centre that replaces the last one and 
   await plot.click({ position: { x: 260, y: 60 } });
   await page.getByRole('button', { name: 'H-Line' }).click();
   await plot.click({ position: { x: 300, y: 100 } });
-  await page.getByTestId('ref-line-row-V1').getByRole('button', { name: 'Delete V1' }).click();
-  await expect(page.locator('.ui-toast')).toContainText('Deleted V1');
-  await page.getByTestId('ref-line-row-H1').getByRole('button', { name: 'Delete H1' }).click();
+  await page.getByTestId('ref-line-row-V1').getByRole('button', { name: 'Remove V1' }).click();
+  await expect(page.locator('.ui-toast')).toContainText('Removed V1');
+  await page.getByTestId('ref-line-row-H1').getByRole('button', { name: 'Remove H1' }).click();
   // A new toast replaces the current one: never a stack.
   await expect(page.locator('.ui-toast')).toHaveCount(1);
-  await expect(page.locator('.ui-toast')).toContainText('Deleted H1');
+  await expect(page.locator('.ui-toast')).toContainText('Removed H1');
   const box = await page.locator('.ui-toast').boundingBox();
   const viewport = page.viewportSize();
   if (!box || !viewport) throw new Error('no toast box');

@@ -34,7 +34,7 @@ export function LineRow(p: LineRowProps): ReactElement {
           onClick={(e) => { if (!single || unplaced) p.onPanes(e.currentTarget); }}>
           {unplaced ? <span className="lp-pane lp-pane--none">—</span> : p.panes.map((pn) => <span key={pn} className="lp-pane">{pn}</span>)}
         </button>
-        <button type="button" className="lp-icon-btn" aria-label={`Delete ${p.label}`} onClick={p.onRemove}><CloseIcon /></button>
+        <button type="button" className="lp-icon-btn" aria-label={`Remove ${p.label}`} title={`Remove ${p.label}`} onClick={p.onRemove}><CloseIcon /></button>
       </div>
       <div className="lp-sub">
         <span className="lp-sub__text">{lineSummary(p)}</span>
@@ -63,7 +63,7 @@ export function lineContextEntries(opts: {
   entries.push({ label: 'List crossings', onSelect: opts.onListCrossings });
   entries.push('separator');
   if (opts.kind === 'v') entries.push({ label: `Remove from ${opts.paneName}`, onSelect: opts.onRemoveHere });
-  entries.push({ label: `Delete ${opts.label}`, aside: 'Del', danger: true, onSelect: opts.onDelete });
+  entries.push({ label: `Remove ${opts.label}`, aside: 'Del', danger: true, onSelect: opts.onDelete });
   return entries;
 }
 
