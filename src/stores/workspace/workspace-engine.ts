@@ -108,6 +108,7 @@ function pruneDeviceData(deviceData: readonly DeviceData[] | undefined, { past }
 /** The newest reading of every device file in the memento's workspace. */
 function latestReadings({ present, deviceData = [] }: WorkspaceEngine, memento: WorkspaceMemento): Map<string, RawFileRecord> {
   const latest = new Map(deviceData.filter(item => item.workspace === memento.workspaceIdentity).map(({ file }) => [String(file.id), file]));
+  if (present.workspaceIdentity !== memento.workspaceIdentity) return latest;
   for (const fileId of present.files.liveFileIds ?? []) {
     const file = present.files.files.find(item => String(item.id) === fileId);
     if (file) latest.set(fileId, file);

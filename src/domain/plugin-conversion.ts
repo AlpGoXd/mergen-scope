@@ -150,7 +150,7 @@ export function traceToPluginInput(trace: Trace): PluginTraceInput {
 export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: string, meta?: FileMetadata): PluginNetworkInput | null {
   const ports = network.portCount;
   const z0 = network.referenceOhms[0];
-  if (network.parameterType !== 'S' || !pluginNetworkFits(ports, network.samples.length, ports * ports) || network.mixedModeOrder
+  if (network.parameterType !== 'S' || !pluginNetworkFits(ports, network.samples.length) || network.mixedModeOrder
     || z0 === undefined || !Number.isFinite(z0) || z0 <= 0
     || network.referenceOhms.length !== ports || network.referenceOhms.some((ohms) => ohms !== z0)) return null;
   const freqHz = network.samples.map((sample) => sample.freq);

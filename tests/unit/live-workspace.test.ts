@@ -683,6 +683,18 @@ describe('Undo/redo with markers, math outputs, and opening (Section 7 #5)', () 
       expect(network(engine)).toEqual(sweepNetwork(1));
     });
 
+    it('ends the live mark when undo goes back to another workspace', () => {
+      const saved = migrateWorkspaceV5(JSON.parse(JSON.stringify(snapshotFromWorkspace(openLiveFileInEngine(sweepNetwork(1)).present))));
+      if (!saved) throw new Error('expected a valid workspace');
+      const before = sweepNetwork(2);
+      let engine = sweep(openLiveFileInEngine(sweepNetwork(0)), before);
+      engine = setLive(files(engine, { slice: 'load', snapshot: saved, legacy: false }), true);
+      engine = sweep(engine, sweepNetwork(3));
+      engine = workspaceEngineReducer(engine, { type: 'undo' });
+      expect(network(engine)).toBe(before);
+      expect(engine.present.files.liveFileIds ?? []).toEqual([]);
+    });
+
     it('forgets readings that no undo step can bring back', () => {
       let engine = sweep(openLiveFileInEngine(sweepNetwork(0)), sweepNetwork(2));
       engine = setLive(engine, false);

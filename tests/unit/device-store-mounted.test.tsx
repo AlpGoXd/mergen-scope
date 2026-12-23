@@ -229,6 +229,30 @@ describe('live trace devices', () => {
     expect(read).toHaveBeenCalledTimes(6);
   });
 
+  it('starts new data after another workspace was opened, even if that one has a file with the same ID', async () => {
+    const { result } = mountTraceDevice();
+    const files = () => result.current.workspace.state.files.files;
+    const connect = () => act(async () => { await result.current.device.connect('test-trace-device'); });
+    const readOnce = () => act(async () => { await result.current.device.readOnce(); });
+    await connect();
+    await readOnce();
+    const saved = snapshotFromWorkspace(result.current.workspace.state);
+    if (!saved) throw new Error('Expected a snapshot.');
+    await readOnce();
+    await act(async () => { await result.current.device.disconnect(); });
+    await connect();
+    expect(result.current.device.liveFileId).toBe(String(files()[0]?.id));
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'load', snapshot: saved, legacy: false } }));
+    expect(result.current.device.liveFileId).toBeNull();
+    await readOnce();
+    expect(files().map(file => file.meta.Reading)).toEqual(['1', '3']);
+    expect(new Set(files().map(file => file.id)).size).toBe(2);
+    act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    expect(files().map(file => file.meta.Reading)).toEqual(['2']);
+    expect(result.current.workspace.state.files.liveFileIds ?? []).toEqual([]);
+  });
+
   it('remembers the settings of a disconnected device', async () => {
     const { result } = renderHook(() => ({ device: useDevice() }), { wrapper: makeWrapper([createSimulatedVnaPlugin()]) });
     const id = createSimulatedVnaPlugin().contributes.devices?.[0]?.id ?? '';

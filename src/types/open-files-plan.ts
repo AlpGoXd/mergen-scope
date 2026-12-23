@@ -32,7 +32,9 @@ export type OpenData = {
     readonly replacementMatches?: readonly OpenTrace[];
     readonly selection:
       | { readonly kind: 'single'; readonly trace: OpenTrace }
-      | { readonly kind: 'network'; readonly ports: number; readonly s11?: OpenTrace; readonly s21?: OpenTrace }
+      | { readonly kind: 'network'; readonly ports: number;
+        /** What to plot, in this order. */
+        readonly defaults: readonly OpenTrace[] }
       | { readonly kind: 'columns'; readonly selected: readonly OpenTrace[]; readonly recognized: boolean };
   };
 };

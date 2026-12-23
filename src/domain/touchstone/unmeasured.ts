@@ -40,6 +40,19 @@ export function parseUnmeasuredCells(meta: FileMetadata | undefined): ReadonlySe
   return cells;
 }
 
+/**
+ * The S-parameters (from 0) to plot when a network opens, in plot order: S21 and S11, without those
+ * nobody measured. Larger networks start with the matrix only.
+ */
+export function defaultNetworkCells(portCount: number, meta: FileMetadata | undefined): readonly { readonly row: number; readonly col: number }[] {
+  if (portCount < 1 || portCount > 2) return [];
+  const unmeasured = parseUnmeasuredCells(meta);
+  const measured = ({ row, col }: { row: number; col: number }) => !unmeasured.has(unmeasuredCellLabel(row, col));
+  const usual = portCount === 1 ? [{ row: 0, col: 0 }] : [{ row: 1, col: 0 }, { row: 0, col: 0 }];
+  const found = usual.filter(measured);
+  return found.length ? found : [{ row: 0, col: 1 }, { row: 1, col: 1 }].filter((cell) => cell.row < portCount && measured(cell));
+}
+
 export function hasUnmeasuredCells(meta: FileMetadata | undefined): boolean {
   return parseUnmeasuredCells(meta).size > 0;
 }

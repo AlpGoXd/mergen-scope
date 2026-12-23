@@ -318,11 +318,11 @@ describe('typed sandbox wire copies', () => {
     expect(touchstoneToPluginNetwork(networkFromReading(network), network.name)).toEqual(network);
   });
 
-  it('fits the densest sweep, 100,000 points of ten S-parameters, in the wire budget', () => {
-    const axis = Array.from({ length: 100_000 }, (_, i) => i);
-    const s = Object.fromEntries(['S11', 'S12', 'S13', 'S14', 'S21', 'S22', 'S23', 'S24', 'S31', 'S32'].map(key => [key, { re: axis, im: axis }]));
+  it('fits the densest sweep, 100,001 points of nine S-parameters, in the wire budget', () => {
+    const axis = Array.from({ length: 100_001 }, (_, i) => i);
+    const s = Object.fromEntries(['S11', 'S12', 'S13', 'S21', 'S22', 'S23', 'S31', 'S32', 'S33'].map(key => [key, { re: axis, im: axis }]));
     const copy = makeWireCopy(READING_WIRE_BYTES, undefined, TRACE_WIRE_NODES);
-    expect(validatePluginData(copy({ kind: 'network', network: { name: 'Dense', ports: 4, z0: 50, freqHz: axis, s } })).ok).toBe(true);
+    expect(validatePluginData(copy({ kind: 'network', network: { name: 'Dense', ports: 3, z0: 50, freqHz: axis, s } })).ok).toBe(true);
   });
 
   it('keeps a full 4-port reading and typed one-million-point result inside wire budgets', () => {

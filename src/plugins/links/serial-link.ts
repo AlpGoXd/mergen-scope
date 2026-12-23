@@ -18,7 +18,7 @@ interface WebSerial {
   requestPort(options: { readonly filters?: readonly SerialLink['info'][] }): Promise<WebSerialPort>;
 }
 
-/** The port the user chose for one device card, so Reconnect does not ask again. */
+/** The port the user chose for one device card, so Reconnect does not ask again while it is still there. */
 export interface SerialChoice {
   port?: WebSerialPort;
 }
@@ -51,17 +51,8 @@ function errorName(error: unknown): string {
 }
 
 async function choosePort(serial: WebSerial, match: SerialTransport['match'], choice: SerialChoice): Promise<WebSerialPort> {
-  if (choice.port) {
-    // A device that was plugged in again can be a new object.
-    const allowed = await serial.getPorts();
-    if (allowed.includes(choice.port)) return choice.port;
-    const { usbVendorId, usbProductId } = choice.port.getInfo();
-    const same = allowed.filter((port) => {
-      const info = port.getInfo();
-      return usbVendorId !== undefined && info.usbVendorId === usbVendorId && info.usbProductId === usbProductId;
-    });
-    if (same.length === 1 && same[0]) return same[0];
-  }
+  // Only this very port. Equal USB IDs can belong to another instrument with the same adapter, so the user picks again.
+  if (choice.port && (await serial.getPorts()).includes(choice.port)) return choice.port;
   try {
     return await serial.requestPort(match?.length ? { filters: match } : {});
   } catch (error) {

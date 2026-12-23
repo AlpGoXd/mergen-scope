@@ -19,7 +19,7 @@ export interface PluginNetwork {
   readonly ports: number;
   /** Reference impedance in ohms (positive finite number). */
   readonly z0: number;
-  /** Strictly increasing non-negative frequencies in Hz (2 to 100,001 points). Points times S-parameters: up to 1,000,000. */
+  /** Strictly increasing non-negative frequencies in Hz (2 to 100,001 points). Points times ports squared: up to 1,000,000. */
   readonly freqHz: PluginNumbers;
   /** Keyed 'S11', 'S21', ...; with a two-digit port 'S10_1', 'S1_12'. A missing key means not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;

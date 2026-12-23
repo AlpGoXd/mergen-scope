@@ -57,10 +57,16 @@
               throw new Error('The board does not answer. Upload examples/esp32/voltage to it, or press its RST button.');
             },
 
+            check(settings) {
+              // Leaves time to start and send within the 600 s a reading may take.
+              return Number(settings.points) / Number(settings.rate) <= 500 ? null : 'One reading may take at most 500 s. Use fewer points or a higher sample rate.';
+            },
+
             async read(settings, { signal }) {
               const rate = Math.round(Number(settings.rate));
               const points = Number(settings.points);
               if (leftovers) await link.clear();
+              signal.throwIfAborted();
               leftovers = true;
               const stop = () => { void link.write('stop\n').catch(() => undefined); };
               signal.addEventListener('abort', stop, { once: true });

@@ -102,6 +102,8 @@ export interface DeviceConnectionHost {
 
 interface LiveFileTracker {
   readonly fileId: string;
+  /** File IDs are unique within one workspace only: opening a saved one can bring back the same ID. */
+  readonly workspace: object | undefined;
   shape: ReadingShape;
   readonly baseName: string;
   /** The last complete reading; null while the first one is being measured. */
@@ -118,12 +120,11 @@ interface LiveFileTracker {
 export interface DeviceData {
   readonly tracker: Readonly<LiveFileTracker>;
   readonly fileName: string;
-  readonly workspace: object | undefined;
 }
 
 /** Go on with the earlier file while it is still the device's own: in the same workspace and not renamed, which means keep. */
 function resumedTracker(data: DeviceData | null, { state }: Workspace): LiveFileTracker | null {
-  if (!data || state.workspaceIdentity !== data.workspace) return null;
+  if (!data || state.workspaceIdentity !== data.tracker.workspace) return null;
   const file = state.files.files.find((item) => String(item.id) === data.tracker.fileId);
   return file?.fileName === data.fileName ? { ...data.tracker, attached: false, resumed: true } : null;
 }
@@ -307,8 +308,9 @@ export function createDeviceConnection(
       : reading;
 
     const baseName = reading.kind === 'network' ? reading.network.name : reading.name;
+    const { workspaceIdentity } = host.workspace().state;
     // After connecting again, another name means another measurement.
-    if (tracker && !(tracker.resumed && tracker.baseName !== baseName) && continuesReading(tracker.shape, shape)) {
+    if (tracker && tracker.workspace === workspaceIdentity && !(tracker.resumed && tracker.baseName !== baseName) && continuesReading(tracker.shape, shape)) {
       const { fileId } = tracker;
       tracker.resumed = false;
       if (!tracker.attached) {
@@ -340,7 +342,7 @@ export function createDeviceConnection(
       displayTraces: [],
     };
     tracker = {
-      fileId, shape, baseName, lastReading: partial ? null : latest, attached: true, seenInState: false,
+      fileId, workspace: workspaceIdentity, shape, baseName, lastReading: partial ? null : latest, attached: true, seenInState: false,
       dispatchedAtRevision: host.workspace().state.revision,
     };
     const parsed = partial ? { ...opened, meta: { ...opened.meta, ...INCOMPLETE_META } } : opened;
@@ -462,7 +464,7 @@ export function createDeviceConnection(
     getData() {
       const { state: workspace } = host.workspace();
       const file = tracker && workspace.files.files.find((item) => String(item.id) === tracker?.fileId);
-      return tracker && file ? { tracker, fileName: file.fileName, workspace: workspace.workspaceIdentity } : null;
+      return tracker && file && tracker.workspace === workspace.workspaceIdentity ? { tracker, fileName: file.fileName } : null;
     },
     async close() {
       sequence += 1;
@@ -472,9 +474,9 @@ export function createDeviceConnection(
     },
     syncWorkspace() {
       if (!tracker) return;
-      const { fileId } = tracker;
-      const { files, revision, ui } = host.workspace().state;
-      const inFiles = files.files.some((file) => String(file.id) === fileId);
+      const { fileId, workspace } = tracker;
+      const { files, revision, ui, workspaceIdentity } = host.workspace().state;
+      const inFiles = workspace === workspaceIdentity && files.files.some((file) => String(file.id) === fileId);
       if (!tracker.attached) {
         if (inFiles) return;
         tracker = null;

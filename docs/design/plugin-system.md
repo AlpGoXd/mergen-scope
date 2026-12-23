@@ -119,7 +119,7 @@ interface PluginNetwork {
   readonly name: string;                       // 1 to 120 characters
   readonly ports: number;                      // integer 1 to 16
   readonly z0: number;                         // reference impedance, ohms (> 0)
-  readonly freqHz: PluginNumbers;              // strictly increasing, 2 to 100,001 points; points x S-parameters up to 1,000,000
+  readonly freqHz: PluginNumbers;              // strictly increasing, 2 to 100,001 points; points x ports squared up to 1,000,000
   /** Keyed 'S11', 'S21', …; 'S10_1' when a port has two digits. Missing entries mean not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;
   readonly meta?: Readonly<Record<string, string | number>>;
@@ -238,7 +238,7 @@ The WebSocket link sends and receives messages in order. It has a 5 s connection
 
 **Binary messages (implemented).** With `binary: true` in the transport, `receive()` returns a `Uint8Array` for a binary frame and `send()` accepts a `Uint8Array`. Text frames stay JSON. A plugin usually sends a small JSON request and gets a JSON header followed by one binary frame with the samples. Without `binary: true`, the link refuses outgoing bytes and closes on an incoming binary frame.
 
-**USB serial (experimental).** The page calls the browser's port chooser from the click on **Connect**, opens the port and passes raw bytes to the plugin; lines, prompts and blocks are built in the plugin's worker (`src/domain/plugin-serial.ts`), so a reply of a thousand lines costs a few messages. A plugin never sees the list of ports. Closing the chooser on the first connection removes the card without an error. **Reconnect** uses the same port without asking: the same object, or the only allowed port with the same USB IDs. Damaged bytes and more than 8 MiB of unread data are dropped and reported to one read; a pulled cable ends the connection. Parity, other frame formats and control lines are left out until an instrument needs them.
+**USB serial (experimental).** The page calls the browser's port chooser from the click on **Connect**, opens the port and passes raw bytes to the plugin; lines, prompts and blocks are built in the plugin's worker (`src/domain/plugin-serial.ts`), so a reply of a thousand lines costs a few messages. A plugin never sees the list of ports. Closing the chooser on the first connection removes the card without an error. **Reconnect** uses the same port without asking, but only that very port: equal USB IDs can belong to another instrument with the same adapter, so otherwise the user picks again. Damaged bytes and more than 8 MiB of unread data are dropped and reported to one read; a pulled cable ends the connection. Parity, other frame formats and control lines are left out until an instrument needs them.
 
 ### 5.2 Later transports
 

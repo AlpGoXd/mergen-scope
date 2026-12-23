@@ -8,6 +8,7 @@ import type { Trace } from '../types/trace';
 import { buildNetworkDatasetFromTouchstone, buildNetworkDerivedScalarTrace, buildNetworkProjectionDisplayTrace, buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace, convertNetworkDataset } from './dataset-builders';
 import { adaptDisplayTraceToLegacyTrace } from './display-trace-adapter';
 import { PLUGIN_TRACES_FORMAT } from './plugin-conversion';
+import { defaultNetworkCells, parseUnmeasuredCells, unmeasuredCellLabel } from './touchstone/unmeasured';
 
 type Selection = Extract<OpenData['result'], { ok: true }>['selection'];
 export interface PrepareOpenInput {
@@ -168,13 +169,16 @@ export function prepareOpenInput(input: PrepareOpenInput): PreparedOpenInput {
       requests.set(key, display.source);
     }
     const defaultRef = (row: number, col: number): NetworkRef => ({ sourceType: 'network-parameter', parameterFamily: 'S', basis: 'single-ended', row, col, component: 'magnitude-db' });
-    const s11 = defaultRef(0, 0); const s21 = defaultRef(1, 0);
-    if (source.portCount <= 2) requests.set(networkKey(s11), s11);
-    if (source.portCount === 2) requests.set(networkKey(s21), s21);
+    const defaults = defaultNetworkCells(source.portCount, parsed.meta).map(({ row, col }) => defaultRef(row, col));
+    for (const ref of [...defaults].sort((a, b) => a.row - b.row)) requests.set(networkKey(ref), ref);
+    const unmeasured = parseUnmeasuredCells(parsed.meta);
+    // Everything else is calculated from all four S-parameters.
+    const isMeasured = (ref: NetworkRef) => unmeasured.size === 0
+      || (ref.parameterFamily === 'S' && !ref.component.startsWith('stability') && !unmeasured.has(unmeasuredCellLabel(ref.row, ref.col)));
     const removedKeys: string[] = [];
     for (const [key, ref] of requests) {
       if (ref.row < 0 || ref.col < 0 || !Number.isInteger(ref.row) || !Number.isInteger(ref.col)) return fail('Invalid network projection coordinates.');
-      if (ref.row >= source.portCount || ref.col >= source.portCount) { if (oldByKey.has(key)) removedKeys.push(key); continue; }
+      if (ref.row >= source.portCount || ref.col >= source.portCount || !isMeasured(ref)) { if (oldByKey.has(key)) removedKeys.push(key); continue; }
       if (ref.basis !== source.basis) return fail('Network basis regeneration is unsupported.');
       let dataset = cache.get(ref.parameterFamily);
       if (!dataset && (ref.parameterFamily === 'Y' || ref.parameterFamily === 'Z')) {
@@ -191,7 +195,7 @@ export function prepareOpenInput(input: PrepareOpenInput): PreparedOpenInput {
         : buildNetworkProjectionDisplayTrace(dataset, { ...opts, component });
       if (!fresh || !add(key, fresh)) return fail(`Network projection ${label} cannot be regenerated.`);
     }
-    selection = { kind: 'network', ports: source.portCount, s11: refs.get(networkKey(s11)), s21: refs.get(networkKey(s21)) };
+    selection = { kind: 'network', ports: source.portCount, defaults: defaults.flatMap(ref => refs.get(networkKey(ref)) ?? []) };
     file = { ...file, datasets, displayTraces: displays, traces, matrixOpen: prior?.matrixOpen ?? true };
     return { ok: true, file, rawText: input.rawText, selection, replacementMatches: [...oldByKey.keys()].flatMap(key => refs.get(key) ? [refs.get(key) as OpenTrace] : []), removedKeys };
   }
