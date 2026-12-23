@@ -2,7 +2,7 @@
 
 Mergen Scope can connect to live measurement devices, stream sweeps into the workspace, and capture snapshots for comparison. A device can stream **S-parameter networks**, **frequency-domain spectrum traces**, or **time-domain waveforms**. Every device comes from a plugin, so first [install one](#installing-a-plugin) for your instrument, or [write one](writing-a-plugin.md).
 
-> **No instrument at hand?** Save [`simulated-scope.plugin.js`](../../examples/plugins/simulated-scope.plugin.js) or [`simulated-spectrum.plugin.js`](../../examples/plugins/simulated-spectrum.plugin.js) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated Spectrum Analyzer** and a **Simulated Oscilloscope** under **App settings → Plugins**, switched off at first. The published app does not.
+> **No instrument at hand?** Download a simulated VNA, oscilloscope or spectrum analyzer from the [latest release](https://github.com/AlpGoXd/mergen-scope/releases/latest) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated Spectrum Analyzer** and a **Simulated Oscilloscope** under **App settings → Plugins**, switched off at first. The published app does not.
 
 ## Connecting to a device
 

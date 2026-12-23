@@ -8,6 +8,7 @@
     "dev": "vite",
     "clean:dist": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc --noEmit && vite build",
+    "build:simulated-plugins": "node scripts/build-simulated-plugins.mjs",
     "bundle:plugins": "node scripts/bundle-plugins.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

@@ -3,6 +3,7 @@ Thumbs.db
 *.log
 node_modules/
 dist/
+dist-plugins/
 .wrangler/
 .env
 .env.*
