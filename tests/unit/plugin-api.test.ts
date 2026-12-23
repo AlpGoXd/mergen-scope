@@ -238,7 +238,7 @@ describe('first public manifest and form rules', () => {
 
   it('advertises exactly the v1 feature names', () => {
     expect(PLUGIN_FEATURES).toEqual(['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages',
-      'parsers', 'analyses', 'exporters', 'partial-readings', 'trigger-markers', 'skipped-readings', 'stop-reading']);
+      'parsers', 'analyses', 'exporters', 'partial-readings', 'trigger-markers', 'skipped-readings', 'stop-reading', 'serial']);
     expect(PLUGIN_FEATURES.every(hasPluginFeature)).toBe(true);
     expect(hasPluginFeature('unknown')).toBe(false);
   });

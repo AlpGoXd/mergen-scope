@@ -1,6 +1,6 @@
 import type {
   FormCondition, FormField, FormSchema, PluginManifest, PluginManifestAnalysis, PluginManifestDevice,
-  PluginManifestExporter, PluginManifestParser,
+  PluginManifestExporter, PluginManifestParser, SerialDeviceMatch,
 } from '../types/plugin';
 import { APP_VERSION, PLUGIN_CONTRIBUTION_LIMITS, makePluginVersionChecks } from './plugin-api';
 import { dataField, dataList, dataRecord, pluginValidationError } from './plugin-data-fields';
@@ -221,6 +221,19 @@ const BLOCKED_EXTENSIONS = new Set([
 
 function reject(reason: string): never { throw new Error(reason); }
 
+function cleanSerialMatch(value: unknown): SerialDeviceMatch[] {
+  const usbId = (id: unknown): id is number => typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= 0xffff;
+  const list = dataList(value, 16);
+  if (!list?.length) return reject('Serial match must list 1 to 16 USB devices.');
+  return list.map((entry) => {
+    const { usbVendorId, usbProductId } = dataRecord(entry) ?? {};
+    if (!usbId(usbVendorId) || (usbProductId !== undefined && !usbId(usbProductId))) {
+      return reject('Serial match needs a usbVendorId and an optional usbProductId from 0 to 65535.');
+    }
+    return { usbVendorId, ...(usbProductId !== undefined ? { usbProductId } : {}) };
+  });
+}
+
 function cleanDevice(device: Record<string, unknown>, id: string): PluginManifestDevice {
   const { name, note, transport: rawTransport, panel, readTimeoutMs } = device;
   const transport = dataRecord(rawTransport);
@@ -239,10 +252,15 @@ function cleanDevice(device: Record<string, unknown>, id: string): PluginManifes
     }
     if (!optionalBoolean(transport.binary)) return reject('WebSocket binary must be true or false.');
     cleanTransport = { kind: 'websocket', defaultPort: port, ...(transport.binary !== undefined ? { binary: transport.binary } : {}) };
+  } else if (transport?.kind === 'serial') {
+    const { baudRate, match } = transport;
+    if (typeof baudRate !== 'number' || !Number.isInteger(baudRate) || baudRate < 300 || baudRate > 12_000_000) {
+      return reject('Serial baudRate must be an integer from 300 to 12000000.');
+    }
+    const filters = match === undefined ? undefined : cleanSerialMatch(match);
+    cleanTransport = { kind: 'serial', baudRate, ...(filters ? { match: filters } : {}) };
   } else {
-    return reject(transport?.kind === 'serial'
-      ? 'USB serial devices are not supported yet.'
-      : "Unsupported device transport; use { kind: 'none' } or { kind: 'websocket', defaultPort }.");
+    return reject("Unsupported device transport; use { kind: 'none' }, { kind: 'serial', baudRate } or { kind: 'websocket', defaultPort }.");
   }
 
   const checkedPanel = panel === undefined ? undefined : validateFormSchema(panel);

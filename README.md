@@ -230,7 +230,7 @@ tests/
 - Raw I/Q files open as separate I and Q traces; a native complex I/Q data type (for constellation and I/Q spectrum views) is planned.
 - Binary files with separate header files (two-file import) are not supported yet.
 - FFT, Waveform and Harmonics run on the main thread, so very large captures can be slow.
-- Live devices work through plugins; USB serial (Web Serial) and PWA installation are not implemented yet.
+- Live devices work through plugins. USB serial ports (Web Serial) are experimental and need Chrome, Edge or Firefox on a computer. PWA installation is not implemented yet.
 
 ### Contributing
 

@@ -12,6 +12,8 @@ import { pluginTracesToFile } from '../domain/plugin-conversion';
 import { metadataFromReading, networkFromReading, continuesReading, readingShape } from '../domain/plugin-reading';
 import type { NormalizedPluginData, ReadingShape } from '../domain/plugin-reading';
 import { openLink } from '../plugins/links/open-link';
+import { PortNotChosen } from '../plugins/links/serial-link';
+import type { SerialChoice } from '../plugins/links/serial-link';
 import type { useAggregateWorkspace } from './aggregate-workspace-store';
 import type { FileAction } from './file-store';
 import type { usePaneLimit } from './pane-store';
@@ -23,7 +25,7 @@ export interface DeviceDiagnostics {
   readonly pluginName?: string;
   readonly pluginVersion?: string;
   readonly apiVersion?: number;
-  /** 'No connection' or the loopback address the host opened. */
+  /** 'No connection', the serial speed or the loopback address the host opened. */
   readonly transport: string;
 }
 
@@ -118,7 +120,7 @@ function sameValues(a: FormValues, b: FormValues): boolean {
 function transportLabel(device: DeviceDefinition): string {
   switch (device.transport.kind) {
     case 'none': return 'No connection';
-    case 'serial': return 'USB serial';
+    case 'serial': return `USB serial, ${device.transport.baudRate} baud`;
     case 'websocket': return `ws://127.0.0.1:${device.transport.defaultPort}/`;
   }
 }
@@ -164,6 +166,8 @@ export function createDeviceConnection(
   let unfinished: NormalizedPluginData | null = null;
   let pausedByMissingFile = false;
   let pendingNotice: string | null = null;
+  const serialChoice: SerialChoice = {};
+  let wasReady = false;
 
   function update(patch: Partial<DeviceConnectionState>): void {
     state = { ...state, ...patch };
@@ -336,7 +340,15 @@ export function createDeviceConnection(
     };
     const created: DeviceRunner = createDeviceRunner({
       device,
-      openLink,
+      async openLink(transport, onLost, signal) {
+        try {
+          return await openLink(transport, onLost, signal, serialChoice);
+        } catch (error) {
+          // Closing the browser's list of ports on the first try means "never mind", not a failure.
+          if (error instanceof PortNotChosen && !wasReady) host.onEnded();
+          throw error;
+        }
+      },
       earlierSettings: state.settings,
       onLog: current(addLog),
       onSettingsErrors: current((settingsErrors) => update({ settingsErrors })),
@@ -352,6 +364,7 @@ export function createDeviceConnection(
       }),
       onStatus: current((status) => {
         if (status.phase === 'ready') {
+          wasReady = true;
           update({ status: pendingNotice ? { ...status, error: pendingNotice } : status });
           if (!initializedSettings) {
             initializedSettings = true;

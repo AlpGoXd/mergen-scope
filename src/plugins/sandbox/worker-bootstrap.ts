@@ -5,7 +5,8 @@ import {
 } from '../../domain/plugin-api';
 import { makeTypedArrayInspector } from '../../domain/plugin-data-fields';
 import { makeDeviceSettingsCopy } from '../../domain/plugin-form';
-import type { DeviceContext, DeviceSession, MessageLink, PluginContext } from '../../types/plugin';
+import { makeSerialLink } from '../../domain/plugin-serial';
+import type { DeviceContext, DeviceSession, MessageLink, PluginContext, SerialLink } from '../../types/plugin';
 import {
   ANALYSIS_WIRE_BYTES, EXPORT_WIRE_BYTES, MAX_ERROR_LENGTH, MAX_LINK_REQUESTS, MAX_LOG_LENGTH, MAX_MESSAGE_BYTES,
   MAX_READOUT_BYTES, READING_WIRE_BYTES, TRACE_WIRE_NODES, makeWireCopy,
@@ -38,6 +39,7 @@ function workerBootstrap(
   maxExportBytes: number,
   utf8Fits: ReturnType<typeof makeUtf8Fits>,
   inspectTypedArray: ReturnType<typeof makeTypedArrayInspector>,
+  openSerial: typeof makeSerialLink,
 ): () => void {
   'use strict';
   const { apply } = Reflect;
@@ -163,7 +165,7 @@ function workerBootstrap(
       case 'devices':
         method = 'connect';
         data = project(raw, ['name', 'note', 'transport', 'panel', 'readTimeoutMs']);
-        if (record(data.transport)) data.transport = project(data.transport, ['kind', 'defaultPort', 'binary']);
+        if (record(data.transport)) data.transport = project(data.transport, ['kind', 'defaultPort', 'binary', 'baudRate', 'match']);
         data.panel = projectPanel(data.panel);
         break;
       case 'parsers':
@@ -389,9 +391,13 @@ function workerBootstrap(
       if (!device) throw new WasError('Plugin no longer defines the installed device.');
       const context = setupContext(signal);
       binary = request.binary === true;
-      const ctx: DeviceContext<null | MessageLink> = {
+      const serial = request.serial && openSerial({
+        async send(value) { await invokeLink({ op: 'send', value }); },
+        async receive(timeoutMs) { return await invokeLink({ op: 'receive', timeoutMs }) as Uint8Array; },
+      }, request.serial);
+      const ctx: DeviceContext<null | MessageLink | SerialLink> = {
         ...context,
-        link: request.withLink ? link : null,
+        link: serial ?? (request.withLink ? link : null),
         setSettings(values) { deviceUpdate('settings', values, context.log); },
         setPanel(panel) { deviceUpdate('panel', panel, context.log); },
         onFailure(reason) {
@@ -544,7 +550,8 @@ const __mergenSealDefinition = (() => {
     makeCopy(${EXPORT_WIRE_BYTES}, inspect),
     ${JSON.stringify(APP_VERSION)}, (${makePluginVersionChecks.toString()})(${JSON.stringify(APP_VERSION)}).versionError,
     ${JSON.stringify(PLUGIN_FEATURES)}, ${JSON.stringify(PLUGIN_CONTRIBUTION_LIMITS)},
-    ${MAX_PROGRESS_TEXT}, ${PROGRESS_INTERVAL_MS}, ${MAX_EXPORT_BYTES}, (${makeUtf8Fits.toString()})(), inspect
+    ${MAX_PROGRESS_TEXT}, ${PROGRESS_INTERVAL_MS}, ${MAX_EXPORT_BYTES}, (${makeUtf8Fits.toString()})(), inspect,
+    (${makeSerialLink.toString()})
   );
 })();
 ${source}

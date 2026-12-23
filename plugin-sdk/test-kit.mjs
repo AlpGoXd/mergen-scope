@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 const APP_VERSION = "0.7.0";
-const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings", "trigger-markers", "skipped-readings", "stop-reading"];
+const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings", "trigger-markers", "skipped-readings", "stop-reading", "serial"];
 const DEVICE_UPDATE_INTERVAL_MS = 100;
 const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
 function makeDeviceUpdateLimit(interval, capacity) {
@@ -601,6 +601,18 @@ const BLOCKED_EXTENSIONS = /* @__PURE__ */ new Set([
 function reject(reason) {
   throw new Error(reason);
 }
+function cleanSerialMatch(value) {
+  const usbId = (id) => typeof id === "number" && Number.isInteger(id) && id >= 0 && id <= 65535;
+  const list2 = dataList(value, 16);
+  if (!list2?.length) return reject("Serial match must list 1 to 16 USB devices.");
+  return list2.map((entry) => {
+    const { usbVendorId, usbProductId } = dataRecord(entry) ?? {};
+    if (!usbId(usbVendorId) || usbProductId !== void 0 && !usbId(usbProductId)) {
+      return reject("Serial match needs a usbVendorId and an optional usbProductId from 0 to 65535.");
+    }
+    return { usbVendorId, ...usbProductId !== void 0 ? { usbProductId } : {} };
+  });
+}
 function cleanDevice(device, id) {
   const { name, note, transport: rawTransport, panel, readTimeoutMs } = device;
   const transport = dataRecord(rawTransport);
@@ -619,8 +631,15 @@ function cleanDevice(device, id) {
     }
     if (!optionalBoolean(transport.binary)) return reject("WebSocket binary must be true or false.");
     cleanTransport = { kind: "websocket", defaultPort: port, ...transport.binary !== void 0 ? { binary: transport.binary } : {} };
+  } else if (transport?.kind === "serial") {
+    const { baudRate, match } = transport;
+    if (typeof baudRate !== "number" || !Number.isInteger(baudRate) || baudRate < 300 || baudRate > 12e6) {
+      return reject("Serial baudRate must be an integer from 300 to 12000000.");
+    }
+    const filters = match === void 0 ? void 0 : cleanSerialMatch(match);
+    cleanTransport = { kind: "serial", baudRate, ...filters ? { match: filters } : {} };
   } else {
-    return reject(transport?.kind === "serial" ? "USB serial devices are not supported yet." : "Unsupported device transport; use { kind: 'none' } or { kind: 'websocket', defaultPort }.");
+    return reject("Unsupported device transport; use { kind: 'none' }, { kind: 'serial', baudRate } or { kind: 'websocket', defaultPort }.");
   }
   const checkedPanel = panel === void 0 ? void 0 : validateFormSchema(panel);
   if (checkedPanel && !checkedPanel.ok) return reject(checkedPanel.reason);
@@ -1160,7 +1179,7 @@ function isWebSocketDevice(device) {
   return device.transport.kind === "websocket";
 }
 function isSerialLink(link) {
-  return link !== null && "command" in link;
+  return link !== null && "readUntil" in link;
 }
 function isMessageLink(link) {
   return link !== null && "send" in link;
@@ -2084,6 +2103,160 @@ function cleanPluginExportFileName(rawName, fallbackPaneName, declaredExtension)
   const base = sanitizeBaseName(rawName ?? "", ext) || sanitizeBaseName(fallbackPaneName, ext) || "export";
   return `${base}${ext}`;
 }
+function makeSerialLink(port, info) {
+  const MAX_BYTES = 16 * 1024 * 1024;
+  const MAX_TIMEOUT_MS = 6e5;
+  const MAX_CLEAR_MS = 2e3;
+  const PULL_MS = 6e4;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let buffer = new Uint8Array(4096);
+  let start = 0;
+  let end = 0;
+  let pulling = false;
+  let failure;
+  let reading = false;
+  let wake;
+  function append(bytes) {
+    if (buffer.length - end < bytes.length) {
+      const held = end - start;
+      let size = buffer.length;
+      while (size < held + bytes.length) size *= 2;
+      const next = size === buffer.length ? buffer : new Uint8Array(size);
+      next.set(buffer.subarray(start, end));
+      buffer = next;
+      start = 0;
+      end = held;
+    }
+    buffer.set(bytes, end);
+    end += bytes.length;
+  }
+  function pull() {
+    if (pulling || failure) return;
+    pulling = true;
+    port.receive(PULL_MS).then((bytes) => {
+      pulling = false;
+      append(bytes);
+      wake?.();
+    }, (error) => {
+      pulling = false;
+      failure = { error };
+      wake?.();
+    });
+  }
+  function change(ms, signal) {
+    return new Promise((resolve2) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", done);
+        wake = void 0;
+        resolve2();
+      };
+      const timer = setTimeout(done, ms);
+      wake = done;
+      signal?.addEventListener("abort", done, { once: true });
+    });
+  }
+  function claim() {
+    if (reading) throw new Error("Another serial read is still waiting. Read one thing at a time.");
+    reading = true;
+  }
+  async function take(find, { timeoutMs = 3e4, signal } = {}) {
+    if (typeof timeoutMs !== "number" || !(timeoutMs >= 1 && timeoutMs <= MAX_TIMEOUT_MS)) {
+      throw new Error("A serial read timeout must be from 1 to 600000 ms.");
+    }
+    claim();
+    const deadline = performance.now() + timeoutMs;
+    try {
+      for (; ; ) {
+        const found = find();
+        if (found !== void 0) return found;
+        if (failure) {
+          const { error } = failure;
+          failure = void 0;
+          throw error;
+        }
+        if (end - start >= MAX_BYTES) throw new Error("The device sent 16 MiB without the expected end.");
+        if (signal?.aborted) throw new Error("Serial read stopped.");
+        const left = deadline - performance.now();
+        if (left <= 0) throw new Error(`The device did not answer within ${timeoutMs} ms.`);
+        pull();
+        await change(left, signal);
+      }
+    } finally {
+      reading = false;
+    }
+  }
+  function readUntil(text2, options) {
+    const pattern = encoder.encode(text2);
+    const first = pattern[0];
+    if (first === void 0) return Promise.reject(new Error("Serial text to wait for must not be empty."));
+    let checked = 0;
+    return take(() => {
+      const bytes = buffer.subarray(start, end);
+      for (let at = bytes.indexOf(first, checked); at >= 0 && at + pattern.length <= bytes.length; at = bytes.indexOf(first, at + 1)) {
+        if (!pattern.every((byte, i) => bytes[at + i] === byte)) continue;
+        start += at + pattern.length;
+        return decoder.decode(bytes.subarray(0, at));
+      }
+      checked = Math.max(0, bytes.length - pattern.length + 1);
+      return void 0;
+    }, options);
+  }
+  return {
+    info,
+    async write(data) {
+      const bytes = typeof data === "string" ? encoder.encode(data) : data;
+      if (!(bytes instanceof Uint8Array)) throw new Error("Serial data must be text or a Uint8Array.");
+      if (bytes.length > 0) await port.send(bytes);
+    },
+    readUntil,
+    async readLine(options) {
+      const line = await readUntil("\n", options);
+      return line.endsWith("\r") ? line.slice(0, -1) : line;
+    },
+    async readBytes(length, options) {
+      if (!Number.isInteger(length) || length < 1 || length > MAX_BYTES) {
+        throw new Error("A serial block must have 1 to 16777216 bytes.");
+      }
+      return take(() => {
+        if (end - start < length) return void 0;
+        const bytes = buffer.slice(start, start + length);
+        start += length;
+        return bytes;
+      }, options);
+    },
+    async clear({ quietMs = 50 } = {}) {
+      if (typeof quietMs !== "number" || !(quietMs >= 1 && quietMs <= MAX_CLEAR_MS)) {
+        throw new Error("quietMs must be from 1 to 2000 ms.");
+      }
+      claim();
+      const deadline = performance.now() + MAX_CLEAR_MS;
+      let failures = 0;
+      try {
+        for (; ; ) {
+          start = 0;
+          end = 0;
+          if (failure) {
+            failures += 1;
+            const { error } = failure;
+            failure = void 0;
+            if (failures > 1) throw error;
+          }
+          pull();
+          await change(quietMs);
+          if (!failure && (end === 0 || performance.now() >= deadline)) {
+            start = 0;
+            end = 0;
+            return;
+          }
+        }
+      } finally {
+        reading = false;
+      }
+    }
+  };
+}
 const MiB = 1024 * 1024;
 const MAX_QUEUED_BYTES = 64 * MiB;
 function utf8ByteLength(text2) {
@@ -2481,6 +2654,62 @@ function cloneLinkValue(value, binary, direction) {
   if (bytes > MAX_MESSAGE_BYTES) throw new Error("A WebSocket message exceeded 16 MiB.");
   return { value: JSON.parse(encoded), bytes };
 }
+function createFakeSerial(answer = () => void 0, info = {}) {
+  const written = [];
+  let unread = [];
+  let closed;
+  let lost;
+  let waiting;
+  function push(data) {
+    unread.push(typeof data === "string" ? TEXT_ENCODER.encode(data) : Uint8Array.from(data));
+    waiting?.();
+  }
+  function end(reason, report) {
+    if (closed) return;
+    closed = new Error(reason);
+    waiting?.();
+    if (report) lost?.(reason);
+  }
+  return {
+    written,
+    get closed() {
+      return closed !== void 0;
+    },
+    push,
+    lose(reason = "The USB device was disconnected.") {
+      end(reason, true);
+    },
+    _attach(onLost) {
+      lost = onLost;
+      const link = makeSerialLink({
+        async send(bytes) {
+          if (closed) throw closed;
+          const text2 = new TextDecoder().decode(bytes);
+          written.push(text2);
+          const reply = answer(text2, bytes);
+          if (reply !== void 0) push(reply);
+        },
+        async receive(timeoutMs) {
+          if (!closed && unread.length === 0) {
+            await new Promise((resolve2) => {
+              const timer = setTimeout(resolve2, timeoutMs);
+              waiting = () => {
+                clearTimeout(timer);
+                resolve2();
+              };
+            });
+            waiting = void 0;
+          }
+          if (closed) throw closed;
+          const bytes = Buffer.concat(unread);
+          unread = [];
+          return Uint8Array.from(bytes);
+        }
+      }, info);
+      return { link, close: async () => end("The serial port was closed.", false) };
+    }
+  };
+}
 function createFakeLink(steps = [], options = {}) {
   const queue = [...steps];
   const sent = [];
@@ -2737,7 +2966,10 @@ async function connectDevice(file, options = {}) {
   if (declaration.transport.kind === "websocket" && !options.link) {
     throw new Error(`Device "${declaration.id}" uses a WebSocket transport; pass { link: createFakeLink(...) }.`);
   }
-  if (declaration.transport.kind === "none" && options.link) {
+  if (declaration.transport.kind === "serial" && !options.serial) {
+    throw new Error(`Device "${declaration.id}" uses a serial transport; pass { serial: createFakeSerial(...) }.`);
+  }
+  if (declaration.transport.kind === "none" && (options.link || options.serial)) {
     throw new Error(`Device "${declaration.id}" has transport "none" and does not accept a link.`);
   }
   const appVersion = options.appVersion ?? APP_VERSION;
@@ -2759,12 +2991,18 @@ async function connectDevice(file, options = {}) {
   const deviceDefinition = {
     ...declaration,
     async connect(ctx) {
-      const vmLink = ctx.link ? {
+      const serial = ctx.link && "readUntil" in ctx.link ? ctx.link : void 0;
+      const messages = ctx.link && "send" in ctx.link ? ctx.link : void 0;
+      const vmLink = serial ? {
+        ...serial,
+        write: (data) => serial.write(typeof data === "string" ? data : fromVm(data, evaluated.realm)),
+        readBytes: async (length, readOptions) => toVm(await serial.readBytes(length, readOptions), evaluated.realm)
+      } : messages ? {
         async send(message) {
-          await ctx.link?.send(fromVm(message, evaluated.realm));
+          await messages.send(fromVm(message, evaluated.realm));
         },
         async receive(receiveOpts) {
-          const reply = await ctx.link?.receive(receiveOpts);
+          const reply = await messages.receive(receiveOpts);
           return toVm(reply, evaluated.realm);
         }
       } : null;
@@ -2867,6 +3105,7 @@ async function connectDevice(file, options = {}) {
       if (transport.kind === "websocket" && options.link) {
         return options.link._attach(transport.binary === true, onLost, signal);
       }
+      if (transport.kind === "serial" && options.serial) return options.serial._attach(onLost);
       throw new Error("Unsupported device transport.");
     },
     onReading(reading) {
@@ -3271,7 +3510,7 @@ function formatManifestSummary(manifest) {
     `  ${manifest.description}`
   ];
   for (const device of manifest.contributes.devices ?? []) {
-    const transport = device.transport.kind === "websocket" ? `websocket :${device.transport.defaultPort}${device.transport.binary ? " (binary)" : ""}` : device.transport.kind;
+    const transport = device.transport.kind === "websocket" ? `websocket :${device.transport.defaultPort}${device.transport.binary ? " (binary)" : ""}` : device.transport.kind === "serial" ? `USB serial, ${device.transport.baudRate} baud` : device.transport.kind;
     const fields = Object.keys(device.panel ?? {}).length;
     lines.push(`  device: ${device.id} ("${device.name}", ${transport}, ${fields} panel ${fields === 1 ? "field" : "fields"})`);
   }
@@ -3320,6 +3559,7 @@ export {
   PLUGIN_FEATURES,
   connectDevice,
   createFakeLink,
+  createFakeSerial,
   loadPlugin,
   loadPluginSource,
   runAnalysis,

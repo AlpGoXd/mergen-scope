@@ -175,7 +175,7 @@ function isWebSocketDevice(device: DeviceDefinition): device is WebSocketDevice 
 }
 
 function isSerialLink(link: null | SerialLink | MessageLink): link is SerialLink {
-  return link !== null && 'command' in link;
+  return link !== null && 'readUntil' in link;
 }
 
 function isMessageLink(link: null | SerialLink | MessageLink): link is MessageLink {

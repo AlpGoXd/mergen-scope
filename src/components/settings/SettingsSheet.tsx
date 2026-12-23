@@ -70,10 +70,13 @@ function installDetails(manifest: PluginManifest): string[] {
   const { devices = [] } = manifest.contributes;
   const ports = new Set(devices.flatMap(({ transport }) =>
     transport.kind === 'websocket' ? [transport.defaultPort] : []));
+  const serial = devices.some(({ transport }) => transport.kind === 'serial');
   return [
     `Version ${manifest.version} · ${manifest.author}`,
     ...(devices.length ? [`${devices.length} ${devices.length === 1 ? 'device' : 'devices'}: ${devices.map(device => device.name).join(', ')}`] : []),
-    ...(ports.size ? [...ports].map(port => `Connects to a program on this computer, port ${port}`) : ['No connections']),
+    ...(serial ? ['Uses a USB serial port that you choose'] : []),
+    ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
+    ...(serial || ports.size ? [] : ['No connections']),
     'Not reviewed by Mergen Scope',
   ];
 }

@@ -1,12 +1,12 @@
 import { makeTypedArrayInspector } from '../../domain/plugin-data-fields';
 import { MAX_EXPORT_BYTES } from '../../domain/plugin-api';
-import type { AnalysisInput, ExportInput, FormValues, ParserDetectInput, ParserInput } from '../../types/plugin';
+import type { AnalysisInput, ExportInput, FormValues, ParserDetectInput, ParserInput, SerialLink } from '../../types/plugin';
 
 export type NonDeviceOperation = 'detect' | 'parse' | 'compute' | 'export';
 
 export type HostRequest = { readonly type: 'call'; readonly id: number } & (
   | { readonly op: 'manifest' | 'identify' | 'close' | 'ping' }
-  | { readonly op: 'connect'; readonly deviceId: string; readonly withLink: boolean; readonly binary?: boolean }
+  | { readonly op: 'connect'; readonly deviceId: string; readonly withLink: boolean; readonly binary?: boolean; readonly serial?: SerialLink['info'] }
   | { readonly op: 'check' | 'read'; readonly settings: FormValues }
   | { readonly op: 'action'; readonly actionId: string; readonly settings: FormValues }
   | { readonly op: 'detect'; readonly contributionId: string; readonly input: ParserDetectInput }

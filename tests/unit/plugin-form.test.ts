@@ -237,7 +237,7 @@ describe('DeviceDefinition transport type narrowing', () => {
     const serialDevice: Extract<DeviceDefinition, { transport: { kind: 'serial' } }> = {
       id: 'serial-vna',
       name: 'Serial VNA',
-      transport: { kind: 'serial', match: [{ usbVendorId: 0x0483, usbProductId: 0x5740 }] },
+      transport: { kind: 'serial', baudRate: 115200, match: [{ usbVendorId: 0x0483, usbProductId: 0x5740 }] },
       connect: async (ctx) => {
         expectTypeOf(ctx.link).toEqualTypeOf<SerialLink>();
         return makeDummySession();

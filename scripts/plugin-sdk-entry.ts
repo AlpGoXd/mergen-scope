@@ -20,6 +20,7 @@ import { defaultFormValues, validateFormValues } from '../src/domain/plugin-form
 import type { ReadoutValues } from '../src/domain/plugin-form';
 import { validatePluginManifest } from '../src/domain/plugin-manifest';
 import { validatePluginData } from '../src/domain/plugin-reading';
+import { makeSerialLink } from '../src/domain/plugin-serial';
 import type { NormalizedPluginData } from '../src/domain/plugin-reading';
 import {
   validateAnalysisResult,
@@ -56,6 +57,7 @@ import type {
   PluginNetwork,
   PluginTraceInput,
   ReadOptions,
+  SerialLink,
   SkippedReading,
 } from '../src/types/plugin';
 
@@ -123,6 +125,18 @@ export interface FakeLink {
   _attach(binary: boolean, onLost: (reason: string) => void, signal: AbortSignal): Promise<{ link: MessageLink; close(): Promise<void> }>;
 }
 
+export interface FakeSerial {
+  /** Text and bytes the plugin wrote. */
+  readonly written: readonly string[];
+  readonly closed: boolean;
+  /** Send something the plugin did not ask for. */
+  push(data: string | Uint8Array): void;
+  /** Pull the cable. */
+  lose(reason?: string): void;
+  /** @internal */
+  _attach(onLost: (reason: string) => void): { link: SerialLink; close(): Promise<void> };
+}
+
 export interface DeviceCheckResult {
   readonly ok: boolean;
   readonly errors: Readonly<Record<string, string>>;
@@ -159,6 +173,7 @@ export interface DeviceHarness {
 export interface ConnectDeviceOptions extends ContextOverrides {
   readonly deviceId?: string;
   readonly link?: FakeLink;
+  readonly serial?: FakeSerial;
 }
 
 export interface ParserRunOptions extends ContextOverrides {
@@ -534,6 +549,65 @@ function cloneLinkValue(value: unknown, binary: boolean, direction: 'send' | 're
 }
 
 /**
+ * Create a fake USB serial port. `answer` gets what the plugin wrote, as text and as bytes, and returns
+ * what the instrument sends back, if anything.
+ */
+export function createFakeSerial(
+  answer: (text: string, bytes: Uint8Array) => string | Uint8Array | undefined | void = () => undefined,
+  info: SerialLink['info'] = {},
+): FakeSerial {
+  const written: string[] = [];
+  let unread: Uint8Array[] = [];
+  let closed: Error | undefined;
+  let lost: ((reason: string) => void) | undefined;
+  let waiting: (() => void) | undefined;
+
+  function push(data: string | Uint8Array): void {
+    unread.push(typeof data === 'string' ? TEXT_ENCODER.encode(data) : Uint8Array.from(data));
+    waiting?.();
+  }
+  function end(reason: string, report: boolean): void {
+    if (closed) return;
+    closed = new Error(reason);
+    waiting?.();
+    if (report) lost?.(reason);
+  }
+
+  return {
+    written,
+    get closed() { return closed !== undefined; },
+    push,
+    lose(reason = 'The USB device was disconnected.') { end(reason, true); },
+    _attach(onLost) {
+      lost = onLost;
+      const link = makeSerialLink({
+        async send(bytes) {
+          if (closed) throw closed;
+          const text = new TextDecoder().decode(bytes);
+          written.push(text);
+          const reply = answer(text, bytes);
+          if (reply !== undefined) push(reply);
+        },
+        async receive(timeoutMs) {
+          if (!closed && unread.length === 0) {
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, timeoutMs);
+              waiting = () => { clearTimeout(timer); resolve(); };
+            });
+            waiting = undefined;
+          }
+          if (closed) throw closed;
+          const bytes = Buffer.concat(unread);
+          unread = [];
+          return Uint8Array.from(bytes);
+        },
+      }, info);
+      return { link, close: async () => end('The serial port was closed.', false) };
+    },
+  };
+}
+
+/**
  * Create a scripted fake MessageLink for testing WebSocket device plugins.
  * Supports JSON and Uint8Array messages, expected sends, scripted replies, delays, and lost connections.
  */
@@ -817,7 +891,10 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
   if (declaration.transport.kind === 'websocket' && !options.link) {
     throw new Error(`Device "${declaration.id}" uses a WebSocket transport; pass { link: createFakeLink(...) }.`);
   }
-  if (declaration.transport.kind === 'none' && options.link) {
+  if (declaration.transport.kind === 'serial' && !options.serial) {
+    throw new Error(`Device "${declaration.id}" uses a serial transport; pass { serial: createFakeSerial(...) }.`);
+  }
+  if (declaration.transport.kind === 'none' && (options.link || options.serial)) {
     throw new Error(`Device "${declaration.id}" has transport "none" and does not accept a link.`);
   }
 
@@ -840,20 +917,26 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
 
   const deviceDefinition: DeviceDefinition = {
     ...declaration,
-    async connect(ctx: DeviceContext<null | MessageLink>): Promise<DeviceSession> {
-      const vmLink: MessageLink | null = ctx.link
+    async connect(ctx: DeviceContext<null | MessageLink | SerialLink>): Promise<DeviceSession> {
+      const serial = ctx.link && 'readUntil' in ctx.link ? ctx.link : undefined;
+      const messages = ctx.link && 'send' in ctx.link ? ctx.link : undefined;
+      const vmLink: MessageLink | SerialLink | null = serial ? {
+        ...serial,
+        write: (data) => serial.write(typeof data === 'string' ? data : fromVm(data, evaluated.realm) as Uint8Array),
+        readBytes: async (length, readOptions) => toVm(await serial.readBytes(length, readOptions), evaluated.realm) as Uint8Array,
+      } : messages
         ? {
             async send(message: unknown) {
-              await ctx.link?.send(fromVm(message, evaluated.realm));
+              await messages.send(fromVm(message, evaluated.realm));
             },
             async receive(receiveOpts?: { readonly timeoutMs?: number }) {
-              const reply = await ctx.link?.receive(receiveOpts);
+              const reply = await messages.receive(receiveOpts);
               return toVm(reply, evaluated.realm);
             },
           }
         : null;
 
-      const vmCtx: DeviceContext<null | MessageLink> = {
+      const vmCtx: DeviceContext<null | MessageLink | SerialLink> = {
         appVersion,
         has,
         signal: ctx.signal,
@@ -959,6 +1042,7 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
       if (transport.kind === 'websocket' && options.link) {
         return options.link._attach(transport.binary === true, onLost, signal);
       }
+      if (transport.kind === 'serial' && options.serial) return options.serial._attach(onLost);
       throw new Error('Unsupported device transport.');
     },
     onReading(reading) {
@@ -1429,7 +1513,7 @@ function formatManifestSummary(manifest: PluginManifest): string {
   for (const device of manifest.contributes.devices ?? []) {
     const transport = device.transport.kind === 'websocket'
       ? `websocket :${device.transport.defaultPort}${device.transport.binary ? ' (binary)' : ''}`
-      : device.transport.kind;
+      : device.transport.kind === 'serial' ? `USB serial, ${device.transport.baudRate} baud` : device.transport.kind;
     const fields = Object.keys(device.panel ?? {}).length;
     lines.push(`  device: ${device.id} ("${device.name}", ${transport}, ${fields} panel ${fields === 1 ? 'field' : 'fields'})`);
   }
