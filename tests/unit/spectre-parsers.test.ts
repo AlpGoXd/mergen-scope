@@ -821,6 +821,24 @@ describe("Nutmeg (.raw) decoder and LTspice refusal", () => {
     expect(aSig && aSig.complex && Array.from(aSig.im)).toEqual([0, -0.707]);
   });
 
+  it("refuses variable numbers that do not count from 0, because they say where the values are", () => {
+    for (const second of [0, 2]) {
+      const header = new TextEncoder().encode([
+        "Title: Bad index", "Plotname: Transient Analysis", "Flags: real", "No. Variables: 2", "No. Points: 4", "Variables:",
+        "\t0\ttime\ttime", `\t${second}\tout\tvoltage`, "Binary:",
+      ].join("\n") + "\n");
+      const values = new DataView(new ArrayBuffer(4 * 2 * 8));
+      for (let point = 0; point < 4; point += 1) {
+        values.setFloat64(point * 16, point, true);
+        values.setFloat64(point * 16 + 8, point + 5, true);
+      }
+      const file = new Uint8Array(header.byteLength + values.byteLength);
+      file.set(header);
+      file.set(new Uint8Array(values.buffer), header.byteLength);
+      expect(inspectSpectreFile(file.buffer)).toMatchObject({ ok: false, error: expect.stringContaining(`variable index "${second}"`) });
+    }
+  });
+
   it("refuses Nutmeg binary payload whose sweep is invalid in both byte orders", () => {
     const header = [
       "Title: Bad bytes",
