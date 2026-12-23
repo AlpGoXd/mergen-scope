@@ -43,7 +43,7 @@
   transition: transform 120ms ease-out;
 }
 
-/* Continuous and Pause share the wider word's width, so the buttons beside them stay put. */
+/* Read and Stop, and Continuous and Pause, share the wider word's width, so the buttons beside them stay put. */
 .device-section__swap {
   display: inline-grid;
   justify-items: center;

@@ -83,6 +83,25 @@ describe('plugin sandbox private port protocol', () => {
     h.sandbox.dispose();
   });
 
+  it('asks a read to stop and still waits for its result', async () => {
+    const h = harness();
+    const stop = new AbortController();
+    const read = h.sandbox.call({ op: 'read', settings: {} }, decodeNumber, 2000, undefined, undefined, undefined, stop.signal);
+    stop.abort();
+    expect(h.messages.at(-1)).toEqual({ type: 'stop', id: 1 });
+    h.deliver({ type: 'result', id: 1, ok: true, value: 4 });
+    await expect(read).resolves.toBe(4);
+
+    const done = new AbortController();
+    const finished = h.sandbox.call({ op: 'read', settings: {} }, decodeNumber, 2000, undefined, undefined, undefined, done.signal);
+    h.deliver({ type: 'result', id: 2, ok: true, value: 5 });
+    await finished;
+    const sent = h.messages.length;
+    done.abort();
+    expect(h.messages).toHaveLength(sent);
+    h.sandbox.dispose();
+  });
+
   it('rejects an invalid result for a pending call and ignores any second answer', async () => {
     const h = harness();
     const call = h.sandbox.call({ op: 'identify' }, decodeNumber);

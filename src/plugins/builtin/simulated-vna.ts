@@ -14,6 +14,7 @@ import type {
   FormValues,
   PluginComplexArray,
   PluginDefinition,
+  ReadOptions,
 } from '../../types/plugin';
 import { measureOverTime } from './measure-over-time';
 
@@ -189,7 +190,7 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
           }
         },
 
-        async read(settings: FormValues): Promise<DeviceReading> {
+        async read(settings: FormValues, { signal }: ReadOptions): Promise<DeviceReading> {
           if (ctx.signal.aborted) {
             throw new Error('Sweep aborted.');
           }
@@ -297,7 +298,7 @@ export function createSimulatedVnaDevice(options?: SimulatedVnaOptions): DeviceD
             };
           };
 
-          const finished = await measureOverTime(ctx, {
+          const finished = await measureOverTime(ctx, signal, {
             points: pointCount,
             durationMs: options?.sweepMs ?? 1000 * sweepSeconds,
             endX: stop,

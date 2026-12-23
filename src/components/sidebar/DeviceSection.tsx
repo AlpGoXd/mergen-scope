@@ -81,14 +81,30 @@ export function DeviceSection({ renderData }: { readonly renderData?: (fileId: s
   );
 }
 
+/** True once `active` has lasted `ms`, so quick work does not make the card flash. */
+function useLasting(active: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setLasting(false);
+      return;
+    }
+    const timer = setTimeout(() => setLasting(true), ms);
+    return () => clearTimeout(timer);
+  }, [active, ms]);
+  return active && lasting;
+}
+
 /** The bar and its text keep their space once a device has used them, so the card does not move with every reading. */
-function BusyStatus({ label, progress, busyText }: {
+function BusyStatus({ label, progress, busyText, note }: {
   readonly label: string;
   readonly progress: PluginProgress | undefined;
   readonly busyText: string | undefined;
+  /** Why the last read gave no data. */
+  readonly note: string | undefined;
 }) {
   const textId = useId();
-  const text = progress ? progress.text : busyText;
+  const text = (progress ? progress.text : busyText) || note;
   const [keepBar, setKeepBar] = useState(false);
   const [keepText, setKeepText] = useState(false);
   if (progress && !keepBar) setKeepBar(true);
@@ -126,28 +142,18 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
     device, status, logs, settings, settingsErrors, settingsPending, diagnostics, liveFileId, hasReading,
     readOnce, start, pause, setSettings, action, capture,
   } = connection;
-  const { readouts, lastReadMs, progress } = useDeviceLive(connection);
+  const { readouts, lastReadMs, noReading, progress } = useDeviceLive(connection);
   const settingsId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
   const [showLog, setShowLog] = useState(false);
   const [showSettings, setShowSettings] = useState(true);
-  const [showReadingStatus, setShowReadingStatus] = useState(false);
   const { phase } = status;
+  const showReadingStatus = useLasting(phase === 'reading' || phase === 'action', 300);
+  const showStopping = useLasting(status.stopping === true, 150);
 
   useEffect(() => {
     if (focusSequence > 0) cardRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [focusSequence]);
-
-  useEffect(() => {
-    if (phase !== 'reading' && phase !== 'action') {
-      setShowReadingStatus(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setShowReadingStatus(true);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [phase]);
 
   if (phase === 'connecting' || phase === 'idle') {
     return (
@@ -225,9 +231,15 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
             ? 'Checking settings…'
             : firstSettingsError;
 
-  const readButton = (
+  // A read that takes a while can be stopped with the button that started it.
+  const canStopRead = isReading && showReadingStatus;
+  const readButton = canStopRead ? (
+    <Btn small disabled={status.stopping} title={status.stopping ? undefined : 'Stop this reading; the last complete data stays'} onClick={pause}>
+      <span className="device-section__swap" data-other="Read">Stop</span>
+    </Btn>
+  ) : (
     <Btn small disabled={readDisabled} title={readDisabled ? undefined : 'Take one reading with these settings'} onClick={() => void readOnce(settings)}>
-      Read
+      <span className="device-section__swap" data-other="Stop">Read</span>
     </Btn>
   );
 
@@ -236,13 +248,15 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
       variant="chip"
       small
       active={isContinuous}
-      disabled={continuousDisabled}
-      title={isContinuous
+      disabled={continuousDisabled || status.stopping}
+      title={status.stopping ? undefined : isContinuous
         ? 'Stop reading; the last data stays'
         : continuousDisabled ? undefined : 'Keep reading and updating the chart until you pause'}
       onClick={() => (isContinuous ? pause() : start(settings))}
     >
-      <span className="device-section__swap" data-other={isContinuous ? 'Continuous' : 'Pause'}>{isContinuous ? 'Pause' : 'Continuous'}</span>
+      <span className="device-section__swap" data-other={isContinuous ? 'Continuous' : 'Pause'}>
+        {!isContinuous ? 'Continuous' : showStopping ? 'Stopping…' : 'Pause'}
+      </span>
     </Btn>
   );
 
@@ -295,7 +309,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
       </div>
 
       <div className="device-section__actions">
-        {readDisabled && readReason ? <Tooltip text={readReason}>{readButton}</Tooltip> : readButton}
+        {readDisabled && readReason && !canStopRead ? <Tooltip text={readReason}>{readButton}</Tooltip> : readButton}
         {continuousDisabled && continuousReason ? (
           <Tooltip text={continuousReason}>{continuousButton}</Tooltip>
         ) : (
@@ -307,7 +321,8 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
       <BusyStatus
         label={isActing ? 'Action progress' : 'Reading progress'}
         progress={isReading || isContinuous || isActing ? progress : undefined}
-        busyText={!showReadingStatus ? undefined : isReading ? 'Reading…' : isActing ? actionBusyText : undefined}
+        busyText={!showReadingStatus ? undefined : isReading ? (showStopping ? 'Stopping…' : 'Reading…') : isActing ? actionBusyText : undefined}
+        note={noReading ?? undefined}
       />
       {phase === 'ready' && status.error ? <MessageBar status="warning">{status.error}</MessageBar> : null}
       {data}

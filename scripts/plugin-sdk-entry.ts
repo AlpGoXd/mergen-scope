@@ -55,6 +55,8 @@ import type {
   PluginManifestDevice,
   PluginNetwork,
   PluginTraceInput,
+  ReadOptions,
+  SkippedReading,
 } from '../src/types/plugin';
 
 const MAX_WAITING_MESSAGES = 100;
@@ -145,7 +147,10 @@ export interface DeviceHarness {
   readonly status: DeviceStatus;
   readonly statuses: readonly DeviceStatus[];
   check(settings?: FormValues): Promise<DeviceCheckResult>;
-  read(settings?: FormValues): Promise<NormalizedPluginData>;
+  /** Resolves to `{ kind: 'skipped', reason }` when the plugin has no new data, and without a reason after `stop()`. */
+  read(settings?: FormValues): Promise<NormalizedPluginData | SkippedReading>;
+  /** Stop the running read, as the Stop button does. */
+  stop(): void;
   action(id: string, settings?: FormValues): Promise<void>;
   updateSettings(settings: FormValues): void;
   close(): Promise<void>;
@@ -831,6 +836,7 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
   let currentReadouts: ReadoutValues = {};
   let lastSettingsErrors: Readonly<Record<string, string>> = {};
   let lastStatus: DeviceStatus = { phase: 'idle' };
+  let skipped: SkippedReading | undefined;
 
   const deviceDefinition: DeviceDefinition = {
     ...declaration,
@@ -928,9 +934,9 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
             return checked.slice(0, MAX_ERROR_LENGTH);
           },
         } : {}),
-        async read(values: FormValues) {
+        async read(values: FormValues, readOptions: ReadOptions) {
           const vmValues = toVm(values, evaluated.realm) as FormValues;
-          const result = await rawSession.read(vmValues);
+          const result = await rawSession.read(vmValues, { signal: readOptions.signal });
           return fromVm(result, evaluated.realm) as NormalizedPluginData;
         },
         ...(rawSession.action ? {
@@ -957,6 +963,9 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
     },
     onReading(reading) {
       readings.push(reading);
+    },
+    onNoReading(reason) {
+      skipped = { kind: 'skipped', ...(reason !== null ? { reason } : {}) };
     },
     onPartialReading(reading, endX) {
       partialReadings.push({ reading, ...(endX !== undefined ? { endX } : {}) });
@@ -1020,14 +1029,22 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
       const first = Object.values(errors)[0] ?? null;
       return { ok: first === null, errors, reason: first };
     },
-    async read(partial?: FormValues): Promise<NormalizedPluginData> {
+    stop() {
+      runner.pause();
+    },
+    async read(partial?: FormValues): Promise<NormalizedPluginData | SkippedReading> {
       if (currentStatus().phase === 'error') throw new Error(currentStatus().error || 'Device is in an error state.');
       const merged = partial ? { ...currentSettings, ...partial } : currentSettings;
       const before = readings.length;
+      skipped = undefined;
       const seqBefore = settingsSeq;
       lastSettingsErrors = {};
       await runner.readOnce(merged);
       if (currentStatus().phase === 'error') throw new Error(currentStatus().error || 'Device read failed.');
+      if (skipped) {
+        if (partial && settingsSeq === seqBefore) currentSettings = merged;
+        return skipped;
+      }
       if (readings.length === before) {
         const reason = currentStatus().error ?? Object.values(lastSettingsErrors)[0] ?? 'Device read was refused.';
         throw new Error(reason);

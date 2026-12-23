@@ -25,7 +25,8 @@ type LinkReply = Reply extends infer Result
   ? Result extends Reply ? Omit<Result, 'type'> & { readonly type: 'link-result' } : never
   : never;
 
-export type HostMessage = HostRequest | { readonly type: 'abort' } | LinkReply;
+/** `stop` ends one read; `abort` ends everything. */
+export type HostMessage = HostRequest | { readonly type: 'abort' } | { readonly type: 'stop'; readonly id: number } | LinkReply;
 
 export type WorkerMessage = Reply
   | { readonly type: 'log' | 'fatal'; readonly text: string }

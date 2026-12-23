@@ -229,6 +229,36 @@ describe('plugin-sdk device, fake link, parser, analysis, exporter and samples',
     await device.close();
   });
 
+  it('returns skipped readings and stops a running read', async () => {
+    const file = makeTempPlugin('skips.plugin.js', `
+      definePlugin({
+        id: 'skips', name: 'Skips', version: '1.0.0', apiVersion: 1, minAppVersion: '0.7.0', author: 'Test', description: 'Waits for a trigger',
+        contributes: { devices: [{
+          id: 'dev', name: 'Dev', transport: { kind: 'none' },
+          panel: { wait: { kind: 'boolean', title: 'Wait', defaultValue: false } },
+          async connect(ctx) {
+            if (!ctx.has('skipped-readings') || !ctx.has('stop-reading')) throw new Error('Missing feature.');
+            return {
+              async identify() { return { model: 'Dev' }; },
+              read(settings, { signal }) {
+                if (!settings.wait) return Promise.resolve({ kind: 'skipped', reason: 'No trigger' });
+                return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Stopped.'))));
+              },
+              async close() {},
+            };
+          },
+        }] },
+      });
+    `);
+    const device = await connectDevice(file);
+    expect(await device.read()).toEqual({ kind: 'skipped', reason: 'No trigger' });
+    const reading = device.read({ wait: true });
+    device.stop();
+    expect(await reading).toEqual({ kind: 'skipped' });
+    expect(device.status.phase).toBe('ready');
+    await device.close();
+  });
+
   it('refuses binary frames when transport does not declare binary: true', async () => {
     const file = makeTempPlugin('no-bin.plugin.js', `
       definePlugin({

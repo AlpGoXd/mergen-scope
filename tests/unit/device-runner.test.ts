@@ -10,6 +10,7 @@ import type {
   DeviceTransport,
   FormSchema,
   FormValues,
+  SkippedReading,
 } from '../../src/types/plugin';
 
 const TEST_PANEL: FormSchema = {
@@ -56,7 +57,7 @@ function makeTestHarness(overrides?: {
   readonly connect?: (ctx: DeviceContext<null>) => Promise<DeviceSession>;
   readonly identify?: () => Promise<DeviceIdentity>;
   readonly check?: DeviceSession['check'];
-  readonly read?: (settings: Record<string, number | string | boolean>) => Promise<DeviceReading>;
+  readonly read?: DeviceSession['read'];
   readonly action?: (id: string, settings: Record<string, number | string | boolean>) => Promise<void>;
   readonly close?: () => Promise<void>;
   readonly linkClose?: () => Promise<void>;
@@ -68,6 +69,7 @@ function makeTestHarness(overrides?: {
   const logs: string[] = [];
   const settingsErrors: Readonly<Record<string, string>>[] = [];
   const pendingStates: boolean[] = [];
+  const noReadings: (string | null)[] = [];
   let closeCalls = 0;
   let linkCloseCalls = 0;
   let capturedSignal: AbortSignal | null = null;
@@ -122,6 +124,9 @@ function makeTestHarness(overrides?: {
       readings.push(reading);
       await overrides?.onReading?.(reading);
     },
+    onNoReading: (reason) => {
+      noReadings.push(reason);
+    },
     onStatus: (status) => {
       statuses.push(status);
     },
@@ -144,6 +149,7 @@ function makeTestHarness(overrides?: {
     logs,
     settingsErrors,
     pendingStates,
+    noReadings,
     getCloseCalls: () => closeCalls,
     getLinkCloseCalls: () => linkCloseCalls,
     getSignal: () => capturedSignal,
@@ -296,6 +302,84 @@ describe('createDeviceRunner', () => {
     expect(h.statuses).toHaveLength(countBeforePause + 1);
     expect(callCount).toBe(2);
 
+    await h.runner.disconnect();
+  });
+
+  /** Reads until its signal aborts, then ends as `end` says. */
+  const readUntilStopped = (end: () => DeviceReading | SkippedReading): DeviceSession['read'] => (_settings, { signal }) =>
+    new Promise((resolve, reject) => signal.addEventListener('abort', () => {
+      try { resolve(end()); } catch (error) { reject(error as Error); }
+    }, { once: true }));
+
+  it('stops a single or continuous read when asked, keeps the session and reads again', async () => {
+    const failing = () => { throw new Error('Sweep aborted.'); };
+    let read = readUntilStopped(failing);
+    const h = makeTestHarness({ read: (settings, options) => read(settings, options) });
+    await h.runner.connect();
+    const single = h.runner.readOnce();
+    await vi.advanceTimersByTimeAsync(5_000);
+    h.runner.pause();
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'reading', stopping: true });
+    await single;
+    expect(h.statuses.at(-1)).toEqual(expect.not.objectContaining({ stopping: true }));
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'ready' });
+    expect(h.noReadings).toEqual([null]);
+
+    h.runner.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+    h.runner.pause();
+    h.runner.pause();
+    expect(h.statuses.filter(({ stopping }) => stopping)).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
+    expect(h.getCloseCalls()).toBe(0);
+
+    // The device may still hand over what it has, or say that there is nothing.
+    read = readUntilStopped(() => makeReading(0.4));
+    const late = h.runner.readOnce();
+    h.runner.pause();
+    await late;
+    expect(h.readings).toEqual([makeReading(0.4)]);
+    read = readUntilStopped(() => ({ kind: 'skipped', reason: 'Stopped' }));
+    const skipped = h.runner.readOnce();
+    h.runner.pause();
+    await skipped;
+    expect(h.noReadings).toEqual([null, null, null]);
+    expect(h.statuses.at(-1)?.phase).toBe('ready');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('still reports a lost link and a timeout while a read is being stopped', async () => {
+    for (const lose of [true, false]) {
+      const h = makeTestHarness({ readTimeoutMs: 1_000, read: () => new Promise(() => {}) });
+      await h.runner.connect();
+      const reading = h.runner.readOnce();
+      h.runner.pause();
+      if (lose) h.triggerLost('Cable pulled.');
+      else await vi.advanceTimersByTimeAsync(1_000);
+      await reading;
+      expect(h.statuses.at(-1)).toMatchObject({ phase: 'error', error: lose ? 'Cable pulled.' : 'Device read timed out after 1000 ms.' });
+      expect(h.getCloseCalls()).toBe(1);
+    }
+  });
+
+  it('keeps going when a device has no new data', async () => {
+    let calls = 0;
+    const h = makeTestHarness({
+      read: async () => {
+        calls += 1;
+        return calls % 2 ? { kind: 'skipped', reason: 'No trigger' } : makeReading();
+      },
+    });
+    await h.runner.connect();
+    await h.runner.readOnce();
+    expect(h.statuses.at(-1)).toMatchObject({ phase: 'ready' });
+    expect(h.noReadings).toEqual(['No trigger']);
+    h.runner.start();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(h.statuses.at(-1)?.phase).toBe('continuous');
+    expect(h.readings.length).toBeGreaterThanOrEqual(2);
+    expect(h.noReadings.length).toBeGreaterThanOrEqual(3);
     await h.runner.disconnect();
   });
 
@@ -1044,7 +1128,7 @@ describe('asynchronous device settings checks', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(read).not.toHaveBeenCalled();
     await h.runner.readOnce();
-    expect(read).toHaveBeenCalledWith({ averages: 3 });
+    expect(read).toHaveBeenCalledWith({ averages: 3 }, { signal: expect.any(AbortSignal) });
   });
 
   it.each([

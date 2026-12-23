@@ -65,7 +65,7 @@
           return {
             async identify() {
               ctx.signal.throwIfAborted();
-              ctx.setReadouts?.({ channels: CHANNELS });
+              ctx.setReadouts({ channels: CHANNELS });
               return { model: 'Example Oscilloscope', firmware: '1.0' };
             },
             check: checkSettings,

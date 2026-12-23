@@ -4,7 +4,10 @@ import { validateDeviceReading } from '../../src/domain/plugin-reading';
 import { createSimulatedOscilloscopeDevice } from '../../src/plugins/builtin/simulated-oscilloscope';
 import { createSimulatedSpectrumAnalyzerDevice } from '../../src/plugins/builtin/simulated-spectrum-analyzer';
 import { BUILTIN_PLUGINS, DEFAULT_ENABLED_PLUGIN_IDS, enabledPlugins, findDevice } from '../../src/plugins/registry';
-import type { DeviceContext, DeviceDefinition, DeviceReading, FormValues } from '../../src/types/plugin';
+import type { DeviceContext, DeviceDefinition, DeviceReading, FormValues, SkippedReading } from '../../src/types/plugin';
+
+/** A read that nobody stops. */
+const RUN = { signal: new AbortController().signal };
 
 type NoneDevice = Extract<DeviceDefinition, { transport: { kind: 'none' } }>;
 
@@ -23,11 +26,11 @@ async function connect(device: DeviceDefinition, updates: Partial<Pick<DeviceCon
 
 async function read(device: DeviceDefinition, settings: FormValues = {}) {
   const session = await connect(device);
-  const output = await session.read({ ...defaultFormValues(device.panel ?? {}), ...settings });
+  const output = await session.read({ ...defaultFormValues(device.panel ?? {}), ...settings }, RUN);
   return checkedTraces(output);
 }
 
-function checkedTraces(output: DeviceReading) {
+function checkedTraces(output: DeviceReading | SkippedReading) {
   const checked = validateDeviceReading(output);
   if (output.kind !== 'traces' || !checked.ok || checked.reading.kind !== 'traces') throw new Error('Expected valid trace data.');
   for (const trace of output.traces) {
@@ -134,10 +137,10 @@ describe('simulated trace devices', () => {
     const session = await connect(device, { setReadouts });
     const settings = { ...defaultFormValues(device.panel ?? {}), noise: 0, level: 2 };
     const starts = [];
-    for (let i = 0; i < 3; i += 1) starts.push(checkedTraces(await session.read(settings))[0]?.y[1024]);
+    for (let i = 0; i < 3; i += 1) starts.push(checkedTraces(await session.read(settings, RUN))[0]?.y[1024]);
     expect(new Set(starts).size).toBe(3);
     expect(setReadouts).toHaveBeenLastCalledWith({ triggered: 'Not found (Auto)' });
-    await session.read({ ...settings, level: 0 });
+    await session.read({ ...settings, level: 0 }, RUN);
     expect(setReadouts).toHaveBeenLastCalledWith({ triggered: 'Found' });
   });
 
@@ -149,7 +152,7 @@ describe('simulated trace devices', () => {
     const session = await connect(device, {
       setPartialReading: (reading, endX) => { partials.push([checkedTraces(reading)[0]?.y.length ?? 0, endX]); },
     });
-    const slow = session.read({ ...defaultFormValues(device.panel ?? {}), sweepTime: 2 });
+    const slow = session.read({ ...defaultFormValues(device.panel ?? {}), sweepTime: 2 }, RUN);
     await vi.advanceTimersByTimeAsync(1000);
     expect(partials).toHaveLength(10);
     expect(partials.at(-1)).toEqual([501, 250e6]);
@@ -162,9 +165,9 @@ describe('simulated trace devices', () => {
     const setSettings = vi.fn();
     const session = await connect(device, { setSettings });
     const settings = { ...defaultFormValues(device.panel ?? {}), start: 70e6, stop: 70.05e6, rbw: '1 MHz' };
-    expect(await session.read(settings)).toMatchObject({ meta: { 'Resolution bandwidth': '10 kHz' } });
+    expect(await session.read(settings, RUN)).toMatchObject({ meta: { 'Resolution bandwidth': '10 kHz' } });
     expect(setSettings).toHaveBeenCalledExactlyOnceWith({ rbw: '10 kHz' });
-    await session.read({ ...settings, rbw: '10 kHz' });
+    await session.read({ ...settings, rbw: '10 kHz' }, RUN);
     expect(setSettings).toHaveBeenCalledOnce();
   });
 
@@ -175,20 +178,19 @@ describe('simulated trace devices', () => {
     const stop = new AbortController();
     const session = await connect(device, {
       setProgress,
-      signal: stop.signal,
       setPartialReading: (reading, endX) => {
         const [trace] = checkedTraces(reading);
         partials.push({ points: trace?.y.length ?? 0, first: trace?.x[0], endX });
       },
     });
     const defaults = defaultFormValues(device.panel ?? {});
-    await session.read(defaults);
+    await session.read(defaults, RUN);
     expect(setProgress).not.toHaveBeenCalled();
     expect(partials).toEqual([]);
 
     vi.useFakeTimers();
     const settings = { ...defaults, sampleRate: 10e3, recordLength: 10_000 };
-    const long = session.read(settings);
+    const long = session.read(settings, RUN);
     await vi.advanceTimersByTimeAsync(900);
     expect(partials).toHaveLength(9);
     expect(partials[4]).toEqual({ points: 5000, first: -0.5, endX: expect.closeTo(0.4999, 9) });
@@ -198,7 +200,7 @@ describe('simulated trace devices', () => {
     expect(finished?.y).toHaveLength(10_000);
     expect(partials).toHaveLength(9);
 
-    const cancelled = expect(session.read(settings)).rejects.toThrow('Reading aborted.');
+    const cancelled = expect(session.read(settings, { signal: stop.signal })).rejects.toThrow('Reading aborted.');
     await vi.advanceTimersByTimeAsync(150);
     stop.abort();
     await cancelled;

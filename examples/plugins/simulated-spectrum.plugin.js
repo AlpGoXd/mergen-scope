@@ -66,8 +66,7 @@
           let sweeps = 0;
           let noiseState = 1;
           const publish = (/** @type {number | null} */ peak) => {
-            // Optional chaining keeps compatibility with Mergen Scope 0.7.0.
-            ctx.setReadouts?.({ sweeps, peakPower: peak });
+            ctx.setReadouts({ sweeps, peakPower: peak });
           };
 
           return {

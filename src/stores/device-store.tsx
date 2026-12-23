@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { DeviceDefinition, PluginDefinition } from '../types/plugin';
+import type { DeviceDefinition, FormValues, PluginDefinition } from '../types/plugin';
 import { triggerSettings } from '../domain/trigger-markers';
 import type { TriggerSetting } from '../domain/trigger-markers';
 import { findDevice, listDevices } from '../plugins/registry';
@@ -80,6 +80,8 @@ export function DeviceProvider({
   const openRef = useRef(new Map<string, DeviceConnection>());
   /** Disconnected devices whose session is still closing. */
   const closingRef = useRef(new Map<string, { readonly pluginId: string | null; readonly done: Promise<unknown> }>());
+  /** Settings of disconnected devices, until the page closes. */
+  const settingsRef = useRef(new Map<string, FormValues>());
   const fileCounterRef = useRef(0);
   const pendingNamesRef = useRef<Set<string>>(new Set());
   const [previews] = useState(createLivePreviewStore);
@@ -101,6 +103,7 @@ export function DeviceProvider({
     const connection = openRef.current.get(deviceId);
     if (!connection) return closingRef.current.get(deviceId)?.done;
     openRef.current.delete(deviceId);
+    settingsRef.current.set(deviceId, connection.getState().settings);
     const closing = {
       pluginId: connection.pluginId,
       done: Promise.all([closingRef.current.get(deviceId)?.done, connection.close()]),
@@ -143,6 +146,7 @@ export function DeviceProvider({
         },
         pendingNames: pendingNamesRef.current,
         previews,
+        earlierSettings: settingsRef.current.get(deviceId) ?? {},
         isAvailable: (item) => findDevice(available(), item.id) === item,
         onChange: () => { if (openRef.current.get(deviceId) === created) publish(); },
         onEnded: () => { if (openRef.current.get(deviceId) === created) void disconnect(deviceId); },

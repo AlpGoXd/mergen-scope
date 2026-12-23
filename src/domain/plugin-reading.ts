@@ -6,7 +6,7 @@
 // ============================================================================
 
 import type { FileMetadata } from '../types/file';
-import type { DeviceIdentity, DeviceReading, PluginComplexArray, PluginNetwork, PluginTraceInput } from '../types/plugin';
+import type { DeviceIdentity, DeviceReading, PluginNetworkInput, PluginTraceInput, SkippedReading } from '../types/plugin';
 import type { TouchstoneNetwork, TouchstoneSample } from '../types/touchstone';
 import { makeComplexMatrix } from './touchstone-math';
 import { unmeasuredCellLabel } from './touchstone/unmeasured';
@@ -45,7 +45,7 @@ export const MAX_PLUGIN_TRACES = 64;
 
 type PluginMetadata = Readonly<Record<string, string | number>>;
 export type NormalizedPluginData =
-  | Extract<DeviceReading, { kind: 'network' }>
+  | { readonly kind: 'network'; readonly network: PluginNetworkInput }
   | (Omit<Extract<DeviceReading, { kind: 'traces' }>, 'traces'> & { readonly traces: readonly PluginTraceInput[] });
 
 function finite(value: unknown): value is number {
@@ -107,6 +107,19 @@ function normalizeNumbers(value: unknown, min: number, max: number, increasing: 
   return result;
 }
 
+/** A plain copy of a number list from a plugin, or null when it is not one of `length` finite numbers. */
+function networkNumbers(value: unknown, length: number): number[] | null {
+  const view = inspectPluginTypedArray(value);
+  if (view ? view.tag === 'Uint8Array' || view.length !== length : !Array.isArray(value) || dataArrayLength(value) !== length) return null;
+  const result = new Array<number>(length);
+  for (let i = 0; i < length; i += 1) {
+    const n = view ? (value as Float64Array | Float32Array)[i] : dataField(value as unknown[], i);
+    if (!finite(n)) throw new Error('A network contains a non-finite number.');
+    result[i] = n;
+  }
+  return result;
+}
+
 /** Validate curves sharing a domain and the reading-wide point budget. */
 export function normalizePluginTraces(value: unknown, maxTraces = MAX_PLUGIN_TRACES, minTraces = 1, sharedDomain = true): PluginTraceInput[] {
   const list = dataList(value, maxTraces);
@@ -161,6 +174,21 @@ export function validateDeviceReading(value: unknown): ValidateDeviceReadingResu
 }
 
 export const validatePluginData = validateDeviceReading;
+
+const MAX_SKIP_REASON_LENGTH = 120;
+
+/** The plugin's `SkippedReading`, or null for anything else. */
+export function skippedReading(value: unknown): SkippedReading | null {
+  let record: ReturnType<typeof dataRecord>;
+  try {
+    record = dataRecord(value);
+  } catch {
+    return null;
+  }
+  if (record?.kind !== 'skipped') return null;
+  const reason = typeof record.reason === 'string' ? record.reason.trim().slice(0, MAX_SKIP_REASON_LENGTH) : '';
+  return { kind: 'skipped', ...(reason ? { reason } : {}) };
+}
 
 /** What a reading measures, without its samples. */
 export type ReadingShape = { readonly kind: 'network'; readonly key: string }
@@ -229,23 +257,23 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
   }
 
   const rawFreqHz = rawNetwork.freqHz;
-  const frequencyCount = dataArrayLength(rawFreqHz);
-  if (!Array.isArray(rawFreqHz) || frequencyCount === undefined || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
+  const frequencyCount = inspectPluginTypedArray(rawFreqHz)?.length ?? dataArrayLength(rawFreqHz);
+  if (frequencyCount === undefined || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
     return { ok: false, reason: 'Frequency array must contain between 2 and 100,001 points.' };
   }
 
-  const freqHz: number[] = [];
+  const badFrequencies = 'Frequencies must be finite, non-negative, and strictly increasing.';
+  let freqHz: number[] | null;
+  try {
+    freqHz = networkNumbers(rawFreqHz, frequencyCount);
+  } catch {
+    return { ok: false, reason: badFrequencies };
+  }
+  if (!freqHz) return { ok: false, reason: 'Frequencies must be an array, Float64Array or Float32Array.' };
   let prevFreq = -Infinity;
-  for (let i = 0; i < frequencyCount; i++) {
-    const f = dataField(rawFreqHz, i);
-    if (typeof f !== 'number' || !Number.isFinite(f) || f < 0 || (i > 0 && f <= prevFreq)) {
-      return {
-        ok: false,
-        reason: 'Frequencies must be finite, non-negative, and strictly increasing.',
-      };
-    }
+  for (const f of freqHz) {
+    if (f < 0 || f <= prevFreq) return { ok: false, reason: badFrequencies };
     prevFreq = f;
-    freqHz.push(f);
   }
 
   const rawS = dataRecord(rawNetwork.s, MAX_PORTS * MAX_PORTS);
@@ -260,7 +288,7 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
     return { ok: false, reason: 'A network may hold at most 1,000,000 values (points times S-parameters).' };
   }
 
-  const normalizedS: Record<string, PluginComplexArray> = {};
+  const normalizedS: Record<string, PluginNetworkInput['s'][string]> = {};
   for (const [key, rawEntry] of Object.entries(rawS)) {
     const entry = dataRecord(rawEntry);
     const match = S_PARAM_KEY_RE.exec(key);
@@ -273,37 +301,19 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
       };
     }
 
-    if (
-      !entry
-      || !Array.isArray(entry.re)
-      || !Array.isArray(entry.im)
-      || dataArrayLength(entry.re) !== freqHz.length
-      || dataArrayLength(entry.im) !== freqHz.length
-    ) {
+    let re: number[] | null;
+    let im: number[] | null;
+    try {
+      re = networkNumbers(entry?.re, freqHz.length);
+      im = networkNumbers(entry?.im, freqHz.length);
+    } catch {
+      return { ok: false, reason: `S-parameter '${key}' contains a non-finite number.` };
+    }
+    if (!re || !im) {
       return {
         ok: false,
         reason: `S-parameter '${key}' must have 're' and 'im' arrays matching freqHz length (${freqHz.length}).`,
       };
-    }
-
-    const re: number[] = [];
-    const im: number[] = [];
-    for (let i = 0; i < freqHz.length; i++) {
-      const reVal = dataField(entry.re, i);
-      const imVal = dataField(entry.im, i);
-      if (
-        typeof reVal !== 'number'
-        || !Number.isFinite(reVal)
-        || typeof imVal !== 'number'
-        || !Number.isFinite(imVal)
-      ) {
-        return {
-          ok: false,
-          reason: `S-parameter '${key}' contains a non-finite number.`,
-        };
-      }
-      re.push(reVal);
-      im.push(imVal);
     }
 
     normalizedS[key] = { re, im };
@@ -311,7 +321,7 @@ function validateReading(input: unknown): ReturnType<typeof validateDeviceReadin
 
   const normalizedMeta = cleanMetadata(rawNetwork.meta);
 
-  const network: PluginNetwork = {
+  const network: PluginNetworkInput = {
     name,
     ports,
     z0,
@@ -352,7 +362,7 @@ export function validateDeviceIdentity(value: unknown): DeviceIdentity | null {
 }
 
 /** Convert a validated PluginNetwork into a TouchstoneNetwork (filling missing cells with 0+0j). */
-export function networkFromReading(network: PluginNetwork): TouchstoneNetwork {
+export function networkFromReading(network: PluginNetworkInput): TouchstoneNetwork {
   const samples: TouchstoneSample[] = [];
   const pointCount = network.freqHz.length;
 
@@ -393,7 +403,7 @@ export function networkFromReading(network: PluginNetwork): TouchstoneNetwork {
 }
 
 /** Build FileMetadata from a PluginNetwork, listing unmeasured S-parameters under "Not measured". */
-export function metadataFromReading(network: PluginNetwork): FileMetadata {
+export function metadataFromReading(network: PluginNetworkInput): FileMetadata {
   const missingCells: string[] = [];
   for (let r = 1; r <= network.ports; r++) {
     for (let c = 1; c <= network.ports; c++) {

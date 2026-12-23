@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   metadataFromReading,
   networkFromReading,
+  skippedReading,
   validateDeviceReading,
 } from '../../src/domain/plugin-reading';
 import { isCellUnmeasured, parseUnmeasuredCells } from '../../src/domain/touchstone/unmeasured';
@@ -20,6 +21,37 @@ function makeValid2PortNetwork(overrides?: Partial<PluginNetwork>): PluginNetwor
     ...overrides,
   };
 }
+
+describe('typed arrays and skipped readings', () => {
+  it('takes Float64Array and Float32Array in a network and gives plain arrays', () => {
+    const checked = validateDeviceReading({ kind: 'network', network: {
+      name: 'Typed', ports: 1, z0: 50, freqHz: Float64Array.of(1e9, 2e9),
+      s: { S11: { re: Float32Array.of(0.5, 0.25), im: Float64Array.of(0, -0.5) } },
+    } });
+    expect(checked).toEqual({ ok: true, reading: { kind: 'network', network: {
+      name: 'Typed', ports: 1, z0: 50, freqHz: [1e9, 2e9], s: { S11: { re: [0.5, 0.25], im: [0, -0.5] } },
+    } } });
+  });
+
+  it.each([
+    [{ freqHz: Float64Array.of(1e9, NaN) }, /finite, non-negative/],
+    [{ freqHz: Float64Array.of(2e9, 1e9) }, /strictly increasing/],
+    [{ freqHz: Uint8Array.of(1, 2) }, /must be an array, Float64Array or Float32Array/],
+    [{ s: { S11: { re: Float64Array.of(1), im: Float64Array.of(1, 2) } } }, /matching freqHz length/],
+    [{ s: { S11: { re: Float64Array.of(1, Infinity), im: [1, 2] } } }, /non-finite/],
+    [{ s: { S11: { re: Uint8Array.of(1, 2), im: [1, 2] } } }, /matching freqHz length/],
+  ])('refuses wrong typed arrays %#', (overrides, reason) => {
+    const checked = validateDeviceReading({ kind: 'network', network: { ...makeValid2PortNetwork(), ...overrides } });
+    expect(checked).toMatchObject({ ok: false, reason: expect.stringMatching(reason) });
+  });
+
+  it('reads a skipped reading and bounds its reason', () => {
+    expect(skippedReading({ kind: 'skipped' })).toEqual({ kind: 'skipped' });
+    expect(skippedReading({ kind: 'skipped', reason: ` No trigger ${'x'.repeat(200)}` })?.reason).toHaveLength(120);
+    expect(skippedReading({ kind: 'skipped', reason: 5 })).toEqual({ kind: 'skipped' });
+    for (const other of [null, 'skipped', makeValid2PortReading(), Object.create({ kind: 'skipped' })]) expect(skippedReading(other)).toBeNull();
+  });
+});
 
 function makeValid2PortReading(networkOverrides?: Partial<PluginNetwork>): DeviceReading {
   return {

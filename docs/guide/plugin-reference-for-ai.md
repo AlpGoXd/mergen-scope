@@ -34,22 +34,22 @@ Before writing code, ask for missing details rather than guessing:
 
 1. The host runs external plugins inside a sandboxed Web Worker. It never runs plugin code on the main thread.
 2. All UI is declarative (`FormSchema`). The app draws forms in every theme and validates values before passing them to the plugin.
-3. **Devices** appear under **Connect** in the top bar and open in the left panel's **Device** section. Lifecycle: `connect(ctx)` → `identify()` → `check(settings)` → **Read** / **Continuous** (`read(settings)`) or panel buttons (`action(id, settings)`) → `close()`. A device returns a `network` or `traces` (`frequency` or `time`) reading. It can update readouts with `ctx.setReadouts?.({ id: value })`, adjust settings with `ctx.setSettings(values)`, replace its panel with `ctx.setPanel(schema)`, report progress with `ctx.setProgress(fraction, text)`, show the points measured so far during a long `read` with `ctx.setPartialReading?.(reading, endX)` (same shape as the finished reading, from its first point, at least two points; `read` still returns the finished reading), and report fatal background errors with `ctx.onFailure(reason)`.
+3. **Devices** appear under **Connect** in the top bar and open in the left panel's **Device** section. Lifecycle: `connect(ctx)` → `identify()` → `check(settings)` → **Read** / **Continuous** (`read(settings)`) or panel buttons (`action(id, settings)`) → `close()`. A device returns a `network` or `traces` (`frequency` or `time`) reading. It can update readouts with `ctx.setReadouts({ id: value })`, adjust settings with `ctx.setSettings(values)`, replace its panel with `ctx.setPanel(schema)`, report progress with `ctx.setProgress(fraction, text)`, show the points measured so far during a long `read` with `ctx.setPartialReading(reading, endX)` (same shape as the finished reading, from its first point, at least two points; `read` still returns the finished reading), and report fatal background errors with `ctx.onFailure(reason)`. `read` may also return `{ kind: 'skipped', reason: 'No trigger' }` when there is nothing new; an error thrown by `read` ends the connection. Its second argument `{ signal }` is aborted when the user presses **Stop** or **Pause**. An async `check` can run while a `read` is waiting, so never let both use `ctx.link` at the same time.
 4. **Parsers** run automatically from **Open** (`Ctrl+O`) or drag-and-drop after built-in formats, for enabled parsers whose `extensions` match (in install order), before the import wizard. Optional `detect({ fileName, head }, ctx)` inspects up to 64 KiB; `parse({ fileName, bytes }, ctx)` returns `PluginData` (`network` or `traces`).
 5. **Analyses** appear in **+ Add analysis** with the plugin name as a caption. `compute(input, params, ctx)` returns values, a table, marks, shaded bands, pass/fail/unknown checks, derived traces (added via **Add traces**), and a note. On live sources the card samples at most once a second (**Updates every 1 s**).
 6. **Exporters** appear under **Export… → Plugin formats** and export **This pane** (visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**. `export(input, options, ctx)` returns `{ data, fileName? }`.
 
-Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `boolean`, `text`, `section`, plus `readout` and `action` (device panels only). Give every field and action a one-line `help` (up to 200 characters): it is the explanation shown on hover. Any field may set `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Keep writing `ctx.setReadouts?.(…)` if you want a device plugin to also load on Mergen Scope 0.7.0.
+Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `boolean`, `text`, `section`, plus `readout` and `action` (device panels only). Give every field and action a one-line `help` (up to 200 characters): it is the explanation shown on hover. Any field may set `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form.
 
 ## Contract types
 
-These public declarations match `src/types/plugin.ts` (verified by unit tests). `serial` transport and `SerialLink` are declared in the contract but remain planned for external plugins.
+These public declarations match `src/types/plugin.ts` (verified by unit tests). `serial` transport and `SerialLink` are a **draft**: the app refuses them today and they may still change. Do not write a plugin against them.
 
 ```ts
 /** Real and imaginary component arrays for one S-parameter over frequency. */
 export interface PluginComplexArray {
-  readonly re: readonly number[];
-  readonly im: readonly number[];
+  readonly re: PluginNumbers;
+  readonly im: PluginNumbers;
 }
 
 /** Complex S-parameter network data exchanged with plugins. */
@@ -61,14 +61,20 @@ export interface PluginNetwork {
   /** Reference impedance in ohms (positive finite number). */
   readonly z0: number;
   /** Strictly increasing non-negative frequencies in Hz (2 to 100,001 points). Points times S-parameters: up to 1,000,000. */
-  readonly freqHz: readonly number[];
+  readonly freqHz: PluginNumbers;
   /** Keyed 'S11', 'S21', ...; with a two-digit port 'S10_1', 'S1_12'. A missing key means not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;
   /** Optional key-value metadata (up to 50 string or finite number entries). */
   readonly meta?: Readonly<Record<string, string | number>>;
 }
 
-/** Numbers in a trace. Typed arrays are cheaper for long waveforms. */
+/** Network passed to a plugin. Its numbers are always plain arrays. */
+export interface PluginNetworkInput extends Omit<PluginNetwork, 'freqHz' | 's'> {
+  readonly freqHz: readonly number[];
+  readonly s: Readonly<Record<string, { readonly re: readonly number[]; readonly im: readonly number[] }>>;
+}
+
+/** Numbers in a trace or network. Typed arrays are cheaper for long readings. */
 export type PluginNumbers = readonly number[] | Float32Array | Float64Array;
 
 /** One curve over frequency (Hz) or time (seconds). */
@@ -100,6 +106,27 @@ export type PluginData =
 
 /** Data returned by a device session. */
 export type DeviceReading = PluginData;
+
+/**
+ * Returned by `read` when there is nothing new to show, for example because no trigger came. The
+ * last reading stays, Continuous goes on, and the device stays connected. Throw only when the
+ * connection is no longer usable.
+ */
+export interface SkippedReading {
+  readonly kind: 'skipped';
+  /** Shown to the user, up to 120 characters: `No trigger`. */
+  readonly reason?: string;
+}
+
+/** Second argument of `read`. */
+export interface ReadOptions {
+  /**
+   * Aborted when the user stops this reading (Stop or Pause) and on Disconnect. Stop the instrument
+   * and return or throw soon; the connection stays open. What `read` still returns is shown, and an
+   * error after Stop is not a device failure. A `read` that ignores it runs to its end.
+   */
+  readonly signal: AbortSignal;
+}
 
 /** A single scalar value stored in a device form. */
 export type FormValue = number | string | boolean;
@@ -193,7 +220,10 @@ export interface FormCondition {
 /** Schema of controls, readouts, and actions for a device panel. */
 export type FormSchema = Readonly<Record<string, FormField>>;
 
-/** USB vendor/product filter used to match a serial device. */
+/**
+ * USB vendor/product filter used to match a serial device.
+ * @experimental Draft, see `SerialLink`.
+ */
 export interface SerialDeviceMatch {
   readonly usbVendorId: number;
   readonly usbProductId?: number;
@@ -202,6 +232,7 @@ export interface SerialDeviceMatch {
 /** Transport mechanism requested by a device definition. */
 export type DeviceTransport =
   | { readonly kind: 'none' }
+  /** @experimental Draft, see `SerialLink`. No released app accepts it yet. */
   | { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] }
   | {
       /** Host only ever connects to the loopback address. */
@@ -211,7 +242,10 @@ export type DeviceTransport =
       readonly binary?: boolean;
     };
 
-/** Options for sending a shell-style command on a serial link. */
+/**
+ * Options for sending a shell-style command on a serial link.
+ * @experimental Draft, see `SerialLink`.
+ */
 export interface SerialCommandOptions {
   readonly prompt?: string;
   readonly expectEcho?: boolean;
@@ -219,7 +253,11 @@ export interface SerialCommandOptions {
   readonly maxLines?: number;
 }
 
-/** Host-managed serial connection provided to serial device plugins. */
+/**
+ * Host-managed serial connection provided to serial device plugins.
+ * @experimental Draft. The app refuses `serial` devices today, and this interface may still change
+ * until it works with a real instrument. It is not part of the stable contract.
+ */
 export interface SerialLink {
   /** Send raw text or bytes. */
   write(data: string | Uint8Array): Promise<void>;
@@ -243,6 +281,7 @@ export interface MessageLink {
 
 /** Capabilities and lifetime of a plugin operation. */
 export interface PluginContext {
+  /** Mergen Scope version of the plugin API, in x.y.z form. Other apps report the version they support. */
   readonly appVersion: string;
   /** Returns false for unknown or unavailable capabilities. */
   has(feature: string): boolean;
@@ -302,8 +341,8 @@ export interface DeviceSession {
   readonly panel?: FormSchema;
   /** Cross-field check called after validateFormValues. Returns null if valid, or an error string. */
   check?(settings: FormValues): string | null | Promise<string | null>;
-  /** Take a single reading using the validated panel settings. */
-  read(settings: FormValues): Promise<DeviceReading>;
+  /** Take a single reading using the validated panel settings, or return a `SkippedReading`. */
+  read(settings: FormValues, options: ReadOptions): Promise<DeviceReading | SkippedReading>;
   /**
    * Optional handler for `action` buttons defined in the panel. The host calls it only with
    * settings that passed validation and `check`, never during a read or another action, and
@@ -381,7 +420,7 @@ export interface AnalysisInput {
   readonly trace: PluginTraceInput;
   readonly secondTrace?: PluginTraceInput;
   /** Complete source network and the displayed parameter, when available. */
-  readonly network?: PluginNetwork;
+  readonly network?: PluginNetworkInput;
   readonly parameter?: string;
   readonly markers: readonly { readonly x: number; readonly y: number; readonly label?: string }[];
   readonly visibleRange?: { readonly start: number; readonly stop: number };
@@ -421,7 +460,7 @@ export interface ExporterDefinition {
 export interface ExportInput {
   readonly name: string;
   readonly traces: readonly PluginTraceInput[];
-  readonly networks: readonly PluginNetwork[];
+  readonly networks: readonly PluginNetworkInput[];
 }
 
 /** Download content (up to 64 MiB) and an optional base file name. */
@@ -444,7 +483,10 @@ export interface PluginDefinition {
   readonly name: string;
   readonly version: string;
   readonly apiVersion: 1;
-  /** Earliest supported app version, in x.y.z form. */
+  /**
+   * Earliest Mergen Scope version whose plugin API this plugin needs, in x.y.z form. Other apps that
+   * run these plugins compare it with the Mergen Scope version they support, not with their own.
+   */
   readonly minAppVersion?: string;
   readonly author: string;
   readonly description: string;
@@ -461,16 +503,17 @@ declare function definePlugin(definition: PluginDefinition): void;
 | --- | --- |
 | Plugin source | 1 MiB (UTF-8) per installed plugin; up to 20 installed plugins. Bundled source total: 20 MiB. |
 | Contributions | At least 1 entry total; at most 8 `devices`, 8 `parsers`, 16 `analyses`, 8 `exporters`. `permissions` is refused until implemented. |
-| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`. Unknown names return `false`. |
+| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`. Unknown names return `false`. |
 | IDs | Plugin and contribution IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/` (unique per list). Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `/^[a-zA-Z0-9_-]{1,40}$/` (unique per reading/result). |
 | Text | Plugin/device/parser name, analysis/secondTrace/exporter/field title: 1–60 chars (nonblank). Author: 1–80. Device note: up to 80. Plugin/analysis description: 1–200. Field `help`: up to 200. Version and `minAppVersion`: `x.y.z` (digits, up to 64 chars). Number/readout `unit`: up to 40. Trace `yUnit`: up to 20. |
 | Forms | At most 40 fields. `readout` and `action` are device-panel only. `step` is positive finite and `number` only. `choice` has 1–100 distinct options (1–120 chars each) containing `defaultValue`. `text.maxLength` is integer 1–500 (default 120). `shownWhen` lists 1–100 matching values for an unconditional `choice` or `boolean` in the same form. |
-| Device updates | `ctx.setReadouts?.(values)`: up to 40 keys (each a `readout` field), text up to 120 chars, finite number, boolean or `null` (16 KiB wire budget). `ctx.setSettings`: up to 40 keys, strings up to 500 chars (48 KiB wire budget). `ctx.setPanel`: up to 2 MiB wire budget. Settings/panel updates are rate-limited (100 ms interval, short burst) and ignored during `check`. |
+| Device updates | `ctx.setReadouts(values)`: up to 40 keys (each a `readout` field), text up to 120 chars, finite number, boolean or `null` (16 KiB wire budget). `ctx.setSettings`: up to 40 keys, strings up to 500 chars (48 KiB wire budget). `ctx.setPanel`: up to 2 MiB wire budget. Settings/panel updates are rate-limited (100 ms interval, short burst) and ignored during `check`. |
 | Trigger marks | `marker: 'trigger-position'` (percent of the record, `min`/`max` within 0–100) or `marker: 'trigger-level'` (`unit` must equal the traces' `yUnit`) on a `number` field of a device panel; at most one of each. The user can then drag it on the device's time charts. Older versions ignore it. |
-| Partial readings | `ctx.setPartialReading?.(reading, endX?)` only while `read` runs: same limits and shape as the finished reading, from its first point. At most 10 a second are shown; the first refused one is logged. |
+| Partial readings | `ctx.setPartialReading(reading, endX?)` only while `read` runs: same limits and shape as the finished reading, from its first point. At most 10 a second are shown; the first refused one is logged. |
+| Skipping & stopping | `read` returns a reading or `{ kind: 'skipped', reason? }` (`reason` up to 120 chars; the last data stays and Continuous goes on). `read(settings, { signal })`: `signal` aborts on **Stop**, **Pause** and Disconnect. After Stop the session stays open: return or throw soon, and make sure a late reply cannot be taken for the next one (for example by numbering requests). |
 | Transport & WebSocket | `none` or `websocket` (integer `defaultPort` 1024–65535, optional `binary?: boolean`). External `serial` is refused. Loopback `ws://127.0.0.1:<port>/` only; 5 s open timeout; 30 s default `receive` timeout (caller `timeoutMs` integer 1–600,000 ms); 16 MiB max message (UTF-8 JSON or `Uint8Array`); one JSON message holds up to 700,000 values and about 8 million text characters, so send more as binary; 100 messages / 64 MiB unread queue; 16 MiB send buffer. |
 | Identity | `model` 1–120 chars (nonblank); optional `firmware` and `serialNumber` up to 120 chars. |
-| Network data | `kind: 'network'`; `name` 1–120 chars (nonblank); `ports` integer 1–16; `z0` positive finite; `freqHz` 2–100,001 finite, non-negative, strictly increasing; points × S-parameters up to 1,000,000; at least 1 key within `ports` with finite `re`/`im` matching `freqHz.length`. Keys are `S<row><col>` (`S11`, `S21`); when either port has two digits write `_` between them (`S10_1`, `S1_12`), and only then; optional `meta` up to 50 entries (key 1–120 chars, string up to 500 chars or finite number). |
+| Network data | `kind: 'network'`; `name` 1–120 chars (nonblank); `ports` integer 1–16; `z0` positive finite; `freqHz` 2–100,001 finite, non-negative, strictly increasing, as a plain array, `Float64Array` or `Float32Array` (`re` and `im` too); points × S-parameters up to 1,000,000; at least 1 key within `ports` with finite `re`/`im` matching `freqHz.length`. Keys are `S<row><col>` (`S11`, `S21`); when either port has two digits write `_` between them (`S10_1`, `S1_12`), and only then; optional `meta` up to 50 entries (key 1–120 chars, string up to 500 chars or finite number). |
 | Trace data | `kind: 'traces'`; `name` 1–120 chars (nonblank); 1–64 traces in one domain (`'frequency'` or `'time'`); at least 2 points each; at most 1,000,000 points total; finite `y`; strictly increasing `x` or uniform `{ start, step }` with positive finite `step`; optional `meta` (same limits as network). |
 | Parsers | 1–16 distinct extensions of up to 32 characters, each made of one or more parts matching `/\.[a-z0-9][a-z0-9_-]{0,19}/i` (for example `.log` or `.a.xyz`); a multi-part extension must match the whole end of the file name. `detect`: up to 64 KiB `head`, 2 s deadline, must return boolean. `parse`: up to 100 MiB `bytes`, 60 s deadline. |
 | Analyses | `accepts`: 1–3 distinct values from `'spectrum'`, `'waveform'`, `'network'`. `compute`: 10 s deadline; 150 ms edit settle; 1 s live sampling; up to 64 plugin cards per workspace. `AnalysisResult`: 40 `values`, 20 × 1,000 `table`, 50 `marks`, 20 `bands` (`from <= to`), 20 `checks` (`pass`/`fail`/`unknown`), 8 `traces` (1,000,000 points total), 500-char `note`. Labels, units, headings and check details: up to 120 chars; text values and table cells: up to 500 chars. Saved workspace results cap at 256 KiB JSON (result traces omitted above 16,384 points). |
@@ -502,7 +545,7 @@ definePlugin({
     /** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */
     async connect(ctx) {
       let sweeps = 0;
-      const publish = () => ctx.setReadouts?.({ sweeps });
+      const publish = () => ctx.setReadouts({ sweeps });
       return {
         async identify() { publish(); return { model: 'Synthetic scope', firmware: '1.0' }; },
         async action(id) { if (id === 'reset') { sweeps = 0; publish(); } },
@@ -563,7 +606,7 @@ definePlugin({
       /** @type {Float64Array | null} */
       let held = null;
       let accumulated = 0;
-      const publish = () => ctx.setReadouts?.({ sweeps: accumulated });
+      const publish = () => ctx.setReadouts({ sweeps: accumulated });
       const resetState = () => { linearWindow = []; held = null; accumulated = 0; publish(); };
 
       return {
@@ -839,7 +882,7 @@ definePlugin({
 | --- | --- |
 | `Plugin must call definePlugin exactly once, synchronously.` | Call the global once at file top level, outside timers or promises. |
 | `This plugin needs a newer Mergen Scope.` | Set `apiVersion: 1`. |
-| `This plugin needs Mergen Scope <x.y.z> or newer.` | Lower `minAppVersion` or guard newer calls with `ctx.has(...)`. |
+| `This plugin needs Mergen Scope <x.y.z> or newer.` | Everything in this file works from `0.7.0`. Lower `minAppVersion` or guard newer calls with `ctx.has(...)`. |
 | `Plugin permissions are not supported yet.` | Remove the `permissions` property. |
 | `Device "<id>": USB serial devices are not supported yet.` | Use `none` for simulation or a WebSocket bridge. |
 | `Invalid <form> field "<field>": <reason>` | Fix the field schema; the reason names the exact rule. |
@@ -848,6 +891,7 @@ definePlugin({
 | `More than 64 MiB of WebSocket messages were waiting…` | Call `ctx.link.receive()` for every bridge message. |
 | `All traces must share one frequency or time domain.` | Return one domain per reading or parse result. |
 | `Trace values must be finite and x must increase.` | Filter/validate samples and ensure strictly increasing X values. |
+| `Read failed` and the device is disconnected | `read` threw. Return `{ kind: 'skipped', reason }` for a missing trigger or an empty buffer; throw only when the connection is unusable. |
 | `Port count must be an integer from 1 to 16.` / `S-parameter key '<key>' is not valid…` | Set integer `ports` 1–16 and use only keys within that port count; two-digit ports need `_`, such as `S10_1`. |
 | `File extension "<ext>" is not allowed.` | Choose a non-executable data extension such as `.csv`, `.tsv`, `.txt`, `.json`. |
 | `.json files are Mergen Scope workspaces, so a parser cannot open them.` | Use another extension, such as `.log` or `.dat`. |
@@ -871,7 +915,7 @@ import * as kit from './plugin-sdk/test-kit.mjs';
 // Device. For a WebSocket device add { link: kit.createFakeLink([{ expect: { op: 'read' }, reply: { … } }]) }.
 const device = await kit.connectDevice('my.plugin.js');
 device.updateSettings({ points: 101 });
-const reading = await device.read();
+const reading = await device.read(); // or { kind: 'skipped', reason }; device.stop() stops a running read
 console.log(device.readouts, device.progress, device.logs);
 await device.close();
 
@@ -900,6 +944,6 @@ Install the `.plugin.js` file in **App settings → Plugins → Install from fil
 - [ ] Asked for missing protocol, format, math or export details rather than inventing them.
 - [ ] Validated all external bytes, strings, lengths, numbers and bridge replies; checked `ctx.signal.throwIfAborted()`.
 - [ ] Never invented or extrapolated values outside the measured range; labelled interpolated edges and used `'unknown'` when data does not cover a limit.
-- [ ] Used `ctx.setReadouts?.(…)` for compatibility with Mergen Scope 0.7.0; handled every `action` field in `session.action`.
+- [ ] Handled every `action` field in `session.action`; returned `{ kind: 'skipped' }` instead of throwing when the instrument just has no new data; stopped a slow `read` when its `signal` aborts.
 - [ ] WebSocket bridge binds only to `127.0.0.1`, allowlists explicit origins and validates incoming commands.
 - [ ] Verified manifest and behaviour with `plugin-sdk/test-kit.mjs` (or gave exact steps to run it).

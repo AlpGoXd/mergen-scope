@@ -6,7 +6,7 @@
 // ============================================================================
 
 import type { RawFileRecord } from '../types/file';
-import type { ExportInput, PluginNetwork } from '../types/plugin';
+import type { ExportInput, PluginNetworkInput } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
 import type { RawTrace, Trace } from '../types/trace';
 import { touchstoneToPluginNetwork, traceToPluginInput } from './plugin-conversion';
@@ -54,7 +54,7 @@ export function buildPluginExportInput(
   files?: readonly RawFileRecord[],
 ): ExportInput {
   const traces = visibleTraces.map((trace) => traceToPluginInput(trace));
-  const networks: PluginNetwork[] = [];
+  const networks: PluginNetworkInput[] = [];
   const seenNetworks = new Set<TouchstoneNetwork>();
   const seenFileIds = new Set<string>();
 

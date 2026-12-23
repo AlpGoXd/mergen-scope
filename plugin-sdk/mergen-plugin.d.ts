@@ -10,8 +10,8 @@
 // ============================================================================
 /** Real and imaginary component arrays for one S-parameter over frequency. */
 interface PluginComplexArray {
-  readonly re: readonly number[];
-  readonly im: readonly number[];
+  readonly re: PluginNumbers;
+  readonly im: PluginNumbers;
 }
 
 /** Complex S-parameter network data exchanged with plugins. */
@@ -23,14 +23,20 @@ interface PluginNetwork {
   /** Reference impedance in ohms (positive finite number). */
   readonly z0: number;
   /** Strictly increasing non-negative frequencies in Hz (2 to 100,001 points). Points times S-parameters: up to 1,000,000. */
-  readonly freqHz: readonly number[];
+  readonly freqHz: PluginNumbers;
   /** Keyed 'S11', 'S21', ...; with a two-digit port 'S10_1', 'S1_12'. A missing key means not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;
   /** Optional key-value metadata (up to 50 string or finite number entries). */
   readonly meta?: Readonly<Record<string, string | number>>;
 }
 
-/** Numbers in a trace. Typed arrays are cheaper for long waveforms. */
+/** Network passed to a plugin. Its numbers are always plain arrays. */
+interface PluginNetworkInput extends Omit<PluginNetwork, 'freqHz' | 's'> {
+  readonly freqHz: readonly number[];
+  readonly s: Readonly<Record<string, { readonly re: readonly number[]; readonly im: readonly number[] }>>;
+}
+
+/** Numbers in a trace or network. Typed arrays are cheaper for long readings. */
 type PluginNumbers = readonly number[] | Float32Array | Float64Array;
 
 /** One curve over frequency (Hz) or time (seconds). */
@@ -62,6 +68,27 @@ type PluginData =
 
 /** Data returned by a device session. */
 type DeviceReading = PluginData;
+
+/**
+ * Returned by `read` when there is nothing new to show, for example because no trigger came. The
+ * last reading stays, Continuous goes on, and the device stays connected. Throw only when the
+ * connection is no longer usable.
+ */
+interface SkippedReading {
+  readonly kind: 'skipped';
+  /** Shown to the user, up to 120 characters: `No trigger`. */
+  readonly reason?: string;
+}
+
+/** Second argument of `read`. */
+interface ReadOptions {
+  /**
+   * Aborted when the user stops this reading (Stop or Pause) and on Disconnect. Stop the instrument
+   * and return or throw soon; the connection stays open. What `read` still returns is shown, and an
+   * error after Stop is not a device failure. A `read` that ignores it runs to its end.
+   */
+  readonly signal: AbortSignal;
+}
 
 /** A single scalar value stored in a device form. */
 type FormValue = number | string | boolean;
@@ -155,7 +182,10 @@ interface FormCondition {
 /** Schema of controls, readouts, and actions for a device panel. */
 type FormSchema = Readonly<Record<string, FormField>>;
 
-/** USB vendor/product filter used to match a serial device. */
+/**
+ * USB vendor/product filter used to match a serial device.
+ * @experimental Draft, see `SerialLink`.
+ */
 interface SerialDeviceMatch {
   readonly usbVendorId: number;
   readonly usbProductId?: number;
@@ -164,6 +194,7 @@ interface SerialDeviceMatch {
 /** Transport mechanism requested by a device definition. */
 type DeviceTransport =
   | { readonly kind: 'none' }
+  /** @experimental Draft, see `SerialLink`. No released app accepts it yet. */
   | { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] }
   | {
       /** Host only ever connects to the loopback address. */
@@ -173,7 +204,10 @@ type DeviceTransport =
       readonly binary?: boolean;
     };
 
-/** Options for sending a shell-style command on a serial link. */
+/**
+ * Options for sending a shell-style command on a serial link.
+ * @experimental Draft, see `SerialLink`.
+ */
 interface SerialCommandOptions {
   readonly prompt?: string;
   readonly expectEcho?: boolean;
@@ -181,7 +215,11 @@ interface SerialCommandOptions {
   readonly maxLines?: number;
 }
 
-/** Host-managed serial connection provided to serial device plugins. */
+/**
+ * Host-managed serial connection provided to serial device plugins.
+ * @experimental Draft. The app refuses `serial` devices today, and this interface may still change
+ * until it works with a real instrument. It is not part of the stable contract.
+ */
 interface SerialLink {
   /** Send raw text or bytes. */
   write(data: string | Uint8Array): Promise<void>;
@@ -205,6 +243,7 @@ interface MessageLink {
 
 /** Capabilities and lifetime of a plugin operation. */
 interface PluginContext {
+  /** Mergen Scope version of the plugin API, in x.y.z form. Other apps report the version they support. */
   readonly appVersion: string;
   /** Returns false for unknown or unavailable capabilities. */
   has(feature: string): boolean;
@@ -264,8 +303,8 @@ interface DeviceSession {
   readonly panel?: FormSchema;
   /** Cross-field check called after validateFormValues. Returns null if valid, or an error string. */
   check?(settings: FormValues): string | null | Promise<string | null>;
-  /** Take a single reading using the validated panel settings. */
-  read(settings: FormValues): Promise<DeviceReading>;
+  /** Take a single reading using the validated panel settings, or return a `SkippedReading`. */
+  read(settings: FormValues, options: ReadOptions): Promise<DeviceReading | SkippedReading>;
   /**
    * Optional handler for `action` buttons defined in the panel. The host calls it only with
    * settings that passed validation and `check`, never during a read or another action, and
@@ -343,7 +382,7 @@ interface AnalysisInput {
   readonly trace: PluginTraceInput;
   readonly secondTrace?: PluginTraceInput;
   /** Complete source network and the displayed parameter, when available. */
-  readonly network?: PluginNetwork;
+  readonly network?: PluginNetworkInput;
   readonly parameter?: string;
   readonly markers: readonly { readonly x: number; readonly y: number; readonly label?: string }[];
   readonly visibleRange?: { readonly start: number; readonly stop: number };
@@ -383,7 +422,7 @@ interface ExporterDefinition {
 interface ExportInput {
   readonly name: string;
   readonly traces: readonly PluginTraceInput[];
-  readonly networks: readonly PluginNetwork[];
+  readonly networks: readonly PluginNetworkInput[];
 }
 
 /** Download content (up to 64 MiB) and an optional base file name. */
@@ -406,7 +445,10 @@ interface PluginDefinition {
   readonly name: string;
   readonly version: string;
   readonly apiVersion: 1;
-  /** Earliest supported app version, in x.y.z form. */
+  /**
+   * Earliest Mergen Scope version whose plugin API this plugin needs, in x.y.z form. Other apps that
+   * run these plugins compare it with the Mergen Scope version they support, not with their own.
+   */
   readonly minAppVersion?: string;
   readonly author: string;
   readonly description: string;

@@ -82,7 +82,7 @@ Plugins never write HTML or CSS. Declare a `FormSchema` keyed by field ID and th
 - `boolean`: toggle (`defaultValue`).
 - `text`: single-line text input (`defaultValue`, optional `maxLength` 1–500, default 120).
 - `section`: heading for the fields that follow. Carries no setting value and hides automatically if every field under it is hidden.
-- `readout` *(device panels only)*: read-only value published with `ctx.setReadouts?.({ id: value })`. Shows **—** until set.
+- `readout` *(device panels only)*: read-only value published with `ctx.setReadouts({ id: value })`. Shows **—** until set.
 - `action` *(device panels only)*: button handled by `session.action(id, settings)`. Set `danger: true` to ask before running.
 
 Give every field a one-line `help`: it is the explanation shown when the user points at the field or button (up to 200 characters). Every field also accepts `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form. Hidden fields keep their value, are still validated and are still passed to your code.
@@ -91,26 +91,45 @@ Give every field a one-line `help`: it is the explanation shown when the user po
 
 Every handler receives a `PluginContext` (`ctx`):
 
-- `ctx.appVersion`: host version string (`x.y.z`).
-- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`.
+- `ctx.appVersion`: the Mergen Scope version of the plugin API (`x.y.z`). Another app that runs these plugins gives the version it supports, not its own.
+- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`.
 - `ctx.signal`: `AbortSignal` aborted when the user cancels, disconnects or a deadline expires. Check `ctx.signal.throwIfAborted()` in long loops.
 - `ctx.log(message)`: diagnostic line (shown in the device panel's **Log**).
 - `ctx.setProgress(fraction, text?)`: report `0` to `1` or `null` (indeterminate) with optional text, throttled to 10 updates per second.
 
-Set optional `minAppVersion: 'x.y.z'` at the top level if your manifest uses fields older hosts refuse. For device readouts, keep writing `ctx.setReadouts?.(…)` so a device plugin still loads on Mergen Scope 0.7.0.
+The first public plugin API is Mergen Scope **0.7.0**, and everything on this page works there. If your plugin needs something added later, set `minAppVersion: 'x.y.z'` at the top level, or check `ctx.has(…)` and do without it. `minAppVersion` always means a Mergen Scope version, also in other apps that run these plugins.
 
 ## Devices
 
 A device returns either a `network` (`PluginNetwork`) or `traces` (`kind: 'traces'`, 1–64 frequency or time curves sharing one domain, with `Float32Array`/`Float64Array` or plain arrays and optional uniform `x: { start, step }`).
 
-- `session.check(settings)` validates cross-field rules. Return `null` to accept or a short reason to refuse while keeping the connection open.
-- `session.read(settings)` returns one reading. **Continuous** calls it repeatedly and updates the device's data in place while the domain and units (or network ports and measured keys) stay the same. A trace reading may add or drop channels between readings: use a stable `id` per channel.
+- `session.check(settings)` validates cross-field rules. Return `null` to accept or a short reason to refuse while keeping the connection open. An async `check` can run while `read` is waiting, so do not let both talk to the instrument at once.
+- `session.read(settings, { signal })` returns one reading, or says that there is none: see below. **Continuous** calls it repeatedly and updates the device's data in place while the domain and units (or network ports and measured keys) stay the same. A trace reading may add or drop channels between readings: use a stable `id` per channel.
 - `session.action(id, settings)` handles panel buttons. The host runs it only when idle and only with validated, checked visible settings.
-- `ctx.setReadouts?.(values)` updates `readout` fields (`string`, finite `number`, `boolean`, or `null` to clear).
+- `ctx.setReadouts(values)` updates `readout` fields (`string`, finite `number`, `boolean`, or `null` to clear).
 - `ctx.setSettings(values)` pushes instrument-side setting edits to the panel (validated like user edits; newer user edits win).
 - `ctx.setPanel(schema)` replaces the panel, keeping still-valid values of fields whose kind stayed the same.
-- `ctx.setPartialReading?.(reading, endX?)` shows the points measured so far while `read` runs: see below.
+- `ctx.setPartialReading(reading, endX?)` shows the points measured so far while `read` runs: see below.
 - `ctx.onFailure(reason)` reports a fatal background failure even while idle.
+
+### No new data, and stopping
+
+An error thrown by `read` ends the connection, so throw only when the instrument can no longer be used. When it just has nothing new, for example because no trigger came, return a skipped reading. The last data stays, the card shows your reason, and **Continuous** goes on:
+
+```js
+if (!triggered) return { kind: 'skipped', reason: 'No trigger' };
+```
+
+`read` gets a second argument with a `signal`. It is aborted when the user presses **Stop** or **Pause** during the reading, and on **Disconnect**. Tell the instrument to stop, then return or throw; after **Stop** an error does not end the connection. Without this, **Pause** waits until the reading is finished.
+
+```js
+async read(settings, { signal }) {
+  signal.addEventListener('abort', () => void ctx.link.send({ op: 'stop' }), { once: true });
+  // …
+}
+```
+
+After a stop, the instrument may still send the old answer. Number your requests, or read until the stop is confirmed, so the next `read` does not take it for its own.
 
 ### Trigger marks on the chart
 
@@ -132,16 +151,17 @@ panel: {
 When a reading takes more than about half a second, send the points you already have. The chart draws them from left to right with a line at the newest point, over the dimmed previous reading:
 
 ```js
-async read(settings) {
+async read(settings, { signal }) {
   const y = new Float32Array(settings.points);
   const reading = (count) => ({
     kind: 'traces', name: 'Scope',
     traces: [{ id: 'ch1', name: 'Channel 1', domain: 'time', x: { start: 0, step }, y: y.subarray(0, count), yUnit: 'V' }],
   });
   for (let count = 0; count < y.length;) {
+    signal.throwIfAborted();
     count = await receiveBlock(y, count);
     ctx.setProgress(count / y.length, 'Capturing');
-    if (count >= 2) ctx.setPartialReading?.(reading(count), (y.length - 1) * step);
+    if (count >= 2) ctx.setPartialReading(reading(count), (y.length - 1) * step);
   }
   return reading(y.length);
 }
@@ -152,8 +172,7 @@ async read(settings) {
 - For an oscilloscope, put the trigger at time zero: with the trigger in the middle, `x.start` is negative.
 - Call it as often as you like: the app shows at most ten updates a second and skips the rest.
 - `read` must still return the finished reading. Only that one is saved, analysed and copied by **Capture**.
-- Set `readTimeoutMs` if a reading can take longer than the default, and stop when `ctx.signal` is aborted.
-- Keep the `?.` if the plugin should also load on versions without this call.
+- Set `readTimeoutMs` if a reading can take longer than the default, and stop when the `signal` given to `read` is aborted.
 
 ### Talking to a local bridge
 
@@ -161,7 +180,7 @@ Use `transport: { kind: 'websocket', defaultPort: 8765 }` (add `binary: true` to
 
 Bind any companion bridge to `127.0.0.1` only and check the WebSocket `Origin` header against an explicit allowlist (for example `https://mergenscope.com` and `http://localhost:5173`). A file opened from disk can send an opaque `null` origin, which does not identify Mergen Scope; require separate authentication if you support `file://` pages. Validate every incoming command and bound in the bridge too.
 
-USB serial (`transport: { kind: 'serial', ... }`) is planned and not available to external plugins yet.
+USB serial (`transport: { kind: 'serial', ... }`) is planned. Its types are marked as a draft, may still change, and the app refuses such devices today.
 
 ## File parsers
 

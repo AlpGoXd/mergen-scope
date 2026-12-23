@@ -90,6 +90,8 @@ export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { 
   function call<T>(
     request: Call, decode: Decode<T>, timeoutMs = STARTUP_TIMEOUT_MS, signal?: AbortSignal,
     onProgress = options.onProgress, transfer?: Transferable[],
+    /** Asks the plugin to end this call soon. Unlike `signal`, the call still waits for its result. */
+    stop?: AbortSignal,
   ): Promise<T> {
     if (stopped) return Promise.reject(stopped);
     if (signal?.aborted) return Promise.reject(new Error('Plugin operation cancelled.'));
@@ -102,7 +104,9 @@ export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { 
         clearTimeout(timer);
         calls.delete(id);
         signal?.removeEventListener('abort', cancel);
+        stop?.removeEventListener('abort', askToStop);
       };
+      const askToStop = () => { if (!closing) send({ type: 'stop', id }); };
       const timer = setTimeout(() => {
         finish();
         const reason = `Plugin ${request.op} timed out after ${timeoutMs} ms.`;
@@ -160,6 +164,8 @@ export function createSandboxPeer(port: MessagePort, options: PeerCallbacks & { 
       } catch (error) {
         pending.reject(new Error(errorText(error)));
       }
+      if (stop?.aborted) askToStop();
+      else stop?.addEventListener('abort', askToStop, { once: true });
     });
   }
 
