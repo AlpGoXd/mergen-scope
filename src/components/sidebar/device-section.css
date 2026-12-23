@@ -20,8 +20,40 @@
   min-width: 0;
 }
 
+/* The same bare arrow as a section header. */
+.device-section__fold {
+  flex: none;
+  width: 10px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.device-section__fold:hover {
+  color: var(--text);
+}
+
 .device-section__fold svg {
   transition: transform 120ms ease-out;
+}
+
+/* Continuous and Pause share the wider word's width, so the buttons beside them stay put. */
+.device-section__swap {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.device-section__swap::after {
+  content: attr(data-other);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 .device-section__fold[aria-expanded='false'] svg {
@@ -48,13 +80,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.device-section__title-row .ui-menu-root > button {
-  min-height: var(--control-sm-height);
-  padding: 0 var(--space-1);
-  border: 0;
-  background: transparent;
 }
 
 .device-section__actions {

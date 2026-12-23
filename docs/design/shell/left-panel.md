@@ -9,6 +9,7 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 - One selected item in the whole panel (trace, marker or line). Selecting one clears the others, and selection is shared with the charts.
 - Each section header has a count, collapses, and has a ⋯ menu with its "all" actions. Only Files has a button (Open…).
 - An empty section says where its items come from. With no file open, the panel is one drop zone with Open and a demo.
+- One word per action: **Remove** for files, traces, markers, lines and cards, **Disconnect** for devices. **Delete** is only for what Undo cannot bring back, such as a saved eye mask.
 - Removing asks only when more than the thing itself would be lost (a file with several traces or markers, a trace with markers). Otherwise it just does it, with Undo.
 
 ## Files
@@ -18,7 +19,7 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 - **Signals** uses the matrix cells: one per trace the file holds. Clicking a cell adds the trace to the target pane, or points to its row when it is already there. The corner number counts its panes, plotted cells have darker text and a stronger edge (Matrix too), and a cell the target pane cannot take is disabled with the reason. No checkboxes. With more than two signals, **All** adds the rest to the target pane at once.
 - A device or plugin file with more than 16 traces opens with the first 16 plotted. The others wait as cells, and the row says `16 of 64 traces`.
 - A file with no trace plotted turns dashed and opens its Signals.
-- Section menu: Close all files · Try a demo · Clear workspace (danger, undoable). Close all also removes the cards and created traces that depend on the files; **frozen** copies stay.
+- Section menu: Remove all files · Try a demo · Clear workspace (danger, undoable). It also removes the cards and created traces that depend on the files; **frozen** copies stay.
 - Matrix and Info open under the row. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
 
 ## Traces

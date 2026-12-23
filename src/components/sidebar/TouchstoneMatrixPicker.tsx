@@ -1,6 +1,6 @@
 ﻿import { Fragment, useEffect, useState } from 'react';
 import type { MixedModePort, TouchstoneFamily, TouchstoneView } from '../../types/touchstone';
-import { PopoverAt, Tooltip } from '../shared/Controls';
+import { PopoverAt } from '../shared/Controls';
 import { CloseIcon } from '../shared/Icons';
 import type { MatrixTrace } from '../../domain/matrix-add';
 import { matrixCellTraces, planMatrixAdd } from '../../domain/matrix-add';
@@ -137,10 +137,10 @@ export function TouchstoneMatrixPicker({
                 const cellCode = fullCellLabel(r, c);
                 const name = `${cellCode} · ${view}`;
                 const action = plan.kind === 'duplicate' ? `${name} is already in ${targetPaneTitle}: click to show it` : `Add ${name} to ${targetPaneTitle}`;
-                const tooltip = [reason ?? action, ...cell.map(item => `${cellCode} · ${item.view} · ${item.paneIds.map(paneTitle).join(', ') || 'Not in a pane'}`)].join('\n');
+                const hint = [action, ...cell.map(item => `${cellCode} · ${item.view} · ${item.paneIds.map(paneTitle).join(', ') || 'Not in a pane'}`)].join('\n');
                 return (
-                  <Tooltip key={key} text={tooltip}>
                     <button
+                      key={key}
                       data-testid={`touchstone-cell-${cellCode}`}
                       type="button"
                       role="gridcell"
@@ -149,7 +149,7 @@ export function TouchstoneMatrixPicker({
                       aria-selected={plan.kind === 'duplicate' || undefined}
                       aria-disabled={!!reason || undefined}
                       disabled={!!reason}
-                      title={reason ?? action}
+                      title={reason ?? hint}
                       onKeyDown={event => {
                         const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowDown' ? colCount : event.key === 'ArrowUp' ? -colCount : 0;
                         if (!delta) return;
@@ -162,7 +162,6 @@ export function TouchstoneMatrixPicker({
                       {displayCellLabel(r, c, colCount)}
                       {cell.length > 0 && <span className="lp-cell__count">{cell.length}</span>}
                     </button>
-                  </Tooltip>
                 );
               })}
             </Fragment>

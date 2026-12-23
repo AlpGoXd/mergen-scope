@@ -6,12 +6,13 @@ import type { DeviceDiagnostics } from '../../stores/device-connection';
 import { useDeviceLive, useOptionalDevices } from '../../stores/device-store';
 import type { ConnectedDevice } from '../../stores/device-store';
 import { Btn } from '../shared/Btn';
-import { Menu, MessageBar, Tooltip } from '../shared/Controls';
+import { MessageBar, Tooltip } from '../shared/Controls';
 import { CaretDownIcon } from '../shared/Icons';
 import { PluginForm } from '../shared/PluginForm';
+import { ActionMenu, PanelSection } from './PanelSection';
 import './device-section.css';
 
-const ERROR_KIND_LABEL: Readonly<Record<DeviceErrorKind, string>> = {
+export const ERROR_KIND_LABEL: Readonly<Record<DeviceErrorKind, string>> = {
   connection: 'Connection problem',
   identify: 'Identification failed',
   settings: 'Settings check failed',
@@ -63,11 +64,9 @@ export function DeviceSection({ renderData }: { readonly renderData?: (fileId: s
   const { connections, connect, disconnect, focus } = hub;
   const title = connections.length === 1 ? 'Device' : 'Devices';
   return (
-    <section className="lp-section device-section" aria-label={title}>
-      <div className="lp-head">
-        <span className="lp-head__title">{title}</span>
-        {connections.length > 1 ? <span className="lp-head__count">{connections.length}</span> : null}
-      </div>
+    <PanelSection title={title} storageKey="devices" menuLabel="All devices" count={connections.length} openSequence={focus?.sequence} actions={[
+      { label: 'Disconnect all', run: () => { for (const { device } of connections) void disconnect(device.id); } },
+    ]}>
       {connections.map((connection) => (
         <DeviceCard
           key={connection.device.id}
@@ -78,7 +77,7 @@ export function DeviceSection({ renderData }: { readonly renderData?: (fileId: s
           onDisconnect={() => { void disconnect(connection.device.id); }}
         />
       ))}
-    </section>
+    </PanelSection>
   );
 }
 
@@ -176,7 +175,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
         {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}
         <div className="device-section__actions">
           <Btn variant="solid" small title="Connect again and continue the same data" onClick={onReconnect}>Reconnect</Btn>
-          <Btn small title={liveFileId ? 'Disconnect; the data moves to Files' : 'Disconnect and remove this card'} onClick={onDisconnect}>Close</Btn>
+          <Btn small title={liveFileId ? 'Remove this device; its data moves to Files' : 'Remove this device'} onClick={onDisconnect}>Disconnect</Btn>
           <Btn small variant="chip" active={showLog} title="Show what the device reported" onClick={() => setShowLog((prev) => !prev)}>Log</Btn>
         </div>
         {data}
@@ -243,7 +242,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
         : continuousDisabled ? undefined : 'Keep reading and updating the chart until you pause'}
       onClick={() => (isContinuous ? pause() : start(settings))}
     >
-      {isContinuous ? 'Pause' : 'Continuous'}
+      <span className="device-section__swap" data-other={isContinuous ? 'Continuous' : 'Pause'}>{isContinuous ? 'Pause' : 'Continuous'}</span>
     </Btn>
   );
 
@@ -259,14 +258,14 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
         {hasSettings ? (
           <button
             type="button"
-            className="lp-icon-btn device-section__fold"
+            className="device-section__fold"
             aria-label={`${settingsOpen ? 'Hide' : 'Show'} ${device.name} settings`}
             aria-expanded={settingsOpen}
             aria-controls={settingsId}
             title={settingsOpen ? 'Hide the settings' : 'Show the settings'}
             onClick={() => setShowSettings(!settingsOpen)}
           >
-            <CaretDownIcon />
+            <CaretDownIcon size={10} />
           </button>
         ) : null}
         <div className="device-section__identity">
@@ -275,22 +274,10 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
             <span className="t-caption">{status.identity.firmware}</span>
           ) : null}
         </div>
-        <Menu
-          icon="more"
-          iconOnly
-          label="Device actions"
-          title="Show the log or disconnect"
-          items={[
-            {
-              label: 'Log',
-              onSelect: () => setShowLog((prev) => !prev),
-            },
-            {
-              label: 'Disconnect',
-              onSelect: onDisconnect,
-            },
-          ]}
-        />
+        <ActionMenu label="Device actions" title="Show the log or disconnect" actions={[
+          { label: showLog ? 'Hide log' : 'Log', run: () => setShowLog((prev) => !prev) },
+          { label: 'Disconnect', run: onDisconnect },
+        ]} />
       </div>
 
       {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}

@@ -74,7 +74,7 @@ function ToolZone({ id, label, open, onToggle, children }: { id: ZoneId; label: 
   const present = open || mounted;
   const isOpen = open && shown;
   return <div className={`tool-zone tool-zone--${id}${isOpen ? ' is-open' : ''}`} data-testid={id === 'pane' ? 'pane-tool-group' : undefined}>
-    <Btn variant="chip" active={open} aria-expanded={open} className="tool-zone__chip" onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
+    <Btn variant="chip" active={open} aria-expanded={open} className="tool-zone__chip" title={`${open ? 'Hide' : 'Show'} the ${label} tools`} onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
     {present && <div ref={track} className="tool-zone__track" inert={!open} onTransitionEnd={event => { if (event.target === event.currentTarget && event.propertyName === 'grid-template-columns') finishClose(); }}>
       <div className="tool-zone__clip"><div className="tool-zone__tools">{children}</div></div>
     </div>}
@@ -217,7 +217,7 @@ export function ToolGroups() {
       }}>Fit all</Btn>
       {aggregate && <>
         <Btn small className="zone-tool" variant="armed" active={linkArmed} aria-pressed={linkArmed}
-          data-testid="link-x-mode-button" onClick={toggleLinkX}><ChainIcon />Link X</Btn>
+          data-testid="link-x-mode-button" title="Choose panes that share one X axis" onClick={toggleLinkX}><ChainIcon />Link X</Btn>
       </>}
     </ToolZone>
   </div>;

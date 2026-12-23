@@ -312,7 +312,7 @@ export function App() {
       )}
 
       <ExportImageProvider shortcutsOff={embed}>
-      <TopBar embed={embed} />
+      <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()} />
 
       <LineCrossingsContext.Provider value={{ listCrossings }}>
       <div ref={workspaceRef} style={{ position: 'relative', flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
@@ -362,7 +362,8 @@ function OpenFileInput({
   inputRef: React.RefObject<HTMLInputElement | null>;
   onFiles: (files: FileList) => void;
 }) {
-  const accept = useDataFileAccept();
+  // Workspaces open here too: the import tells them apart by content.
+  const accept = `${useDataFileAccept()},.json`;
   return (
     <input
       data-testid="app-open-input"

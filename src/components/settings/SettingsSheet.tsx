@@ -193,10 +193,10 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
               : pluginCaption(plugin)}
             action={record && (
               <div className="ss-plugin-actions">
-                <Btn small aria-label={`Reload ${plugin.name}`} aria-disabled={busy} onClick={() => selectFile(record)}>
+                <Btn small aria-label={`Reload ${plugin.name}`} title="Read the plugin's file again" aria-disabled={busy} onClick={() => selectFile(record)}>
                   Reload
                 </Btn>
-                <Btn small aria-label={`Remove ${plugin.name}`} aria-disabled={busy} onClick={() => remove(record)}>
+                <Btn small aria-label={`Remove ${plugin.name}`} title="Uninstall this plugin" aria-disabled={busy} onClick={() => remove(record)}>
                   Remove
                 </Btn>
               </div>
@@ -205,7 +205,7 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
         );
       })}
       <input ref={picker} type="file" accept=".js" aria-label="Plugin file" hidden onChange={chooseFile} />
-      <Btn small aria-disabled={busy || loading} onClick={() => selectFile()}>
+      <Btn small title="Choose a plugin's .js file" aria-disabled={busy || loading} onClick={() => selectFile()}>
         Install from file…
       </Btn>
       {loading && <p className="ss-caption t-caption" role="status">Loading installed plugins…</p>}

@@ -2,6 +2,8 @@ import { useMemo, useRef } from 'react';
 import { useFileDispatch, useFileState } from '../../stores/file-store';
 import { usePaneState } from '../../stores/pane-store';
 import { showPaneWarningBanner, useUiDispatch, useUiState } from '../../stores/ui-store';
+import { Btn } from '../shared/Btn';
+import { MessageBar } from '../shared/Controls';
 import { PaneLayoutGrid } from './PaneLayoutGrid';
 import { usePaneImageExport } from './export/export-context';
 
@@ -69,42 +71,12 @@ export function ChartWorkspace() {
 }
 
 function Notice({ message, onDismiss, testId, action }: { message: React.ReactNode; onDismiss: () => void; testId?: string; action?: { label: string; run: () => void } | undefined }) {
-  const buttonStyle: React.CSSProperties = { background: 'none', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: '6px', padding: '2px 8px', cursor: 'pointer', fontSize: 'var(--font-label)' };
   return (
-    <div
-      role="alert"
-      data-testid={testId}
-      style={{
-        margin: '10px 10px 0',
-        padding: '8px 12px',
-        borderRadius: '8px',
-        border: '1px solid rgba(255, 184, 77, 0.45)',
-        background: 'rgba(255, 184, 77, 0.12)',
-        color: 'var(--text)',
-        fontSize: 'var(--font-body)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '12px',
-        flexShrink: 0,
-      }}
-    >
-      <span style={{ flex: 1 }}>{message}</span>
-      {action && <button type="button" onClick={action.run} style={buttonStyle}>{action.label}</button>}
-      <button
-        type="button"
-        onClick={onDismiss}
-        style={{
-          background: 'none',
-          border: '1px solid var(--border)',
-          color: 'var(--text)',
-          borderRadius: '6px',
-          padding: '2px 8px',
-          cursor: 'pointer',
-          fontSize: 'var(--font-label)',
-        }}
-      >
-        Dismiss
-      </button>
+    <div style={{ margin: '10px 10px 0', flexShrink: 0 }}>
+      <MessageBar status="warning" role="alert" testId={testId} actions={<>
+        {action && <Btn small onClick={action.run}>{action.label}</Btn>}
+        <Btn small title="Hide this message" onClick={onDismiss}>Dismiss</Btn>
+      </>}>{message}</MessageBar>
     </div>
   );
 }

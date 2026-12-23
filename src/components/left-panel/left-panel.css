@@ -152,7 +152,6 @@
 /* Signals: the matrix cells for files without a matrix. */
 .lp-signals { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; padding: 4px 0 8px; max-height: 172px; overflow-y: auto; }
 .lp-picks.lp-signals__head { padding: 4px 0 0; }
-.lp-signals > .ui-tooltip-anchor { display: flex; min-width: 0; }
 .lp-signals .lp-cell { width: 100%; min-width: 0; padding: 0 12px; }
 .lp-signals .lp-cell__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -191,8 +190,6 @@
 .lp-cell.is-plotted { color: var(--text); border-color: var(--border-strong); }
 .lp-cell.is-mm-col-split { margin-left: 3px; }
 .lp-cell.is-mm-row-split { margin-top: 3px; }
-.lp-grid > .ui-tooltip-anchor { display: flex; min-width: 0; }
-.lp-grid > .ui-tooltip-anchor > .lp-cell { width: 100%; }
 .lp-cell__count { position: absolute; right: 2px; top: 0; font-size: var(--font-caption); color: var(--text-muted); }
 .lp-cell.is-small { height: 22px; font-size: var(--font-caption); }
 .lp-mm-summary { font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -391,9 +388,9 @@ button.lp-pane--none { cursor: pointer; }
 .lp-menu__foot { flex: none; padding: 6px 8px 4px; margin-top: 2px; border-top: 1px solid var(--border); font-size: var(--font-caption); color: var(--text-muted); }
 
 /* Adapt the Phase 2 menu trigger to the kit's compact rows. */
-.lp-head .ui-menu-root > button { width: 16px; height: 18px; min-height: 0; padding: 0; border: 0; background: transparent; }
-.lp-head .ui-menu-root > button svg { display: none; }
-.lp-head .ui-menu-root > button::after { content: "\22ef"; color: var(--text-muted); }
+:is(.lp-head, .device-section__title-row) .ui-menu-root > button { width: 16px; height: 18px; min-height: 0; padding: 0; border: 0; background: transparent; }
+:is(.lp-head, .device-section__title-row) .ui-menu-root > button svg { display: none; }
+:is(.lp-head, .device-section__title-row) .ui-menu-root > button::after { content: "\22ef"; color: var(--text-muted); }
 .lp-trace .ui-menu-root > button, .lp-marker .ui-menu-root > button { height: 18px; min-height: 0; padding: 0 3px; font-size: var(--font-caption); }
 .lp-trace .ui-menu-root > button svg, .lp-marker .ui-menu-root > button svg { width: 10px; height: 10px; }
 .lp-trace input[type=color] { width: 10px; height: 10px; padding: 0; border: 0; }

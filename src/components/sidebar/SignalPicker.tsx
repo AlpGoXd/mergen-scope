@@ -1,5 +1,3 @@
-import { Tooltip } from '../shared/Controls';
-
 export interface SignalCell {
   readonly id: string;
   readonly name: string;
@@ -29,13 +27,11 @@ export function SignalPicker({ signals, targetPaneTitle, onPick, onPickAll }: {
       {signals.map(({ id, name, panes, inTarget, reason }) => {
         const action = inTarget ? `${name} is already in ${targetPaneTitle}: click to show it` : `Add ${name} to ${targetPaneTitle}`;
         return (
-          <Tooltip key={id} text={[reason ?? action, panes.length ? panes.join(', ') : 'Not in a pane'].join('\n')}>
-            <button type="button" role="gridcell" className={`lp-cell${panes.length > 0 ? ' is-plotted' : ''}`} aria-label={action} aria-selected={inTarget || undefined} disabled={reason !== undefined}
-              title={reason ?? action} onClick={() => onPick(id)}>
+            <button key={id} type="button" role="gridcell" className={`lp-cell${panes.length > 0 ? ' is-plotted' : ''}`} aria-label={action} aria-selected={inTarget || undefined} disabled={reason !== undefined}
+              title={reason ?? `${action}\n${panes.length ? `In ${panes.join(', ')}` : 'Not in a pane'}`} onClick={() => onPick(id)}>
               <span className="lp-cell__name">{name}</span>
               {panes.length > 0 ? <span className="lp-cell__count">{panes.length}</span> : null}
             </button>
-          </Tooltip>
         );
       })}
     </div>

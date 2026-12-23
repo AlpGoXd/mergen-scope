@@ -327,6 +327,7 @@ export function Popover({ label, title, children }: { label: string; title?: str
       type="button"
       ref={ref}
       className="ui-btn ui-btn--neutral"
+      aria-label={label}
       title={title}
       aria-expanded={open}
       onClick={() => setOpen(!open)}
@@ -385,14 +386,23 @@ export function PopoverAt({ label, at, onClose, onEscape, keepAnchorVisible, pre
   }, [onClose, onEscape, at, keepAnchorVisible, preferAbove]);
   return createPortal(<div ref={popup} className="ui-popover" role="presentation" aria-label={label} onClick={event => event.stopPropagation()}>{children}</div>, document.body);
 }
-export function MessageBar({ status, children }: { status: 'danger' | 'warning' | 'success' | 'info'; children: React.ReactNode }) {
+export function MessageBar({ status, children, actions, role, testId }: {
+  status: 'danger' | 'warning' | 'success' | 'info';
+  children: React.ReactNode;
+  /** Small buttons at the end of the bar. */
+  actions?: React.ReactNode;
+  role?: 'alert' | 'status';
+  testId?: string;
+}) {
   const icon = status === 'danger' ? 'error' : status === 'success' ? 'check' : status;
   return <div
     className={`ui-message ui-message--${status}`}
-    role={status === 'danger' ? 'alert' : 'status'}
+    role={role ?? (status === 'danger' ? 'alert' : 'status')}
+    data-testid={testId}
   >
     <Icon name={icon} />
     <span>{children}</span>
+    {actions ? <span className="ui-message__actions">{actions}</span> : null}
   </div>;
 }
 

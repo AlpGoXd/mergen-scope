@@ -355,7 +355,8 @@ a[href] { color: var(--accent); }
 }
 :root[data-contrast="high"] :is(.lp-icon-btn, .lp-menu__item, .an-menu__fold):hover:not(:disabled):not([aria-disabled="true"]),
 :root[data-contrast="high"] :is(.lp-menu__item, .an-menu__item, .an-menu__fold):focus-visible,
-:root[data-contrast="high"] .an-menu__item:hover {
+:root[data-contrast="high"] .an-menu__item:hover,
+:root[data-contrast="high"] .ui-popover [role=menuitem]:is(:hover, :focus-visible):not(:disabled):not([aria-disabled=true]) {
   background: color-mix(in oklch, var(--accent) 25%, var(--raised));
   color: var(--text);
 }

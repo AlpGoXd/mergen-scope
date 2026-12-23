@@ -25,11 +25,11 @@ it('edits and removes paneless linked rows independently with undo, and preserve
   await waitFor(()=>expect(workspace.state.lines.refLines.map(line=>line.value)).toEqual([1,3]));
   act(()=>workspace.historyDispatch({type:'undo'}));
   await waitFor(()=>expect(workspace.state.lines.refLines.map(line=>line.value)).toEqual([1,2]));
-  fireEvent.click(within(screen.getByTestId('ref-line-row-V2')).getByRole('button',{name:'Delete V2'}));
+  fireEvent.click(within(screen.getByTestId('ref-line-row-V2')).getByRole('button',{name:'Remove V2'}));
   await waitFor(()=>expect(workspace.state.lines.refLines.map(line=>line.id)).toEqual([1]));
   act(()=>workspace.historyDispatch({type:'undo'}));
   await waitFor(()=>expect(workspace.state.lines.refLines.map(line=>line.id)).toEqual([1,2]));
-  fireEvent.click(within(screen.getByTestId('ref-line-row-V1')).getByRole('button',{name:'Delete V1'}));
+  fireEvent.click(within(screen.getByTestId('ref-line-row-V1')).getByRole('button',{name:'Remove V1'}));
   await waitFor(()=>expect(workspace.state.lines.refLines).toMatchObject([{id:2,value:2,paneIds:[]}]));
   act(()=>workspace.historyDispatch({type:'change',command:{slice:'panes',action:{type:'SET_PANE_SETTINGS',payload:{paneId:'pane-1',patch:{showSampleDots:true}}}}}));
   expect(workspace.state.lines.refLines).toMatchObject([{id:2,value:2,paneIds:[]}]);

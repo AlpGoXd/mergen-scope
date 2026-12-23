@@ -1,6 +1,6 @@
 # Top bar and tools
 
-One row: brand · Left · Open · Save · Export… · Connect | tool groups | Analysis.
+One row: brand · Left · Open · Save · Export… · Devices | tool groups | Analysis.
 
 ## Rules
 
@@ -13,11 +13,16 @@ One row: brand · Left · Open · Save · Export… · Connect | tool groups | A
 ## Behaviour
 
 - **Wrapping:** groups wrap as whole groups onto full-width lines below; Analysis stays at the right of the first line.
-- **One row at 1920 px:** the four open groups fit beside the file buttons. While **Connect** is shown, Save, Export and the connected device's name show their words only from 2020 px up to make room for it; while Connect is not shown, Save and Export keep their words down to 1280 px.
-- **Narrow window** (below 1280 px): Open, Save, Export and Connect drop their words. Accessible names stay.
+- **One row at 1920 px:** the four open groups fit beside the file buttons. While the **Devices** button is shown, Save and Export show their words only from 2020 px up to make room for it; otherwise they keep them down to 1280 px.
+- **Narrow window** (below 1280 px): Open, Save and Export drop their words. Accessible names stay.
 - **Motion:** tools glide out and back in about 120 ms; closing tools are inert; none under reduced motion.
 - **Export** is disabled with no trace to export.
-- **Connect** is shown only while at least one enabled plugin brings a device (and never in embed mode). It shows `Connect`, `Connecting…`, the device name, or `N devices`, with a status dot, and opens a menu of connected devices (`Disconnect` or `Cancel` each) and devices that can be added, up to four at once. If Connect disappears while the menu is open, the menu closes. See [Devices](../features/devices.md).
+- **Open** opens data files and workspaces alike, the same as Files → Open… and Ctrl+O.
+- **Devices** is a chain icon without a word, 34 px wide in every state, so connecting never moves the toolbar. It is shown only while at least one enabled plugin brings a device (and never in embed mode). Each part says one thing:
+  - **Chain:** open links with no working device, joined links and the selection fill with at least one, dots between them while connecting.
+  - **Outline:** an accent outline while a device measures.
+  - **Corner:** the number of devices from two up, in ink (`--on-ink`), not tint, because a reddish tint would look like an error. If any device failed, a red `!` (`--solid-danger`; `--danger-line` in high contrast) replaces the number. This small mark is an icon, so it may be filled.
+- **Devices menu:** the connected devices, each with the Live mark while it measures and **Disconnect** (`Cancel` while connecting); a failed one names the failed step in red and adds **Reconnect**. Below, *Add a device*, up to four at once. If the button disappears while the menu is open, the menu closes. See [Devices](../features/devices.md).
 - **Embed mode** (landing page frame): brand links back to the site, and only the tool groups remain.
 
 | Group | Tools |

@@ -37,7 +37,7 @@ export function Section(p: SectionProps): ReactElement {
   return (
     <section className="lp-section" aria-label={p.title}>
       <div ref={headRef} className={`lp-head${stuck ? ' is-stuck' : ''}`}>
-        <button type="button" className="lp-head__toggle" aria-expanded={!p.collapsed} onClick={p.onToggle}>
+        <button type="button" className="lp-head__toggle" aria-expanded={!p.collapsed} title={p.collapsed ? `Show ${p.title.toLowerCase()}` : `Hide ${p.title.toLowerCase()}`} onClick={p.onToggle}>
           <span className="lp-head__chev" aria-hidden="true">{p.collapsed ? <ChevronRightIcon size={10} /> : <CaretDownIcon size={10} />}</span>
           <span className="lp-head__title">{p.title}</span>
           {' '}<span className="lp-head__count">{p.count}{p.countDetail && ` ${p.countDetail}`}</span>
@@ -53,7 +53,7 @@ export function Section(p: SectionProps): ReactElement {
 
 export function OpenButton({ onOpen }: { onOpen: () => void }): ReactElement {
   return (
-    <button type="button" className="lp-btn" onClick={onOpen}><IconOpen size={12} />Open…</button>
+    <button type="button" className="lp-btn" title="Open files or a workspace (Ctrl+O)" onClick={onOpen}><IconOpen size={12} />Open…</button>
   );
 }
 
