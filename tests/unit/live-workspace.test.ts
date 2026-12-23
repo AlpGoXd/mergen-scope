@@ -613,6 +613,86 @@ describe('Undo/redo with markers, math outputs, and opening (Section 7 #5)', () 
     );
   });
 
+  describe('after the device let go of the file', () => {
+    const files = (engine: WorkspaceEngine, action: Extract<Parameters<typeof workspaceEngineReducer>[1], { type: 'change' }>['command']) =>
+      workspaceEngineReducer(engine, { type: 'change', command: action });
+    const setLive = (engine: WorkspaceEngine, live: boolean) =>
+      files(engine, { slice: 'files', action: { type: 'SET_LIVE_FILE', payload: { fileId: 'live-1', live } } });
+    const sweep = (engine: WorkspaceEngine, network: TouchstoneNetwork, meta?: Record<string, string>) =>
+      files(engine, { slice: 'files', action: { type: 'UPDATE_LIVE_NETWORK', payload: { fileId: 'live-1', network, ...(meta ? { meta } : {}) } } });
+    const mark = (engine: WorkspaceEngine) => {
+      const trace = findNetworkTrace(traceView(engine.present.files, engine.present.traces).allKnownTraces, 'S', 1, 0);
+      if (!trace) throw new Error('expected S21');
+      return files(engine, { slice: 'markers', action: { type: 'PLACE_MARKER', payload: { trace, targetFreq: 2e9 } } });
+    };
+    const network = (engine: WorkspaceEngine) => engine.present.files.files.find(file => file.id === 'live-1')?.touchstoneNetwork;
+
+    it('keeps the last sweep across undo and redo, also when the change was made before it', () => {
+      const last = sweepNetwork(6);
+      let engine = mark(openLiveFileInEngine(sweepNetwork(0)));
+      engine = setLive(sweep(engine, last, { Format: 'Live device', Sweep: '3' }), false);
+      const amp = engine.present.markers.markers[0]?.amp;
+      engine = workspaceEngineReducer(engine, { type: 'undo' });
+      expect(engine.present.markers.markers).toHaveLength(0);
+      expect(network(engine)).toBe(last);
+      expect(engine.present.files.files[0]?.meta).toMatchObject({ Sweep: '3' });
+      engine = workspaceEngineReducer(engine, { type: 'redo' });
+      expect(engine.present.markers.markers[0]?.amp).toBeCloseTo(amp ?? NaN, 10);
+      expect(network(engine)).toBe(last);
+      expect(engine.present.files.liveFileIds ?? []).toEqual([]);
+    });
+
+    it('brings back the last sweep when opening the file is undone and redone, live or not', () => {
+      for (const live of [true, false]) {
+        const last = sweepNetwork(7);
+        let engine = sweep(openLiveFileInEngine(sweepNetwork(0)), last);
+        if (!live) engine = setLive(engine, false);
+        engine = workspaceEngineReducer(engine, { type: 'undo' });
+        expect(network(engine)).toBeUndefined();
+        engine = workspaceEngineReducer(engine, { type: 'redo' });
+        expect(network(engine)).toBe(last);
+      }
+    });
+
+    it('keeps the last sweep when a gesture runs across the disconnect', () => {
+      const last = sweepNetwork(8);
+      let engine = workspaceEngineReducer(openLiveFileInEngine(sweepNetwork(0)), { type: 'begin-gesture' });
+      const past = engine.history.past.length;
+      engine = setLive(sweep(engine, last), false);
+      expect(network(workspaceEngineReducer(engine, { type: 'cancel-gesture' }))).toBe(last);
+      engine = workspaceEngineReducer(engine, { type: 'commit-gesture' });
+      expect(engine.history.past).toHaveLength(past);
+    });
+
+    it('does not carry a reading into another workspace that uses the same file ID', () => {
+      const saved = JSON.parse(JSON.stringify(snapshotFromWorkspace(openLiveFileInEngine(sweepNetwork(1)).present))) as unknown;
+      const migrated = migrateWorkspaceV5(saved);
+      if (!migrated) throw new Error('expected a valid workspace');
+      const last = sweepNetwork(9);
+      let engine = mark(openLiveFileInEngine(sweepNetwork(0)));
+      engine = sweep(engine, last);
+      engine = files(engine, { slice: 'load', snapshot: migrated, legacy: false });
+      const loaded = network(engine);
+      expect(loaded).toEqual(sweepNetwork(1));
+      engine = workspaceEngineReducer(engine, { type: 'undo' });
+      expect(network(engine)).toBe(last);
+      engine = workspaceEngineReducer(engine, { type: 'undo' });
+      expect(network(engine)).toBe(last);
+      engine = workspaceEngineReducer(engine, { type: 'redo' });
+      engine = workspaceEngineReducer(engine, { type: 'redo' });
+      expect(network(engine)).toEqual(sweepNetwork(1));
+    });
+
+    it('forgets readings that no undo step can bring back', () => {
+      let engine = sweep(openLiveFileInEngine(sweepNetwork(0)), sweepNetwork(2));
+      engine = setLive(engine, false);
+      expect(engine.deviceData).toHaveLength(1);
+      engine = workspaceEngineReducer(engine, { type: 'undo' });
+      engine = files(engine, { slice: 'ui', action: { type: 'SET', payload: { key: 'traceColors', value: { a: '#123456' } } } });
+      expect(engine.deviceData).toBeUndefined();
+    });
+  });
+
   it('removes the live file and clears its liveFileId when undoing open-data', () => {
     let engine = openLiveFileInEngine(sweepNetwork(0));
     engine = workspaceEngineReducer(engine, {
