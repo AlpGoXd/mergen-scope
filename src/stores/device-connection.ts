@@ -63,6 +63,8 @@ export interface DeviceConnection {
   subscribeLive(listener: () => void): () => void;
   /** Connect, or connect again. Waits for `earlier`, the previous connection to this device. */
   open(earlier: Promise<unknown> | undefined): Promise<void>;
+  /** What a later connection to this device needs to go on with the same data. */
+  getData(): DeviceData | null;
   /** Release the data to the Files list and close the device. */
   close(): Promise<void>;
   /** Compare the live file with the workspace after each change to it. */
@@ -87,6 +89,8 @@ export interface DeviceConnectionHost {
   readonly pendingNames: Set<string>;
   /** Readings still being measured, for the charts. */
   readonly previews: LivePreviewStore;
+  /** The data of an earlier connection to this device, if any. */
+  readonly earlierData: DeviceData | null;
   /** The settings of an earlier connection to this device, if any. */
   readonly earlierSettings: FormValues;
   /** False once the device was turned off, removed or replaced. */
@@ -104,8 +108,24 @@ interface LiveFileTracker {
   lastReading: { kind: 'network'; network: TouchstoneNetwork; meta: FileMetadata } | Extract<NormalizedPluginData, { kind: 'traces' }> | null;
   /** False after the device failed: the file is no longer marked live. */
   attached: boolean;
+  /** Taken over from an earlier connection, and no reading has come in yet. */
+  resumed?: boolean;
   seenInState: boolean;
   dispatchedAtRevision: number;
+}
+
+/** The file a device wrote, as it was when the device let go of it. */
+export interface DeviceData {
+  readonly tracker: Readonly<LiveFileTracker>;
+  readonly fileName: string;
+  readonly workspace: object | undefined;
+}
+
+/** Go on with the earlier file while it is still the device's own: in the same workspace and not renamed, which means keep. */
+function resumedTracker(data: DeviceData | null, { state }: Workspace): LiveFileTracker | null {
+  if (!data || state.workspaceIdentity !== data.workspace) return null;
+  const file = state.files.files.find((item) => String(item.id) === data.tracker.fileId);
+  return file?.fileName === data.fileName ? { ...data.tracker, attached: false, resumed: true } : null;
 }
 
 const MAX_LOG_LINES = 100;
@@ -151,9 +171,10 @@ export function createDeviceConnection(
   owner: PluginDefinition | undefined,
   host: DeviceConnectionHost,
 ): DeviceConnection {
+  let tracker = resumedTracker(host.earlierData, host.workspace());
   let state: DeviceConnectionState = {
-    status: { phase: 'connecting' }, logs: [], settings: host.earlierSettings, settingsErrors: {}, settingsPending: false, liveFileId: null,
-    hasReading: false, drawing: false,
+    status: { phase: 'connecting' }, logs: [], settings: host.earlierSettings, settingsErrors: {}, settingsPending: false,
+    liveFileId: tracker?.fileId ?? null, hasReading: !!tracker?.lastReading, drawing: false,
   };
   let live = EMPTY_DEVICE_LIVE;
   const liveListeners = new Set<() => void>();
@@ -161,7 +182,6 @@ export function createDeviceConnection(
   let closing: Promise<void> | undefined;
   /** Increases with every open and close, so an overtaken one stops. */
   let sequence = 0;
-  let tracker: LiveFileTracker | null = null;
   /** The points so far of a first reading, kept in case it never finishes. */
   let unfinished: NormalizedPluginData | null = null;
   let pausedByMissingFile = false;
@@ -286,8 +306,11 @@ export function createDeviceConnection(
       ? { kind: 'network' as const, network: networkFromReading(reading.network), meta: metadataFromReading(reading.network) }
       : reading;
 
-    if (tracker && continuesReading(tracker.shape, shape)) {
+    const baseName = reading.kind === 'network' ? reading.network.name : reading.name;
+    // After connecting again, another name means another measurement.
+    if (tracker && !(tracker.resumed && tracker.baseName !== baseName) && continuesReading(tracker.shape, shape)) {
       const { fileId } = tracker;
+      tracker.resumed = false;
       if (!tracker.attached) {
         // The device failed and is back: continue the same file.
         tracker.attached = true;
@@ -305,7 +328,6 @@ export function createDeviceConnection(
     }
 
     detachLiveFile();
-    const baseName = reading.kind === 'network' ? reading.network.name : reading.name;
     const extension = reading.kind === 'network' ? `.s${reading.network.ports}p` : '';
     const fileName = freeFileName(baseName, extension, usedNames());
     const fileId = host.allocateFileId('device-live');
@@ -436,6 +458,11 @@ export function createDeviceConnection(
       }
       runner = createRunner();
       await runner.connect();
+    },
+    getData() {
+      const { state: workspace } = host.workspace();
+      const file = tracker && workspace.files.files.find((item) => String(item.id) === tracker?.fileId);
+      return tracker && file ? { tracker, fileName: file.fileName, workspace: workspace.workspaceIdentity } : null;
     },
     async close() {
       sequence += 1;

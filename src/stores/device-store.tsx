@@ -5,7 +5,7 @@ import type { TriggerSetting } from '../domain/trigger-markers';
 import { findDevice, listDevices } from '../plugins/registry';
 import { useAggregateWorkspace } from './aggregate-workspace-store';
 import { createDeviceConnection, EMPTY_DEVICE_LIVE } from './device-connection';
-import type { DeviceConnection, DeviceConnectionState, DeviceLiveValue } from './device-connection';
+import type { DeviceConnection, DeviceConnectionState, DeviceData, DeviceLiveValue } from './device-connection';
 import { createLivePreviewStore } from '../domain/live-preview';
 import type { LivePreview, LivePreviews, LivePreviewStore } from '../domain/live-preview';
 import { usePaneLimit } from './pane-store';
@@ -80,8 +80,8 @@ export function DeviceProvider({
   const openRef = useRef(new Map<string, DeviceConnection>());
   /** Disconnected devices whose session is still closing. */
   const closingRef = useRef(new Map<string, { readonly pluginId: string | null; readonly done: Promise<unknown> }>());
-  /** Settings of disconnected devices, until the page closes. */
-  const settingsRef = useRef(new Map<string, FormValues>());
+  /** Settings and data of disconnected devices, until the page closes, so a later connection goes on with them. */
+  const earlierRef = useRef(new Map<string, { readonly settings: FormValues; readonly data: DeviceData | null }>());
   const fileCounterRef = useRef(0);
   const pendingNamesRef = useRef<Set<string>>(new Set());
   const [previews] = useState(createLivePreviewStore);
@@ -103,7 +103,7 @@ export function DeviceProvider({
     const connection = openRef.current.get(deviceId);
     if (!connection) return closingRef.current.get(deviceId)?.done;
     openRef.current.delete(deviceId);
-    settingsRef.current.set(deviceId, connection.getState().settings);
+    earlierRef.current.set(deviceId, { settings: connection.getState().settings, data: connection.getData() });
     const closing = {
       pluginId: connection.pluginId,
       done: Promise.all([closingRef.current.get(deviceId)?.done, connection.close()]),
@@ -146,7 +146,8 @@ export function DeviceProvider({
         },
         pendingNames: pendingNamesRef.current,
         previews,
-        earlierSettings: settingsRef.current.get(deviceId) ?? {},
+        earlierSettings: earlierRef.current.get(deviceId)?.settings ?? {},
+        earlierData: earlierRef.current.get(deviceId)?.data ?? null,
         isAvailable: (item) => findDevice(available(), item.id) === item,
         onChange: () => { if (openRef.current.get(deviceId) === created) publish(); },
         onEnded: () => { if (openRef.current.get(deviceId) === created) void disconnect(deviceId); },
