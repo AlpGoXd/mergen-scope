@@ -701,7 +701,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
     await waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
   });
 
-  it('keeps serial unavailable and reports a failed loopback WebSocket connection', async () => {
+  it('says which browsers have USB serial and reports a failed loopback WebSocket connection', async () => {
     const hardwarePlugin: PluginDefinition = {
       id: 'hw-plugin',
       name: 'Hardware',
@@ -714,7 +714,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
           {
             id: 'serial-dev',
             name: 'Serial',
-            transport: { kind: 'serial', match: [{ usbVendorId: 0x0483 }] },
+            transport: { kind: 'serial', baudRate: 115200, match: [{ usbVendorId: 0x0483 }] },
             connect: async () => {
               throw new Error('Should not connect');
             },
@@ -740,7 +740,7 @@ describe('DeviceProvider and StoreRoot mounted (Section 7 #10)', () => {
     });
     expect(result.current.status).toEqual({
       phase: 'error',
-      error: 'This connection type is not available yet.',
+      error: 'This browser cannot open USB serial ports. Use Chrome, Edge or Firefox on a computer.',
       errorKind: 'connection',
     });
     await act(async () => { await result.current.disconnect(); });

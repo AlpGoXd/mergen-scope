@@ -182,10 +182,7 @@ interface FormCondition {
 /** Schema of controls, readouts, and actions for a device panel. */
 type FormSchema = Readonly<Record<string, FormField>>;
 
-/**
- * USB vendor/product filter used to match a serial device.
- * @experimental Draft, see `SerialLink`.
- */
+/** USB IDs of a serial device. */
 interface SerialDeviceMatch {
   readonly usbVendorId: number;
   readonly usbProductId?: number;
@@ -194,8 +191,14 @@ interface SerialDeviceMatch {
 /** Transport mechanism requested by a device definition. */
 type DeviceTransport =
   | { readonly kind: 'none' }
-  /** @experimental Draft, see `SerialLink`. No released app accepts it yet. */
-  | { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] }
+  | {
+      /** @experimental A USB serial port that the user picks when connecting. See `SerialLink`. */
+      readonly kind: 'serial';
+      /** Speed in bits per second (300 to 12,000,000), the same as in the instrument. */
+      readonly baudRate: number;
+      /** Show only these USB devices in the browser's list (1 to 16). Without it, all ports are listed. */
+      readonly match?: readonly SerialDeviceMatch[];
+    }
   | {
       /** Host only ever connects to the loopback address. */
       readonly kind: 'websocket';
@@ -204,32 +207,33 @@ type DeviceTransport =
       readonly binary?: boolean;
     };
 
-/**
- * Options for sending a shell-style command on a serial link.
- * @experimental Draft, see `SerialLink`.
- */
-interface SerialCommandOptions {
-  readonly prompt?: string;
-  readonly expectEcho?: boolean;
+/** How long a serial read waits. */
+interface SerialReadOptions {
+  /** 1 to 600,000 ms. Defaults to 30 seconds. */
   readonly timeoutMs?: number;
-  readonly maxLines?: number;
+  /** Stop waiting, for example with the signal given to `read`. */
+  readonly signal?: AbortSignal;
 }
 
 /**
- * Host-managed serial connection provided to serial device plugins.
- * @experimental Draft. The app refuses `serial` devices today, and this interface may still change
- * until it works with a real instrument. It is not part of the stable contract.
+ * An open USB serial port. The app opens and closes it. Reads wait their turn one at a time; when one
+ * fails, the bytes received so far stay for the next, so call `clear` before starting over.
+ * @experimental May still change until it has been used with more instruments.
  */
 interface SerialLink {
-  /** Send raw text or bytes. */
+  /** Send text (UTF-8, no line ending added) or bytes. */
   write(data: string | Uint8Array): Promise<void>;
-  /** Read one line (without the line ending). Rejects on timeout or disconnect. */
-  readLine(options?: { readonly timeoutMs?: number }): Promise<string>;
+  /** Text up to the next line feed, without the line ending. */
+  readLine(options?: SerialReadOptions): Promise<string>;
+  /** Text up to `text`, for example a prompt such as `'ch> '`. `text` itself is removed. */
+  readUntil(text: string, options?: SerialReadOptions): Promise<string>;
+  /** Exactly `length` bytes (1 to 16 MiB). */
+  readBytes(length: number, options?: SerialReadOptions): Promise<Uint8Array>;
   /**
-   * Shell-style command: send `command\r`, wait for its echo, collect lines until
-   * the prompt. Covers NanoVNA and TinySA style firmware.
+   * Throw away what the device sent, until it is quiet for `quietMs` (50 by default) or 2 seconds
+   * have passed. Use it after connecting and after a stopped reading.
    */
-  command(command: string, options?: SerialCommandOptions): Promise<string[]>;
+  clear(options?: { readonly quietMs?: number }): Promise<void>;
   readonly info: { readonly usbVendorId?: number; readonly usbProductId?: number };
 }
 
@@ -331,7 +335,7 @@ type DeviceDefinition =
       connect(ctx: DeviceContext<null>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
-      readonly transport: { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] };
+      readonly transport: Extract<DeviceTransport, { readonly kind: 'serial' }>;
       connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
@@ -457,7 +461,7 @@ interface PluginDefinition {
 
 /** Declarative subset of an external device, validated before installation. */
 interface PluginManifestDevice extends DeviceDefinitionBase {
-  readonly transport: Extract<DeviceTransport, { readonly kind: 'none' | 'websocket' }>;
+  readonly transport: DeviceTransport;
 }
 
 /** Parser declaration with an optional detection capability flag. */

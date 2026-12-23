@@ -94,8 +94,8 @@ function sameDeviceAccess(previous: PluginManifest, next: PluginManifest): boole
   return previous.id === next.id && devices.length === nextDevices.length
     && nextDevices.every(({ id, transport }) => {
       const before = devices.find((device) => device.id === id)?.transport;
-      return before?.kind === transport.kind && (transport.kind === 'none'
-        || (before.kind === 'websocket' && before.defaultPort === transport.defaultPort));
+      if (before?.kind === 'websocket' && transport.kind === 'websocket') return before.defaultPort === transport.defaultPort;
+      return before !== undefined && JSON.stringify(before) === JSON.stringify(transport);
     });
 }
 

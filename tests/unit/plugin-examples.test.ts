@@ -7,16 +7,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeviceRunner } from '../../src/domain/device-runner';
 import type { DeviceStatus } from '../../src/domain/device-runner';
 import type { NormalizedPluginData } from '../../src/domain/plugin-reading';
+import { openSerialLink } from '../../src/plugins/links/serial-link';
 import { openPluginRunner } from '../../src/plugins/plugin-runner';
 import type { PluginRunner } from '../../src/plugins/plugin-runner';
 import { externalDevice, readPluginManifest } from '../../src/plugins/sandbox';
 import { createSandboxPeer } from '../../src/plugins/sandbox/peer';
 import type { PeerCallbacks } from '../../src/plugins/sandbox/peer';
 import { makeWorkerSource } from '../../src/plugins/sandbox/worker-bootstrap';
-import type { AnalysisInput, ExportInput, FormValues, MessageLink, PluginNetwork, PluginTraceInput } from '../../src/types/plugin';
+import type { AnalysisInput, DeviceLink, ExportInput, FormValues, MessageLink, PluginNetwork, PluginTraceInput } from '../../src/types/plugin';
 import {
   connectDevice,
   createFakeLink,
+  createFakeSerial,
   loadPlugin,
   runAnalysis,
   runExporter,
@@ -69,7 +71,7 @@ afterEach(async () => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function openWorkerDevice(file: string, link: MessageLink | null = null) {
+async function openWorkerDevice(file: string, link: DeviceLink = null) {
   const source = readFileSync(file, 'utf8');
   const checked = await readPluginManifest(source, 1024 * 1024);
   if (!checked.ok) throw new Error(checked.reason);
@@ -102,6 +104,87 @@ async function openWorkerRunner(file: string): Promise<PluginRunner> {
   activeRunners.push(runner);
   return runner;
 }
+
+describe('esp32-voltage.plugin.js', () => {
+  const file = examplePath('esp32-voltage.plugin.js');
+  /** Behaves like examples/esp32/voltage: 1.5 V, or 0.5 V in every second point. */
+  function board() {
+    return (text: string): string | Uint8Array | undefined => {
+      if (text === 'id\n') return 'MERGEN-VOLTAGE 1.0\r\n';
+      const capture = /^capture (\d+) (\d+)\n$/.exec(text);
+      if (!capture) return undefined;
+      const points = Number(capture[2]);
+      const data = new DataView(new ArrayBuffer(points * 2));
+      for (let i = 0; i < points; i += 1) data.setUint16(i * 2, i % 2 ? 500 : 1500, true);
+      return Buffer.concat([Buffer.from(`DATA ${points}\n`), Buffer.from(data.buffer), Buffer.from(`END ${(points - 1) * 1000}\n`)]);
+    };
+  }
+
+  it('works through the test kit', async () => {
+    const serial = createFakeSerial(board(), { usbVendorId: 0x303a });
+    serial.push('ESP-ROM:esp32c5\r\nBuild');
+    const dev = await connectDevice(file, { serial });
+    expect(dev.identity).toEqual({ model: 'ESP32 voltage', firmware: '1.0' });
+    const reading = await dev.read({ rate: 1000, points: 250 });
+    if (reading.kind !== 'traces') throw new Error('Expected a waveform.');
+    expect(Array.from(reading.traces[0]?.y.slice(0, 2) ?? [])).toEqual([1.5, 0.5]);
+    expect(reading.traces[0]?.x[249]).toBeCloseTo(0.249, 9);
+    expect(dev.readouts).toEqual({ average: 1 });
+    expect(dev.partialReadings.length).toBeGreaterThan(0);
+    expect(serial.written).toEqual(['id\n', 'capture 1000 250\n']);
+    serial.lose();
+    expect(dev.status).toMatchObject({ phase: 'error', error: 'The USB device was disconnected.' });
+    await dev.close();
+    await expect(connectDevice(file, {})).rejects.toThrow('pass { serial: createFakeSerial(...) }');
+  });
+
+  it('says what to do when the board runs another program', async () => {
+    await expect(connectDevice(file, { serial: createFakeSerial(() => 'ESP32 got "id"\n') })).rejects.toThrow('Upload examples/esp32/voltage');
+  });
+
+  it('works through the serialized worker on a port like the browser gives', async () => {
+    const answer = board();
+    let answering = true;
+    const written: string[] = [];
+    let output: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const port = {
+      readable: new ReadableStream<Uint8Array>({ start(controller) { output = controller; } }),
+      writable: new WritableStream<Uint8Array>({ write(chunk) {
+        const text = new TextDecoder().decode(chunk);
+        written.push(text);
+        const reply = answering ? answer(text) : undefined;
+        if (reply === undefined) return;
+        const all = typeof reply === 'string' ? new TextEncoder().encode(reply) : Uint8Array.from(reply);
+        for (let at = 0; at < all.length; at += 61) output?.enqueue(all.slice(at, at + 61));
+      } }),
+      getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+      open: async () => undefined, close: async () => undefined,
+    };
+    vi.stubGlobal('navigator', { serial: { getPorts: async () => [port], requestPort: async () => port } });
+    try {
+      const { link } = await openSerialLink({ kind: 'serial', baudRate: 115200 }, vi.fn(), new AbortController().signal);
+      const { runner, readings, statuses } = await openWorkerDevice(file, link);
+      expect(statuses.at(-1)?.identity).toEqual({ model: 'ESP32 voltage', firmware: '1.0' });
+      await runner.readOnce({ rate: 1000, points: 1000 });
+      expect(readings).toHaveLength(1);
+      expect(readings[0]?.kind === 'traces' && readings[0].traces[0]?.y).toHaveLength(1000);
+
+      answering = false;
+      const stopped = runner.readOnce({ rate: 1000, points: 1000 });
+      await vi.waitFor(() => expect(written.at(-1)).toBe('capture 1000 1000\n'));
+      runner.pause();
+      await stopped;
+      expect(statuses.at(-1)?.phase).toBe('ready');
+      expect(written.at(-1)).toBe('stop\n');
+      output?.enqueue(new TextEncoder().encode('DATA 1000\nleft over'));
+      answering = true;
+      await runner.readOnce({ rate: 1000, points: 20 });
+      expect(readings.at(-1)?.kind === 'traces' && readings).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe('bridge-vna.plugin.js', () => {
   const file = examplePath('bridge-vna.plugin.js');

@@ -49,15 +49,27 @@ describe('external plugin manifest', () => {
     expect(validatePluginManifest({ ...manifest, contributes: { devices } }).ok).toBe(false);
   });
 
-  it('accepts declared limits and gives the serial-specific reason', () => {
+  it('accepts declared limits', () => {
     const devices = Array.from({ length: 8 }, (_, index) => ({
       ...device, id: `d${index}`, readTimeoutMs: index === 0 ? 1000 : 600000,
       transport: { kind: 'websocket', defaultPort: index === 0 ? 1024 : 65535 },
       note: 'n'.repeat(80),
     }));
     expect(validatePluginManifest({ ...manifest, contributes: { devices } }).ok).toBe(true);
-    expect(validatePluginManifest({ ...manifest, contributes: { devices: [{ ...device, transport: { kind: 'serial' } }] } }))
-      .toEqual({ ok: false, reason: 'Device "bench-1": USB serial devices are not supported yet.' });
+  });
+
+  it('checks the speed and USB IDs of a serial device', () => {
+    const check = (transport: object) => validatePluginManifest({ ...manifest, contributes: { devices: [{ ...device, transport: { kind: 'serial', ...transport } }] } });
+    for (const transport of [{ baudRate: 300 }, { baudRate: 12_000_000, match: [{ usbVendorId: 0x303a }, { usbVendorId: 0, usbProductId: 0xffff }] }]) {
+      const checked = check({ ...transport, extra: 1 });
+      expect(checked.ok && checked.manifest.contributes.devices?.[0]?.transport).toEqual({ kind: 'serial', ...transport });
+    }
+    for (const baudRate of [undefined, '115200', 299, 12_000_001, 9600.5]) {
+      expect(check({ baudRate })).toEqual({ ok: false, reason: 'Device "bench-1": Serial baudRate must be an integer from 300 to 12000000.' });
+    }
+    for (const match of [[], {}, 'all', [{}], [{ usbVendorId: 65536 }], [{ usbVendorId: 1, usbProductId: -1 }], [null], Array(17).fill({ usbVendorId: 1 })]) {
+      expect(check({ baudRate: 9600, match }), JSON.stringify(match)).toMatchObject({ ok: false, reason: expect.stringMatching(/Serial match/) });
+    }
   });
 
   it('names the plugin device and panel field in validation errors', () => {

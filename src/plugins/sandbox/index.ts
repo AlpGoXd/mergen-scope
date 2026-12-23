@@ -5,8 +5,9 @@ import type { PluginManifestResult } from '../../domain/plugin-manifest';
 import { skippedReading, validateDeviceIdentity, validateDeviceReading } from '../../domain/plugin-reading';
 import type {
   DeviceContext, DeviceDefinition, DeviceIdentity, DeviceReading, FormSchema, FormValues,
-  MessageLink, PluginManifestDevice, PluginSource, SkippedReading,
+  MessageLink, PluginManifestDevice, PluginSource, SerialLink, SkippedReading,
 } from '../../types/plugin';
+import { rawSerialLink } from '../links/serial-link';
 import { pluginSourceError } from '../plugin-source';
 import { openSandbox } from './frame';
 import { MAX_ERROR_LENGTH, errorText } from './protocol';
@@ -63,16 +64,19 @@ async function connectExternal(
   source: string,
   maxBytes: number,
   device: PluginManifestDevice,
-  ctx: DeviceContext<null | MessageLink>,
+  ctx: DeviceContext<null | MessageLink | SerialLink>,
 ): Promise<HostDeviceSession> {
   const invalid = pluginSourceError(source, maxBytes);
   if (invalid) throw new Error(invalid);
   if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
   let connected = false;
-  const binary = device.transport.kind === 'websocket' && device.transport.binary === true;
+  const serial = ctx.link && 'readUntil' in ctx.link ? ctx.link : undefined;
+  // The worker builds lines and blocks itself, from the port's bytes.
+  const link = serial ? rawSerialLink(serial) ?? null : ctx.link && 'send' in ctx.link ? ctx.link : null;
+  const binary = serial !== undefined || (device.transport.kind === 'websocket' && device.transport.binary === true);
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const sandbox = openSandbox(source, {
-    link: ctx.link,
+    link,
     binary,
     log: ctx.log,
     onFailure(reason) {
@@ -113,7 +117,7 @@ async function connectExternal(
   ctx.signal.addEventListener('abort', cancel, { once: true });
   try {
     const info = await sandbox.call(
-      { op: 'connect', deviceId: device.id, withLink: ctx.link !== null, binary }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
+      { op: 'connect', deviceId: device.id, withLink: link !== null, binary, ...(serial ? { serial: serial.info } : {}) }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
     );
     if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
     connected = true;
@@ -166,6 +170,9 @@ export function externalDevice(record: PluginSource, manifestDevice: PluginManif
   const source = record.source;
   if (transport.kind === 'none') {
     return { ...declaration, id: deviceId, transport, connect: (ctx: DeviceContext<null>) => connectExternal(source, maxBytes, stored, ctx) };
+  }
+  if (transport.kind === 'serial') {
+    return { ...declaration, id: deviceId, transport, connect: (ctx: DeviceContext<SerialLink>) => connectExternal(source, maxBytes, stored, ctx) };
   }
   return { ...declaration, id: deviceId, transport, connect: (ctx: DeviceContext<MessageLink>) => connectExternal(source, maxBytes, stored, ctx) };
 }

@@ -2,7 +2,7 @@
 
 ## For people
 
-Give this file to your AI assistant with what you want to build: a device plugin (simulated or local WebSocket bridge; USB serial is planned), a file parser, an analysis card, or an exporter.
+Give this file to your AI assistant with what you want to build: a device plugin (simulated, USB serial or through a local WebSocket bridge), a file parser, an analysis card, or an exporter.
 Ask the assistant to save its answer as `<name>.plugin.js`.
 Install it in **App settings → Plugins → Install from file…** and use **Reload** while you edit it.
 Paste this raw link into a chat: https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-reference-for-ai.md
@@ -43,7 +43,7 @@ Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `bo
 
 ## Contract types
 
-These public declarations match `src/types/plugin.ts` (verified by unit tests). `serial` transport and `SerialLink` are a **draft**: the app refuses them today and they may still change. Do not write a plugin against them.
+These public declarations match `src/types/plugin.ts` (verified by unit tests). `serial` transport and `SerialLink` are **experimental**: they work, but may still change.
 
 ```ts
 /** Real and imaginary component arrays for one S-parameter over frequency. */
@@ -220,10 +220,7 @@ export interface FormCondition {
 /** Schema of controls, readouts, and actions for a device panel. */
 export type FormSchema = Readonly<Record<string, FormField>>;
 
-/**
- * USB vendor/product filter used to match a serial device.
- * @experimental Draft, see `SerialLink`.
- */
+/** USB IDs of a serial device. */
 export interface SerialDeviceMatch {
   readonly usbVendorId: number;
   readonly usbProductId?: number;
@@ -232,8 +229,14 @@ export interface SerialDeviceMatch {
 /** Transport mechanism requested by a device definition. */
 export type DeviceTransport =
   | { readonly kind: 'none' }
-  /** @experimental Draft, see `SerialLink`. No released app accepts it yet. */
-  | { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] }
+  | {
+      /** @experimental A USB serial port that the user picks when connecting. See `SerialLink`. */
+      readonly kind: 'serial';
+      /** Speed in bits per second (300 to 12,000,000), the same as in the instrument. */
+      readonly baudRate: number;
+      /** Show only these USB devices in the browser's list (1 to 16). Without it, all ports are listed. */
+      readonly match?: readonly SerialDeviceMatch[];
+    }
   | {
       /** Host only ever connects to the loopback address. */
       readonly kind: 'websocket';
@@ -242,32 +245,33 @@ export type DeviceTransport =
       readonly binary?: boolean;
     };
 
-/**
- * Options for sending a shell-style command on a serial link.
- * @experimental Draft, see `SerialLink`.
- */
-export interface SerialCommandOptions {
-  readonly prompt?: string;
-  readonly expectEcho?: boolean;
+/** How long a serial read waits. */
+export interface SerialReadOptions {
+  /** 1 to 600,000 ms. Defaults to 30 seconds. */
   readonly timeoutMs?: number;
-  readonly maxLines?: number;
+  /** Stop waiting, for example with the signal given to `read`. */
+  readonly signal?: AbortSignal;
 }
 
 /**
- * Host-managed serial connection provided to serial device plugins.
- * @experimental Draft. The app refuses `serial` devices today, and this interface may still change
- * until it works with a real instrument. It is not part of the stable contract.
+ * An open USB serial port. The app opens and closes it. Reads wait their turn one at a time; when one
+ * fails, the bytes received so far stay for the next, so call `clear` before starting over.
+ * @experimental May still change until it has been used with more instruments.
  */
 export interface SerialLink {
-  /** Send raw text or bytes. */
+  /** Send text (UTF-8, no line ending added) or bytes. */
   write(data: string | Uint8Array): Promise<void>;
-  /** Read one line (without the line ending). Rejects on timeout or disconnect. */
-  readLine(options?: { readonly timeoutMs?: number }): Promise<string>;
+  /** Text up to the next line feed, without the line ending. */
+  readLine(options?: SerialReadOptions): Promise<string>;
+  /** Text up to `text`, for example a prompt such as `'ch> '`. `text` itself is removed. */
+  readUntil(text: string, options?: SerialReadOptions): Promise<string>;
+  /** Exactly `length` bytes (1 to 16 MiB). */
+  readBytes(length: number, options?: SerialReadOptions): Promise<Uint8Array>;
   /**
-   * Shell-style command: send `command\r`, wait for its echo, collect lines until
-   * the prompt. Covers NanoVNA and TinySA style firmware.
+   * Throw away what the device sent, until it is quiet for `quietMs` (50 by default) or 2 seconds
+   * have passed. Use it after connecting and after a stopped reading.
    */
-  command(command: string, options?: SerialCommandOptions): Promise<string[]>;
+  clear(options?: { readonly quietMs?: number }): Promise<void>;
   readonly info: { readonly usbVendorId?: number; readonly usbProductId?: number };
 }
 
@@ -369,7 +373,7 @@ export type DeviceDefinition =
       connect(ctx: DeviceContext<null>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
-      readonly transport: { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] };
+      readonly transport: Extract<DeviceTransport, { readonly kind: 'serial' }>;
       connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
@@ -503,7 +507,7 @@ declare function definePlugin(definition: PluginDefinition): void;
 | --- | --- |
 | Plugin source | 1 MiB (UTF-8) per installed plugin; up to 20 installed plugins. Bundled source total: 20 MiB. |
 | Contributions | At least 1 entry total; at most 8 `devices`, 8 `parsers`, 16 `analyses`, 8 `exporters`. `permissions` is refused until implemented. |
-| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`. Unknown names return `false`. |
+| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`. Unknown names return `false`. |
 | IDs | Plugin and contribution IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/` (unique per list). Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `/^[a-zA-Z0-9_-]{1,40}$/` (unique per reading/result). |
 | Text | Plugin/device/parser name, analysis/secondTrace/exporter/field title: 1–60 chars (nonblank). Author: 1–80. Device note: up to 80. Plugin/analysis description: 1–200. Field `help`: up to 200. Version and `minAppVersion`: `x.y.z` (digits, up to 64 chars). Number/readout `unit`: up to 40. Trace `yUnit`: up to 20. |
 | Forms | At most 40 fields. `readout` and `action` are device-panel only. `step` is positive finite and `number` only. `choice` has 1–100 distinct options (1–120 chars each) containing `defaultValue`. `text.maxLength` is integer 1–500 (default 120). `shownWhen` lists 1–100 matching values for an unconditional `choice` or `boolean` in the same form. |
@@ -511,7 +515,8 @@ declare function definePlugin(definition: PluginDefinition): void;
 | Trigger marks | `marker: 'trigger-position'` (percent of the record, `min`/`max` within 0–100) or `marker: 'trigger-level'` (`unit` must equal the traces' `yUnit`) on a `number` field of a device panel; at most one of each. The user can then drag it on the device's time charts. Older versions ignore it. |
 | Partial readings | `ctx.setPartialReading(reading, endX?)` only while `read` runs: same limits and shape as the finished reading, from its first point. At most 10 a second are shown; the first refused one is logged. |
 | Skipping & stopping | `read` returns a reading or `{ kind: 'skipped', reason? }` (`reason` up to 120 chars; the last data stays and Continuous goes on). `read(settings, { signal })`: `signal` aborts on **Stop**, **Pause** and Disconnect. After Stop the session stays open: return or throw soon, and make sure a late reply cannot be taken for the next one (for example by numbering requests). |
-| Transport & WebSocket | `none` or `websocket` (integer `defaultPort` 1024–65535, optional `binary?: boolean`). External `serial` is refused. Loopback `ws://127.0.0.1:<port>/` only; 5 s open timeout; 30 s default `receive` timeout (caller `timeoutMs` integer 1–600,000 ms); 16 MiB max message (UTF-8 JSON or `Uint8Array`); one JSON message holds up to 700,000 values and about 8 million text characters, so send more as binary; 100 messages / 64 MiB unread queue; 16 MiB send buffer. |
+| USB serial | `serial` with integer `baudRate` 300–12,000,000 and optional `match` (1–16 of `{ usbVendorId, usbProductId? }`, 0–65535). 8 data bits, 1 stop bit, no parity. Reads: 30 s default, `timeoutMs` 1–600,000; one at a time; up to 16 MiB each. `clear({ quietMs })`: 1–2,000 ms, 50 by default, 2 s in total. More than 8 MiB unread is dropped, and the next read says so. |
+| Transport & WebSocket | `none`, `serial` or `websocket` (integer `defaultPort` 1024–65535, optional `binary?: boolean`). Loopback `ws://127.0.0.1:<port>/` only; 5 s open timeout; 30 s default `receive` timeout (caller `timeoutMs` integer 1–600,000 ms); 16 MiB max message (UTF-8 JSON or `Uint8Array`); one JSON message holds up to 700,000 values and about 8 million text characters, so send more as binary; 100 messages / 64 MiB unread queue; 16 MiB send buffer. |
 | Identity | `model` 1–120 chars (nonblank); optional `firmware` and `serialNumber` up to 120 chars. |
 | Network data | `kind: 'network'`; `name` 1–120 chars (nonblank); `ports` integer 1–16; `z0` positive finite; `freqHz` 2–100,001 finite, non-negative, strictly increasing, as a plain array, `Float64Array` or `Float32Array` (`re` and `im` too); points × S-parameters up to 1,000,000; at least 1 key within `ports` with finite `re`/`im` matching `freqHz.length`. Keys are `S<row><col>` (`S11`, `S21`); when either port has two digits write `_` between them (`S10_1`, `S1_12`), and only then; optional `meta` up to 50 entries (key 1–120 chars, string up to 500 chars or finite number). |
 | Trace data | `kind: 'traces'`; `name` 1–120 chars (nonblank); 1–64 traces in one domain (`'frequency'` or `'time'`); at least 2 points each; at most 1,000,000 points total; finite `y`; strictly increasing `x` or uniform `{ start, step }` with positive finite `step`; optional `meta` (same limits as network). |
@@ -690,14 +695,54 @@ definePlugin({
 });
 ```
 
-### USB instruments such as the NanoVNA
+### USB serial instruments such as an ESP32 or a NanoVNA
 
-External plugins cannot open USB serial ports directly yet. Today, a USB serial instrument (for example a NanoVNA or TinySA) uses two pieces:
+Use `transport: { kind: 'serial', baudRate: 115200 }` (**experimental**: it may still change). When the user connects the device, the browser shows its list of ports; the app opens the chosen one and gives you `ctx.link`. Nothing has to run beside the browser. It works in Chrome, Edge and Firefox on a computer.
 
-- **A small local bridge program on `127.0.0.1`:** opens the USB serial port, enforces `127.0.0.1`-only binding and a strict WebSocket `Origin` allowlist, validates every incoming command and bound, speaks the instrument's serial protocol, and sends back structured JSON (or binary `Uint8Array`) WebSocket replies.
-- **A `websocket` device plugin:** declares `transport: { kind: 'websocket', defaultPort }` and its panel fields, sends typed requests over `ctx.link`, validates every reply, converts the data into a `PluginNetwork` or `PluginTrace` reading, and handles `check`, `action`, `setReadouts?.(...)` and `close`.
+- Add `match: [{ usbVendorId: 0x303a }]` only if you know the USB IDs. A wrong one hides the instrument from the list.
+- `await link.clear()` first in `identify`: many boards print text when the port opens. Then ask who is there, and throw if the answer is not the expected instrument.
+- `write` adds no line ending. Send exactly what the instrument expects (`\n`, `\r` or `\r\n`).
+- Text answers: `readLine()`, or `readUntil('ch> ')` for a prompt without a line ending. Binary answers: `readBytes(n)`.
+- Pass the `signal` from `read` to each serial read. When it aborts, tell the instrument to stop, and call `clear()` before the next request, so an old answer is not taken for a new one.
+- One serial read at a time. Set `timeoutMs` to what the instrument needs.
 
-Do **not** invent NanoVNA commands, serial framing or firmware quirks, and do **not** claim hardware was tested. Ask the user for their instrument's protocol documentation or firmware command reference before implementing the bridge commands. Direct USB serial (`transport: { kind: 'serial', ... }` with `SerialLink`) is planned and will keep the same `DeviceSession` shape (`identify`, `check`, `read`, `action`, `close`).
+[`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/esp32-voltage.plugin.js) is a complete example with the program for the board.
+
+```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
+definePlugin({
+  id: 'example-serial', name: 'Example serial meter', version: '1.0.0',
+  apiVersion: 1, author: 'Example', description: 'Reads comma-separated volts from a serial instrument.',
+  contributes: { devices: [{
+    id: 'meter', name: 'Serial meter', transport: { kind: 'serial', baudRate: 115200 },
+    /** @param {DeviceContext<SerialLink>} ctx @returns {Promise<DeviceSession>} */
+    async connect({ link }) {
+      return {
+        async identify() {
+          await link.clear();
+          await link.write('*IDN?\n');
+          const model = (await link.readLine({ timeoutMs: 2000 })).trim();
+          if (!model) throw new Error('The instrument did not say what it is.');
+          return { model: model.slice(0, 120) };
+        },
+        async read(_settings, { signal }) {
+          await link.clear();
+          await link.write('READ?\n');
+          const y = (await link.readLine({ timeoutMs: 5000, signal })).split(',').map(Number);
+          if (y.length < 2 || !y.every(Number.isFinite)) throw new Error('The instrument sent invalid numbers.');
+          return { kind: 'traces', name: 'Serial meter', traces: [{
+            id: 'v', name: 'Voltage', domain: 'time', x: { start: 0, step: 0.001 }, y, yUnit: 'V',
+          }] };
+        },
+        async close() {},
+      };
+    },
+  }] },
+});
+```
+
+Do **not** invent instrument commands, framing or firmware quirks, and do **not** claim hardware was tested. Ask the user for the protocol documentation first. For an instrument the browser cannot reach (GPIB, LAN, a vendor driver), write a small local bridge program and use a `websocket` device instead:
 
 ### WebSocket device and Python bridge
 
@@ -884,7 +929,9 @@ definePlugin({
 | `This plugin needs a newer Mergen Scope.` | Set `apiVersion: 1`. |
 | `This plugin needs Mergen Scope <x.y.z> or newer.` | Everything in this file works from `0.7.0`. Lower `minAppVersion` or guard newer calls with `ctx.has(...)`. |
 | `Plugin permissions are not supported yet.` | Remove the `permissions` property. |
-| `Device "<id>": USB serial devices are not supported yet.` | Use `none` for simulation or a WebSocket bridge. |
+| `Could not open the port. Close other programs that use it…` | Close the Arduino Serial Monitor, a terminal or another tab that has the port open. |
+| `The device did not answer within <ms> ms.` | Check `baudRate`, the line ending you send and the socket the cable is in; call `clear()` before asking. |
+| `Another serial read is still waiting…` | Await each serial read before starting the next. |
 | `Invalid <form> field "<field>": <reason>` | Fix the field schema; the reason names the exact rule. |
 | `Binary WebSocket messages require binary: true in the transport.` | Add `binary: true` to the WebSocket transport, or send JSON. |
 | `Nothing answered on 127.0.0.1:<port>…` / `The connection to 127.0.0.1:<port> was lost.` | Start the local bridge on the declared port and verify its `Origin` allowlist. |
@@ -912,7 +959,8 @@ Then run each function from a small script. Every function takes the plugin's fi
 ```js
 import * as kit from './plugin-sdk/test-kit.mjs';
 
-// Device. For a WebSocket device add { link: kit.createFakeLink([{ expect: { op: 'read' }, reply: { … } }]) }.
+// Device. For a WebSocket device add { link: kit.createFakeLink([{ expect: { op: 'read' }, reply: { … } }]) },
+// for a serial device { serial: kit.createFakeSerial((text) => (text === 'id\n' ? 'METER 1.0\n' : undefined)) }.
 const device = await kit.connectDevice('my.plugin.js');
 device.updateSettings({ points: 101 });
 const reading = await device.read(); // or { kind: 'skipped', reason }; device.stop() stops a running read

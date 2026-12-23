@@ -22,7 +22,8 @@ The plugin API has not been published yet, so its shapes can still change. It is
 | File parsers, analyses, exporters (sections 7.2 to 7.4) | Done |
 | `mergen-plugin.d.ts`, test kit, one example of each kind (section 14) | Done |
 | Up to four devices at once, each with its data in its own card (section 8) | Done |
-| As plugins: NanoVNA, average / max hold / min hold, presets. The app adds only what a plugin can't do itself: opening the serial port and reading preset files | Soon after |
+| USB serial ports (section 5), experimental | Done |
+| As plugins: NanoVNA, average / max hold / min hold, presets. The app adds only what a plugin can't do itself: reading preset files | Soon after |
 | Commands and the app API, modes, themes, reviewed list, audio, USB and HID | Later |
 
 Everything under *Soon after* and *Later* can be added without breaking a plugin written for the first release. Sections 7.5 to 7.8 and 9 describe those later designs, not available API.
@@ -180,7 +181,7 @@ Browsers only let the page itself open hardware, and only after the user picks t
 2. The user connects from the host. The host shows any browser device chooser, opens the link, and handles timeouts, size limits, disconnects and clean closing.
 3. The plugin gets a ready-made **link** (`null`, `SerialLink`, or `MessageLink`) and only implements the instrument's protocol.
 
-`none` and `websocket` are active. Web Serial is planned; `serial` and `SerialLink` are a draft (`@experimental`) outside the additive-only promise of section 13, until a real NanoVNA works with them. The stored manifest fixes the WebSocket address to `ws://127.0.0.1:<defaultPort>/`, with a port from 1024 to 65535. The host opens it only when the user connects the device.
+All three work. `serial` and `SerialLink` are `@experimental`, outside the additive-only promise of section 13, until they have been used with more instruments than one ESP32 board. The stored manifest fixes the WebSocket address to `ws://127.0.0.1:<defaultPort>/`, with a port from 1024 to 65535. The host opens it only when the user connects the device.
 
 ### 5.1 Transports and links (`src/types/plugin.ts`)
 
@@ -192,7 +193,11 @@ interface SerialDeviceMatch {
 
 type DeviceTransport =
   | { readonly kind: 'none' }
-  | { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] }
+  | {
+      readonly kind: 'serial';
+      readonly baudRate: number;                    // 300 to 12,000,000; 8 data bits, 1 stop bit, no parity
+      readonly match?: readonly SerialDeviceMatch[]; // shortens the browser's list of ports
+    }
   | {
       /** Host only ever connects to the loopback address. */
       readonly kind: 'websocket';
@@ -201,23 +206,16 @@ type DeviceTransport =
       readonly binary?: boolean;
     };
 
-interface SerialCommandOptions {
-  readonly prompt?: string;
-  readonly expectEcho?: boolean;
-  readonly timeoutMs?: number;
-  readonly maxLines?: number;
-}
+interface SerialReadOptions { readonly timeoutMs?: number; readonly signal?: AbortSignal }
 
+/** Experimental. */
 interface SerialLink {
-  /** Send raw text or bytes. */
   write(data: string | Uint8Array): Promise<void>;
-  /** Read one line (without the line ending). Rejects on timeout or disconnect. */
-  readLine(options?: { readonly timeoutMs?: number }): Promise<string>;
-  /**
-   * Shell-style command: send `command\r`, wait for its echo, collect lines until
-   * the prompt. Covers NanoVNA and TinySA style firmware.
-   */
-  command(command: string, options?: SerialCommandOptions): Promise<string[]>;
+  readLine(options?: SerialReadOptions): Promise<string>;
+  readUntil(text: string, options?: SerialReadOptions): Promise<string>;   // for prompts such as 'ch> '
+  readBytes(length: number, options?: SerialReadOptions): Promise<Uint8Array>;
+  /** Drop what came in, until the device is quiet. */
+  clear(options?: { readonly quietMs?: number }): Promise<void>;
   readonly info: { readonly usbVendorId?: number; readonly usbProductId?: number };
 }
 
@@ -240,15 +238,16 @@ The WebSocket link sends and receives messages in order. It has a 5 s connection
 
 **Binary messages (implemented).** With `binary: true` in the transport, `receive()` returns a `Uint8Array` for a binary frame and `send()` accepts a `Uint8Array`. Text frames stay JSON. A plugin usually sends a small JSON request and gets a JSON header followed by one binary frame with the samples. Without `binary: true`, the link refuses outgoing bytes and closes on an incoming binary frame.
 
+**USB serial (experimental).** The page calls the browser's port chooser from the click on **Connect**, opens the port and passes raw bytes to the plugin; lines, prompts and blocks are built in the plugin's worker (`src/domain/plugin-serial.ts`), so a reply of a thousand lines costs a few messages. A plugin never sees the list of ports. Closing the chooser on the first connection removes the card without an error. **Reconnect** uses the same port without asking: the same object, or the only allowed port with the same USB IDs. Damaged bytes and more than 8 MiB of unread data are dropped and reported to one read; a pulled cable ends the connection. Parity, other frame formats and control lines are left out until an instrument needs them.
+
 ### 5.2 Later transports
 
 | Transport | For | When |
 |---|---|---|
-| `SerialLink` | NanoVNA, TinySA, Arduino-style loggers | Soon after the first release |
 | `ctx.audio` | Microphone / line-in as a signal source | With live audio |
 | `ctx.usb`, `ctx.hid` | USB devices without a serial port | When a plugin needs one |
 
-Web Serial, WebUSB and WebHID availability will depend on browser support when those transports are implemented.
+WebUSB and WebHID availability will depend on browser support when those transports are implemented.
 
 ---
 
@@ -353,7 +352,7 @@ type DeviceDefinition =
       connect(ctx: DeviceContext<null>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
-      readonly transport: { readonly kind: 'serial'; readonly match: readonly SerialDeviceMatch[] };
+      readonly transport: { readonly kind: 'serial'; readonly baudRate: number; readonly match?: readonly SerialDeviceMatch[] };
       connect(ctx: DeviceContext<SerialLink>): Promise<DeviceSession>;
     })
   | (DeviceDefinitionBase & {
@@ -764,7 +763,7 @@ Because built-in and external plugins use the same contract, an external plugin 
 - Within v1 only additive changes are allowed once the API is published.
 - **`minAppVersion: 'x.y.z'`** in the plugin definition (implemented). An older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error. The first public API is **0.7.0**. `minAppVersion` and `ctx.appVersion` always name a Mergen Scope version: another host, such as instro-scope, reports the version whose API it supports.
 - Unknown keys at the top level of the definition are ignored, except `permissions`: a plugin that declares permissions is refused until they work, so nobody believes they protect something.
-- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings` and `stop-reading`. A later app never removes a name within v1.
+- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading` and `serial`. A later app never removes a name within v1.
 - `ctx.has` can't help with the manifest, which is checked before any plugin code runs. A plugin that wants a newer field kind only where it exists returns that panel from `connect` as `session.panel`; otherwise it sets `minAppVersion`.
 - Manifest errors name the offending device and field, for example `Device "bench": Invalid device panel field "start": defaultValue must lie between min and max.`
 
@@ -777,7 +776,7 @@ The plugin docs are designed so an AI assistant can write a working plugin on th
 - `mergen-plugin.d.ts`: every type in this document, with comments.
 - A plugin guide with complete, runnable examples. Available now: a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis and an exporter. The NanoVNA, a preset and scripts follow with those features.
 - Clear rules: what plugins may and may not do (section 2), how to validate input, how to test with the fake device.
-- A **test kit** without dependencies: load a plugin file in Node, check its manifest with the app's own rules, and run its devices, parsers, analyses and exporters with a scripted fake link and sample traces and networks. The fake serial port follows with Web Serial.
+- A **test kit** without dependencies: load a plugin file in Node, check its manifest with the app's own rules, and run its devices, parsers, analyses and exporters with a scripted fake link and sample traces and networks. It has a fake serial port too.
 
 **Success test:** an assistant given only the `.d.ts`, the guide and the test kit writes a plugin that passes review on the first try.
 
@@ -790,7 +789,7 @@ The plugin docs are designed so an AI assistant can write a working plugin on th
 | Step | Host (Alp) | Plugins | Done when |
 |---|---|---|---|
 | **1. First public release** | Every row marked *Done* in the scope table | instro-scope is the first outside user: S-parameters first, then a spectrum analyzer with traces | Each kind has an example that installs from a file and passes its tests, and instro-scope runs on the same API |
-| **2. Soon after** | Web Serial with a fake port; reading preset files, with snapped markers | Average and hold; NanoVNA-H/H4 from the PR #21 reader and the **Antenna check** preset (Dale and Quip); TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
+| **2. Soon after** | Reading preset files, with snapped markers | Average and hold; NanoVNA-H/H4 from the PR #21 reader and the **Antenna check** preset (Dale and Quip); TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
 | **3. Later** | Commands and the app API, modes, themes | Scripts written from the guide alone | An assistant writes a working script from the docs only |
 | **4. Browse** | Plugins repository with `index.json`, hash check, review status | First plugins in the repository | A reviewed plugin installs from the list and works offline |
 | **Further out** | Audio transport and fast live views (waterfall, scrolling time), USB and HID, AI automation | Plugins for the instruments people use | — |

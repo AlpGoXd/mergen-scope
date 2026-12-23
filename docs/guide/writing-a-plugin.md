@@ -23,6 +23,7 @@ One plugin can contribute any mix of four kinds:
 - Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated Spectrum Analyzer** or **Simulated Oscilloscope** in **App settings → Plugins** to see how a finished device behaves (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)). The published app leaves them out.
 - Complete examples in [`examples/plugins/`](../../examples/plugins/):
   - [`bridge-vna.plugin.js`](../../examples/plugins/bridge-vna.plugin.js) — VNA device over a local WebSocket bridge
+  - [`esp32-voltage.plugin.js`](../../examples/plugins/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial, with the [program for the board](../../examples/esp32/voltage/voltage.ino)
   - [`simulated-spectrum.plugin.js`](../../examples/plugins/simulated-spectrum.plugin.js) — simulated spectrum analyzer with trace readings, readouts, an action and `ctx.setSettings`
   - [`simulated-scope.plugin.js`](../../examples/plugins/simulated-scope.plugin.js) — simulated two-channel oscilloscope with `section` headings and `shownWhen`
   - [`text-log-parser.plugin.js`](../../examples/plugins/text-log-parser.plugin.js) and [`sample-logger.mlog`](../../examples/plugins/sample-logger.mlog) — text file parser with `detect`
@@ -93,7 +94,7 @@ Give every field a one-line `help`: it is the explanation shown when the user po
 Every handler receives a `PluginContext` (`ctx`):
 
 - `ctx.appVersion`: the Mergen Scope version of the plugin API (`x.y.z`). Another app that runs these plugins gives the version it supports, not its own.
-- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`.
+- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`.
 - `ctx.signal`: `AbortSignal` aborted when the user cancels, disconnects or a deadline expires. Check `ctx.signal.throwIfAborted()` in long loops.
 - `ctx.log(message)`: diagnostic line (shown in the device panel's **Log**).
 - `ctx.setProgress(fraction, text?)`: report `0` to `1` or `null` (indeterminate) with optional text, throttled to 10 updates per second.
@@ -175,13 +176,39 @@ async read(settings, { signal }) {
 - `read` must still return the finished reading. Only that one is saved, analysed and copied by **Capture**.
 - Set `readTimeoutMs` if a reading can take longer than the default, and stop when the `signal` given to `read` is aborted.
 
+### Talking to a USB serial port
+
+`transport: { kind: 'serial', baudRate: 115200 }` lets the user pick a USB serial port when they connect the device. The app opens and closes it; your plugin gets `ctx.link`:
+
+| Call | What it does |
+|---|---|
+| `write(data)` | Sends text or a `Uint8Array`. Adds no line ending |
+| `readLine(options?)` | The next line, without its ending |
+| `readUntil(text, options?)` | Everything up to `text`, for example a prompt |
+| `readBytes(length, options?)` | Exactly `length` bytes |
+| `clear({ quietMs }?)` | Throws away what the device sent, until it is quiet |
+
+```js
+async identify() {
+  await ctx.link.clear(); // many boards print text when the port opens
+  await ctx.link.write('id\n');
+  return { model: await ctx.link.readLine({ timeoutMs: 1000 }) };
+}
+```
+
+- `options` are `{ timeoutMs, signal }`. Pass the `signal` you get in `read`, so **Stop** ends the waiting. Tell the instrument to stop too, and call `clear()` before the next request.
+- `match: [{ usbVendorId, usbProductId }]` shortens the browser's list to your instrument. Leave it out if you are not sure about the IDs.
+- **Reconnect** opens the same port again without asking. **Connect** always asks.
+- It works in Chrome, Edge and Firefox on a computer. Only one program can use a port at a time, so close the Arduino Serial Monitor.
+- This part is **experimental**: it was tested with an ESP32-C5 board and may still change until it has been used with more instruments.
+
 ### Talking to a local bridge
+
+For instruments a browser cannot reach, such as GPIB, LAN or a vendor driver, write a small program that runs on the same computer.
 
 Use `transport: { kind: 'websocket', defaultPort: 8765 }` (add `binary: true` to exchange `Uint8Array` frames alongside JSON). The host connects only to `ws://127.0.0.1:<defaultPort>/` when the user connects the device. Use `await ctx.link.send(value)` and `await ctx.link.receive({ timeoutMs })`, and validate every reply. See [`examples/plugins/bridge-vna.plugin.js`](../../examples/plugins/bridge-vna.plugin.js).
 
 Bind any companion bridge to `127.0.0.1` only and check the WebSocket `Origin` header against an explicit allowlist (for example `https://mergenscope.com` and `http://localhost:5173`). A file opened from disk can send an opaque `null` origin, which does not identify Mergen Scope; require separate authentication if you support `file://` pages. Validate every incoming command and bound in the bridge too.
-
-USB serial (`transport: { kind: 'serial', ... }`) is planned. Its types are marked as a draft, may still change, and the app refuses such devices today.
 
 ## File parsers
 
@@ -224,7 +251,7 @@ Import `plugin-sdk/test-kit.mjs` in Node 20+ tests to run your plugin against Me
 
 ```js
 import {
-  loadPlugin, createFakeLink, connectDevice,
+  loadPlugin, createFakeLink, createFakeSerial, connectDevice,
   runParser, runAnalysis, runExporter,
   sampleTimeTrace, sampleSpectrumTrace, sampleOnePortNetwork, sampleTwoPortNetwork,
 } from './plugin-sdk/test-kit.mjs';
