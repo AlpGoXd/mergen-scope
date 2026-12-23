@@ -53,6 +53,15 @@ export function defaultNetworkCells(portCount: number, meta: FileMetadata | unde
   return found.length ? found : [{ row: 0, col: 1 }, { row: 1, col: 1 }].filter((cell) => cell.row < portCount && measured(cell));
 }
 
+/**
+ * Whether a view of a network rests on measured data only. The app stores zeros for missing S-parameters,
+ * and every other family (Y, Z, ABCD, mixed-mode) needs all of them.
+ */
+export function isViewMeasured(meta: FileMetadata | undefined, family: string, row0: number, col0: number): boolean {
+  const unmeasured = parseUnmeasuredCells(meta);
+  return unmeasured.size === 0 || (family === 'S' && !unmeasured.has(unmeasuredCellLabel(row0, col0)));
+}
+
 export function hasUnmeasuredCells(meta: FileMetadata | undefined): boolean {
   return parseUnmeasuredCells(meta).size > 0;
 }

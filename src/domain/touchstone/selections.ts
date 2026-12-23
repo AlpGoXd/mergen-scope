@@ -12,7 +12,7 @@ import {
 } from '../dataset-builders.ts';
 import { resolveDatasetCapabilities } from '../dataset-capabilities.ts';
 import { adaptDisplayTracesToLegacyTraces } from '../display-trace-adapter.ts';
-import { defaultNetworkCells } from './unmeasured.ts';
+import { defaultNetworkCells, hasUnmeasuredCells, isViewMeasured } from './unmeasured.ts';
 import {
   defaultMixedModeConfig,
   mixedModeCellLabel,
@@ -73,6 +73,8 @@ function getOrCreateDataset(file: RawFileRecord, family: TouchstoneFamily, cache
   if (!source) {
     return null;
   }
+  // Another family would be calculated from zeros in place of what nobody measured.
+  if (family !== (source.basis === 'mixed-mode' ? 'MM' : 'S') && hasUnmeasuredCells(file.meta)) return null;
 
   if (family === 'MM') {
     if (source.basis === 'mixed-mode') {
@@ -241,6 +243,8 @@ export function touchstoneStateFromFile(file: RawFileRecord): TouchstoneSelectio
   return {
     ...state,
     ...file.touchstoneControls,
+    // The other families cannot be calculated, so do not come back to one.
+    ...(hasUnmeasuredCells(file.meta) ? { activeFamily: state.activeFamily } : {}),
     activeViewByFamily: { ...state.activeViewByFamily, ...file.touchstoneControls?.activeViewByFamily },
     isExpanded: file.matrixOpen ?? state.isExpanded,
   };
@@ -289,6 +293,7 @@ export function appendTouchstoneDisplayTrace(
   col: number,
   requestedView?: TouchstoneView,
 ): RawFileRecord {
+  if (!isViewMeasured(file.meta, family, row - 1, col - 1)) return file;
   const datasetCache = new Map<TouchstoneFamily, NetworkDataset>();
   const sourceDataset = getSourceNetworkDataset(file);
   if (!sourceDataset) {

@@ -24,7 +24,7 @@ import { getInterpolationOptionDisabledReason, getResolvedInterpolationStrategy 
 import { placeMarker } from '../../domain/markers';
 import { appendTouchstoneDisplayTrace, effectiveMixedModeConfig, makeDefaultTouchstoneState, recomputeMixedModeFile, resolveMixedModePorts } from '../../domain/touchstone/selections';
 import { canInvertMixedModeOrder } from '../../domain/touchstone/mixed-mode';
-import { hasUnmeasuredCells, isCellUnmeasured, unmeasuredCellLabel } from '../../domain/touchstone/unmeasured';
+import { hasUnmeasuredCells, isViewMeasured, unmeasuredCellLabel } from '../../domain/touchstone/unmeasured';
 import { adaptDisplayTracesToLegacyTraces } from '../../domain/display-trace-adapter';
 import { useTouchstoneState } from '../../hooks/use-touchstone-state';
 import { useTraceActions } from '../../hooks/use-trace-actions';
@@ -705,7 +705,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                       const matchesPick = pick === 'All Sii' ? r === c : pick === 'All Sij' ? r !== c : r > c;
                       if (!matchesPick) continue;
                       if (reflectionOnly && r !== c) continue;
-                      if (!isCellUnmeasured(file.meta, r, c)) {
+                      if (isViewMeasured(file.meta, 'S', r, c)) {
                         hasMeasuredQuickCell = true;
                         break;
                       }
@@ -759,7 +759,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                       ).kind === 'refused'
                   ) continue;
                   if ((matrixView === 'VSWR' || matrixView === 'Return loss') && row !== col) continue;
-                  if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) continue;
+                  if (!isViewMeasured(file.meta, activeFamily, row, col)) continue;
                   const matches = pick === 'All Sii' ? row === col : pick === 'All Sij' ? row !== col : pick === 'Lower' ? row > col : true;
                   if (!matches) continue;
                   const currentFile = candidate.files.files.find(item => String(item.id) === fileId);
@@ -825,8 +825,10 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
               targetPaneTitle={targetPane ? paneName(panes, targetPane.id) : 'Pane 1'}
               paneTitle={id => paneName(panes, id)}
               disabledReason={(row, col) => {
-                if (activeFamily === 'S' && isCellUnmeasured(file.meta, row, col)) {
-                  return `${unmeasuredCellLabel(row, col, file.touchstoneNetwork?.portCount)} was not measured`;
+                if (!isViewMeasured(file.meta, activeFamily, row, col)) {
+                  return activeFamily === 'S'
+                    ? `${unmeasuredCellLabel(row, col, file.touchstoneNetwork?.portCount)} was not measured`
+                    : 'Needs all S-parameters, and some were not measured';
                 }
                 if (
                   smithTarget
