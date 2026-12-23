@@ -26,10 +26,10 @@ A side sheet over the right side, so charts stay visible and update live. Saved 
 | Experimental | Larger pane grids (up to 8 × 8) |
 | Links | Keyboard shortcuts · About |
 
-- Simulated VNA starts off. Plugins marked **Included** start on. Included and installed rows show author and version. Installing a plugin turns it on. The install question shows its name, version, author, description, devices, connection ports and review status. On replacement it names both versions. Removal also asks first.
+- Without any plugin the section says `None installed. A plugin can add devices, file formats, analyses and export formats.` The simulated devices exist only in the development version and start off. Plugins marked **Included** start on. Included and installed rows show author and version. Installing a plugin turns it on. The install question shows its name, version, author, description, devices, connection ports and review status. On replacement it names both versions. Removal also asks first.
 - **Reload** reads a new version from the remembered file or opens a picker. It asks for confirmation if the plugin changes which devices or connections it declares. A successful reload keeps the **Off / On** choice, disconnects the active device and announces the version.
 - Read, validation and storage errors appear in the Plugins section. If installed plugins can only be kept for the current page, the section says so.
-- **Reset all to defaults** turns included plugins on, turns installed plugins and Simulated VNA off, and disconnects the active device if its plugin turns off. Installations stay saved. Per-pane options are on each pane header.
+- **Reset all to defaults** turns included plugins on, turns all other plugins off, and disconnects the active device if its plugin turns off. Installations stay saved. Per-pane options are on each pane header.
 
 ## Help
 

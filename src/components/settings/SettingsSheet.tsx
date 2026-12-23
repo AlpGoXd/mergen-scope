@@ -204,6 +204,9 @@ function PluginsSection({ store }: { store: PluginContextValue }) {
           />
         );
       })}
+      {store.plugins.length === 0 && !loading && (
+        <p className="ss-caption t-caption">None installed. A plugin can add devices, file formats, analyses and export formats.</p>
+      )}
       <input ref={picker} type="file" accept=".js" aria-label="Plugin file" hidden onChange={chooseFile} />
       <Btn small title="Choose a plugin's .js file" aria-disabled={busy || loading} onClick={() => selectFile()}>
         Install from file…

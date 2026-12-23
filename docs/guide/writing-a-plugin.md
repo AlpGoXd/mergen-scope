@@ -20,6 +20,7 @@ One plugin can contribute any mix of four kinds:
   ```
   For a device's `connect`, add `/** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */` (or `DeviceContext<MessageLink>` for WebSocket) so TypeScript narrows `ctx.link` and checks `read()` return shapes in JavaScript.
 - Test kit: [`plugin-sdk/test-kit.mjs`](../../plugin-sdk/test-kit.mjs) (zero dependencies, Node 20+). Validate a manifest from the command line or drive devices, parsers, analyses and exporters from tests.
+- Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated Spectrum Analyzer** or **Simulated Oscilloscope** in **App settings → Plugins** to see how a finished device behaves (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)). The published app leaves them out.
 - Complete examples in [`examples/plugins/`](../../examples/plugins/):
   - [`bridge-vna.plugin.js`](../../examples/plugins/bridge-vna.plugin.js) — VNA device over a local WebSocket bridge
   - [`simulated-spectrum.plugin.js`](../../examples/plugins/simulated-spectrum.plugin.js) — simulated spectrum analyzer with trace readings, readouts, an action and `ctx.setSettings`

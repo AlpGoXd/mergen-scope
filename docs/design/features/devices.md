@@ -1,6 +1,6 @@
 # Devices
 
-Connecting to live instruments, streaming sweeps in place, and the built-in Simulated VNA.
+Connecting to live instruments, streaming sweeps in place, and the simulated devices of the development version.
 
 ## Rules
 
@@ -30,6 +30,7 @@ Connecting to live instruments, streaming sweeps in place, and the built-in Simu
 - **Settings** of a disconnected device come back when it connects again, until the page closes.
 - **Undo keeps measured data:** undo and redo never bring back an older reading, also after the device disconnected, failed or changed its data shape.
 - **The card does not move:** `Read` and `Stop`, and `Continuous` and `Pause`, share one width; once a device has shown a progress bar or its text, their space stays reserved while idle, and in Continuous the bar stays between readings.
+- **Simulated devices are for developers:** `npm run dev` has them (off at first, `BUILTIN_PLUGINS`); the published build leaves out the devices and their code, because invented measurements would confuse users. Their plugin IDs stay reserved everywhere.
 - **Built-in Simulated Oscilloscope:** 1 to 64 channels (default 2) that share the 1,000,000-point reading; time zero is the trigger, on a rising edge. **Trigger position** (0–100 %, default 50) sets where it sits in the record, **Trigger level** and **Trigger edge** what starts it. A level outside the signal free-runs (Auto) and the `Trigger` readout says `Not found (Auto)`.
 - **Trigger marks:** a number field with `marker: 'trigger-position'` or `'trigger-level'` also shows on the time charts of the device's live data: a `T` flag just above the plot at time zero, and a `T` arrow just outside its right edge at the level. Neither covers data. Look: soft tint with a tinted outline (`--on-fill`, `--accent`) like the Live mark, solid accent in high contrast. The dashed time line lies behind the curves; the level line shows on hover, focus and drag. From back to front: trigger lines, curves, capture cursor, markers, mouse line, hover readout. Hovering makes a mark a little bigger and its line stronger, and the grab area reaches 6 px beyond it. Dragging shows the value beside the mark, snaps to 0 (and 50 and 100 %), sets the field on release and applies from the next reading; Escape cancels. The position mark stays where it was dropped, because that is where the next reading puts zero. Outside the view a mark waits at the edge with a dashed outline. Captures, files and exports have none.
 - **Simulated reading time:** all three take as long as the real instrument would: record length ÷ sample rate on the oscilloscope, **Sweep time** (0.1–60 s) on the VNA and the spectrum analyzer. Readings of 0.3 s and longer are drawn while they are measured.

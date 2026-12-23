@@ -9,13 +9,13 @@ import { applyAppSize } from './components/settings/app-size';
 import { readExportDocumentPreferences } from './components/chart/export/export-theme-storage';
 import { applyAppAppearance, readAppPreferences } from './components/settings/app-preferences';
 import { readBundledPlugins } from './plugins/bundled-plugins';
-import { BUILTIN_PLUGINS } from './plugins/registry';
+import { BUILTIN_PLUGIN_IDS } from './plugins/registry';
 
 readExportDocumentPreferences(); // Migrate the old theme before any App settings writes.
 const preferences = readAppPreferences();
 applyAppSize(preferences.size);
 applyAppAppearance(preferences);
-const bundled = readBundledPlugins(document, new Set(BUILTIN_PLUGINS.map(({ id }) => id)));
+const bundled = readBundledPlugins(document, new Set(BUILTIN_PLUGIN_IDS));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
