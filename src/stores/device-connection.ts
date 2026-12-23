@@ -48,6 +48,8 @@ export interface DeviceLiveValue {
   readonly progress?: PluginProgress;
   /** Duration of the last successful read in milliseconds. */
   readonly lastReadMs: number | null;
+  /** Why the last read gave no data, for example 'No trigger'. Null once data arrives. */
+  readonly noReading: string | null;
 }
 
 export interface DeviceConnection {
@@ -83,6 +85,8 @@ export interface DeviceConnectionHost {
   readonly pendingNames: Set<string>;
   /** Readings still being measured, for the charts. */
   readonly previews: LivePreviewStore;
+  /** The settings of an earlier connection to this device, if any. */
+  readonly earlierSettings: FormValues;
   /** False once the device was turned off, removed or replaced. */
   isAvailable(device: DeviceDefinition): boolean;
   onChange(): void;
@@ -104,7 +108,7 @@ interface LiveFileTracker {
 
 const MAX_LOG_LINES = 100;
 const MAX_LOG_LINE_LENGTH = 500;
-export const EMPTY_DEVICE_LIVE: DeviceLiveValue = { readouts: {}, lastReadMs: null };
+export const EMPTY_DEVICE_LIVE: DeviceLiveValue = { readouts: {}, lastReadMs: null, noReading: null };
 
 function sameValues(a: FormValues, b: FormValues): boolean {
   const keys = Object.keys(a);
@@ -146,7 +150,7 @@ export function createDeviceConnection(
   host: DeviceConnectionHost,
 ): DeviceConnection {
   let state: DeviceConnectionState = {
-    status: { phase: 'connecting' }, logs: [], settings: {}, settingsErrors: {}, settingsPending: false, liveFileId: null,
+    status: { phase: 'connecting' }, logs: [], settings: host.earlierSettings, settingsErrors: {}, settingsPending: false, liveFileId: null,
     hasReading: false, drawing: false,
   };
   let live = EMPTY_DEVICE_LIVE;
@@ -180,24 +184,29 @@ export function createDeviceConnection(
     host.workspace().historyDispatch({ type: 'change', command: { slice: 'files', action } });
   }
 
+  /** The running read ended early. Go back to the last complete reading, or keep the points of a first one, marked as incomplete. */
+  function dropPreview(): void {
+    if (!tracker) return;
+    const { fileId } = tracker;
+    host.previews.set(fileId, null);
+    const reading = unfinished;
+    unfinished = null;
+    if (!reading) return;
+    if (reading.kind === 'network') {
+      const meta = { ...metadataFromReading(reading.network), ...INCOMPLETE_META };
+      dispatchFile({ type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: networkFromReading(reading.network), meta } });
+    } else {
+      const file = pluginTracesToFile(reading, fileId);
+      dispatchFile({ type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: { ...file, meta: { ...file.meta, ...INCOMPLETE_META } } } });
+    }
+    addLog('The first reading did not finish. The points measured so far were kept.');
+  }
+
   function detachLiveFile(): void {
     if (!tracker?.attached) return;
     const { fileId } = tracker;
     tracker.attached = false;
-    host.previews.set(fileId, null);
-    if (unfinished) {
-      // The first reading was cut off: keep what it measured, marked as incomplete.
-      const reading = unfinished;
-      unfinished = null;
-      if (reading.kind === 'network') {
-        const meta = { ...metadataFromReading(reading.network), ...INCOMPLETE_META };
-        dispatchFile({ type: 'UPDATE_LIVE_NETWORK', payload: { fileId, network: networkFromReading(reading.network), meta } });
-      } else {
-        const file = pluginTracesToFile(reading, fileId);
-        dispatchFile({ type: 'UPDATE_LIVE_TRACES', payload: { fileId, reading: { ...file, meta: { ...file.meta, ...INCOMPLETE_META } } } });
-      }
-      addLog('The first reading did not finish. The points measured so far were kept.');
-    }
+    dropPreview();
     dispatchFile({ type: 'SET_LIVE_FILE', payload: { fileId, live: false } });
   }
 
@@ -239,7 +248,12 @@ export function createDeviceConnection(
     });
   }
 
+  function noteNoReading(noReading: string | null): void {
+    if (live.noReading !== noReading) updateLive({ noReading });
+  }
+
   function receiveReading(reading: NormalizedPluginData): void {
+    noteNoReading(null);
     showReading(reading, false);
     if (tracker) host.previews.set(tracker.fileId, null);
     unfinished = null;
@@ -331,6 +345,11 @@ export function createDeviceConnection(
       onProgress: current((progress) => updateLive({ progress })),
       onReadouts: current((readouts) => updateLive({ readouts })),
       onReadComplete: current((lastReadMs) => updateLive({ lastReadMs })),
+      onNoReading: current((reason) => {
+        dropPreview();
+        showReadingState(false);
+        noteNoReading(reason);
+      }),
       onStatus: current((status) => {
         if (status.phase === 'ready') {
           update({ status: pendingNotice ? { ...status, error: pendingNotice } : status });
@@ -369,6 +388,7 @@ export function createDeviceConnection(
     if (state.status.phase !== 'ready') return;
     pausedByMissingFile = false;
     pendingNotice = null;
+    noteNoReading(null);
     update({
       status: clearReadyError(state.status),
       ...(settings !== undefined ? { settings, settingsErrors: {} } : {}),

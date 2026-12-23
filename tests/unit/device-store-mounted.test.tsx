@@ -102,6 +102,118 @@ describe('live trace devices', () => {
     expect(result.current.workspace.state.files.files).toHaveLength(3);
   });
 
+  it.each(['disconnect', 'error', 'shape change'])('undo and redo keep the last reading after a %s', async (ending) => {
+    const { result, read, changeShape } = mountTraceDevice();
+    await act(async () => { await result.current.device.connect('test-trace-device'); });
+    await act(async () => { await result.current.device.readOnce(); });
+    const data = () => result.current.workspace.state.files.files[0]?.traces[0]?.data;
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'ui', action: {
+      type: 'SET', payload: { key: 'traceColors', value: { x: '#123456' } },
+    } } }));
+    await act(async () => { await result.current.device.readOnce(); });
+    await act(async () => { await result.current.device.readOnce(); });
+    const last = data();
+    expect(last?.[0]?.freq).toBe(3);
+    if (ending === 'disconnect') await act(async () => { await result.current.device.disconnect(); });
+    else if (ending === 'error') {
+      read.mockRejectedValueOnce(new Error('Broken.'));
+      await act(async () => { await result.current.device.readOnce(); });
+      expect(result.current.device.status.phase).toBe('error');
+    } else {
+      changeShape();
+      await act(async () => { await result.current.device.readOnce(); });
+      act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    }
+    act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    expect(result.current.workspace.state.ui.traceColors).toEqual({});
+    expect(data()).toEqual(last);
+    act(() => result.current.workspace.historyDispatch({ type: 'redo' }));
+    expect(result.current.workspace.state.ui.traceColors).toEqual({ x: '#123456' });
+    expect(data()).toEqual(last);
+  });
+
+  it('follows new trace names, but not over a name the user gave', async () => {
+    let count = 0;
+    const plugin: PluginDefinition = {
+      id: 'avg', name: 'Average', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Renames its traces',
+      contributes: { devices: [{
+        id: 'avg-dev', name: 'Average', transport: { kind: 'none' },
+        connect: async () => ({
+          identify: async () => ({ model: 'Average' }), close: async () => undefined,
+          read: async () => {
+            count += 1;
+            return { kind: 'traces', name: 'Average', traces: ['a', 'b'].map(id => ({
+              id, name: `${id} (${count})`, domain: 'time', yUnit: 'V', x: { start: 0, step: 1 }, y: [1, 2],
+            })) };
+          },
+        }),
+      }] },
+    };
+    const { result } = renderHook(() => ({ device: useDevice(), workspace: useAggregateWorkspace() }), { wrapper: makeWrapper([plugin]) });
+    await act(async () => { await result.current.device.connect('avg-dev'); });
+    await act(async () => { await result.current.device.readOnce(); });
+    const file = () => result.current.workspace.state.files.files[0];
+    const names = () => file()?.traces.map(trace => trace.dn);
+    expect(names()).toEqual(['a (1)', 'b (1)']);
+    const second = file()?.displayTraces?.[1];
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'files', action: {
+      type: 'RENAME_DISPLAY_TRACE', payload: { fileId: String(file()?.id), displayTraceId: second?.id ?? '', label: 'Mine' },
+    } } }));
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(names()).toEqual(['a (2)', 'Mine']);
+    expect(file()?.displayTraces?.[1]?.compat?.automaticDisplayName).toBe('b (2)');
+    act(() => result.current.workspace.historyDispatch({ type: 'undo' }));
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(names()).toEqual(['a (3)', 'b (3)']);
+  });
+
+  it('remembers the settings of a disconnected device', async () => {
+    const { result } = renderHook(() => ({ device: useDevice() }), { wrapper: makeWrapper([createSimulatedVnaPlugin()]) });
+    const id = createSimulatedVnaPlugin().contributes.devices?.[0]?.id ?? '';
+    await act(async () => { await result.current.device.connect(id); });
+    act(() => result.current.device.setSettings({ ...result.current.device.settings, sweepTime: 8 }));
+    await act(async () => { await result.current.device.disconnect(); });
+    await act(async () => { await result.current.device.connect(id); });
+    expect(result.current.device.status.phase).toBe('ready');
+    expect(result.current.device.settings.sweepTime).toBe(8);
+  });
+
+  it('a stopped first reading keeps its points as incomplete, and the next one completes the file', async () => {
+    let finish = false;
+    const plugin: PluginDefinition = {
+      id: 'slow', name: 'Slow', version: '1.0.0', apiVersion: 1, author: 'Tests', description: 'Slow capture',
+      contributes: { devices: [{
+        id: 'slow-dev', name: 'Slow', transport: { kind: 'none' },
+        connect: async (ctx) => ({
+          identify: async () => ({ model: 'Slow' }), close: async () => undefined,
+          read: (_settings, { signal }) => new Promise((resolve, reject) => {
+            const reading = (y: number[]): DeviceReading => ({
+              kind: 'traces', name: 'Slow', traces: [{ id: 'ch1', name: 'Channel 1', domain: 'time', yUnit: 'V', x: { start: 0, step: 1 }, y }],
+            });
+            ctx.setPartialReading(reading([1, 2]), 3);
+            if (finish) resolve(reading([1, 2, 3, 4]));
+            else signal.addEventListener('abort', () => reject(new Error('Stopped.')), { once: true });
+          }),
+        }),
+      }] },
+    };
+    const { result } = renderHook(() => ({ device: useDevice(), hub: useDevices(), workspace: useAggregateWorkspace() }), { wrapper: makeWrapper([plugin]) });
+    await act(async () => { await result.current.device.connect('slow-dev'); });
+    act(() => { void result.current.device.readOnce(); });
+    await waitFor(() => expect(result.current.hub.connections[0]?.drawing).toBe(true));
+    await act(async () => { result.current.device.pause(); });
+    await waitFor(() => expect(result.current.device.status.phase).toBe('ready'));
+    const file = () => result.current.workspace.state.files.files[0];
+    expect(file()?.traces[0]?.data).toHaveLength(2);
+    expect(file()?.meta).toMatchObject({ Capture: 'Incomplete' });
+    expect(result.current.hub.connections[0]).toMatchObject({ drawing: false, hasReading: false });
+    finish = true;
+    await act(async () => { await result.current.device.readOnce(); });
+    expect(result.current.workspace.state.files.files).toHaveLength(1);
+    expect(file()?.traces[0]?.data).toHaveLength(4);
+    expect(file()?.meta).not.toHaveProperty('Capture');
+  });
+
   it('keeps updating the remaining trace after another one is deleted, also after undo', async () => {
     let tick = 0;
     const plugin: PluginDefinition = {

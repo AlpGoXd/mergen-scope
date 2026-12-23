@@ -29,7 +29,15 @@ export interface WorkspaceEngine {
   readonly paneSession: PaneSession | null;
   readonly historyNotice: 'oversized' | 'pruned' | null;
   readonly toastMessage?: string;
+  /** The last reading of every file a device wrote. History entries hold older ones. */
+  readonly deviceData?: readonly DeviceData[];
   readonly paneSessionUndo?: { readonly before: LayoutSession; readonly after: LayoutSession; readonly entry: TransactionHistory<WorkspaceMemento>['past'][number] };
+}
+
+interface DeviceData {
+  /** File IDs are unique within one workspace only. */
+  readonly workspace: object | undefined;
+  readonly file: RawFileRecord;
 }
 
 interface PaneSession {
@@ -75,29 +83,57 @@ function liveUpdateToRestore(fileId: string, current: RawFileRecord | undefined,
   return null;
 }
 
-function restoreKeepingLive(current: WorkspaceState, memento: WorkspaceMemento): WorkspaceState {
-  let restored = restoreWorkspaceMemento(current, memento);
-  const liveIds = current.files.liveFileIds ?? [];
-  if (!liveIds.length) return restored;
-  for (const fileId of liveIds) {
-    const beforeFile = current.files.files.find(file => String(file.id) === fileId);
-    const afterFile = restored.files.files.find(file => String(file.id) === fileId);
-    const action = liveUpdateToRestore(fileId, beforeFile, afterFile);
-    if (action) restored = workspaceReducer(restored, { slice: 'files', action });
+/** Note the newest reading of each live file. A disconnect or a removal ends the live flag, but undo must still keep it. */
+function noteDeviceData(engine: WorkspaceEngine): WorkspaceEngine {
+  const { present, deviceData = [] } = engine;
+  const workspace = present.workspaceIdentity;
+  let next = deviceData;
+  for (const fileId of present.files.liveFileIds ?? []) {
+    const file = present.files.files.find(item => String(item.id) === fileId);
+    if (!file) continue;
+    const known = next.find(item => item.workspace === workspace && String(item.file.id) === fileId);
+    if (known?.file === file) continue;
+    next = [...next.filter(item => item !== known), { workspace, file }];
+  }
+  return next === deviceData ? engine : { ...engine, deviceData: next };
+}
+
+/** Forget readings that no history entry can bring back. */
+function pruneDeviceData(deviceData: readonly DeviceData[] | undefined, { past }: TransactionHistory<WorkspaceMemento>): readonly DeviceData[] | undefined {
+  const kept = deviceData?.filter(({ workspace, file }) => past.some(entry => [entry.before, entry.after].some(memento =>
+    memento.workspaceIdentity === workspace && memento.files.files.some(item => String(item.id) === String(file.id)))));
+  return kept?.length ? kept : undefined;
+}
+
+/** The newest reading of every device file in the memento's workspace. */
+function latestReadings({ present, deviceData = [] }: WorkspaceEngine, memento: WorkspaceMemento): Map<string, RawFileRecord> {
+  const latest = new Map(deviceData.filter(item => item.workspace === memento.workspaceIdentity).map(({ file }) => [String(file.id), file]));
+  for (const fileId of present.files.liveFileIds ?? []) {
+    const file = present.files.files.find(item => String(item.id) === fileId);
+    if (file) latest.set(fileId, file);
+  }
+  return latest;
+}
+
+function restoreKeepingReadings(engine: WorkspaceEngine, memento: WorkspaceMemento): WorkspaceState {
+  let restored = restoreWorkspaceMemento(engine.present, memento);
+  for (const [fileId, file] of latestReadings(engine, memento)) {
+    const action = liveUpdateToRestore(fileId, file, restored.files.files.find(item => String(item.id) === fileId));
+    if (!action) continue;
+    const live = (restored.files.liveFileIds ?? []).includes(fileId);
+    const setLive = (value: boolean): FileAction => ({ type: 'SET_LIVE_FILE', payload: { fileId, live: value } });
+    // Only live files accept a reading.
+    for (const step of live ? [action] : [setLive(true), action, setLive(false)]) {
+      restored = workspaceReducer(restored, { slice: 'files', action: step });
+    }
   }
   return restored;
 }
 
-function syncMementoWithLive(present: WorkspaceState, memento: WorkspaceMemento): WorkspaceMemento {
-  const liveIds = present.files.liveFileIds ?? [];
-  if (!liveIds.length) return memento;
-  const needsSync = liveIds.some(fileId => {
-    const presentFile = present.files.files.find(file => String(file.id) === fileId);
-    const mementoFile = memento.files.files.find(file => String(file.id) === fileId);
-    return liveUpdateToRestore(fileId, presentFile, mementoFile) !== null;
-  });
-  if (!needsSync) return memento;
-  return captureWorkspace(restoreKeepingLive(present, memento));
+function syncMementoWithReadings(engine: WorkspaceEngine, memento: WorkspaceMemento): WorkspaceMemento {
+  const needsSync = [...latestReadings(engine, memento)].some(([fileId, file]) =>
+    liveUpdateToRestore(fileId, file, memento.files.files.find(item => String(item.id) === fileId)) !== null);
+  return needsSync ? captureWorkspace(restoreKeepingReadings(engine, memento)) : memento;
 }
 
 function isPluginRunCommand(command: WorkspaceAction): boolean {
@@ -179,11 +215,11 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   }
   if (action.type === 'begin-gesture') return engine.gesture ? engine : { ...engine, gesture: captureWorkspace(engine.present) };
   if (action.type === 'cancel-gesture') return engine.gesture
-    ? { ...engine, present: restoreKeepingLive(engine.present, engine.gesture), gesture: null }
+    ? { ...engine, present: restoreKeepingReadings(engine, engine.gesture), gesture: null }
     : engine;
   if (action.type === 'commit-gesture') {
     if (!engine.gesture) return engine;
-    const before = syncMementoWithLive(engine.present, engine.gesture);
+    const before = syncMementoWithReadings(engine, engine.gesture);
     const result = recordTransaction(engine.history, before, captureWorkspace(engine.present), sameValue);
     // A new action normally clears redo; only past entries were evicted by the limit.
     return {
@@ -196,13 +232,14 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     };
   }
   if (action.type === 'undo' || action.type === 'redo') {
-    const current = engine.gesture ? restoreKeepingLive(engine.present, engine.gesture) : engine.present;
+    engine = noteDeviceData(engine);
+    const current = engine.gesture ? restoreKeepingReadings(engine, engine.gesture) : engine.present;
     const moved = action.type === 'undo'
       ? undoTransaction(engine.history, captureWorkspace(current))
       : redoTransaction(engine.history, captureWorkspace(current));
     return {
       ...engine,
-      present: moved.state ? restoreKeepingLive(current, moved.state) : current,
+      present: moved.state ? restoreKeepingReadings({ ...engine, present: current }, moved.state) : current,
       history: moved.history,
       gesture: null,
       historyNotice: moved.outcome === 'moved-pruned' ? 'pruned' : null,
@@ -226,6 +263,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   ));
   const next = sameValue(slots, reduced.ui.traceHueSlots) ? reduced : { ...reduced, ui: { ...reduced.ui, traceHueSlots: slots } };
   if (next === engine.present) return engine;
+  if (!isLiveCommand(command) || next.files.liveFileIds !== engine.present.files.liveFileIds) engine = noteDeviceData(engine);
   if (isSessionEdit(engine.paneSession, command)) return { ...engine, present: next };
   const namedCreation = command.slice === 'analysis' && (
     (command.action.type === 'CREATE_ANALYSIS_OUTPUT' && command.action.payload.key !== undefined)
@@ -278,6 +316,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   return {
     present: next,
     history: result.history,
+    deviceData: pruneDeviceData(engine.deviceData, result.history),
     gesture: null,
     historyNotice: historyNotice(result),
     paneSession: null,
@@ -387,7 +426,7 @@ function finishPaneSession(engine: WorkspaceEngine): WorkspaceEngine {
   if (!session) return engine;
   const { before, snapshot, kind } = session;
   if (!paneSessionChanged(session, engine.present)) return { ...engine, paneSession: null };
-  const syncedBefore = syncMementoWithLive(engine.present, before);
+  const syncedBefore = syncMementoWithReadings(engine, before);
   const result = recordTransaction(engine.history, syncedBefore, captureWorkspace(engine.present), sameValue);
   const entry = result.outcome === 'recorded' ? result.history.past.at(-1) : undefined;
   return {

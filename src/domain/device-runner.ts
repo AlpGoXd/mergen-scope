@@ -23,7 +23,7 @@ import type {
 import { defaultFormValues, makeDeviceSettingsCopy, readoutFieldIds, validateFormValues, validateReadoutValues } from './plugin-form';
 import type { ReadoutValues } from './plugin-form';
 import { validateFormSchema } from './plugin-manifest';
-import { validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
+import { skippedReading, validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
 import type { NormalizedPluginData } from './plugin-reading';
 import {
   APP_VERSION, DEVICE_SETTINGS_WIRE_BYTES, DEVICE_UPDATE_INTERVAL_MS, PROGRESS_INTERVAL_MS,
@@ -47,6 +47,8 @@ export interface DeviceStatus {
   readonly errorKind?: DeviceErrorKind;
   /** The action field ID while phase is 'action'. */
   readonly action?: string;
+  /** The user stopped the running read, and the device has not finished it yet. */
+  readonly stopping?: boolean;
   /** Whether the connected session handles action buttons. Set once connected. */
   readonly actionHandler?: boolean;
 }
@@ -72,6 +74,8 @@ export interface DeviceRunnerOptions {
   readonly onReading: (reading: NormalizedPluginData) => Promise<void> | void;
   /** The points of the running read so far. onReading follows with the finished reading, or the read fails. */
   readonly onPartialReading?: (reading: NormalizedPluginData, endX: number | undefined) => void;
+  /** A read ended without data: the reason the device gave, or null after pause(). */
+  readonly onNoReading?: (reason: string | null) => void;
   readonly onStatus: (status: DeviceStatus) => void;
   readonly onSettingsErrors?: (errors: Readonly<Record<string, string>>) => void;
   /** True while an asynchronous session.check() for the latest settings is running. */
@@ -93,6 +97,7 @@ export interface DeviceRunner {
   connect(): Promise<void>;
   readOnce(settings?: FormValues): Promise<void>;
   start(settings?: FormValues): void;
+  /** Stop a single or continuous reading. The status is `stopping` until the device lets go of a running read. */
   pause(): void;
   updateSettings(settings: FormValues): void;
   /** Validate against the active panel schema and session.check; returns field errors (and '_form' if check fails). */
@@ -258,6 +263,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let readingInFlight = false;
   // Only session.read(): readingInFlight also covers actions.
   let measuring = false;
+  let readStop: AbortController | null = null;
   let nextPartialAt = -Infinity;
   let warnedPartial = false;
   /** How long the last complete reading kept the app busy. */
@@ -313,6 +319,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       phase: nextPhase,
       ...(identity !== undefined ? { identity } : {}),
       ...(panel !== undefined ? { panel } : {}),
+      ...(pauseRequested && (nextPhase === 'continuous' || nextPhase === 'reading') ? { stopping: true } : {}),
       actionHandler: typeof session?.action === 'function',
     };
   }
@@ -677,12 +684,19 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     let timedOut = false;
     let onAbort: (() => void) | undefined;
+    const stop = new AbortController();
+    readStop = stop;
+    const endWithoutReading = (reason: string | null): true => {
+      drawMs = 0;
+      options.onNoReading?.(stop.signal.aborted ? null : reason);
+      return true;
+    };
 
     const startedAt = Date.now();
     readStartedAt = performance.now();
     try {
       measuring = true;
-      const readPromise = session.read(settingsSnapshot);
+      const readPromise = session.read(settingsSnapshot, { signal: stop.signal });
       // Avoid unhandled rejection if the underlying read rejects after timeout wins the race.
       readPromise.catch(() => undefined);
 
@@ -694,7 +708,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       });
 
       const abortPromise = new Promise<never>((_resolve, reject) => {
-        onAbort = () => reject(new Error('Device read cancelled.'));
+        onAbort = () => {
+          reject(new Error('Device read cancelled.'));
+          stop.abort();
+        };
         signal.addEventListener('abort', onAbort, { once: true });
         if (signal.aborted) onAbort();
       });
@@ -704,8 +721,11 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         return false;
       }
 
+      const skipped = skippedReading(rawReading);
+      if (skipped) return endWithoutReading(skipped.reason ?? 'No new data');
       const checked = validateDeviceReading(rawReading);
       if (!checked.ok) {
+        if (stop.signal.aborted) return endWithoutReading(null);
         await transitionToError(myEpoch, checked.reason, 'read');
         return false;
       }
@@ -727,9 +747,11 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
         return false;
       }
+      if (stop.signal.aborted) return endWithoutReading(null);
       await transitionToError(myEpoch, errorMessage(error), 'read');
       return false;
     } finally {
+      if (readStop === stop) readStop = null;
       if (onAbort) signal.removeEventListener('abort', onAbort);
       if (myEpoch === epoch) {
         measuring = false;
@@ -1031,6 +1053,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       await gateSettings(settings ?? currentSettings, () => {
         if (readingInFlight || getPhase() !== 'ready') return;
         readingInFlight = true;
+        pauseRequested = false;
         emitStatus(connectedStatus('reading'));
         reading = executeRead(currentSettings, myEpoch, signal);
       });
@@ -1062,7 +1085,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     },
 
     pause(): void {
-      if (phase !== 'continuous') {
+      if ((phase !== 'continuous' && phase !== 'reading') || pauseRequested) {
         return;
       }
       pauseRequested = true;
@@ -1070,6 +1093,9 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
         runSeq += 1;
         clearIntervalWait();
         emitStatus(readyStatus());
+      } else if (measuring) {
+        emitStatus(connectedStatus(phase));
+        readStop?.abort();
       }
     },
 

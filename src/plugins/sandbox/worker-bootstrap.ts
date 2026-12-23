@@ -445,7 +445,7 @@ function workerBootstrap(
         } finally {
           callingCheck = false;
         }
-      case 'read': return session.read(request.settings);
+      case 'read': return session.read(request.settings, { signal: callSignal });
       case 'action': await session.action?.(request.actionId, request.settings); return undefined;
       case 'close': closed = true; await session.close(); return undefined;
     }
@@ -458,6 +458,8 @@ function workerBootstrap(
       closed = true;
       apply(abort, controller, []);
       if (activeCall?.controller) apply(abort, activeCall.controller, []);
+    } else if (message.type === 'stop') {
+      if (activeCall?.id === message.id && activeCall.controller) apply(abort, activeCall.controller, []);
     } else if (message.type === 'link-result') {
       const request = getPending(message.id);
       if (!request) return;
@@ -469,8 +471,8 @@ function workerBootstrap(
       void (async () => {
         try {
           const op = message.op;
-          const local = op === 'detect' || op === 'parse' || op === 'compute' || op === 'export' ? new WasAbortController() : undefined;
-          if (local || op === 'read' || op === 'action') {
+          const local = op === 'detect' || op === 'parse' || op === 'compute' || op === 'export' || op === 'read' ? new WasAbortController() : undefined;
+          if (local || op === 'action') {
             activeCall = { id: message.id, at: -Infinity, partialAt: -Infinity, reading: op === 'read', controller: local };
           }
           const callSignal = local && getSignal ? apply(getSignal, local, []) as AbortSignal : signal;

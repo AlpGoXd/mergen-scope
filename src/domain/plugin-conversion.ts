@@ -2,7 +2,7 @@ import { makeScalarSeries, makeSpectrumDataset, makeWaveformDataset } from '../t
 import type { ScalarSample, SpectrumDataset, WaveformDataset } from '../types/dataset';
 import type { ScalarDisplayTrace } from '../types/display';
 import type { FileMetadata, ParsedFile, RawFileRecord } from '../types/file';
-import type { PluginComplexArray, PluginNetwork, PluginTraceInput } from '../types/plugin';
+import type { PluginNetworkInput, PluginTraceInput } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
 import type { Trace } from '../types/trace';
 import { buildScalarDisplayTraceFromSeriesDataset } from './dataset-builders';
@@ -66,6 +66,13 @@ export function pluginTracesToFile(
   return { ...file, traces: adaptDisplayTracesToLegacyTraces(datasets, displayTraces.filter((display) => !display.hidden), file) };
 }
 
+/** Follow a name the device changed. A name the user typed stays; removing it later gives the device's newest one. */
+function renamedByDevice(display: ScalarDisplayTrace, name: string): ScalarDisplayTrace {
+  const { automaticDisplayName: automatic, legacyDisplayName: shown = display.label } = display.compat ?? {};
+  if (automatic !== undefined && shown !== automatic) return { ...display, compat: { ...display.compat, automaticDisplayName: name } };
+  return { ...display, label: name, compat: { ...display.compat, legacyDisplayName: name, ...(automatic !== undefined ? { automaticDisplayName: name } : {}) } };
+}
+
 /** Replace sample payloads while retaining the installed projections and their display settings. */
 export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecord): RawFileRecord {
   if (file.format !== PLUGIN_TRACES_FORMAT || reading.format !== PLUGIN_TRACES_FORMAT
@@ -73,6 +80,7 @@ export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecor
 
   const updated = new Map<string, SpectrumDataset | WaveformDataset>();
   const added = new Set<string>();
+  const renamed = new Map<string, string>();
   for (const fresh of reading.datasets) {
     if (fresh.family !== 'spectrum' && fresh.family !== 'waveform') return file;
     const dataset = file.datasets.find(item => item.id === fresh.id);
@@ -87,7 +95,12 @@ export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecor
     const freshSeries = fresh.series[0];
     if (!series || !freshSeries || series.id !== freshSeries.id
       || series.xUnit !== freshSeries.xUnit || series.yUnit !== freshSeries.yUnit) return file;
-    updated.set(fresh.id, { ...dataset, isUniform: fresh.isUniform, series: [{ ...series, samples: freshSeries.samples }] });
+    const { label, samples } = freshSeries;
+    if (label !== series.label) renamed.set(fresh.id, label);
+    updated.set(fresh.id, {
+      ...dataset, ...(label !== series.label ? { label: `${file.fileName} ${label}` } : {}),
+      isUniform: fresh.isUniform, series: [{ ...series, label, samples }],
+    });
   }
   // Known channels keep their order, whatever order the device sends.
   const datasets = [...file.datasets.map(({ id }) => id), ...added].flatMap(id => updated.get(id) ?? []);
@@ -99,7 +112,9 @@ export function updatePluginTraceFile(file: RawFileRecord, reading: RawFileRecor
     if (!dataset) continue;
     const series = dataset.series[0];
     if (display.valueType !== 'scalar' || !series) return file;
-    displayTraces.push({ ...display, points: series.samples, isUniform: dataset.isUniform ?? false });
+    const name = renamed.get(dataset.id);
+    const current = name === undefined ? display : renamedByDevice(display, name);
+    displayTraces.push({ ...current, points: series.samples, isUniform: dataset.isUniform ?? false });
   }
   let plotted = displayTraces.filter(display => !display.hidden).length;
   for (const display of reading.displayTraces ?? []) {
@@ -132,7 +147,7 @@ export function traceToPluginInput(trace: Trace): PluginTraceInput {
  * Convert networks representable by the public S-parameter shape. The app stores zeros for
  * S-parameters a device did not measure, so pass the file metadata to leave those keys out.
  */
-export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: string, meta?: FileMetadata): PluginNetwork | null {
+export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: string, meta?: FileMetadata): PluginNetworkInput | null {
   const ports = network.portCount;
   const z0 = network.referenceOhms[0];
   if (network.parameterType !== 'S' || !pluginNetworkFits(ports, network.samples.length, ports * ports) || network.mixedModeOrder
@@ -140,7 +155,7 @@ export function touchstoneToPluginNetwork(network: TouchstoneNetwork, name: stri
     || network.referenceOhms.length !== ports || network.referenceOhms.some((ohms) => ohms !== z0)) return null;
   const freqHz = network.samples.map((sample) => sample.freq);
   const unmeasured = parseUnmeasuredCells(meta);
-  const s: Record<string, PluginComplexArray> = {};
+  const s: Record<string, PluginNetworkInput['s'][string]> = {};
   for (let row = 0; row < ports; row += 1) {
     for (let col = 0; col < ports; col += 1) {
       if (unmeasured.has(unmeasuredCellLabel(row, col))) continue;

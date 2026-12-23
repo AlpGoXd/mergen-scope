@@ -20,7 +20,7 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** Take as long as the real instrument would. A slow reading is drawn while its points come in. */
-export async function measureOverTime(ctx: DeviceContext<null>, options: {
+export async function measureOverTime(ctx: DeviceContext<null>, signal: AbortSignal, options: {
   readonly points: number;
   readonly durationMs: number;
   /** The last x of the finished reading. */
@@ -33,14 +33,14 @@ export async function measureOverTime(ctx: DeviceContext<null>, options: {
 }): Promise<DeviceReading> {
   const { points, durationMs, endX, progressText, acquire, reading } = options;
   if (durationMs < LIVE_READING_MS) {
-    if (durationMs > 0) await wait(durationMs, ctx.signal);
+    if (durationMs > 0) await wait(durationMs, signal);
     acquire(0, points);
     return reading(points);
   }
   const startedAt = Date.now();
   let measured = 0;
   while (measured < points) {
-    await wait(UPDATE_MS, ctx.signal);
+    await wait(UPDATE_MS, signal);
     const due = Math.max(measured, Math.min(points, Math.ceil(points * (Date.now() - startedAt) / durationMs)));
     acquire(measured, due);
     measured = due;

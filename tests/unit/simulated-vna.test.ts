@@ -5,6 +5,9 @@ import { createSimulatedVnaDevice, createSimulatedVnaPlugin } from '../../src/pl
 import { BUILTIN_PLUGINS, findDevice, listDevices } from '../../src/plugins/registry';
 import type { DeviceContext, DeviceDefinition, DeviceSession } from '../../src/types/plugin';
 
+/** A read that nobody stops. */
+const RUN = { signal: new AbortController().signal };
+
 type NoneDevice = Extract<DeviceDefinition, { readonly transport: { readonly kind: 'none' } }>;
 
 function isNoneDevice(device: DeviceDefinition): device is NoneDevice {
@@ -64,11 +67,11 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     const { session: s2 } = await connectSimulated({ seed: 456, sweepMs: 0 });
 
     const defaults = defaultFormValues(d1.panel ?? {});
-    const a1 = await s1a.read(defaults);
-    const b1 = await s1b.read(defaults);
-    const a2 = await s1a.read(defaults);
-    const b2 = await s1b.read(defaults);
-    const c1 = await s2.read(defaults);
+    const a1 = await s1a.read(defaults, RUN);
+    const b1 = await s1b.read(defaults, RUN);
+    const a2 = await s1a.read(defaults, RUN);
+    const b2 = await s1b.read(defaults, RUN);
+    const c1 = await s2.read(defaults, RUN);
 
     expect(a1).toEqual(b1);
     expect(a2).toEqual(b2);
@@ -84,7 +87,7 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     const identity = await session.identify();
     expect(identity.model).toBe('Simulated VNA');
 
-    const reading = await session.read(defaultFormValues(device.panel ?? {}));
+    const reading = await session.read(defaultFormValues(device.panel ?? {}), RUN);
     const validated = validateDeviceReading(reading);
     expect(validated.ok).toBe(true);
 
@@ -130,7 +133,7 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
       const halfPowerMag = 0.97 / Math.SQRT2;
       for (let k = 0; k < 50; k++) {
         // System clock stays frozen while sweep counter advances
-        const r = await session.read(settings);
+        const r = await session.read(settings, RUN);
         const s21 = r.network.s['S21'];
         if (!s21) throw new Error('Expected S21');
         // Estimate passband centre as midpoint of lower and upper -3 dB edges (steep slope, immune to cubic-zero noise)
@@ -174,12 +177,12 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
       const controller = new AbortController();
       const { device, session } = await connectSimulated({ seed: 1, sweepMs: 1000 }, controller.signal);
 
-      const pending = session.read(defaultFormValues(device.panel ?? {}));
+      const pending = session.read(defaultFormValues(device.panel ?? {}), { signal: controller.signal });
       controller.abort();
       await expect(pending).rejects.toThrow(/abort/i);
 
       // Already-aborted signal rejects immediately
-      await expect(session.read(defaultFormValues(device.panel ?? {}))).rejects.toThrow(/abort/i);
+      await expect(session.read(defaultFormValues(device.panel ?? {}), RUN)).rejects.toThrow(/abort/i);
       await session.close();
     } finally {
       vi.useRealTimers();
@@ -189,7 +192,7 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
   it('draws a slow sweep while it is measured and moves the drift on only when it finishes', async () => {
     const { device, session: fast } = await connectSimulated({ seed: 3, sweepMs: 0 });
     const settings = { ...defaultFormValues(device.panel ?? {}), sweepTime: 1 };
-    const expected = [await fast.read(settings), await fast.read(settings)];
+    const expected = [await fast.read(settings, RUN), await fast.read(settings, RUN)];
     vi.useFakeTimers();
     try {
       const partials: [number, number | undefined][] = [];
@@ -205,7 +208,7 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
         },
       });
       for (const result of expected) {
-        const sweep = session.read(settings);
+        const sweep = session.read(settings, RUN);
         await vi.advanceTimersByTimeAsync(1000);
         expect(await sweep).toEqual(result);
       }
@@ -220,11 +223,11 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
   it('emits only S11 and S21 for "S11 + S21" and all 4 cells for "All"', async () => {
     const { session } = await connectSimulated({ seed: 1, sweepMs: 0 });
 
-    const twoParam = await session.read({ start: 800e6, stop: 1200e6, points: '101', measure: 'S11 + S21' });
+    const twoParam = await session.read({ start: 800e6, stop: 1200e6, points: '101', measure: 'S11 + S21' }, RUN);
     expect(Object.keys(twoParam.network.s).sort()).toEqual(['S11', 'S21']);
     expect(twoParam.network.freqHz).toHaveLength(101);
 
-    const fourParam = await session.read({ start: 800e6, stop: 1200e6, points: '401', measure: 'All' });
+    const fourParam = await session.read({ start: 800e6, stop: 1200e6, points: '401', measure: 'All' }, RUN);
     expect(Object.keys(fourParam.network.s).sort()).toEqual(['S11', 'S12', 'S21', 'S22']);
     expect(fourParam.network.freqHz).toHaveLength(401);
 
@@ -256,8 +259,8 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
       help: expect.any(String),
     });
 
-    const r1 = await session.read(defaultFormValues(device.panel ?? {}));
-    const r2 = await session.read(defaultFormValues(device.panel ?? {}));
+    const r1 = await session.read(defaultFormValues(device.panel ?? {}), RUN);
+    const r2 = await session.read(defaultFormValues(device.panel ?? {}), RUN);
     expect(r1.network.meta?.['Sweep']).toBeUndefined();
     expect(r2.network.meta?.['Sweep']).toBeUndefined();
     expect(r1.network.meta).toEqual({
@@ -284,9 +287,9 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     await session.identify();
     expect(updates.at(-1)).toEqual({ temperature: 23, sweeps: 0 });
     const settings = defaultFormValues(device.panel ?? {});
-    await session.read(settings);
+    await session.read(settings, RUN);
     expect(updates.at(-1)).toEqual({ temperature: 23, sweeps: 1 });
-    const second = await session.read(settings);
+    const second = await session.read(settings, RUN);
     expect(updates.at(-1)).toEqual({ temperature: 23.2, sweeps: 2 });
     expect(second.network.meta?.['Temperature (\u00b0C)']).toBe(23.2);
     await session.action?.('restart', settings);
@@ -303,9 +306,9 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     const lowSettings = { ...base, points: '1001', noise: -120, drift: false };
     const highSettings = { ...base, points: '1001', noise: -40, drift: false };
 
-    const lowA = await sLowA.read(lowSettings);
-    const lowB = await sLowB.read(lowSettings);
-    const high = await sHigh.read(highSettings);
+    const lowA = await sLowA.read(lowSettings, RUN);
+    const lowB = await sLowB.read(lowSettings, RUN);
+    const high = await sHigh.read(highSettings, RUN);
 
     expect(lowA).toEqual(lowB);
 
@@ -348,21 +351,21 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
     // Advance 13 sweeps with drift on (index 12 is peak +1% at ~1.010 GHz)
     let driftedCenter = 0;
     for (let k = 0; k <= 12; k++) {
-      driftedCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: true }));
+      driftedCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: true }, RUN));
     }
     expect(driftedCenter).toBeGreaterThan(1008e6);
     expect(driftedCenter).toBeLessThan(1012e6);
 
     // Turning drift off holds center frequency at ~1.010 GHz across multiple sweeps
     for (let k = 0; k < 5; k++) {
-      const heldCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: false }));
+      const heldCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: false }, RUN));
       expect(heldCenter).toBeGreaterThan(1008e6);
       expect(heldCenter).toBeLessThan(1012e6);
     }
 
     // Restart action resets center frequency back to 1.000 GHz even while drift remains off
     await session.action?.('restart', { ...baseSettings, drift: false });
-    const resetCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: false }));
+    const resetCenter = estimateCenterHz(await session.read({ ...baseSettings, drift: false }, RUN));
     expect(resetCenter).toBeGreaterThan(998e6);
     expect(resetCenter).toBeLessThan(1002e6);
 

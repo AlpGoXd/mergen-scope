@@ -109,8 +109,8 @@ Plugins never see internal app objects. They see these plain shapes (from `src/t
 ```ts
 /** Real and imaginary component arrays for one S-parameter over frequency. */
 interface PluginComplexArray {
-  readonly re: readonly number[];
-  readonly im: readonly number[];
+  readonly re: PluginNumbers;
+  readonly im: PluginNumbers;
 }
 
 /** Complex S-parameter network data returned by a device plugin. */
@@ -118,13 +118,13 @@ interface PluginNetwork {
   readonly name: string;                       // 1 to 120 characters
   readonly ports: number;                      // integer 1 to 16
   readonly z0: number;                         // reference impedance, ohms (> 0)
-  readonly freqHz: readonly number[];          // strictly increasing, 2 to 100,001 points; points x S-parameters up to 1,000,000
+  readonly freqHz: PluginNumbers;              // strictly increasing, 2 to 100,001 points; points x S-parameters up to 1,000,000
   /** Keyed 'S11', 'S21', …; 'S10_1' when a port has two digits. Missing entries mean not measured. */
   readonly s: Readonly<Record<string, PluginComplexArray>>;
   readonly meta?: Readonly<Record<string, string | number>>;
 }
 
-/** Numbers in a trace. Typed arrays are much cheaper for long waveforms. */
+/** Numbers in a trace or network. Typed arrays are much cheaper for long readings. A network handed to a plugin has plain arrays. */
 type PluginNumbers = readonly number[] | Float32Array | Float64Array;
 
 /** One curve over frequency or time. */
@@ -144,7 +144,7 @@ type PluginData =
   | {
       readonly kind: 'traces';
       readonly name: string;                   // 1 to 120 characters
-      readonly traces: readonly PluginTrace[]; // 1 to 16, all in the same domain
+      readonly traces: readonly PluginTrace[]; // 1 to 64, all in the same domain
       readonly meta?: Readonly<Record<string, string | number>>;
     };
 
@@ -180,7 +180,7 @@ Browsers only let the page itself open hardware, and only after the user picks t
 2. The user connects from the host. The host shows any browser device chooser, opens the link, and handles timeouts, size limits, disconnects and clean closing.
 3. The plugin gets a ready-made **link** (`null`, `SerialLink`, or `MessageLink`) and only implements the instrument's protocol.
 
-`none` and `websocket` are active. Web Serial is planned. The stored manifest fixes the WebSocket address to `ws://127.0.0.1:<defaultPort>/`, with a port from 1024 to 65535. The host opens it only when the user connects the device.
+`none` and `websocket` are active. Web Serial is planned; `serial` and `SerialLink` are a draft (`@experimental`) outside the additive-only promise of section 13, until a real NanoVNA works with them. The stored manifest fixes the WebSocket address to `ws://127.0.0.1:<defaultPort>/`, with a port from 1024 to 65535. The host opens it only when the user connects the device.
 
 ### 5.1 Transports and links (`src/types/plugin.ts`)
 
@@ -313,12 +313,10 @@ type FormValue = number | string | boolean;
 type FormValues = Readonly<Record<string, FormValue>>;
 type FormSchema = Readonly<Record<string, FormField>>; // number, frequency, choice, boolean, readout, action
 
-interface DeviceContext<Link = null | SerialLink | MessageLink> {
-  readonly link: Link;                        // narrowed by transport.kind
-  readonly signal: AbortSignal;               // aborted on Disconnect / timeout
-  log(message: string): void;                 // goes to the device log
-  onFailure?(reason: string): void;           // fatal background failure, even while idle
-  setReadouts?(values: Readonly<Record<string, string | number | boolean | null>>): void; // section 6
+/** No trigger yet, or nothing new. The last reading stays and Continuous goes on. */
+interface SkippedReading {
+  readonly kind: 'skipped';
+  readonly reason?: string;                   // shown to the user, up to 120 characters
 }
 
 interface DeviceIdentity {
@@ -334,8 +332,8 @@ interface DeviceSession {
   readonly panel?: FormSchema;
   /** Cross-field check after validateFormValues; returns null if valid or an error string. */
   check?(settings: FormValues): string | null | Promise<string | null>;
-  /** Take one reading using validated panel settings. */
-  read(settings: FormValues): Promise<DeviceReading>;
+  /** Take one reading using validated panel settings, or say that there is no new data. */
+  read(settings: FormValues, options: { readonly signal: AbortSignal }): Promise<DeviceReading | SkippedReading>;
   /** Run a panel action button with validated, checked settings. Optional; without it actions stay disabled. */
   action?(id: string, settings: FormValues): Promise<void>;
   close(): Promise<void>;
@@ -394,6 +392,8 @@ interface DeviceContext<Link = null | SerialLink | MessageLink> extends PluginCo
 - Both calls are held during `connect` and `identify` until the panel is known, and ignored from expired sessions or when `check` calls them directly. A read may send them while an async check runs. The host bounds their size and rate and logs refused updates.
 - `setProgress` shows a bar with up to 120 characters of text, at most ten times a second, in the device panel during a read or an action, or where the user started a parser, analysis or exporter. Continuous reads that finish quickly skip the bar. The host clears progress when the call ends; in Continuous it stays between readings until one reports none, so the bar does not blink. The deadline stays the same.
 - `setPartialReading` works only while `read()` runs. The host validates it like a finished reading, shows at most ten a second (fewer when drawing takes longer), skips the rest, and logs the first refused one. Partial points never enter the workspace: charts draw them over the last complete reading, and saving, undo, analysis and Capture see only what `read()` returns. The exception is a first reading that is cut off: its points are kept with `Capture: Incomplete` in the metadata.
+- `read` gets its own `signal`. Stop, Pause and Disconnect abort it. After Stop the host waits for `read` to end, because the plugin alone knows when the instrument is quiet; an error then is not a failure, and the usual deadline still applies. A plugin that ignores the signal simply finishes.
+- An error from `read` ends the session, since the host cannot know what state the instrument is in. A skipped reading is the way to say that nothing is wrong.
 
 What the user gets for free from the host:
 
@@ -402,7 +402,7 @@ What the user gets for free from the host:
 - Refused settings (`validateFormValues` or `session.check`) keep the connection open and preserve the last accepted settings. While an async check runs, Continuous still uses the last accepted settings, and only the latest validation result can update them. Actions never use those last accepted settings: they wait for the visible settings to pass (section 6). A check that throws or takes more than 2 s transitions to `error` and closes the session and link. Disconnect cancels in-flight checks.
 - Readings go through the normal import path, so files, traces, Smith, markers and workspace saving all work. A later reading with the same port count and measured S-parameters updates the device's network and its metadata (reference impedance, plugin `meta`, *Not measured*) in one step, without undo entries; keys the new reading no longer sends disappear. Capture copies both, and earlier captures never change.
 - Up to four devices connect at once. Each external device runs in its own sandbox with its own link and permissions; devices of one plugin share no memory. The app enforces the limit, so plugins need no changes.
-- The live data is drawn in the device's card and moves to Files on disconnect. After an error, **Reconnect** starts a new session, continues the same data if the reading has the same shape, and passes the earlier settings that still fit the form.
+- The live data is drawn in the device's card and moves to Files on disconnect. After an error, **Reconnect** starts a new session, continues the same data if the reading has the same shape, and passes the earlier settings that still fit the form. Connecting again after Disconnect passes them too, until the page closes.
 - Built-in plugins get the same checks as external ones: panel schema, identity (model 1–120 characters, firmware and serial up to 120), reading and metadata limits.
 - Errors name the step that failed (connection, identification, settings check, read, action or plugin) next to the plugin's message. The device panel's **Log** shows the plugin name, version and API version, the transport, the state, the last read time and the last 100 log lines (500 characters each), without payloads or plugin source.
 
@@ -762,9 +762,9 @@ Because built-in and external plugins use the same contract, an external plugin 
 
 - The external device format accepts `apiVersion: 1`. A different API version is refused with **This plugin needs a newer Mergen Scope.** The plugin's separate `version` uses `x.y.z` and is shown during replacement.
 - Within v1 only additive changes are allowed once the API is published.
-- **`minAppVersion: 'x.y.z'`** in the plugin definition (implemented). An older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error.
+- **`minAppVersion: 'x.y.z'`** in the plugin definition (implemented). An older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error. The first public API is **0.7.0**. `minAppVersion` and `ctx.appVersion` always name a Mergen Scope version: another host, such as instro-scope, reports the version whose API it supports.
 - Unknown keys at the top level of the definition are ignored, except `permissions`: a plugin that declares permissions is refused until they work, so nobody believes they protect something.
-- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings` and `trigger-markers`. A later app never removes a name within v1.
+- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings` and `stop-reading`. A later app never removes a name within v1.
 - `ctx.has` can't help with the manifest, which is checked before any plugin code runs. A plugin that wants a newer field kind only where it exists returns that panel from `connect` as `session.panel`; otherwise it sets `minAppVersion`.
 - Manifest errors name the offending device and field, for example `Device "bench": Invalid device panel field "start": defaultValue must lie between min and max.`
 

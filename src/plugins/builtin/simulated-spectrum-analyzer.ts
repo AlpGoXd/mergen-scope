@@ -1,4 +1,4 @@
-import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition } from '../../types/plugin';
+import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition, ReadOptions } from '../../types/plugin';
 import { MAX_PLUGIN_TRACE_POINTS } from '../../domain/plugin-reading';
 import { measureOverTime } from './measure-over-time';
 
@@ -43,7 +43,7 @@ export function createSimulatedSpectrumAnalyzerDevice(seed = 1): DeviceDefinitio
       return {
         identify: async () => ({ model: NAME, firmware: '1.0' }),
         check,
-        async read(settings: FormValues): Promise<DeviceReading> {
+        async read(settings: FormValues, { signal }: ReadOptions): Promise<DeviceReading> {
           ctx.signal.throwIfAborted();
           const error = check(settings);
           if (error) throw new Error(error);
@@ -66,7 +66,7 @@ export function createSimulatedSpectrumAnalyzerDevice(seed = 1): DeviceDefinitio
           const floor = -165 + 10 * Math.log10(rbw);
           const width = Math.max(rbw, step);
           const y = new Float32Array(points);
-          return measureOverTime(ctx, {
+          return measureOverTime(ctx, signal, {
             points,
             durationMs: 1000 * sweepTime,
             endX: start + (points - 1) * step,

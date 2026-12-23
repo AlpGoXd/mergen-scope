@@ -1,4 +1,4 @@
-import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition, PluginTrace } from '../../types/plugin';
+import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, FormSchema, FormValues, PluginDefinition, PluginTrace, ReadOptions } from '../../types/plugin';
 import { MAX_PLUGIN_TRACE_POINTS, MAX_PLUGIN_TRACES } from '../../domain/plugin-reading';
 import { measureOverTime } from './measure-over-time';
 
@@ -62,7 +62,7 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
       return {
         identify: async () => ({ model: NAME, firmware: '1.0' }),
         check,
-        async read(settings: FormValues): Promise<DeviceReading> {
+        async read(settings: FormValues, { signal }: ReadOptions): Promise<DeviceReading> {
           ctx.signal.throwIfAborted();
           const error = check(settings);
           if (error) throw new Error(error);
@@ -108,14 +108,14 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
           const acquire = (from: number, to: number) => {
             for (const channel of channels) {
               for (let i = from; i < to; i += 1) {
-                let signal: number;
+                let wave: number;
                 if (waveform === 'PRBS') {
-                  signal = channel.bits.at((bitAtZero + Math.floor((i - triggerAt) / samplesPerBit)) % 127) ?? 1;
+                  wave = channel.bits.at((bitAtZero + Math.floor((i - triggerAt) / samplesPerBit)) % 127) ?? 1;
                 } else {
                   const sine = Math.sin(channel.phase + (i - triggerAt) * phaseStep);
-                  signal = waveform === 'Square' ? (sine >= 0 ? 1 : -1) : sine;
+                  wave = waveform === 'Square' ? (sine >= 0 ? 1 : -1) : sine;
                 }
-                channel.y[i] = amplitude * signal + noise * (2 * nextRandom() - 1);
+                channel.y[i] = amplitude * wave + noise * (2 * nextRandom() - 1);
               }
             }
           };
@@ -127,7 +127,7 @@ export function createSimulatedOscilloscopeDevice(seed = 1): DeviceDefinition {
             })),
             meta: { 'Sample rate': `${sampleRate} Hz`, Waveform: waveform },
           });
-          return measureOverTime(ctx, {
+          return measureOverTime(ctx, signal, {
             points: recordLength,
             durationMs: 1000 * recordLength / sampleRate,
             endX: start + (recordLength - 1) * step,

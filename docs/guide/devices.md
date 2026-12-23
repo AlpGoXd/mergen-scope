@@ -10,7 +10,7 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 2. Click **Connect** in the top bar and pick a device.
 3. The **Device** section opens at the top of the left panel, and the links of the chain in the top bar join. An outline means a device is measuring, a number counts several devices, and a red **!** means one failed.
 4. To add another device, open the same button again. Up to four devices can be connected at once. Each has its own card with its own settings, readouts and data, and works on its own: pausing or losing one does not affect the others. The arrow beside a device's name hides its settings to save space.
-5. **Disconnect** is in the Connect menu and in each card's **⋯** menu. The device's last data then moves to **Files**, so nothing is lost. Turning a plugin off in **App settings → Plugins** does the same.
+5. **Disconnect** is in the Connect menu and in each card's **⋯** menu. The device's last data then moves to **Files**, so nothing is lost, and undo keeps it. Connecting the device again brings back its settings until you close the page. Turning a plugin off in **App settings → Plugins** does the same.
 
 ## Installing a plugin
 
@@ -24,8 +24,8 @@ Plugins marked **Included** ship with this copy of the app. They start **On** an
 
 ## Taking readings
 
-- **Read:** runs a single reading with the current panel settings. The data (a network, a spectrum sweep, or time waveforms) appears at the bottom of the device's card and in a pane. It is not listed in **Files** while the device is connected.
-- **Continuous / Pause:** updates the same data in place, without filling your undo history. While streaming, the card and every pane with this data show a **Live** mark in the theme's colour; pausing changes it to an outlined **Paused** mark. In small panes only the symbol shows. Turning channels on or off adds or removes their traces. If a device changes its domain, units or measured S-parameter set, the new shape starts new data and the previous data moves to **Files**.
+- **Read:** runs a single reading with the current panel settings. While a longer reading runs, the button says **Stop**. The data (a network, a spectrum sweep, or time waveforms) appears at the bottom of the device's card and in a pane. It is not listed in **Files** while the device is connected.
+- **Continuous / Pause:** updates the same data in place, without filling your undo history. While streaming, the card and every pane with this data show a **Live** mark in the theme's colour; pausing changes it to an outlined **Paused** mark. **Pause** and **Stop** end a running reading and keep the last complete data; the button waits if the device cannot stop at once. If a device has no new data, for example without a trigger, the card says so and Continuous goes on. In small panes only the symbol shows. Turning channels on or off adds or removes their traces. If a device changes its domain, units or measured S-parameter set, the new shape starts new data and the previous data moves to **Files**.
 - **Closing and adding traces:** **×** in **Traces** takes a trace off the chart with its markers; the device keeps measuring it. To plot it again, use the device's card: the cells under **Matrix** for a VNA, or the chips under **Signals** for every other device. One click on a chip shows a trace in the target pane, another hides it, and its square has the colour of the curve. A device can measure up to 64 channels at once; the first 16 are plotted, and **Show all** adds the rest. If you closed all of them, **Read** or **Continuous** plots them again.
 - **Capture:** saves a static snapshot (`… captured …`) in **Files** that you can compare against live readings or undo with **Ctrl+Z**.
 
@@ -39,7 +39,7 @@ The chart shows the trigger too. Drag the **T** above the plot to move time zero
 
 For a slow frequency sweep, raise **Sweep time** on the **Simulated VNA** or the **Simulated Spectrum Analyzer**.
 
-Until the reading is complete, only charts show the new points. Tables, Smith charts, other non-chart panes, analysis results, saved workspaces and **Capture** keep the last complete reading. If you disconnect during the very first reading, the points measured so far are kept and the file's info says **Capture: Incomplete**.
+Until the reading is complete, only charts show the new points. Tables, Smith charts, other non-chart panes, analysis results, saved workspaces and **Capture** keep the last complete reading. If you stop or disconnect during the very first reading, the points measured so far are kept and the file's info says **Capture: Incomplete**.
 
 All normal tools work on live traces: Smith and S-parameter tools on live networks, spectrum tools (Peak table, Bandwidth, Channel power) on live frequency traces, and time-domain tools (Waveform, FFT, Eye diagram) on live time traces.
 

@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 const APP_VERSION = "0.7.0";
-const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings", "trigger-markers"];
+const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings", "trigger-markers", "skipped-readings", "stop-reading"];
 const DEVICE_UPDATE_INTERVAL_MS = 100;
 const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
 function makeDeviceUpdateLimit(interval, capacity) {
@@ -818,6 +818,17 @@ function normalizeNumbers(value, min, max, increasing) {
   }
   return result;
 }
+function networkNumbers(value, length) {
+  const view = inspectPluginTypedArray(value);
+  if (view ? view.tag === "Uint8Array" || view.length !== length : !Array.isArray(value) || dataArrayLength(value) !== length) return null;
+  const result = new Array(length);
+  for (let i = 0; i < length; i += 1) {
+    const n = view ? value[i] : dataField(value, i);
+    if (!finite$1(n)) throw new Error("A network contains a non-finite number.");
+    result[i] = n;
+  }
+  return result;
+}
 function normalizePluginTraces(value, maxTraces = MAX_PLUGIN_TRACES, minTraces = 1, sharedDomain = true) {
   const list2 = dataList(value, maxTraces);
   if (!list2 || list2.length < minTraces) throw new Error(`Expected ${minTraces} to ${maxTraces} traces.`);
@@ -868,6 +879,18 @@ function validateDeviceReading(value) {
   }
 }
 const validatePluginData = validateDeviceReading;
+const MAX_SKIP_REASON_LENGTH = 120;
+function skippedReading(value) {
+  let record2;
+  try {
+    record2 = dataRecord(value);
+  } catch {
+    return null;
+  }
+  if (record2?.kind !== "skipped") return null;
+  const reason = typeof record2.reason === "string" ? record2.reason.trim().slice(0, MAX_SKIP_REASON_LENGTH) : "";
+  return { kind: "skipped", ...reason ? { reason } : {} };
+}
 function validateReading(input) {
   const value = dataRecord(input);
   if (!value) {
@@ -902,22 +925,22 @@ function validateReading(input) {
     return { ok: false, reason: "Reference impedance z0 must be a positive finite number." };
   }
   const rawFreqHz = rawNetwork.freqHz;
-  const frequencyCount = dataArrayLength(rawFreqHz);
-  if (!Array.isArray(rawFreqHz) || frequencyCount === void 0 || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
+  const frequencyCount = inspectPluginTypedArray(rawFreqHz)?.length ?? dataArrayLength(rawFreqHz);
+  if (frequencyCount === void 0 || frequencyCount < MIN_POINTS || frequencyCount > MAX_POINTS) {
     return { ok: false, reason: "Frequency array must contain between 2 and 100,001 points." };
   }
-  const freqHz = [];
+  const badFrequencies = "Frequencies must be finite, non-negative, and strictly increasing.";
+  let freqHz;
+  try {
+    freqHz = networkNumbers(rawFreqHz, frequencyCount);
+  } catch {
+    return { ok: false, reason: badFrequencies };
+  }
+  if (!freqHz) return { ok: false, reason: "Frequencies must be an array, Float64Array or Float32Array." };
   let prevFreq = -Infinity;
-  for (let i = 0; i < frequencyCount; i++) {
-    const f = dataField(rawFreqHz, i);
-    if (typeof f !== "number" || !Number.isFinite(f) || f < 0 || i > 0 && f <= prevFreq) {
-      return {
-        ok: false,
-        reason: "Frequencies must be finite, non-negative, and strictly increasing."
-      };
-    }
+  for (const f of freqHz) {
+    if (f < 0 || f <= prevFreq) return { ok: false, reason: badFrequencies };
     prevFreq = f;
-    freqHz.push(f);
   }
   const rawS = dataRecord(rawNetwork.s, MAX_PORTS * MAX_PORTS);
   if (!rawS || Object.keys(rawS).length < 1) {
@@ -941,25 +964,19 @@ function validateReading(input) {
         reason: `S-parameter key '${key.slice(0, 40)}' is not valid for a ${ports}-port network.`
       };
     }
-    if (!entry || !Array.isArray(entry.re) || !Array.isArray(entry.im) || dataArrayLength(entry.re) !== freqHz.length || dataArrayLength(entry.im) !== freqHz.length) {
+    let re;
+    let im;
+    try {
+      re = networkNumbers(entry?.re, freqHz.length);
+      im = networkNumbers(entry?.im, freqHz.length);
+    } catch {
+      return { ok: false, reason: `S-parameter '${key}' contains a non-finite number.` };
+    }
+    if (!re || !im) {
       return {
         ok: false,
         reason: `S-parameter '${key}' must have 're' and 'im' arrays matching freqHz length (${freqHz.length}).`
       };
-    }
-    const re = [];
-    const im = [];
-    for (let i = 0; i < freqHz.length; i++) {
-      const reVal = dataField(entry.re, i);
-      const imVal = dataField(entry.im, i);
-      if (typeof reVal !== "number" || !Number.isFinite(reVal) || typeof imVal !== "number" || !Number.isFinite(imVal)) {
-        return {
-          ok: false,
-          reason: `S-parameter '${key}' contains a non-finite number.`
-        };
-      }
-      re.push(reVal);
-      im.push(imVal);
     }
     normalizedS[key] = { re, im };
   }
@@ -1214,6 +1231,7 @@ function createDeviceRunner(options) {
   let pauseRequested = false;
   let readingInFlight = false;
   let measuring = false;
+  let readStop = null;
   let nextPartialAt = -Infinity;
   let warnedPartial = false;
   let drawMs = 0;
@@ -1262,6 +1280,7 @@ function createDeviceRunner(options) {
       phase: nextPhase,
       ...identity !== void 0 ? { identity } : {},
       ...panel !== void 0 ? { panel } : {},
+      ...pauseRequested && (nextPhase === "continuous" || nextPhase === "reading") ? { stopping: true } : {},
       actionHandler: typeof session?.action === "function"
     };
   }
@@ -1585,11 +1604,18 @@ function createDeviceRunner(options) {
     let timeoutId = null;
     let timedOut = false;
     let onAbort;
+    const stop = new AbortController();
+    readStop = stop;
+    const endWithoutReading = (reason) => {
+      drawMs = 0;
+      options.onNoReading?.(stop.signal.aborted ? null : reason);
+      return true;
+    };
     const startedAt = Date.now();
     readStartedAt = performance.now();
     try {
       measuring = true;
-      const readPromise = session.read(settingsSnapshot);
+      const readPromise = session.read(settingsSnapshot, { signal: stop.signal });
       readPromise.catch(() => void 0);
       const timeoutPromise = new Promise((_resolve, reject2) => {
         timeoutId = setTimeout(() => {
@@ -1598,7 +1624,10 @@ function createDeviceRunner(options) {
         }, timeoutMs);
       });
       const abortPromise = new Promise((_resolve, reject2) => {
-        onAbort = () => reject2(new Error("Device read cancelled."));
+        onAbort = () => {
+          reject2(new Error("Device read cancelled."));
+          stop.abort();
+        };
         signal.addEventListener("abort", onAbort, { once: true });
         if (signal.aborted) onAbort();
       });
@@ -1607,8 +1636,11 @@ function createDeviceRunner(options) {
       if (myEpoch !== epoch || signal.aborted || getPhase() === "error") {
         return false;
       }
+      const skipped = skippedReading(rawReading);
+      if (skipped) return endWithoutReading(skipped.reason ?? "No new data");
       const checked = validateDeviceReading(rawReading);
       if (!checked.ok) {
+        if (stop.signal.aborted) return endWithoutReading(null);
         await transitionToError(myEpoch, checked.reason, "read");
         return false;
       }
@@ -1629,9 +1661,11 @@ function createDeviceRunner(options) {
       if (myEpoch !== epoch || signal.aborted || getPhase() === "error") {
         return false;
       }
+      if (stop.signal.aborted) return endWithoutReading(null);
       await transitionToError(myEpoch, errorMessage(error), "read");
       return false;
     } finally {
+      if (readStop === stop) readStop = null;
       if (onAbort) signal.removeEventListener("abort", onAbort);
       if (myEpoch === epoch) {
         measuring = false;
@@ -1901,6 +1935,7 @@ function createDeviceRunner(options) {
       await gateSettings(settings ?? currentSettings, () => {
         if (readingInFlight || getPhase() !== "ready") return;
         readingInFlight = true;
+        pauseRequested = false;
         emitStatus(connectedStatus("reading"));
         reading = executeRead(currentSettings, myEpoch, signal);
       });
@@ -1930,7 +1965,7 @@ function createDeviceRunner(options) {
       });
     },
     pause() {
-      if (phase !== "continuous") {
+      if (phase !== "continuous" && phase !== "reading" || pauseRequested) {
         return;
       }
       pauseRequested = true;
@@ -1938,6 +1973,9 @@ function createDeviceRunner(options) {
         runSeq += 1;
         clearIntervalWait();
         emitStatus(readyStatus());
+      } else if (measuring) {
+        emitStatus(connectedStatus(phase));
+        readStop?.abort();
       }
     },
     updateSettings(settings) {
@@ -2717,6 +2755,7 @@ async function connectDevice(file, options = {}) {
   let currentReadouts = {};
   let lastSettingsErrors = {};
   let lastStatus = { phase: "idle" };
+  let skipped;
   const deviceDefinition = {
     ...declaration,
     async connect(ctx) {
@@ -2803,9 +2842,9 @@ async function connectDevice(file, options = {}) {
             return checked.slice(0, MAX_ERROR_LENGTH);
           }
         } : {},
-        async read(values) {
+        async read(values, readOptions) {
           const vmValues = toVm(values, evaluated.realm);
-          const result = await rawSession.read(vmValues);
+          const result = await rawSession.read(vmValues, { signal: readOptions.signal });
           return fromVm(result, evaluated.realm);
         },
         ...rawSession.action ? {
@@ -2832,6 +2871,9 @@ async function connectDevice(file, options = {}) {
     },
     onReading(reading) {
       readings.push(reading);
+    },
+    onNoReading(reason) {
+      skipped = { kind: "skipped", ...reason !== null ? { reason } : {} };
     },
     onPartialReading(reading, endX) {
       partialReadings.push({ reading, ...endX !== void 0 ? { endX } : {} });
@@ -2901,14 +2943,22 @@ async function connectDevice(file, options = {}) {
       const first = Object.values(errors)[0] ?? null;
       return { ok: first === null, errors, reason: first };
     },
+    stop() {
+      runner.pause();
+    },
     async read(partial) {
       if (currentStatus().phase === "error") throw new Error(currentStatus().error || "Device is in an error state.");
       const merged = partial ? { ...currentSettings, ...partial } : currentSettings;
       const before = readings.length;
+      skipped = void 0;
       const seqBefore = settingsSeq;
       lastSettingsErrors = {};
       await runner.readOnce(merged);
       if (currentStatus().phase === "error") throw new Error(currentStatus().error || "Device read failed.");
+      if (skipped) {
+        if (partial && settingsSeq === seqBefore) currentSettings = merged;
+        return skipped;
+      }
       if (readings.length === before) {
         const reason = currentStatus().error ?? Object.values(lastSettingsErrors)[0] ?? "Device read was refused.";
         throw new Error(reason);

@@ -2,10 +2,10 @@ import { checkWithSignal } from '../../domain/device-runner';
 import type { HostDeviceSession } from '../../domain/device-runner';
 import { isPlainRecord, validateFormSchema, validatePluginManifest } from '../../domain/plugin-manifest';
 import type { PluginManifestResult } from '../../domain/plugin-manifest';
-import { validateDeviceIdentity, validateDeviceReading } from '../../domain/plugin-reading';
+import { skippedReading, validateDeviceIdentity, validateDeviceReading } from '../../domain/plugin-reading';
 import type {
   DeviceContext, DeviceDefinition, DeviceIdentity, DeviceReading, FormSchema, FormValues,
-  MessageLink, PluginManifestDevice, PluginSource,
+  MessageLink, PluginManifestDevice, PluginSource, SkippedReading,
 } from '../../types/plugin';
 import { pluginSourceError } from '../plugin-source';
 import { openSandbox } from './frame';
@@ -51,7 +51,9 @@ function decodeIdentity(value: unknown): { value: DeviceIdentity } | undefined {
   return identity ? { value: identity } : undefined;
 }
 
-function decodeReading(value: unknown): { value: DeviceReading } {
+function decodeReading(value: unknown): { value: DeviceReading | SkippedReading } {
+  const skipped = skippedReading(value);
+  if (skipped) return { value: skipped };
   const checked = validateDeviceReading(value);
   if (!checked.ok) throw new Error(checked.reason);
   return { value: checked.reading };
@@ -134,7 +136,9 @@ async function connectExternal(
       identify: () => sandbox.call({ op: 'identify' }, decodeIdentity, DEVICE_SETUP_TIMEOUT_MS),
       ...(info.check ? { check, [checkWithSignal]: check } : {}),
       // Leave the runner's read timer in charge of reporting a read timeout.
-      read: (settings) => sandbox.call({ op: 'read', settings }, decodeReading, readTimeoutMs + 100),
+      read: (settings, { signal }) => sandbox.call(
+        { op: 'read', settings }, decodeReading, readTimeoutMs + 100, undefined, undefined, undefined, signal,
+      ),
       // The runner's action timer reports the timeout, as for reads.
       ...(info.action ? {
         action: (actionId, settings) => sandbox.call({ op: 'action', actionId, settings }, empty, readTimeoutMs + 100),
