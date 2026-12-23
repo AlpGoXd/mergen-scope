@@ -35,7 +35,7 @@ Browser RF/signal analysis app (R&S `.dat`, CSV/TSV, Touchstone `.sNp`). React 1
 | Build (`tsc` + Vite → `dist/`) | `npm run build` |
 | Built-bundle smoke (`tests/static/`, port 4173) | `npm run build && npm run test:static` |
 
-There is no linter; `typecheck` is the static gate. Unit tests run in node; a test file that needs the DOM starts with `// @vitest-environment jsdom`. Locally both Vitest and Playwright use half the CPU cores (`maxWorkers` / `workers: "50%"`); CI uses all of them.
+There is no linter; `typecheck` is the static gate. Unit tests run in node; a test file that needs the DOM starts with `// @vitest-environment jsdom`. Locally both Vitest and Playwright use half the CPU cores (`maxWorkers` / `workers: "50%"`); on CI, Vitest uses all of them and Playwright keeps its default of half (2 workers per machine).
 
 ### When to run what
 
@@ -49,7 +49,7 @@ Run tests to catch a break right after the change that caused it, but scale the 
 | Full `test:e2e` (including `@slow`) | CI on every push to `dev` and `main`. Locally only when the user asks, or to reproduce a CI failure (then run just the failing spec) |
 | Proving a flaky test is fixed | `--repeat-each=N` on that spec only, not repeated full runs |
 
-Don't run full suites in a loop or several times "to be sure": that is what CI is for. CI (`.github/workflows/ci.yml`) runs typecheck, unit, e2e, build and static on every push and pull request to `main` and `dev`, with 2 e2e retries.
+Don't run full suites in a loop or several times "to be sure": that is what CI is for. CI (`.github/workflows/ci.yml`) runs on every push and pull request to `main` and `dev`: a `checks` job (typecheck, unit, build, static) next to e2e split over 4 machines, with 2 e2e retries. The job named `test` passes only if all of them passed; the ruleset on `main` requires it, so don't rename it.
 
 ## Dependencies
 
@@ -58,11 +58,11 @@ npm with a committed `package-lock.json`. Ask before adding a dependency, and ne
 ## Git
 
 - `main` is the released line and the only branch that deploys. Don't commit on it.
-- Day-to-day work happens on the long-lived integration branch `dev`, in the single folder `gits/mergen-scope`. It is always branched from `main`; after a release, bring it back up to date with `git merge main`. Small changes are committed straight on `dev`; larger features get their own branch and are merged into it.
+- Day-to-day work happens on the long-lived integration branch `dev`, in the single folder `gits/mergen-scope`. It is always branched from `main`; a release fast-forwards `main` to it, so the two need no merging back. Small changes are committed straight on `dev`; larger features get their own branch and are merged into it.
 - Branch names are `type/kebab-slug`: `feat/` for features, `fix/` for bug fixes, `chore/` for housekeeping, `codex/` for Codex jobs.
 - **Adding a feature:** branch from `dev` (`git switch -c feat/<slug> dev`), commit there, then merge it back with `git merge --no-ff feat/<slug>` and delete it with `git branch -d feat/<slug>`. Verify before and after the merge as in "When to run what".
 - **Versioning (since 2026-11-25):** the product is "Mergen Scope 2.0"; the version number is separate. While in testing it is `0.MINOR.PATCH`: a feature release bumps MINOR (`0.5.0`), a hotfix bumps PATCH (`0.4.1`). The stable launch is `2.0.0`, after that `2.0.1` = hotfix, `2.1.0` = feature release. The old `v1.0.0-beta.1`–`4` tags are history; `0.4.0` is beta 4 relabelled. No `beta.N` counters any more.
-- **Releasing:** bump the version in these places together: `package.json`, `package-lock.json` (two entries), `APP_VERSION` in `src/components/help/shortcuts.ts` (a unit test checks it equals `package.json`), the static copies in `index.html` (`softwareVersion` and the two `data-version` spans; the build rewrites the spans) and `CITATION.cff`. Merge `dev` into `main`, tag `v<version>` (for example `v0.5.0`). The user pushes.
+- **Releasing:** bump the version in these places together: `package.json`, `package-lock.json` (two entries), `APP_VERSION` in `src/components/help/shortcuts.ts` (a unit test checks it equals `package.json`), the static copies in `index.html` (`softwareVersion` and the two `data-version` spans; the build rewrites the spans) and `CITATION.cff`. `main` is protected: it refuses force pushes, deletion and any commit that has not passed `test`, so never make a merge commit on it. Commit the bump on `dev`, have the user push `dev`, wait for CI to pass, then `git switch main && git merge --ff-only dev`; the user pushes `main`, then tags `v<version>` (for example `v0.5.0`) and pushes the tag. The user pushes.
 - **One folder, no worktrees.** Do not create worktrees or extra copies of the repo under `gits/`. Switch branches in `gits/mergen-scope` instead, and keep the working tree clean before switching. Only one writer (Claude or a Codex job) edits the tree at a time. Create a worktree only if the user explicitly asks for parallel work, and remove it after the merge.
 - **Parallel mode** (the user asked for it on 2026-11-22): each writer owns one folder. `gits/mergen-scope` belongs to the user's agent; Claude and its Codex jobs use `gits/_worktrees/claude-dev` (with its own `npm ci` install), which normally has `dev` checked out. Only Claude merges into `dev`, from that worktree. Never write in the other writer's folder. Playwright in the worktree always runs with `PW_PORT=5183` (and `test:static` with `PW_STATIC_PORT=4183`), because e2e reuses whatever dev server already runs on its port, and 5173 belongs to the main folder. Before every write job, run `ListAgents` and `git worktree list`; if another writer could be in the folder, ask the user first.
 - **Writer lock** (`.githooks/pre-commit`): while a job runs, Claude writes `$(git rev-parse --git-dir)/mergen-writer.lock` in that folder (`owner=`, `branch=`, `paths=`). The hook then refuses commits on any other branch, or commits with staged files outside `paths`. Claude also runs a watcher that kills the job if the folder's branch changes. Remove the lock when the job ends. The hook is shared by all worktrees and is a no-op without a lock.

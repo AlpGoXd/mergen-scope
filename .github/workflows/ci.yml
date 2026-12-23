@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  checks:
     # Playwright 1.60 does not support Ubuntu 26.04 selected by ubuntu-latest.
     runs-on: ubuntu-24.04
     steps:
@@ -19,16 +19,41 @@ jobs:
       - name: Reject committed AI and tool leftovers
         run: sh scripts/check-forbidden-paths.sh --tracked
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm run test:unit
-      - run: npm run test:e2e
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:static
+
+  e2e:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v5
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 7
-      - run: npm run build
-      - run: npm run test:static
+
+  # The branch ruleset on main requires a check named "test". It must run even when
+  # a job above fails, because GitHub counts a skipped required check as passed.
+  test:
+    needs: [checks, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail unless every job passed
+        run: test "${{ needs.checks.result }}" = success && test "${{ needs.e2e.result }}" = success
