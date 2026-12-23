@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { deviceData } from '../support/plugin-fixtures';
 import { addAnalysis } from './analysis-helpers';
+import { setGrid } from './pane-grid-helpers';
 
 test('draws a long capture from left to right over the previous one without moving the card', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
@@ -48,8 +49,8 @@ test('draws a long capture from left to right over the previous one without movi
 
 for (const { id, name, traces, cell } of [
   { id: 'simulated-vna', name: 'Simulated VNA', traces: 2, cell: /^Add S11/ },
-  { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer', traces: 1, cell: /^Add Spectrum/ },
-  { id: 'simulated-oscilloscope', name: 'Simulated Oscilloscope', traces: 2, cell: /^Add Channel 1/ },
+  { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer', traces: 1, cell: /^Show Spectrum/ },
+  { id: 'simulated-oscilloscope', name: 'Simulated Oscilloscope', traces: 2, cell: /^Show Channel 1 / },
 ]) {
   test(`${name}: a closed trace comes back from its cell or by reading again`, async ({ page }) => {
     await page.addInitScript(pluginId => {
@@ -107,7 +108,7 @@ test('a scope with 64 channels plots 16, adds the rest on request and drops them
   await read('64');
   await expect(curves).toHaveCount(16);
   await expect(device.getByText('16 of 64 traces')).toBeVisible();
-  await device.getByRole('button', { name: 'All', exact: true }).click();
+  await device.getByRole('button', { name: 'Show all', exact: true }).click();
   await expect(curves).toHaveCount(64);
   await page.getByTestId('chart-plot-pane-1').hover();
   await expect(page.getByTestId('hover-legend-pane-1')).toContainText('48 more');
@@ -115,6 +116,37 @@ test('a scope with 64 channels plots 16, adds the rest on request and drops them
   await expect(curves).toHaveCount(3);
   await expect(device.getByText('3 traces', { exact: true })).toBeVisible();
   await expect(page.locator('.lp-file')).toHaveCount(1);
+});
+
+test('channel chips show and hide a channel in the target pane only', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html');
+  await page.locator('.devices-btn').click();
+  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  await device.getByRole('button', { name: 'Read', exact: true }).click();
+  const chips = device.getByRole('group', { name: 'Signals' }).getByRole('button');
+  const curves = (pane: number) => page.getByTestId(`chart-plot-pane-${pane}`).locator('.recharts-line-curve');
+  await expect(curves(1)).toHaveCount(2);
+  await expect(device.getByText('Show', { exact: true })).toBeVisible();
+  await expect(chips.first()).toHaveAttribute('title', 'Channel 1 is shown in Pane 1. Click to hide it');
+
+  await setGrid(page, 2, 1);
+  await page.getByTestId('chart-pane-header-pane-2').click({ position: { x: 8, y: 8 } });
+  await expect(device.getByText('Show in P2')).toBeVisible();
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'false');
+  await expect(chips.first()).toContainText('P1');
+  await chips.first().click();
+  await expect(curves(2)).toHaveCount(1);
+  await chips.first().click();
+  await expect(page.getByTestId('chart-plot-pane-2')).toHaveCount(0);
+  await expect(curves(1)).toHaveCount(2);
+
+  await page.getByTestId('chart-pane-header-pane-1').click({ position: { x: 8, y: 8 } });
+  await chips.first().click();
+  await expect(curves(1)).toHaveCount(1);
+  await expect(device.getByText('1 of 2 traces')).toBeVisible();
 });
 
 test('trigger marks move time zero and the level by dragging and by keyboard', async ({ page }) => {

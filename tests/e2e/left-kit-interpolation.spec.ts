@@ -27,7 +27,7 @@ test('apply interpolation includes hidden file projections', async ({ page }) =>
  await row.getByRole('button', { name: /^(Sinc|Lin|Snap)$/ }).click();
  await page.getByRole('menuitemcheckbox', { name: /Previous/ }).click();
  await page.getByRole('button', { name: 'Apply to all traces from this file' }).click();
- await page.getByRole('grid', { name: 'Signals' }).getByRole('gridcell').nth(1).click();
+ await page.getByRole('group', { name: 'Signals' }).getByRole('button').nth(1).click();
  await expect(page.locator('[data-testid^="trace-row-"]').nth(1).getByRole('button', { name: 'Prev', exact: true })).toBeVisible();
 });
 
