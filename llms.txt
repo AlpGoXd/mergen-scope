@@ -57,4 +57,4 @@ Files are read and processed locally in the browser and are never uploaded (0 by
 
 ## Plugins
 
-- Devices, file parsers, analyses and exporters can be added with single-file JavaScript plugins (with an optional local WebSocket bridge for instruments). See [Writing a plugin](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/writing-a-plugin.md) and the [plugin reference for AI assistants](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md).
+- Devices, file parsers, analyses and exporters can be added with single-file JavaScript plugins (instruments connect over a USB serial port, experimental, or through a local WebSocket bridge). See [Writing a plugin](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/writing-a-plugin.md) and the [plugin reference for AI assistants](https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md).

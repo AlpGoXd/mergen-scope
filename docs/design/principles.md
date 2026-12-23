@@ -5,7 +5,7 @@ Rules every screen follows. If a module disagrees with this page, this page wins
 ## The product
 
 - A browser tool for reading and analysing RF and signal files. One window, panes of charts, a left panel of what is loaded, a right panel of analysis.
-- **Files stay in the browser.** The app does not upload files or use cookies. Fonts are bundled. Network calls are limited to same-site files (demos, lazy-loaded modules) and the host-managed WebSocket for a device bridge on `127.0.0.1` that the user explicitly connects. Feedback only opens a link.
+- **Files stay in the browser.** The app does not upload files or use cookies. Fonts are bundled. Network calls are limited to same-site files (demos, lazy-loaded modules) and the host-managed WebSocket for a device bridge on `127.0.0.1` that the user explicitly connects. A USB serial port opens only after the user picks it in the browser's own list, and its data stays in the browser. Feedback only opens a link.
 
 ## Data
 

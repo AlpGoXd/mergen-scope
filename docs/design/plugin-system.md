@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — design and plan
 
-Status (2026-12-22): **devices, parsers, analyses and exporters are implemented**, with the authoring types and test kit. The table in "Scope of the first public release" is the source of truth for what works today. See the [plugin guide](../guide/writing-a-plugin.md) for the current authoring contract.
+Status (2026-12-24, Mergen Scope 0.7.0): **devices, parsers, analyses and exporters are implemented**, with USB serial (experimental), the authoring types and the test kit. The table in "Scope of the first public release" is the source of truth for what works today. See the [plugin guide](../guide/writing-a-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -8,7 +8,7 @@ This document explains what a plugin can do, how it plugs in, what it can't do, 
 
 ## Scope of the first public release
 
-The plugin API has not been published yet, so its shapes can still change. It is published once, as a general API. Every part of that first release now works; none of it has been tried with a physical instrument yet.
+The first public plugin API is the one in Mergen Scope 0.7.0. From then on it only grows (section 13), except the parts marked experimental. On real hardware, only USB serial with one ESP32-C5 board has been tried so far; no VNA, oscilloscope or spectrum analyzer has.
 
 | Part | Status |
 |---|---|
@@ -22,6 +22,7 @@ The plugin API has not been published yet, so its shapes can still change. It is
 | File parsers, analyses, exporters (sections 7.2 to 7.4) | Done |
 | `mergen-plugin.d.ts`, test kit, one example of each kind (section 14) | Done |
 | Up to four devices at once, each with its data in its own card (section 8) | Done |
+| Stopping a running reading, and readings without new data (section 7.1) | Done |
 | USB serial ports (section 5), experimental | Done |
 | As plugins: NanoVNA, average / max hold / min hold, presets. The app adds only what a plugin can't do itself: reading preset files | Soon after |
 | Commands and the app API, modes, themes, reviewed list, audio, USB and HID | Later |
@@ -35,7 +36,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 - An external **plugin** is a single JavaScript file that adds any mix of **devices**, **file parsers**, **analyses** and **exporters** to Mergen Scope. **Presets**, **commands** (scripts), **modes** and **themes** come later.
 - Install from a file in **App settings → Plugins**. Drag-and-drop and a reviewed list are future installation routes.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
-- **Built-in plugins** ship with the app. **External plugins** run in a sandboxed Web Worker and can come from a local file or from a bundle inside `app.html`. All are available offline.
+- **External plugins** run in a sandboxed Web Worker and come from a local file or from a bundle inside `app.html`. **Built-in plugins** are part of the app's code; today these are only the three simulated devices, which exist in the development version and not in the published app. All work offline.
 - The app (the **host**) provides the device connection and user interface. Plugins provide the instrument protocol and logic.
 - Work split: **Alp builds the host and the API**; **Dale and Quip build plugins** on it, starting with the NanoVNA.
 
@@ -45,7 +46,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 
 | Kind | What it does | Where the user sees it | Example |
 |---|---|---|---|
-| **Device** | Talks to an instrument: reads sweeps, sets sweep parameters, runs actions | **Connect** button → device panel | NanoVNA-H/H4, TinySA |
+| **Device** | Talks to an instrument: reads sweeps, sets sweep parameters, runs actions | **Connect** button → device card | An ESP32 voltage meter; later NanoVNA-H/H4, TinySA |
 | **Parser** | Opens a file format the app doesn't know | Nowhere: the file just opens (drag-drop, Open) | A lab's custom logger format |
 | **Analysis** | Computes results from traces: values, tables, derived traces, markers | Analysis card list, Results panes | Antenna bandwidth at SWR ≤ 2 |
 | **Exporter** | Writes the current data to a file format | Export dialog | A report format, another tool's format |
@@ -65,7 +66,7 @@ These limits keep the app stable, private and easy to change:
 - Themes change colours through the app's design tokens only, not arbitrary CSS (section 7.8).
 - No direct access to the app's internal state, React components, the page (DOM), or other plugins.
 - No access to files the user didn't open, and no reading or writing the user's disk.
-- External workers have no direct network access. A device can exchange JSON and declared binary messages with a program on `127.0.0.1` over the host-managed link opened by the user (section 5).
+- External workers have no direct network access. A device can exchange JSON and declared binary messages with a program on `127.0.0.1` over the host-managed link opened by the user, or bytes with the USB serial port the user picked (section 5).
 - No changes to data it didn't create, unless the user gives it a trace as input.
 - External plugins can't open USB, serial or audio themselves; they ask the host (section 5).
 
@@ -255,17 +256,18 @@ WebUSB and WebHID availability will depend on browser support when those transpo
 
 **All plugin UI is drawn by the app.** Plugins only describe *what* to show (fields, readouts, buttons); the app decides *how*, with its own components and design rules (the design docs in `docs/design/`), in every theme and size. Plugin authors write no HTML, CSS or React, and every plugin looks native.
 
-Host UI to design (by Alp, in the design review first, then ported):
+Host UI:
 
-| Piece | Used by |
-|---|---|
-| Connect menu + device panel (status, log, Read / Continuous) | Devices |
-| Form field set: number, frequency, choice, toggle, text, section, readout, action (incl. danger confirm) | Devices, analyses, exporters, commands, plugin settings, guide panel |
-| Settings → Plugins page + install dialog (permissions, reviewed / not reviewed) | All |
-| Mode switch + guide panel | Modes |
-| LIVE / PAUSED badges, trace mode menu, pane live settings, Pause all | Live data |
-| Large readout style for configured panes | Presets, modes |
-| Scripts menu, "needs plugin X" card state | Commands, workspaces |
+| Piece | Used by | Status |
+|---|---|---|
+| Connect menu and device cards (log, Read / Stop, Continuous / Pause, Capture) | Devices | Done |
+| Form field set: number, frequency, choice, toggle, text, section, readout, action (incl. danger confirm) | Devices, analyses, exporters | Done |
+| Settings → Plugins and the install dialog | All | Done; permissions and the reviewed list later |
+| Live and Paused marks | Live data | Done |
+| Trace mode menu, pane live settings, Pause all | Live data | Later |
+| Mode switch + guide panel | Modes | Later |
+| Large readout style for configured panes | Presets, modes | Later |
+| Scripts menu | Commands | Later |
 
 Plugins describe fields; the app draws them consistently with the rest of the app, in every theme, including High contrast. The field kinds extend the ones analysis cards already use.
 
@@ -720,7 +722,7 @@ Included plugins start on and remember the user's choice. Reset turns them on ag
 
 ### Sources
 
-- **Built-in:** listed in Settings → Plugins; can be hidden there.
+- **Built-in:** the simulated devices of the development version (`npm run dev`), listed in Settings → Plugins and off at first. The published app has none; their IDs stay reserved.
 - **Local file.** IndexedDB (`mergen-plugins`) holds up to 20 installed plugins of up to 1 MiB each, with their source, validated manifest, install time and optional file handle. The app revalidates stored records and skips invalid ones on load. If IndexedDB is unavailable, the current page can still install plugins and Settings identifies the session-only storage. The enable choice is stored separately in local storage. Plugin installations and choices do not go into workspace files or undo history.
 - **Bundle.** `npm run bundle:plugins` validates plugins and writes their manifests and source as inert JSON into a new copy of a built `app.html`. The total UTF-8 source limit is 20 MiB, separate from the installed file limits. At startup the app validates the entries and skips invalid ones without running plugin code. Devices use the same sandbox as installed plugins. An included ID takes precedence over an installed copy in shared storage and leaves the installed record and its choice intact.
 - **Planned reviewed list:** a separate repository with an `index.json` of id, name, version, apiVersion, permissions, file URL and a SHA-256 hash. Contributions would include the plugin file, documentation and tests.
@@ -774,7 +776,7 @@ Because built-in and external plugins use the same contract, an external plugin 
 The plugin docs are designed so an AI assistant can write a working plugin on the first try:
 
 - `mergen-plugin.d.ts`: every type in this document, with comments.
-- A plugin guide with complete, runnable examples. Available now: a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis and an exporter. The NanoVNA, a preset and scripts follow with those features.
+- A plugin guide with complete, runnable examples. Available now: a USB serial device with its ESP32 program, a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis and an exporter. The NanoVNA, a preset and scripts follow with those features.
 - Clear rules: what plugins may and may not do (section 2), how to validate input, how to test with the fake device.
 - A **test kit** without dependencies: load a plugin file in Node, check its manifest with the app's own rules, and run its devices, parsers, analyses and exporters with a scripted fake link and sample traces and networks. It has a fake serial port too.
 
@@ -810,15 +812,15 @@ Each prerelease is shared as a build + commit for hardware testing.
 
 ## 17. Questions for Dale and Quip
 
-Concrete feedback on these would shape Phase 1–2 directly:
+Asked before the first release. Answers still help with the NanoVNA plugin and presets:
 
 1. **Device panel (section 6, 7.1):** which NanoVNA controls do you actually use from a PC? Start/stop, points, S11 vs S11+S21, calibration slot recall, anything else? Should the app ever *save* a calibration, or only recall one?
 2. **Continuous (section 8):** how often does your NanoVNA-H deliver a sweep at 101 points? Is updating SWR and Smith in place, with Pause and Capture, what you'd use at the antenna?
 3. **Antenna check (section 7.5):** is the two-marker preset right? Would you add anything: the SWR ≤ 2 bandwidth, a band (e.g. 28.0–29.7 MHz) shown on the chart, return loss next to SWR?
 4. **Second device:** after the NanoVNA, which instrument would you build a plugin for, and do you have it on your bench?
 5. **API reference (section 14):** for Quip, what makes an API reference work best: full type definitions, complete examples, a rules list, a test kit? Anything that tripped Quip up in the current codebase?
-6. **Contract review:** would you review the Phase 1 type draft (`types/plugin.ts`) before it lands? Feedback is most useful before `apiVersion: 1` is frozen.
-7. **Mergen Scope 0.6:** how do the new pane grid (Edit layout, merged cells, Focus, Link X groups, Results panes), the eye diagram and equalizer, and the six demos (especially **VNA** and **Antenna**) work for you? What was confusing, missing or annoying?
+6. **Contract review:** the contract in `src/types/plugin.ts` is published with 0.7.0. What is missing for a NanoVNA? USB serial is still experimental, so it can change.
+7. **The app since 0.6:** how do the pane grid (Edit layout, merged cells, Focus, Link X groups, Results panes), the eye diagram and equalizer, and the six demos (especially **VNA** and **Antenna**) work for you? What was confusing, missing or annoying?
 
 ---
 
