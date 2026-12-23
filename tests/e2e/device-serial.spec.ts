@@ -114,4 +114,14 @@ test('an installed plugin measures over USB serial, stops, and survives a pulled
   await card.getByRole('button', { name: 'Device actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
   await expect.poll(async () => (await board()).closed).toBe(2);
+
+  // Connecting again goes on with the same data instead of adding a second trace.
+  const traces = page.getByTestId(/^trace-row-device-live-/);
+  await expect(traces).toHaveCount(1);
+  await connect();
+  await button('Read').click();
+  await expect(button('Stop')).toBeVisible();
+  await expect(button('Read')).toBeEnabled();
+  await expect(traces).toHaveCount(1);
+  await expect(deviceData(page, 'ESP32 voltage')).toHaveCount(1);
 });

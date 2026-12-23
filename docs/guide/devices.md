@@ -10,7 +10,7 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 2. Click **Connect** in the top bar and pick a device.
 3. The **Device** section opens at the top of the left panel, and the links of the chain in the top bar join. An outline means a device is measuring, a number counts several devices, and a red **!** means one failed.
 4. To add another device, open the same button again. Up to four devices can be connected at once. Each has its own card with its own settings, readouts and data, and works on its own: pausing or losing one does not affect the others. The arrow beside a device's name hides its settings to save space.
-5. **Disconnect** is in the Connect menu and in each card's **⋯** menu. The device's last data then moves to **Files**, so nothing is lost, and undo keeps it. Connecting the device again brings back its settings until you close the page. Turning a plugin off in **App settings → Plugins** does the same.
+5. **Disconnect** is in the Connect menu and in each card's **⋯** menu. The device's last data then moves to **Files**, so nothing is lost, and undo keeps it. Connecting the device again takes its settings and data back into its card, and the next reading updates that data, so you never get a second copy. To keep the old data for comparison, use **Capture**, or rename the file in **Files** before you connect. This works until you close the page. Turning a plugin off in **App settings → Plugins** does the same.
 
 ## Installing a plugin
 

@@ -167,6 +167,68 @@ describe('live trace devices', () => {
     expect(names()).toEqual(['a (3)', 'b (3)']);
   });
 
+  it('goes on with its own data when it connects again, so there is one file and one trace', async () => {
+    const { result, read, changeShape } = mountTraceDevice();
+    const files = () => result.current.workspace.state.files.files;
+    const connect = () => act(async () => { await result.current.device.connect('test-trace-device'); });
+    const readOnce = () => act(async () => { await result.current.device.readOnce(); });
+    const disconnect = () => act(async () => { await result.current.device.disconnect(); });
+    await connect();
+    await readOnce();
+    const id = String(files()[0]?.id);
+    await disconnect();
+    expect(result.current.workspace.state.files.liveFileIds ?? []).toEqual([]);
+
+    // The card shows the old data at once, before a new reading.
+    await connect();
+    expect(result.current.device.liveFileId).toBe(id);
+    expect(files()[0]?.meta.Reading).toBe('1');
+    act(() => result.current.device.capture());
+    expect(files()[1]?.fileName).toMatch(/captured/);
+    await readOnce();
+    expect(files()).toHaveLength(2);
+    expect(files()[0]).toMatchObject({ id, meta: { Reading: '2' } });
+    expect(files()[0]?.traces).toHaveLength(1);
+    expect(result.current.workspace.state.files.liveFileIds).toEqual([id]);
+
+    // Connecting without reading changes nothing, and the next connection still finds the data.
+    await disconnect();
+    await connect();
+    await disconnect();
+    expect(files()[0]?.meta.Reading).toBe('2');
+    await connect();
+    await readOnce();
+    expect(files()).toHaveLength(2);
+
+    // Other data, a renamed file or a removed one start new data and leave the old alone.
+    await disconnect();
+    changeShape();
+    await connect();
+    await readOnce();
+    expect(files()).toHaveLength(3);
+    expect(files()[0]?.meta.Reading).toBe('3');
+    const second = String(files()[2]?.id);
+    await disconnect();
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'files', action: {
+      type: 'RENAME_FILE', payload: { fileId: second, name: 'Keep this' },
+    } } }));
+    await connect();
+    expect(result.current.device.liveFileId).toBeNull();
+    await readOnce();
+    expect(files()).toHaveLength(4);
+    expect(files()[2]).toMatchObject({ fileName: 'Keep this', meta: { Reading: '4' } });
+    await disconnect();
+    const before = files().length;
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'files', action: {
+      type: 'REMOVE_FILE', payload: { fileId: String(files()[3]?.id) },
+    } } }));
+    expect(files()).toHaveLength(before - 1);
+    await connect();
+    await readOnce();
+    expect(files()).toHaveLength(before);
+    expect(read).toHaveBeenCalledTimes(6);
+  });
+
   it('remembers the settings of a disconnected device', async () => {
     const { result } = renderHook(() => ({ device: useDevice() }), { wrapper: makeWrapper([createSimulatedVnaPlugin()]) });
     const id = createSimulatedVnaPlugin().contributes.devices?.[0]?.id ?? '';
@@ -440,7 +502,10 @@ describe('live trace devices', () => {
     expect(file()?.traces[0]?.data).toEqual(complete?.traces[0]?.data);
     expect(result.current.previews).toBeNull();
 
-    // A first reading that never finishes keeps what it measured.
+    // A first reading that never finishes keeps what it measured. Renaming the old data keeps it apart.
+    act(() => result.current.workspace.historyDispatch({ type: 'change', command: { slice: 'files', action: {
+      type: 'RENAME_FILE', payload: { fileId: String(file()?.id), name: 'Before' },
+    } } }));
     await act(async () => { await result.current.device.connect('slow-scope'); });
     act(() => { void result.current.device.readOnce(); });
     act(() => { context?.setPartialReading(reading(3), 2); });
