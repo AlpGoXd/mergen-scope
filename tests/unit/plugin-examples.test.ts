@@ -11,6 +11,7 @@ import { openSerialLink } from '../../src/plugins/links/serial-link';
 import { openPluginRunner } from '../../src/plugins/plugin-runner';
 import type { PluginRunner } from '../../src/plugins/plugin-runner';
 import { externalDevice, readPluginManifest } from '../../src/plugins/sandbox';
+import { BUILTIN_PLUGINS } from '../../src/plugins/registry';
 import { createSandboxPeer } from '../../src/plugins/sandbox/peer';
 import type { PeerCallbacks } from '../../src/plugins/sandbox/peer';
 import { makeWorkerSource } from '../../src/plugins/sandbox/worker-bootstrap';
@@ -24,6 +25,7 @@ import {
   runExporter,
   runParser,
 } from '../../plugin-sdk/test-kit.mjs';
+import { buildSimulatedPlugins } from '../../scripts/build-simulated-plugins.mjs';
 
 const harness = vi.hoisted(() => ({ exits: [] as Promise<number>[] }));
 
@@ -196,6 +198,39 @@ describe('esp32-voltage.plugin.js', () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe('simulated devices as plugin files', () => {
+  it('give the same panel and the same readings in the worker as the built-in ones', async () => {
+    const files = await buildSimulatedPlugins();
+    expect(files.map(({ fileName }: { fileName: string }) => fileName)).toEqual([
+      'simulated-vna.plugin.js', 'simulated-oscilloscope.plugin.js', 'simulated-spectrum-analyzer.plugin.js',
+    ]);
+    const folder = mkdtempSync(join(tmpdir(), 'mergen-simulated-'));
+    tempDirs.push(folder);
+    for (const { fileName, code } of files) {
+      const file = join(folder, fileName);
+      writeFileSync(file, code);
+      const id = loadPlugin(file).contributes.devices[0].id;
+      const builtin = BUILTIN_PLUGINS.flatMap((plugin) => plugin.contributes.devices ?? []).find((device) => device.id === id);
+      if (!builtin) throw new Error(`No built-in ${id}.`);
+      const expected: NormalizedPluginData[] = [];
+      const direct = createDeviceRunner({
+        device: builtin, openLink: async () => ({ link: null, close: async () => {} }), onStatus() {},
+        onReading: (reading) => { expected.push(reading); },
+      });
+      activeDevices.push(direct);
+      await direct.connect();
+      const fromFile = await openWorkerDevice(file);
+      for (let i = 0; i < 2; i += 1) {
+        await direct.readOnce();
+        await fromFile.runner.readOnce();
+      }
+      expect(fromFile.statuses.at(-1)?.panel, id).toEqual(builtin.panel);
+      expect(expected, id).toHaveLength(2);
+      expect(fromFile.readings, id).toEqual(expected);
+    }
+  }, 30_000);
 });
 
 describe('bridge-vna.plugin.js', () => {
