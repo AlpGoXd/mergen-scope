@@ -16,15 +16,15 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 
 - Row: format badge · name (middle-shortened) · optional Live mark · **Matrix** (network files) or **Signals** (any other file with more than one trace, and every device) · ⋯ · remove.
 - ⋯: Info · Import settings (where a wizard applies) · Rename · Show all / Hide all · Remove.
-- **Signals** uses the matrix cells: one per trace the file holds. Clicking a cell adds the trace to the target pane, or points to its row when it is already there. The corner number counts its panes, plotted cells have darker text and a stronger edge (Matrix too), and a cell the target pane cannot take is disabled with the reason. No checkboxes. With more than two signals, **All** adds the rest to the target pane at once.
-- A device or plugin file with more than 16 traces opens with the first 16 plotted. The others wait as cells, and the row says `16 of 64 traces`.
+- **Signals** lists the traces the file holds as chips after the word **Show** (`Show in P2` when there is more than one pane, naming the target pane). A chip is a switch: one click shows the trace in the target pane, another hides it. Tinted fill means shown there. The square has the curve's colour, and is empty while no pane shows it; other panes that show it are named at the end of the chip (`P1`). Hiding a trace in its last pane is the same as `×` in Traces, and asks first when markers would go too. A chip the target pane cannot take is disabled with the reason. With more than two signals and some left, **Show all** follows the chips.
+- A device or plugin file with more than 16 traces opens with the first 16 plotted. The others wait as chips, and the row says `16 of 64 traces`.
 - A file with no trace plotted turns dashed and opens its Signals.
 - Section menu: Remove all files · Try a demo · Clear workspace (danger, undoable). It also removes the cards and created traces that depend on the files; **frozen** copies stay.
 - Matrix and Info open under the row. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
 
 ## Traces
 
-- The list **shows and removes** traces; adding them is the job of Matrix and Signals. `×` takes a trace out of its panes with its markers but never out of its file, so its cell can bring it back.
+- The list **shows and removes** traces; adding them is the job of Matrix and Signals. `×` takes a trace out of its panes with its markers but never out of its file, so its cell or chip can bring it back.
 - Row: visibility · swatch (with symbol when one is used) · name · interpolation · pane badges · remove.
 - Double-click or F2 renames in place; an empty name restores the automatic one, and the name is used everywhere.
 - Created traces nest under their first source, with ƒ, named by their operation. Outputs can be folded. A trace that also fed another output links to it.

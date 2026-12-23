@@ -48,7 +48,7 @@ import { Popover } from '../shared/Controls';
 import { ActionMenu, PanelSection } from '../sidebar/PanelSection';
 import type { SidebarAction } from '../sidebar/PanelSection';
 import { SignalPicker } from '../sidebar/SignalPicker';
-import type { SignalCell } from '../sidebar/SignalPicker';
+import type { SignalChip } from '../sidebar/SignalPicker';
 import { TouchstoneMatrixPicker } from '../sidebar/TouchstoneMatrixPicker';
 import { MixedModePairsControl } from '../sidebar/MixedModePairsControl';
 import { TraceRow } from '../sidebar/LiveTraceRow';
@@ -363,7 +363,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
     const hasSignals = device ? displays.length > 0 : displays.length > 1 || allClosed;
     const signalsOpen = hasSignals && (expandedByFileId[fileId]?.signals ?? (Boolean(device) || allClosed));
     const targetPaneId = targetPane?.id ?? 'pane-1';
-    const signals = signalsOpen ? displays.map((display, index): SignalCell & { readonly traceName: string } => {
+    const signals = signalsOpen ? displays.map((display, index): SignalChip & { readonly traceName: string } => {
       const traceName = display.compat?.legacyTraceName ?? display.id;
       const paneIds = display.hidden ? [] : tracePaneMap[traceName] ?? [];
       const trace = allKnownTraces.find(item => item.name === traceName);
@@ -371,20 +371,31 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
       const placement = !trace || inTarget ? null : canPlaceMembership({ trace, paneIds: [], displayTrace: display }, targetPaneId, panes,
         allTraces.map(item => ({ trace: item, paneIds: tracePaneMap[item.name] ?? [] })));
       return {
-        id: display.id, traceName, inTarget,
+        id: display.id, traceName, shown: inTarget,
+        color: trace && paneIds.length > 0 ? resolveColor(trace) : null,
+        otherPanes: paneIds.filter(id => id !== targetPaneId).map(id => `P${panes.findIndex(pane => pane.id === id) + 1}`),
         name: file.columnIdentities?.[index]?.header || (display.compat?.legacyDisplayName ?? display.label).replace(`${file.fileName} `, ''),
-        panes: paneIds.map(id => paneName(panes, id)),
         ...(placement && !placement.allowed ? { reason: placement.reason } : {}),
       };
     }) : [];
     const plotSignals = (displayTraceIds: readonly string[]): void => {
       aggregate?.historyDispatch({ type: 'change', command: { slice: 'plotTraces', fileId, displayTraceIds, paneId: targetPaneId } });
     };
-    const plotSignal = (id: string): void => {
+    const toggleSignal = async (id: string): Promise<void> => {
       const signal = signals.find(item => item.id === id);
       if (!signal) return;
-      if (signal.inTarget) { showTraceRow(signal.traceName); return; }
-      plotSignals([id]);
+      if (!signal.shown) { plotSignals([id]); return; }
+      const trace = allTraces.find(item => item.name === signal.traceName);
+      if (!trace) return;
+      if (signal.otherPanes.length > 0) {
+        const action = { type: 'REMOVE_MEMBERSHIP' as const, payload: { traceName: trace.name, paneId: targetPaneId } };
+        if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'panes', action, maxGrid } }); else paneDispatch(action);
+        return;
+      }
+      // Its last pane: the same as the × in Traces, which asks when markers would go too.
+      const markerCount = markers.filter(marker => marker.trace === trace.name).length;
+      if (markerCount > 0 && await ask(removeTraceText(trace.dn, markerCount)) !== 'confirm') return;
+      aggregate?.historyDispatch({ type: 'change', command: { slice: 'deleteTrace', traceId: trace.id } });
     };
 
     const toggleMatrix = (row: number, col: number, view: TouchstoneView) => {
@@ -844,7 +855,9 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
         )}
 
         {signalsOpen && (
-          <SignalPicker signals={signals} targetPaneTitle={targetPane ? paneName(panes, targetPane.id) : 'Pane 1'} onPick={plotSignal} onPickAll={plotSignals} />
+          <SignalPicker signals={signals} targetPaneTitle={targetPane ? paneName(panes, targetPane.id) : 'Pane 1'} 
+            targetPaneShort={panes.length > 1 ? `P${panes.findIndex(pane => pane.id === targetPaneId) + 1}` : null}
+            onToggle={id => void toggleSignal(id)} onShowAll={plotSignals} />
         )}
 
         {isMetaTab

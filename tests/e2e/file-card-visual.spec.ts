@@ -15,25 +15,27 @@ test('network matrix and info remain open together', async ({ page }) => {
   await expect(page.getByText('Port Count', { exact: true })).toBeVisible();
 });
 
-test('a table offers each column as a signal cell', async ({ page }) => {
+test('a table offers each column as a chip that shows and hides it', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles({ name: 'channels.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V),CH2 (V)\n0,1,2\n1,3,4\n2,5,6\n') });
   await acceptImport(page);
   const open = page.getByRole('button', { name: 'Signals', exact: true });
   await expect(open).toHaveAttribute('aria-expanded', 'false');
   await open.click();
-  const cells = page.getByRole('grid', { name: 'Signals' }).getByRole('gridcell');
-  await expect(cells).toHaveCount(2);
-  await expect(cells.first()).toHaveAttribute('aria-selected', 'true');
+  const chips = page.getByRole('group', { name: 'Signals' }).getByRole('button');
+  await expect(chips).toHaveCount(2);
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
   const rows = page.locator('[data-testid^="trace-row-"]');
   await rows.first().getByRole('button', { name: /^Remove trace/ }).click();
   await expect(rows).toHaveCount(1);
-  await expect(cells.first()).not.toHaveAttribute('aria-selected', 'true');
-  await cells.first().click();
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'false');
+  await chips.first().click();
   await expect(rows).toHaveCount(2);
-  await expect(cells.first()).toHaveAttribute('aria-selected', 'true');
-  // A second click only points to the row, like the matrix.
-  await cells.first().click();
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
+  // A second click hides it again, and Undo brings it back.
+  await chips.first().click();
+  await expect(rows).toHaveCount(1);
+  await page.keyboard.press('Control+z');
   await expect(rows).toHaveCount(2);
 });
 

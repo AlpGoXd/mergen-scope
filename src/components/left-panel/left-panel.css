@@ -149,11 +149,25 @@
 .lp-file__summary { margin-top: 1px; padding-bottom: 6px; font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-file__fix { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--font-caption); text-decoration: underline; cursor: pointer; }
 .lp-file__pct { flex: none; font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); }
-/* Signals: the matrix cells for files without a matrix. */
-.lp-signals { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; padding: 4px 0 8px; max-height: 172px; overflow-y: auto; }
-.lp-picks.lp-signals__head { padding: 4px 0 0; }
-.lp-signals .lp-cell { width: 100%; min-width: 0; padding: 0 12px; }
-.lp-signals .lp-cell__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Signals: switches for files without a matrix, after a label like the matrix lines. */
+.lp-signals { display: flex; align-items: flex-start; gap: 6px; padding: 4px 0 8px; font-size: var(--font-caption); color: var(--text-muted); }
+/* "Show in P2" is too wide to sit beside the chips. */
+.lp-signals--pane { flex-direction: column; gap: 1px; }
+.lp-signals--pane > .lp-signals__chips { flex: none; width: 100%; }
+.lp-signals__label { flex: none; line-height: 22px; white-space: nowrap; }
+.lp-signals__chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-height: 172px; overflow-y: auto; }
+.lp-signal {
+  height: 22px; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 6px;
+  border: 1px solid var(--border); border-radius: 5px; background: var(--raised); color: var(--text-muted);
+  font: inherit; font-size: var(--font-caption); white-space: nowrap; cursor: pointer;
+}
+.lp-signal:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); }
+.lp-signal[aria-pressed='true'] { border-color: var(--sel-line); background: var(--sel-bg); color: var(--sel-ink); }
+.lp-signal:disabled { opacity: 0.55; cursor: not-allowed; }
+.lp-signal__swatch { flex: none; box-sizing: border-box; width: 9px; height: 9px; border: 1.5px solid var(--border-strong); border-radius: 2px; }
+.lp-signal__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lp-signal__panes { font-family: var(--font-mono); opacity: 0.8; }
+:root[data-contrast="high"] .lp-signal[aria-pressed='true'] .lp-signal__swatch { box-shadow: 0 0 0 1.5px var(--raised); }
 
 /* ---------- matrix (C04) ---------- */
 .lp-matrix { display: flex; flex-direction: column; gap: 5px; padding: 4px 0 8px; font-size: var(--font-caption); color: var(--text-muted); }

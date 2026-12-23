@@ -1,39 +1,47 @@
-export interface SignalCell {
+export interface SignalChip {
   readonly id: string;
   readonly name: string;
-  /** Titles of the panes that show it now. */
-  readonly panes: readonly string[];
-  readonly inTarget: boolean;
+  /** Its curve's colour while any pane shows it. */
+  readonly color: string | null;
+  /** Shown in the target pane. */
+  readonly shown: boolean;
+  /** Short names of the other panes that show it, such as P2. */
+  readonly otherPanes: readonly string[];
   /** Why the target pane cannot take it. */
   readonly reason?: string;
 }
 
-/** The traces a file or device holds, as cells that look and work like the matrix cells of a network. */
-export function SignalPicker({ signals, targetPaneTitle, onPick, onPickAll }: {
-  readonly signals: readonly SignalCell[];
+/**
+ * The traces a file or device holds, as switches for the target pane: one click shows a trace, another hides it. The
+ * square has the colour of its curve and is empty while no pane shows it.
+ */
+export function SignalPicker({ signals, targetPaneTitle, targetPaneShort, onToggle, onShowAll }: {
+  readonly signals: readonly SignalChip[];
   readonly targetPaneTitle: string;
-  readonly onPick: (id: string) => void;
-  readonly onPickAll: (ids: readonly string[]) => void;
+  /** Named in the label when there is more than one pane to choose from. */
+  readonly targetPaneShort: string | null;
+  readonly onToggle: (id: string) => void;
+  readonly onShowAll: (ids: readonly string[]) => void;
 }) {
-  const rest = signals.filter(({ inTarget, reason }) => !inTarget && reason === undefined).map(({ id }) => id);
-  return <>
-    {signals.length > 2 ? (
-      <div className="lp-picks lp-signals__head">
-        <button type="button" className="lp-chip" disabled={rest.length === 0} onClick={() => onPickAll(rest)}
-          title={rest.length > 0 ? `Add ${rest.length} more ${rest.length === 1 ? 'signal' : 'signals'} to ${targetPaneTitle}` : `Nothing left to add to ${targetPaneTitle}`}>All</button>
+  const rest = signals.filter(({ shown, reason }) => !shown && reason === undefined).map(({ id }) => id);
+  return (
+    <div className={`lp-signals${targetPaneShort ? ' lp-signals--pane' : ''}`}>
+      <span className="lp-signals__label">{targetPaneShort ? `Show in ${targetPaneShort}` : 'Show'}</span>
+      <div className="lp-signals__chips" role="group" aria-label="Signals">
+        {signals.map(({ id, name, color, shown, otherPanes, reason }) => (
+          <button key={id} type="button" className="lp-signal" aria-pressed={shown} aria-label={`Show ${name} in ${targetPaneTitle}`}
+            disabled={reason !== undefined}
+            title={reason ?? (shown ? `${name} is shown in ${targetPaneTitle}. Click to hide it` : `Click to show ${name} in ${targetPaneTitle}`)}
+            onClick={() => onToggle(id)}>
+            <span className="lp-signal__swatch" style={color ? { background: color, borderColor: color } : undefined} aria-hidden="true" />
+            <span className="lp-signal__name">{name}</span>
+            {otherPanes.length > 0 ? <span className="lp-signal__panes">{otherPanes.join(' ')}</span> : null}
+          </button>
+        ))}
+        {signals.length > 2 && rest.length > 0 ? (
+          <button type="button" className="lp-link" title={`Show ${rest.length} more in ${targetPaneTitle}`} onClick={() => onShowAll(rest)}>Show all</button>
+        ) : null}
       </div>
-    ) : null}
-    <div className="lp-signals" role="grid" aria-label="Signals">
-      {signals.map(({ id, name, panes, inTarget, reason }) => {
-        const action = inTarget ? `${name} is already in ${targetPaneTitle}: click to show it` : `Add ${name} to ${targetPaneTitle}`;
-        return (
-            <button key={id} type="button" role="gridcell" className={`lp-cell${panes.length > 0 ? ' is-plotted' : ''}`} aria-label={action} aria-selected={inTarget || undefined} disabled={reason !== undefined}
-              title={reason ?? `${action}\n${panes.length ? `In ${panes.join(', ')}` : 'Not in a pane'}`} onClick={() => onPick(id)}>
-              <span className="lp-cell__name">{name}</span>
-              {panes.length > 0 ? <span className="lp-cell__count">{panes.length}</span> : null}
-            </button>
-        );
-      })}
     </div>
-  </>;
+  );
 }
