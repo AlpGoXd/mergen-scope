@@ -6,6 +6,7 @@
 - Format **v5** is the only one written. Every older version still loads through migrations.
 - Changing the saved shape needs a migration and a test.
 - A loaded file is untrusted: it is validated before use.
+- A save that cannot be written downloads nothing and says **Workspace NOT saved** with the reason, in a message that does not time out. A workspace too large for one file is not split: it could not be opened again.
 
 ## Undo
 
