@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Dot } from 'recharts';
 import type { ChartScaleProps } from './LinesLayer';
 import type { DataPoint, Trace } from '../../types/trace';
@@ -20,7 +20,8 @@ export function MeasuredSampleDot({ data, cx, cy, payload, stroke, strokeWidth }
   return <Dot className="recharts-line-dot" cx={cx} cy={cy} r={DOT_RADIUS} fill={stroke} stroke={stroke} strokeWidth={strokeWidth} />;
 }
 
-function TraceMarks({ trace, kind, color, markScale, showDots, forceHollow, x, y, range, plot }: {
+/** Memoised: a hover redraws the chart on every mouse move while the marks stay put. */
+const TraceMarks = memo(function TraceMarks({ trace, kind, color, markScale, showDots, forceHollow, x, y, left, right, plot }: {
   trace: Trace;
   kind: SymbolKind;
   color: string;
@@ -29,14 +30,14 @@ function TraceMarks({ trace, kind, color, markScale, showDots, forceHollow, x, y
   forceHollow: boolean;
   x: (value: number) => number;
   y: (value: number) => number;
-  range: readonly [number, number];
+  left: number;
+  right: number;
   plot: NonNullable<ChartScaleProps['offset']>;
 }) {
-  const [left, right] = range;
   const { width } = plot;
   // One bucket per pixel. Below two samples per bucket this keeps every point in view and one on each side.
   const samples = useMemo(() => decimateMinMax(trace.data, left, right, width), [trace.data, left, right, width]);
-  const dotsVisible = showDots && !isEnvelopeTrace(trace) && sampleDotsVisible(visibleSampleCount(trace.data, range), width);
+  const dotsVisible = showDots && !isEnvelopeTrace(trace) && sampleDotsVisible(visibleSampleCount(trace.data, [left, right]), width);
   const points = samples.map(point => {
     const px = x(point.freq);
     return px < plot.left || px > plot.left + width ? { x: NaN, y: NaN } : { x: px, y: y(point.amp) };
@@ -53,7 +54,7 @@ function TraceMarks({ trace, kind, color, markScale, showDots, forceHollow, x, y
       return point ? <circle key={index} data-testid="sample-dot" data-trace={trace.name} data-sample-index={sampleIndex(index)} cx={point.x} cy={point.y} r={DOT_RADIUS * markScale} fill={color} stroke={color} /> : null;
     })}
   </g>;
-}
+});
 
 export interface SymbolsLayerProps extends ChartScaleProps {
   traces: readonly Trace[];
@@ -90,12 +91,12 @@ function SymbolsLayerInner({
   const domain = x?.domain?.();
   const first = Number(domain?.[0]), last = Number(domain?.[1]);
   if (!x || !y || !offset || !Number.isFinite(first) || !Number.isFinite(last)) return null;
-  const range = [Math.min(first, last), Math.max(first, last)] as const;
+  const left = Math.min(first, last), right = Math.max(first, last);
   return <g pointerEvents="none">{traces.flatMap(trace => {
     const kind = symbol(trace.id);
     return kind === null ? [] : [<TraceMarks key={trace.id} trace={trace} kind={kind} color={resolveTraceColor(trace)}
       markScale={markScale} showDots={showDots} forceHollow={forcesHollowTraceSymbol(trace.kind, huePalette)}
-      x={x} y={y} range={range} plot={offset} />];
+      x={x} y={y} left={left} right={right} plot={offset} />];
   })}</g>;
 }
 

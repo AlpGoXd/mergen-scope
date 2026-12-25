@@ -42,19 +42,23 @@ export const isClosedSymbol = (kind: TraceSymbol): boolean => kind !== 'plus' &&
 /**
  * Points every `spacing` px of arc length along a polyline in screen pixels, starting half a
  * spacing in so symbols don't sit on the plot edge. Skips non-finite points (gaps).
+ * `segmentEnds` receives, per position, the index of the point ending its segment (it starts one before).
  */
-export function symbolPositions(points: readonly Pt[], spacing = 90, limit = Infinity): Pt[] {
+export function symbolPositions(points: readonly Pt[], spacing = 90, limit = Infinity, segmentEnds?: number[]): Pt[] {
   const out: Pt[] = [];
   if (spacing <= 0 || limit <= 0) return out;
   let next = spacing / 2, travelled = 0;
   let prev: Pt | undefined;
-  for (const p of points) {
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (!p) continue;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) { prev = undefined; continue; }
     if (prev) {
       const seg = Math.hypot(p.x - prev.x, p.y - prev.y);
       while (seg > 0 && travelled + seg >= next) {
         const t = (next - travelled) / seg;
         out.push({ x: prev.x + t * (p.x - prev.x), y: prev.y + t * (p.y - prev.y) });
+        segmentEnds?.push(i);
         if (out.length >= limit) return out;
         next += spacing;
       }
