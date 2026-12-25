@@ -158,91 +158,230 @@ function normalizeOddWindowSize(raw: unknown, maxLen: number, minVal: number): n
   return Math.max(minVal || 1, win);
 }
 
-function medianOfNumbers(vals: readonly number[]): number | null {
-  if (!vals.length) return null;
-  const sorted = vals.slice().sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const upper = sorted[mid];
-  if (upper === undefined) return null;
-  if (sorted.length % 2) return upper;
-  const lower = sorted[mid - 1];
-  return lower === undefined ? null : (lower + upper) / 2;
+// The smoothing kernels below work on sample positions, not on x values. Each
+// window is [i - half, i + half] clipped to the data, and non-finite amplitudes
+// are left out of it. `amps` holds NaN for those; a `null` result means the
+// window had nothing usable.
+
+/**
+ * Window means from per-block prefix and suffix sums. A window is never longer
+ * than a block, so it is one suffix plus one prefix. Nothing is ever subtracted,
+ * so no rounding error carries from one window to the next, as it would with a
+ * running sum.
+ */
+function movingAverageValues(amps: Float64Array, win: number): (number | null)[] {
+  const n = amps.length;
+  const half = Math.floor(win / 2);
+  const headSum = new Float64Array(n);
+  const tailSum = new Float64Array(n);
+  const headCount = new Int32Array(n);
+  const tailCount = new Int32Array(n);
+  for (let start = 0; start < n; start += win) {
+    const end = Math.min(n, start + win);
+    let sum = 0;
+    let count = 0;
+    for (let i = start; i < end; i++) {
+      const y = amps[i] ?? NaN;
+      if (!Number.isNaN(y)) { sum += y; count++; }
+      headSum[i] = sum;
+      headCount[i] = count;
+    }
+    sum = 0;
+    count = 0;
+    for (let i = end - 1; i >= start; i--) {
+      const y = amps[i] ?? NaN;
+      if (!Number.isNaN(y)) { sum += y; count++; }
+      tailSum[i] = sum;
+      tailCount[i] = count;
+    }
+  }
+  return Array.from({ length: n }, (_, idx) => {
+    const lo = Math.max(0, idx - half);
+    const hi = Math.min(n - 1, idx + half);
+    let sum: number;
+    let count: number;
+    if (Math.floor(lo / win) !== Math.floor(hi / win)) {
+      sum = (tailSum[lo] ?? 0) + (headSum[hi] ?? 0);
+      count = (tailCount[lo] ?? 0) + (headCount[hi] ?? 0);
+    } else if (lo % win === 0) {
+      sum = headSum[hi] ?? 0;
+      count = headCount[hi] ?? 0;
+    } else {
+      sum = tailSum[lo] ?? 0;
+      count = tailCount[lo] ?? 0;
+    }
+    return count ? sum / count : null;
+  });
 }
 
-function solveLinearSystem(mat: number[][], vec: number[]): number[] | null {
-  const n = mat.length;
-  const a = mat.map((row, i) => [...row, vec[i] ?? NaN]);
+/** Window medians from one sorted buffer that slides with the window. */
+function medianValues(amps: Float64Array, win: number): (number | null)[] {
+  const n = amps.length;
+  const half = Math.floor(win / 2);
+  const sorted = new Float64Array(win);
+  let size = 0;
+  // First position holding a value above `y` (or, with `orEqual`, not below it).
+  const search = (y: number, orEqual: boolean): number => {
+    let left = 0;
+    let right = size;
+    while (left < right) {
+      const mid = (left + right) >>> 1;
+      const v = sorted[mid] ?? NaN;
+      if (v < y || (!orEqual && v === y)) left = mid + 1;
+      else right = mid;
+    }
+    return left;
+  };
+  let added = 0;
+  let removed = 0;
+  return Array.from({ length: n }, (_, idx) => {
+    for (; removed < idx - half; removed++) {
+      const y = amps[removed] ?? NaN;
+      if (Number.isNaN(y)) continue;
+      // The oldest of equal values is the first of them, so -0 and 0 stay in sample order.
+      const at = search(y, true);
+      sorted.copyWithin(at, at + 1, size);
+      size--;
+    }
+    for (; added <= Math.min(n - 1, idx + half); added++) {
+      const y = amps[added] ?? NaN;
+      if (Number.isNaN(y)) continue;
+      const at = search(y, false);
+      sorted.copyWithin(at + 1, at, size);
+      sorted[at] = y;
+      size++;
+    }
+    if (!size) return null;
+    const mid = Math.floor(size / 2);
+    const upper = sorted[mid] ?? NaN;
+    return size % 2 ? upper : ((sorted[mid - 1] ?? NaN) + upper) / 2;
+  });
+}
+
+/** One column of Gauss-Jordan elimination, kept so it can be replayed on a right-hand side. */
+interface EliminationStep {
+  readonly pivot: number;
+  readonly divisor: number;
+  readonly factors: Float64Array;
+}
+
+/** Eliminate a square matrix once, with partial pivoting. `null` when it is singular. */
+function factorMatrix(a: Float64Array[]): EliminationStep[] | null {
+  const n = a.length;
+  const steps: EliminationStep[] = [];
   for (let col = 0; col < n; col++) {
     const currentRow = a[col];
     if (currentRow === undefined) return null;
-    let pivotIndex = col;
+    let pivot = col;
     let pivotRow = currentRow;
     for (let row = col + 1; row < n; row++) {
       const candidate = a[row];
       if (candidate === undefined) return null;
       if (Math.abs(candidate[col] ?? NaN) > Math.abs(pivotRow[col] ?? NaN)) {
-        pivotIndex = row;
+        pivot = row;
         pivotRow = candidate;
       }
     }
-    const d = pivotRow[col];
-    if (d === undefined || Math.abs(d) < 1e-12) return null;
-    if (pivotIndex !== col) {
+    const divisor = pivotRow[col] ?? NaN;
+    if (Math.abs(divisor) < 1e-12) return null;
+    if (pivot !== col) {
       a[col] = pivotRow;
-      a[pivotIndex] = currentRow;
+      a[pivot] = currentRow;
     }
-    for (let j = col; j <= n; j++) pivotRow[j] = (pivotRow[j] ?? NaN) / d;
+    for (let j = col; j < n; j++) pivotRow[j] = (pivotRow[j] ?? NaN) / divisor;
+    const factors = new Float64Array(n);
     for (let r = 0; r < n; r++) {
-      if (r === col) continue;
       const row = a[r];
-      if (row === undefined) return null;
+      if (r === col || row === undefined) continue;
       const factor = row[col];
       if (!factor) continue;
-      for (let c = col; c <= n; c++) row[c] = (row[c] ?? NaN) - factor * (pivotRow[c] ?? NaN);
+      factors[r] = factor;
+      for (let c = col; c < n; c++) row[c] = (row[c] ?? NaN) - factor * (pivotRow[c] ?? NaN);
     }
+    steps.push({ pivot, divisor, factors });
   }
-  return a.map((row) => row[n] ?? NaN);
+  return steps;
 }
 
-function savitzkyGolayValue(
-  data: readonly DataPoint[],
-  idx: number,
-  windowSize: number,
-  order: number,
-): number | null {
-  const half = Math.floor(windowSize / 2);
-  const lo = Math.max(0, idx - half);
-  const hi = Math.min(data.length - 1, idx + half);
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (let i = lo; i <= hi; i++) {
-    const d = data[i];
-    if (d !== undefined && Number.isFinite(d.amp)) {
-      xs.push(i - idx);
-      ys.push(d.amp);
+/** Solve for one right-hand side (overwritten) and return the constant term. */
+function solveIntercept(steps: readonly EliminationStep[], b: Float64Array): number {
+  steps.forEach(({ pivot, divisor, factors }, col) => {
+    const top = (b[pivot] ?? NaN) / divisor;
+    b[pivot] = b[col] ?? NaN;
+    b[col] = top;
+    for (let r = 0; r < b.length; r++) {
+      const factor = factors[r];
+      if (factor) b[r] = (b[r] ?? NaN) - factor * top;
     }
-  }
-  const deg = Math.min(order, xs.length - 1);
-  if (xs.length === 0) return null;
-  if (deg <= 0) return ys.reduce((a, b) => a + b, 0) / ys.length;
+  });
+  return b[0] ?? NaN;
+}
 
-  const size = deg + 1;
-  const mat: number[][] = [];
-  const vec: number[] = [];
-  for (let r = 0; r < size; r++) {
-    const row: number[] = [];
-    mat[r] = row;
-    for (let c = 0; c < size; c++) {
+/**
+ * Local polynomial fit over sample offsets, evaluated at the centre. The normal
+ * matrix depends only on which offsets are present, so the powers are computed
+ * once and every complete window shares one factorisation. Clipped and gapped
+ * windows are fitted individually.
+ */
+function savitzkyGolayValues(amps: Float64Array, win: number, order: number): (number | null)[] {
+  const n = amps.length;
+  const half = Math.floor(win / 2);
+  const width = 2 * half + 1;
+  const columns: Float64Array[] = [];
+  const powers = (k: number): Float64Array =>
+    (columns[k] ??= Float64Array.from({ length: width }, (_, j) => Math.pow(j - half, k)));
+  const factorWindow = (lo: number, hi: number, idx: number, size: number): EliminationStep[] | null => {
+    const moments = new Float64Array(2 * size - 1);
+    for (let k = 0; k < moments.length; k++) {
+      const column = powers(k);
       let sum = 0;
-      for (const x of xs) sum += Math.pow(x, r + c);
-      row[c] = sum;
+      for (let i = lo; i <= hi; i++) {
+        if (!Number.isNaN(amps[i] ?? NaN)) sum += column[i - idx + half] ?? NaN;
+      }
+      moments[k] = sum;
     }
-    let rhs = 0;
-    for (let m = 0; m < xs.length; m++) rhs += (ys[m] ?? NaN) * Math.pow(xs[m] ?? NaN, r);
-    vec[r] = rhs;
-  }
-  const intercept = solveLinearSystem(mat, vec)?.[0];
-  return intercept !== undefined && Number.isFinite(intercept) ? intercept : ys.reduce((a, b) => a + b, 0) / ys.length;
+    return factorMatrix(Array.from({ length: size }, (_, r) => moments.slice(r, r + size)));
+  };
+  const finiteBefore = new Int32Array(n + 1);
+  for (let i = 0; i < n; i++) finiteBefore[i + 1] = (finiteBefore[i] ?? 0) + (Number.isNaN(amps[i] ?? NaN) ? 0 : 1);
+
+  let complete: EliminationStep[] | null | undefined;
+  return Array.from({ length: n }, (_, idx) => {
+    const lo = Math.max(0, idx - half);
+    const hi = Math.min(n - 1, idx + half);
+    const count = (finiteBefore[hi + 1] ?? 0) - (finiteBefore[lo] ?? 0);
+    if (!count) return null;
+    const mean = (): number => {
+      let sum = 0;
+      for (let i = lo; i <= hi; i++) {
+        const y = amps[i] ?? NaN;
+        if (!Number.isNaN(y)) sum += y;
+      }
+      return sum / count;
+    };
+    const size = Math.min(order, count - 1) + 1;
+    if (size <= 1) return mean();
+    let steps: EliminationStep[] | null;
+    if (count === width) {
+      if (complete === undefined) complete = factorWindow(lo, hi, idx, size);
+      steps = complete;
+    } else {
+      steps = factorWindow(lo, hi, idx, size);
+    }
+    if (!steps) return mean();
+    const rhs = new Float64Array(size);
+    for (let r = 0; r < size; r++) {
+      const column = powers(r);
+      let sum = 0;
+      for (let i = lo; i <= hi; i++) {
+        const y = amps[i] ?? NaN;
+        if (!Number.isNaN(y)) sum += y * (column[i - idx + half] ?? NaN);
+      }
+      rhs[r] = sum;
+    }
+    const intercept = solveIntercept(steps, rhs);
+    return Number.isFinite(intercept) ? intercept : mean();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -270,56 +409,35 @@ export function smoothTraceData(
     return { data: src.map((p) => ({ freq: p.freq, amp: p.amp })), window: win, polyOrder: Number(polyOrder) || null };
   }
 
-  const half = Math.floor(win / 2);
+  // Read every amplitude once; the kernels only look at this copy.
+  const amps = new Float64Array(src.length);
+  for (let i = 0; i < src.length; i++) {
+    const amp = src[i]?.amp;
+    amps[i] = amp !== undefined && Number.isFinite(amp) ? amp : NaN;
+  }
+  // A point with no usable result keeps its own amplitude.
+  const withValues = (values: readonly (number | null)[]): DataPoint[] =>
+    src.map((p, idx) => {
+      const y = values[idx];
+      return { freq: p.freq, amp: y ?? p.amp };
+    });
 
   if (mode === "moving-average") {
-    return {
-      data: src.map((p, idx) => {
-        const lo = Math.max(0, idx - half);
-        const hi = Math.min(src.length - 1, idx + half);
-        let sum = 0;
-        let count = 0;
-        for (let i = lo; i <= hi; i++) {
-          const sample = src[i];
-          if (sample !== undefined && Number.isFinite(sample.amp)) { sum += sample.amp; count++; }
-        }
-        return { freq: p.freq, amp: count ? sum / count : p.amp };
-      }),
-      window: win,
-      polyOrder: null,
-    };
+    return { data: withValues(movingAverageValues(amps, win)), window: win, polyOrder: null };
   }
 
   if (mode === "median-filter") {
-    return {
-      data: src.map((p, idx) => {
-        const lo = Math.max(0, idx - half);
-        const hi = Math.min(src.length - 1, idx + half);
-        const vals: number[] = [];
-        for (let i = lo; i <= hi; i++) {
-          const sample = src[i];
-          if (sample !== undefined && Number.isFinite(sample.amp)) vals.push(sample.amp);
-        }
-        const med = medianOfNumbers(vals);
-        return { freq: p.freq, amp: Number.isFinite(med) && med !== null ? med : p.amp };
-      }),
-      window: win,
-      polyOrder: null,
-    };
+    // Two huge middle values can average to Infinity; keep the sample then.
+    const medians = medianValues(amps, win).map((y) => (Number.isFinite(y) ? y : null));
+    return { data: withValues(medians), window: win, polyOrder: null };
   }
 
   if (mode === "savitzky-golay") {
     let ord = Math.round(parseFloat(String(polyOrder)));
     if (!Number.isFinite(ord)) ord = 2;
     ord = Math.max(1, Math.min(ord, win - 1));
-    return {
-      data: src.map((p, idx) => {
-        const y = savitzkyGolayValue(src, idx, win, ord);
-        return { freq: p.freq, amp: Number.isFinite(y) && y !== null ? y : p.amp };
-      }),
-      window: win,
-      polyOrder: ord,
-    };
+    const fitted = savitzkyGolayValues(amps, win, ord).map((y) => (Number.isFinite(y) ? y : null));
+    return { data: withValues(fitted), window: win, polyOrder: ord };
   }
 
   return { data: src.map((p) => ({ freq: p.freq, amp: p.amp })), window: win, polyOrder: Number(polyOrder) || null };
