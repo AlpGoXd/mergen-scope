@@ -24,6 +24,7 @@ Line crossings is added from a line, not from the menu. VSWR, return loss and gr
 
 - A value that cannot be measured is shown as "—" with the reason, never estimated silently.
 - Tools that integrate power need density units; others say what they need.
+- Noise PSD takes a spectrum in dBm and gives dBm/Hz. Its RBW is the one typed on the card, else the one in the file header (R&S `.dat`); it is never guessed from the point spacing.
 - Min/max envelope data (decimated captures) is refused by tools that would give wrong answers on it.
 
 ### Trace math

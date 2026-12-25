@@ -121,6 +121,9 @@ export interface TraceBase {
   /** True when the source x-samples are uniformly spaced within tolerance. */
   readonly isUniform?: boolean;
 
+  /** Resolution bandwidth in Hz stated by the source file's header. */
+  readonly rbwHz?: number;
+
   /** Original sample count when this trace is a min-max display envelope. */
   readonly envelopeOf?: number;
 

@@ -117,11 +117,13 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
         { label: 'Maximum', value: fmtY(v['max'] ?? NaN, units) }, { label: 'Minimum', value: fmtY(v['min'] ?? NaN, units) }, { label: 'Span', value: fmtX(v['span'] ?? NaN, units) },
       ], summary: ripple };
     }
-    case 'noise-psd':
+    case 'noise-psd': {
+      const density = (value: number) => fmtY(value, { ...units, y: 'dBm/Hz' });
       return { rows: [
-        { label: 'Peak density', value: fmtY(v['peak'] ?? NaN, units) }, { label: 'Average', value: fmtY(v['avg'] ?? NaN, units) },
-        { label: 'Minimum', value: fmtY(v['min'] ?? NaN, units) }, { label: 'RBW', value: fmtX(v['rbw'] ?? NaN, units) },
-      ], summary: `avg ${fmtY(v['avg'] ?? NaN, units)}` };
+        { label: 'Peak density', value: density(v['peak'] ?? NaN) }, { label: 'Average', value: density(v['avg'] ?? NaN) },
+        { label: 'Minimum', value: density(v['min'] ?? NaN) }, { label: 'RBW', value: fmtX(v['rbw'] ?? NaN, { ...units, x: 'Hz' }) },
+      ], summary: `avg ${density(v['avg'] ?? NaN)}` };
+    }
     case 'ip3': {
       const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, 'dBm', significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
       return { result: { ...splitUnit(oip3), note: 'OIP3, average of the two IM3 products' }, rows: [
