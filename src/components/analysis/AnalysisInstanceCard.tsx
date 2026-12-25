@@ -681,6 +681,9 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         ) : null}
         {tool.kind === 'math' ? (
           <>
+            {!result.reason && typeof output?.parameters?.['outputReason'] === 'string'
+              ? <CardMsg tone="warning" text={output.parameters['outputReason']} />
+              : null}
             {output
               ? <div className="an-output" tabIndex={0} onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); event.stopPropagation(); setEditingOutput(true); } }}>
                   <span className="an-output__arrow" aria-hidden="true">→</span><span

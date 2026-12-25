@@ -425,11 +425,15 @@ export function recomputeOutputs(state: AnalysisOutputState) {
     const live = [...named, ...(single ? [[undefined, single] as const] : [])];
     if (!live.length) { done.add(index); return; }
     visiting.add(index);
-    for (const id of [instance.source.traceId, instance.source.secondTraceId]) {
+    // The Equalizer's CTLE trace is an input too, but only while its form reads one.
+    const ctle = instance.toolId === 'equalizer' && instance.params['ctleEnabled'] !== false && instance.params['ctleForm'] === 'from-trace'
+      ? String(instance.params['ctleTraceId'] ?? '') : '';
+    for (const id of [instance.source.traceId, instance.source.secondTraceId, ctle]) {
       const dependency = id ? owners.get(id) : undefined;
       if (dependency !== undefined) visit(dependency);
     }
-    const missing = !instance.source.traceId || !sources.has(instance.source.traceId) || (instance.toolId === 'trace-math' && (!instance.source.secondTraceId || !sources.has(instance.source.secondTraceId)));
+    const missing = !instance.source.traceId || !sources.has(instance.source.traceId) || (instance.toolId === 'trace-math' && (!instance.source.secondTraceId || !sources.has(instance.source.secondTraceId))) || (ctle !== '' && !sources.has(ctle));
+    // A single output whose input was removed stays frozen. With its inputs present, a failed recompute empties it.
     if (!missing || named.length) {
       const traces = [...sources.values()];
       const inputs = { traces, ...state.view, traceOutputKeys: named.map(([key]) => key) };
@@ -466,19 +470,15 @@ export function recomputeOutputs(state: AnalysisOutputState) {
         });
         result = kept ? { outputs: [] } : computeInstance(instance, inputs);
       }
-      const unavailable = unavailableSourceReason(source)
-        ?? unavailableSourceReason(sources.get(instance.source.secondTraceId ?? ''));
       for (const [key, id] of live) {
         const outputIndex = traceIndices.get(id);
         if (outputIndex === undefined) continue;
         const old = derivedTraces[outputIndex];
         if (old?.kind !== 'derived') continue;
         const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
-        const metadata = kept ? old : output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace
-          : key === undefined && !unavailable ? null : {
-            ...old, data: [], parameters: { transform: old.parameters?.['transform'], outputReason: result.reason ?? 'No data is available.' },
-          };
-        if (!metadata) continue;
+        const metadata = kept ? old : output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace : {
+          ...old, data: [], parameters: { transform: old.parameters?.['transform'], outputReason: result.reason ?? 'No data is available.' },
+        };
         const data = metadata.data;
         const unchanged = data === old.data || (data.length === old.data.length
           && data.every((point, i) => point.freq === old.data[i]?.freq && point.amp === old.data[i]?.amp));

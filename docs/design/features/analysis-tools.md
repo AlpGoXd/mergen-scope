@@ -36,7 +36,7 @@ Line crossings is added from a line, not from the menu. VSWR, return loss and gr
 
 ## Outputs
 
-A math output is a created trace nested under its first source. It goes to a pane with matching units, else a new pane, else it is "not in a pane" with the reason. Renaming it keeps the name across setting changes.
+A math output is a created trace nested under its first source. It goes to a pane with matching units, else a new pane, else it is "not in a pane" with the reason. Renaming it keeps the name across setting changes. If it cannot be recomputed from its inputs, it is emptied and shows the reason until it can; if an input was removed, it keeps its last samples.
 
 ## Code
 

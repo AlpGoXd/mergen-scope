@@ -615,7 +615,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <h3 id="features/analysis-tools:trace-math">Trace math</h3>
 <ul><li>Same X points: computed point by point.</li><li>Different points: show the mismatch and make the user choose the points (A's, B's, both) and the fill method. No default.</li><li>Compute only where both exist. Hz against s, or no overlap, is refused.</li><li>Units combine by one table (<code>trace-math-units.ts</code>: for example dBm − dBm = dB); other pairs are allowed with a warning and no unit.</li></ul>
 <h2 id="features/analysis-tools:outputs">Outputs</h2>
-<p>A math output is a created trace nested under its first source. It goes to a pane with matching units, else a new pane, else it is &quot;not in a pane&quot; with the reason. Renaming it keeps the name across setting changes.</p>
+<p>A math output is a created trace nested under its first source. It goes to a pane with matching units, else a new pane, else it is &quot;not in a pane&quot; with the reason. Renaming it keeps the name across setting changes. If it cannot be recomputed from its inputs, it is emptied and shows the reason until it can; if an input was removed, it keeps its last samples.</p>
 <h2 id="features/analysis-tools:code">Code</h2>
 <p><code>src/domain/analysis/</code> (<code>tools/</code>, <code>tool-registry.ts</code>, <code>instances.ts</code>, <code>trace-math-align.ts</code>, <code>output-placement.ts</code> in <code>domain/</code>), <code>src/stores/analysis-store.tsx</code>, <code>analysis-cache-store.tsx</code></p>
 <h2 id="features/analysis-tools:tests">Tests</h2>
