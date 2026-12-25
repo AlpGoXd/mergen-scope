@@ -22,7 +22,7 @@ import { makeTestTrace } from './helpers';
 describe('analysis tools', () => {
   const trace = makeTestTrace({ data: [{ freq: 0, amp: 0 }, { freq: 1, amp: 6 }, { freq: 2, amp: 0 }] });
   it('computes noise, marker IP3, and line intersections', () => {
-    expect(noisePsdTool.compute({ traces: [trace] }, { filter: 'flattop' })[0]).toMatchObject({ values: { peak: 6, avg: 2, min: 0, rbw: 1 } });
+    expect(noisePsdTool.compute({ traces: [trace] }, { filter: 'flattop', rbwHz: 1 })[0]).toMatchObject({ values: { peak: 6, avg: 2, min: 0, rbw: 1 } });
     const markers = ['F1', 'F2', 'IM3L', 'IM3U'].map((label, index) => ({ id: String(index), freq: index + 1, amp: index < 2 ? 0 : -20, trace: trace.name, type: 'normal' as const, label, refId: null, interpolated: false }));
     expect(ip3Tool.compute({ traces: [trace], markers }, { gain: 5 })[0]).toMatchObject({ values: { oip3_avg: 10, iip3: 5 } });
     const line = { id: 1, type: 'v' as const, paneIds: ['p1'], value: 0.5, label: null };

@@ -9,6 +9,7 @@ import type {
 import type { RawFileRecord } from '../types/file';
 import type { TouchstoneNetwork, TouchstoneParameterType, NetworkSource } from '../types/touchstone';
 import type { DataPoint, RawTrace, Trace } from '../types/trace';
+import { rbwFromMeta } from './analysis/noise-psd';
 import { makeTraceId, makeTouchstoneTraceLabel, makeTouchstoneTraceName } from './trace-model';
 import { mixedModeCellLabel } from './touchstone/mixed-mode';
 
@@ -138,6 +139,7 @@ function adaptSeriesTrace(
   const points = displayTrace.points;
 
   const envelopeOf = displayTrace.envelopeOf ?? dataset.envelopeOf;
+  const rbwHz = rbwFromMeta(file?.meta);
   return {
     id: displayTrace.id || makeTraceId(),
     kind: 'raw',
@@ -163,6 +165,7 @@ function adaptSeriesTrace(
     dn: getLegacyDisplayName(displayTrace),
     isUniform: displayTrace.isUniform ?? dataset.isUniform ?? false,
     ...(envelopeOf !== undefined ? { envelopeOf } : {}),
+    ...(rbwHz !== undefined ? { rbwHz } : {}),
     interpolation: displayTrace.interpolation,
     fileId: file?.id ?? dataset.fileId ?? null,
     fileName: file?.fileName ?? dataset.fileName ?? null,

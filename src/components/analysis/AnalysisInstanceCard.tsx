@@ -287,6 +287,12 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           control: {
             type: 'number',
             value: String(current ?? field.defaultValue),
+            // Noise PSD: an empty RBW means "the one in the file header".
+            ...(key === 'rbwHz' ? {
+              ...(current ? {} : { value: '' }),
+              placeholder: source?.rbwHz !== undefined ? `${formatCrossingValue(source.rbwHz, 'Hz', significantStep(source.rbwHz, 4))} (file)` : 'Required',
+              title: 'Resolution bandwidth used for the measurement. Leave empty to use the file header.',
+            } : {}),
             ...(unit ? { unit } : {}),
             invalid: invalidKey === key,
             onCommit: text => commitNumber(key, field, text)

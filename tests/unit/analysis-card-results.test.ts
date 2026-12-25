@@ -35,7 +35,7 @@ describe('analysis card results', () => {
     expect(computeInstance(instance, { traces: [trace], visibleRange: null }).outputs?.length).toBeGreaterThan(0);
     expect(computeInstance(instance, { traces: [trace], visibleRange: { left: 2, right: 1 } }).outputs?.length).toBeGreaterThan(0);
   });
-  it('shows noise PSD rows', () => expect(card('noise-psd', { traces: [peak] }).numbers?.rows.map(row => row.label)).toContain('Peak density'));
+  it('shows noise PSD rows', () => expect(card('noise-psd', { traces: [peak] }, { rbwHz: 1000 }).numbers?.rows.map(row => row.label)).toContain('Peak density'));
   it('shows IP3 rows', () => expect(card('ip3', { traces: [peak], markers }).numbers?.rows.map(row => row.label)).toContain('IIP3'));
   it('shows peak rows', () => expect(card('peak-table', { traces: [peak] }).numbers?.rows[0]?.label).toContain('#1'));
   it('shows bandwidth', () => expect(card('bandwidth', { traces: [peak] }).numbers?.rows[0]?.label).toBe('Reference'));

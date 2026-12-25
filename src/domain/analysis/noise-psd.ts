@@ -5,6 +5,8 @@
 // ============================================================================
 
 import type { DataPoint } from "../../types/trace.ts";
+import type { FileMetadata } from "../../types/file.ts";
+import { parseEngInput } from "../units.ts";
 
 export interface NoiseStats {
   readonly rbw: number;
@@ -58,6 +60,14 @@ export const ENBW: Readonly<Record<string, ENBWEntry>> = {
   flattop: { k: 1.0, label: "Flat-top" },
   fivepole: { k: 1.047, label: "5-pole Sync" },
 };
+
+/** The resolution bandwidth in Hz written in a file's header (R&S "RBW;3000;Hz"), if it has a usable one. */
+export function rbwFromMeta(meta: FileMetadata | undefined): number | undefined {
+  const entry = meta?.["RBW"];
+  if (typeof entry !== "object" || !entry.unit) return undefined;
+  const parsed = parseEngInput(`${entry.value} ${entry.unit}`, { baseUnit: "Hz" });
+  return parsed.ok && parsed.value > 0 ? parsed.value : undefined;
+}
 
 // ---------------------------------------------------------------------------
 // Noise PSD computation
