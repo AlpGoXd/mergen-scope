@@ -27,7 +27,7 @@ export interface WorkspaceEngine {
   readonly history: TransactionHistory<WorkspaceMemento>;
   readonly gesture: WorkspaceMemento | null;
   readonly paneSession: PaneSession | null;
-  readonly historyNotice: 'oversized' | 'pruned' | null;
+  readonly historyNotice: 'pruned' | null;
   readonly toastMessage?: string;
   /** The last reading of every file a device wrote. History entries hold older ones. */
   readonly deviceData?: readonly DeviceData[];
@@ -333,7 +333,7 @@ function openedMessage(source: 'device' | 'capture' | undefined, count: number):
 }
 
 function historyNotice(result: RecordTransactionResult<WorkspaceMemento>): WorkspaceEngine['historyNotice'] {
-  return result.outcome === 'oversized' ? 'oversized' : result.prunedPast ? 'pruned' : null;
+  return result.prunedPast ? 'pruned' : null;
 }
 
 function paneSessionFor(present: WorkspaceState, kind: PaneSession['kind'], selection?: PaneSession['selection']): PaneSession {

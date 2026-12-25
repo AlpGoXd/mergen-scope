@@ -94,7 +94,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
   const show = useOptionalToast()?.show;
   useEffect(() => {
     if ((!engine.historyNotice && !engine.toastMessage) || !show) return;
-    // History notices (pruned, too large) never raise a toast: the oldest step is dropped silently.
+    // History notices (pruned) never raise a toast: the oldest step is dropped silently.
     if (!engine.toastMessage) {
       historyDispatch({ type: 'clear-notice' });
       return;
@@ -104,7 +104,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
     show({
       message: engine.toastMessage,
       ...(session ? { undo: () => historyDispatch({ type: 'undo-pane-session-toast', session }) }
-        : engine.historyNotice !== 'oversized' && entry ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
+        : entry ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
     });
     historyDispatch({ type: 'clear-notice' });
   }, [engine.historyNotice, engine.toastMessage, engine.history, engine.paneSessionUndo, show]);
