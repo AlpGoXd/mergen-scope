@@ -30,22 +30,53 @@ export function visibleSampleCount(data: readonly DataPoint[], range: readonly [
   return traceBound(data, right, true) - traceBound(data, left);
 }
 
+/** Follows the links to the unclaimed index on that side, shortening the path. -1 or out of range: none left. */
+function unclaimed(links: Int32Array, index: number): number {
+  let at = index;
+  let next = links[at];
+  while (next !== undefined && next !== at) {
+    const after = links[next] ?? next;
+    links[at] = after;
+    at = after;
+    next = links[at];
+  }
+  return at;
+}
+
+/**
+ * Gives each symbol position its own sample: the nearer of the closest unclaimed ones before and after it
+ * along the line. Stays near-linear, and works for lines that loop back in x (Smith chart).
+ */
+function snapToSamples(points: readonly Pt[], spacing: number, limit: number, showDots: boolean): { x: number; y: number; sampleIndex: number }[] {
+  const ends: number[] = [];
+  const positions = symbolPositions(points, spacing, limit, ends);
+  // An unclaimed sample links to itself; a claimed one or a gap links past itself.
+  const before = new Int32Array(points.length);
+  const after = new Int32Array(points.length);
+  const claim = (index: number) => { before[index] = index - 1; after[index] = index + 1; };
+  points.forEach((point, index) => {
+    if (Number.isFinite(point.x) && Number.isFinite(point.y)) before[index] = after[index] = index;
+    else claim(index);
+  });
+  return positions.flatMap((position, i) => {
+    const end = ends[i] ?? 0;
+    const distance = (index: number) => {
+      const point = points[index];
+      return point ? Math.hypot(point.x - position.x, point.y - position.y) : Infinity;
+    };
+    const low = unclaimed(before, end - 1);
+    const high = unclaimed(after, end);
+    const sampleIndex = distance(high) < distance(low) ? high : low;
+    const point = points[sampleIndex];
+    if (!point) return [];
+    claim(sampleIndex);
+    return [{ ...(showDots ? point : position), sampleIndex }];
+  });
+}
+
 export function planDotsAndSymbols({ points, showDots, showSymbols, forceHollow = false, spacing = 90 }: { points: readonly Pt[]; showDots: boolean; showSymbols: boolean; forceHollow?: boolean; spacing?: number }): { dots: number[]; symbols: { x: number; y: number; sampleIndex: number }[]; hollow: boolean } {
   const finite = points.flatMap((point, index) => Number.isFinite(point.x) && Number.isFinite(point.y) ? [index] : []);
-  const claimed = new Set<number>();
-  const symbols = showSymbols ? symbolPositions(points, spacing, finite.length).flatMap(position => {
-    let nearest: number | undefined; let distance = Infinity;
-    for (const index of finite) {
-      const point = points[index]; if (!point || claimed.has(index)) continue;
-      const d = Math.hypot(point.x - position.x, point.y - position.y);
-      if (d < distance) { nearest = index; distance = d; }
-    }
-    if (nearest === undefined) return [];
-    claimed.add(nearest);
-    const point = points[nearest];
-    if (!point) return [];
-    return [{ ...(showDots ? point : position), sampleIndex: nearest }];
-  }) : [];
+  const symbols = showSymbols ? snapToSamples(points, spacing, finite.length, showDots) : [];
   if (forceHollow && showSymbols && symbols.length === 0) {
     const sampleIndex = finite[Math.floor(finite.length / 2)];
     const point = sampleIndex === undefined ? undefined : points[sampleIndex];
