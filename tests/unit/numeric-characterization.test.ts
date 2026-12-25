@@ -400,8 +400,8 @@ describe("Touchstone math numeric characterization", () => {
     expectComplex(stability?.delta, complex(-0.087, -0.053));
     expect(stability?.deltaAbs).toBeCloseTo(0.10187246929372037, precision);
     expect(stability?.kFactor).toBeCloseTo(11.588699256200117, precision);
-    expect(stability?.mu1).toBeCloseTo(2.7992404997065075, precision);
-    expect(stability?.mu2).toBeCloseTo(3.269441021593351, precision);
+    expect(stability?.mu1).toBeCloseTo(2.8678173910370006, precision);
+    expect(stability?.mu2).toBeCloseTo(3.920313198956385, precision);
     expect(stability?.unconditional).toBe(true);
     expect(computeTwoPortStability([[complex(0.5), complex(0)], [complex(1), complex(0)]])).toEqual({
       delta: complex(0), deltaAbs: 0, kFactor: Infinity, mu1: Infinity, mu2: 2, unconditional: true,
@@ -414,6 +414,41 @@ describe("Touchstone math numeric characterization", () => {
     });
     expect(computeTwoPortStability(onePort)).toBeNull();
     expect(computeTwoPortStability([])).toBeNull();
+  });
+
+  it("gives the hand-computed Edwards-Sinsky mu for a complex two-port", () => {
+    // S11 = S22 = j0.5, S12 = S21 = 0.5: delta = -0.5, |S22 - delta*conj(S11)| = 0.25, so mu = 0.75 / 0.5.
+    const stability = computeTwoPortStability([[complex(0, 0.5), complex(0.5)], [complex(0.5), complex(0, 0.5)]]);
+    expect(stability?.kFactor).toBeCloseTo(1.5, precision);
+    expect(stability?.mu1).toBeCloseTo(1.5, precision);
+    expect(stability?.mu2).toBeCloseTo(1.5, precision);
+    expect(stability?.unconditional).toBe(true);
+  });
+
+  it("agrees between mu1 > 1, mu2 > 1 and the K > 1, |delta| < 1 verdict on seeded random two-ports", () => {
+    let seed = 0x5eed;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const sParameter = () => {
+      const magnitude = 1.2 * random();
+      const angle = 2 * Math.PI * random();
+      return complex(magnitude * Math.cos(angle), magnitude * Math.sin(angle));
+    };
+    let stableCount = 0;
+    const total = 5000;
+    for (let i = 0; i < total; i++) {
+      const matrix = [[sParameter(), sParameter()], [sParameter(), sParameter()]];
+      const stability = computeTwoPortStability(matrix);
+      const verdict = stability?.unconditional;
+      if (verdict) stableCount++;
+      expect({ matrix, mu1: (stability?.mu1 ?? NaN) > 1, mu2: (stability?.mu2 ?? NaN) > 1 })
+        .toEqual({ matrix, mu1: verdict, mu2: verdict });
+    }
+    // Both verdicts must occur often enough for the agreement to mean something.
+    expect(stableCount).toBeGreaterThan(total / 20);
+    expect(stableCount).toBeLessThan(total - total / 20);
   });
 
   it("extracts file base names and builds trace labels with optional cells and views", () => {

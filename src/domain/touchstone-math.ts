@@ -583,15 +583,14 @@ export function computeTwoPortStability(sMatrix: ComplexMatrix): StabilityResult
     ? (kNumerator >= 0 ? Infinity : -Infinity)
     : kNumerator / kDenominator;
 
-  const deltaConj = conj(delta);
   const mu1Numerator = 1 - abs2(s11);
-  const mu1Denominator = abs(sub(s22, mul(deltaConj, s11))) + s12s21Abs;
+  const mu1Denominator = abs(sub(s22, mul(delta, conj(s11)))) + s12s21Abs;
   const mu1 = mu1Denominator === 0
     ? (mu1Numerator >= 0 ? Infinity : -Infinity)
     : mu1Numerator / mu1Denominator;
 
   const mu2Numerator = 1 - abs2(s22);
-  const mu2Denominator = abs(sub(s11, mul(deltaConj, s22))) + s12s21Abs;
+  const mu2Denominator = abs(sub(s11, mul(delta, conj(s22)))) + s12s21Abs;
   const mu2 = mu2Denominator === 0
     ? (mu2Numerator >= 0 ? Infinity : -Infinity)
     : mu2Numerator / mu2Denominator;
