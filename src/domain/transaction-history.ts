@@ -4,6 +4,10 @@
  * The byte figure is a conservative retained-history estimate, not a heap
  * measurement. It accounts only for retained entry graphs (never a separate
  * current-state root), and counts shared object identities once.
+ *
+ * The step just recorded, undone or redone is always kept, even when it alone
+ * exceeds maxBytes, so it can be reversed: its data was live a moment before.
+ * Other steps are trimmed to fit, so at most one such step is ever retained.
  */
 
 export interface TransactionHistoryLimits {
@@ -72,7 +76,7 @@ export interface TransactionHistory<T> {
 
 export interface RecordTransactionResult<T> {
   readonly history: TransactionHistory<T>;
-  readonly outcome: 'recorded' | 'noop' | 'oversized';
+  readonly outcome: 'recorded' | 'noop';
   readonly prunedPast: number;
   readonly prunedFuture: number;
   readonly retainedBytes: number;
@@ -382,19 +386,20 @@ function withinLimits<T>(
   return { ok: past.length + future.length <= limits.maxEntries && bytes <= limits.maxBytes, bytes };
 }
 
-/** Find the smallest number of oldest past entries to remove that fits. */
+/** Find the smallest number of oldest past entries to remove that fits, never removing the newest `keep`. */
 function fewestPastDrops<T>(
   past: readonly TransactionHistoryEntry<T>[],
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
   cache: WeakMap<object, LiveGraphSummary>,
+  keep: number,
 ): { readonly drops: number; readonly bytes: number } | null {
-  const minCountDrop = Math.max(0, past.length + future.length - limits.maxEntries);
+  let high = past.length - keep;
+  const minCountDrop = Math.min(high, Math.max(0, past.length + future.length - limits.maxEntries));
   const firstCheck = withinLimits(minCountDrop > 0 ? past.slice(minCountDrop) : past, future, excluded, limits, cache);
   if (firstCheck.ok) return { drops: minCountDrop, bytes: firstCheck.bytes };
   let low = minCountDrop + 1;
-  let high = past.length;
   const fullDrop = withinLimits(past.slice(high), future, excluded, limits, cache);
   if (!fullDrop.ok) return null;
   let bestBytes = fullDrop.bytes;
@@ -411,15 +416,17 @@ function fewestPastDrops<T>(
   return { drops: low, bytes: bestBytes };
 }
 
-/** Remove the farthest redo entries (the tail) while preserving nearest redo. */
+/** Remove the farthest redo entries (the tail), never removing the nearest `keep`. */
 function fewestFutureTailDrops<T>(
   past: readonly TransactionHistoryEntry<T>[],
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
   cache: WeakMap<object, LiveGraphSummary>,
+  keep: number,
 ): { readonly drops: number; readonly bytes: number } | null {
-  const minCountDrop = Math.max(0, past.length + future.length - limits.maxEntries);
+  let high = future.length - keep;
+  const minCountDrop = Math.min(high, Math.max(0, past.length + future.length - limits.maxEntries));
   const firstCheck = withinLimits(
     past,
     minCountDrop > 0 ? future.slice(0, future.length - minCountDrop) : future,
@@ -429,8 +436,7 @@ function fewestFutureTailDrops<T>(
   );
   if (firstCheck.ok) return { drops: minCountDrop, bytes: firstCheck.bytes };
   let low = minCountDrop + 1;
-  let high = future.length;
-  const fullDrop = withinLimits(past, future.slice(0, 0), excluded, limits, cache);
+  const fullDrop = withinLimits(past, future.slice(0, future.length - high), excluded, limits, cache);
   if (!fullDrop.ok) return null;
   let bestBytes = fullDrop.bytes;
   while (low < high) {
@@ -465,23 +471,17 @@ export function recordTransaction<T>(
 
   const newEntry: TransactionHistoryEntry<T> = { before, after };
   const excluded = collectLiveGraph(after, cache);
-  const entryBytes = estimateWithExcluded([newEntry], [], excluded, cache);
-  if (entryBytes > history.limits.maxBytes) {
-    const cleared = { ...history, past: [], future: [] };
-    return { history: cleared, outcome: 'oversized', prunedPast: history.past.length, prunedFuture: history.future.length, retainedBytes: 0 };
-  }
-
   let past = [...history.past, newEntry];
   const future: TransactionHistoryEntry<T>[] = [];
   let prunedPast = 0;
   const prunedFuture = history.future.length;
   let bytes: number;
-  const fit = fewestPastDrops(past, future, excluded, history.limits, cache);
+  const fit = fewestPastDrops(past, future, excluded, history.limits, cache, 1);
   if (fit === null) {
-    // The single new entry fit above, so clearing expired history leaves a
-    // usable undo entry and guarantees the bound.
+    // The new entry alone is over the byte limit: keep just it.
+    prunedPast = history.past.length;
     past = [newEntry];
-    bytes = entryBytes;
+    bytes = estimateWithExcluded(past, future, excluded, cache);
   } else {
     prunedPast = fit.drops;
     past = fit.drops > 0 ? past.slice(fit.drops) : past;
@@ -508,25 +508,23 @@ export function undoTransaction<T>(history: TransactionHistory<T>, currentState:
   let prunedPast = 0;
   let prunedFuture = 0;
   let retainedBytes: number;
-  const fit = fewestPastDrops(past, future, excluded, history.limits, cache);
+  const fit = fewestPastDrops(past, future, excluded, history.limits, cache, 0);
   if (fit !== null) {
     prunedPast = fit.drops;
     past = fit.drops > 0 ? past.slice(fit.drops) : past;
     retainedBytes = fit.bytes;
   } else {
+    prunedPast = past.length;
     past = [];
-    const futureFit = fewestFutureTailDrops(past, future, excluded, history.limits, cache);
+    const futureFit = fewestFutureTailDrops(past, future, excluded, history.limits, cache, 1);
     if (futureFit !== null) {
-      prunedPast = history.past.length - 1;
       prunedFuture = futureFit.drops;
       future = futureFit.drops > 0 ? future.slice(0, future.length - futureFit.drops) : future;
       retainedBytes = futureFit.bytes;
     } else {
-      prunedPast = history.past.length - 1;
-      prunedFuture = future.length;
-      past = [];
-      future = [];
-      retainedBytes = 0;
+      prunedFuture = future.length - 1;
+      future = [entry];
+      retainedBytes = estimateWithExcluded(past, future, excluded, cache);
     }
   }
   return {
@@ -551,25 +549,23 @@ export function redoTransaction<T>(history: TransactionHistory<T>, currentState:
   let prunedPast = 0;
   let prunedFuture = 0;
   let retainedBytes: number;
-  const fit = fewestPastDrops(past, future, excluded, history.limits, cache);
+  const fit = fewestPastDrops(past, future, excluded, history.limits, cache, 1);
   if (fit !== null) {
     prunedPast = fit.drops;
     past = fit.drops > 0 ? past.slice(fit.drops) : past;
     retainedBytes = fit.bytes;
   } else {
-    past = [];
-    const futureFit = fewestFutureTailDrops(past, future, excluded, history.limits, cache);
+    prunedPast = history.past.length;
+    past = [entry];
+    const futureFit = fewestFutureTailDrops(past, future, excluded, history.limits, cache, 0);
     if (futureFit !== null) {
-      prunedPast = history.past.length + 1;
       prunedFuture = futureFit.drops;
       future = futureFit.drops > 0 ? future.slice(0, future.length - futureFit.drops) : future;
       retainedBytes = futureFit.bytes;
     } else {
-      prunedPast = history.past.length + 1;
       prunedFuture = future.length;
-      past = [];
       future = [];
-      retainedBytes = 0;
+      retainedBytes = estimateWithExcluded(past, future, excluded, cache);
     }
   }
   return {

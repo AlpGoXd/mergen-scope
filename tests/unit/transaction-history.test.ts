@@ -85,7 +85,7 @@ describe('bounded transaction history', () => {
       .toBe(estimateRetainedHistoryBytes([], result.history.past, before));
   });
 
-  it('prunes an undo entry when redo makes its old graph history-only', () => {
+  it('keeps the step just redone, even when its old graph is over the byte limit', () => {
     const before = { samples: Array.from({ length: 2_000 }, (_, index) => index) };
     const after = { label: 'small' };
     const initial = createTransactionHistory({ maxBytes: 100_000 });
@@ -94,10 +94,10 @@ describe('bounded transaction history', () => {
     const limited = { ...undone.history, limits: { maxEntries: 50, maxBytes: 1_000 } };
     const redone = redoTransaction(limited, before);
     expect(redone.state).toBe(after);
-    expect(redone.outcome).toBe('moved-pruned');
-    expect(redone.prunedPast).toBe(1);
-    expect(redone.history.past).toHaveLength(0);
-    expect(redone.retainedBytes).toBe(0);
+    expect(redone.outcome).toBe('moved');
+    expect(redone.history.past).toHaveLength(1);
+    expect(redone.retainedBytes).toBeGreaterThan(1_000);
+    expect(undoTransaction(redone.history, after).state).toBe(before);
   });
 
   it('excludes identical live raw-source strings across changed wrapper objects', () => {
@@ -116,9 +116,9 @@ describe('bounded transaction history', () => {
     const after = { file: { rawText: 'new-source', label: 'new' } };
     const result = recordTransaction(createTransactionHistory({ maxBytes: 1_000 }), before, after, () => false);
 
-    expect(result.outcome).toBe('oversized');
-    expect(result.history.past).toHaveLength(0);
-    expect(result.retainedBytes).toBe(0);
+    expect(result.outcome).toBe('recorded');
+    expect(result.history.past).toHaveLength(1);
+    expect(result.retainedBytes).toBeGreaterThan(1_000);
   });
 
   it('reaccounts as undo and redo change which data graph is live', () => {
@@ -140,7 +140,7 @@ describe('bounded transaction history', () => {
     expect(redone.retainedBytes).toBe(bytesWithNewLive);
   });
 
-  it('prunes a redo entry if undo makes its formerly live large graph history-only', () => {
+  it('keeps the redo of the step just undone, even over the byte limit, until a new action', () => {
     const before = { label: 'small' };
     const after = { samples: Array.from({ length: 2_000 }, (_, index) => index) };
     const recorded = recordTransaction(createTransactionHistory({ maxBytes: 1_000 }), before, after, () => false);
@@ -148,10 +148,10 @@ describe('bounded transaction history', () => {
 
     const undone = undoTransaction(recorded.history, after);
     expect(undone.state).toBe(before);
-    expect(undone.outcome).toBe('moved-pruned');
-    expect(undone.history.future).toHaveLength(0);
-    expect(undone.prunedFuture).toBe(1);
-    expect(undone.retainedBytes).toBe(0);
+    expect(undone.outcome).toBe('moved');
+    expect(undone.history.future).toHaveLength(1);
+    expect(undone.retainedBytes).toBeGreaterThan(1_000);
+    expect(redoTransaction(undone.history, before).state).toBe(after);
   });
 
   it('prunes the oldest past entries at the exact entry-count limit', () => {
@@ -180,17 +180,34 @@ describe('bounded transaction history', () => {
     expect(result.history.past.map(entry => entry.before)).toEqual(['c', 'e']);
   });
 
-  it('clears expired entries and reports an oversized newest action without fake undo', () => {
+  it('keeps an oversized newest action undoable and drops the older entries', () => {
     const history = recordTransaction(createTransactionHistory<string>(), 'a', 'b', strictEqual).history;
     const limited = { ...history, limits: { maxEntries: 50, maxBytes: 100 } };
-    const result = recordTransaction(limited, 'x'.repeat(10), 'y'.repeat(10), strictEqual);
+    const result = recordTransaction(limited, 'x'.repeat(10), 'y'.repeat(100), strictEqual);
 
-    expect(result.outcome).toBe('oversized');
-    expect(result.history.past).toHaveLength(0);
-    expect(result.history.future).toHaveLength(0);
+    expect(result.outcome).toBe('recorded');
+    expect(result.history.past).toHaveLength(1);
     expect(result.prunedPast).toBe(1);
-    expect(result.retainedBytes).toBe(0);
-    expect(undoTransaction(result.history, 'y'.repeat(10)).changed).toBe(false);
+    expect(undoTransaction(result.history, 'y'.repeat(100)).state).toBe('x'.repeat(10));
+  });
+
+  it('holds at most one oversized entry across repeated large removals, and a later edit drops it', () => {
+    const big = (tag: number) => Array.from({ length: 2_000 }, (_, i) => tag + i);
+    const a = big(1);
+    const b = big(2);
+    const both = { files: [a, b] };
+    const onlyB = { files: [b] };
+    const none = { files: [] as number[][] };
+    let history = createTransactionHistory<{ files: number[][] }>({ maxBytes: 1_000 });
+    history = recordTransaction(history, both, onlyB, strictEqual).history;
+    expect(history.past).toHaveLength(1);
+    const second = recordTransaction(history, onlyB, none, strictEqual);
+    expect(second.history.past.map(entry => entry.before)).toEqual([onlyB]);
+    expect(estimateRetainedHistoryBytes(second.history.past, [], none)).toBe(second.retainedBytes);
+    // An ordinary edit afterwards frees the removed data.
+    const third = recordTransaction(second.history, none, { files: [] }, () => false);
+    expect(third.history.past.map(entry => entry.before)).toEqual([none]);
+    expect(third.retainedBytes).toBeLessThan(1_000);
   });
 
   it('preserves redo on a semantic no-op and clears redo on a new action', () => {

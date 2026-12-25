@@ -10,7 +10,7 @@
 ## Undo
 
 - One user action is one step; a drag is one step.
-- History is bounded (50 steps or 128 MB); the oldest drop silently.
+- History is bounded (50 steps or 128 MB); the oldest drop silently. The last step done, undone or redone is kept even if it alone is over 128 MB (removing a very large file stays undoable); the next edit drops it.
 - Anything destructive is either undoable or asks first.
 - Live device sweeps update in place without adding undo steps, and undo never brings back an older sweep.
 

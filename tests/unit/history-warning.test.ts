@@ -44,24 +44,24 @@ describe('history notices', () => {
     expect(engine.present.ui.ip3Gain).toBe('1');
   });
 
-  it('reports a byte-limit eviction when undo makes the redo state history-only', () => {
+  it('keeps redo when undoing a step that is over the byte limit', () => {
     const initial = initialWorkspaceEngine();
     let engine = { ...initial, history: createTransactionHistory<typeof initial.history.past[number]['before']>({ maxBytes: 10_000 }) };
     engine = setGain(engine, 'x'.repeat(20_000));
     expect(engine.history.past).toHaveLength(1);
     engine = workspaceEngineReducer(engine, { type: 'undo' });
-    expect(engine.history.future).toHaveLength(0);
-    expect(engine.historyNotice).toBe('pruned');
+    expect(engine.history.future).toHaveLength(1);
+    expect(engine.historyNotice).toBeNull();
     expect(engine.present.ui.ip3Gain).toBe(initial.present.ui.ip3Gain);
   });
 
-  it('reports a byte-limit eviction when redo makes the undo state history-only', () => {
+  it('reports a byte-limit eviction when redo leaves only the step just redone', () => {
     let engine = setGain(initialWorkspaceEngine(), 'x'.repeat(20_000));
     engine = setGain(engine, 'small');
     engine = workspaceEngineReducer(engine, { type: 'undo' });
     engine = { ...engine, history: { ...engine.history, limits: { ...engine.history.limits, maxBytes: 10_000 } } };
     engine = workspaceEngineReducer(engine, { type: 'redo' });
-    expect(engine.history.past).toHaveLength(0);
+    expect(engine.history.past).toHaveLength(1);
     expect(engine.historyNotice).toBe('pruned');
     expect(engine.present.ui.ip3Gain).toBe('small');
   });
