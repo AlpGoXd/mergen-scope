@@ -143,11 +143,93 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
   return { outputs };
 }
 
+/**
+ * Trace fields no computation reads; they only label a trace. Everything else (samples, units, domain, parameters,
+ * network data, fields added later) counts as an input, so an unknown field can only cause an extra recompute.
+ */
+const LABEL_FIELDS: ReadonlySet<string> = new Set(['name', 'dn', 'automaticDisplayName', 'file', 'fileName', 'paneId']);
+
+/** Equal by value; shared objects (the usual case for sample arrays) are not walked. */
+function sameData(a: unknown, b: unknown, ignore?: ReadonlySet<string>): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || ArrayBuffer.isView(a)) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length
+    && keys.every(key => ignore?.has(key) || (key in right && sameData(left[key], right[key])));
+}
+
+function sameTraceInput(a: Trace | undefined, b: Trace | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  // A renamed file also renames the file noted on a network trace's source.
+  const unlabelled = (trace: Trace) => trace.kind === 'raw' && trace.networkSource
+    ? { ...trace, networkSource: { ...trace.networkSource, fileName: undefined } } : trace;
+  return sameData(unlabelled(a), unlabelled(b), LABEL_FIELDS);
+}
+
+/** Everything a created trace is computed from. */
+interface ComputedFrom {
+  readonly toolId: string;
+  readonly params: AnalysisInstance['params'];
+  readonly lineId: number | null | undefined;
+  /** Source, second source, then any trace a parameter names (the Equalizer's CTLE trace). */
+  readonly sources: readonly (Trace | undefined)[];
+  /** The pane view the source is read through, for Range: Visible. */
+  readonly range: ReturnType<typeof sourceVisibleRange>;
+}
+
+type OutputRecord = ComputedFrom & Pick<DerivedTrace, 'operationType' | 'parameters' | 'sourceTraceIds' | 'units'> & { readonly key: string | undefined };
+
+/**
+ * What each output's sample array was last computed from. Held by the array itself, so undo and redo find the record
+ * of exactly the samples they bring back, and loaded workspaces (new arrays) are never trusted.
+ */
+const computedOutputs = new WeakMap<Trace['data'], OutputRecord>();
+
+function computedFrom(instance: AnalysisInstance, inputs: AnalysisInputs): ComputedFrom | null {
+  const tool = getAnalysisTool(instance.toolId);
+  const validated = tool && validateParameters(tool.params as ParameterSchema, instance.params);
+  if (!validated?.valid) return null;
+  const find = (id: unknown) => inputs.traces.find(trace => trace.id === id);
+  const source = find(instance.source.traceId);
+  // Eye shading affects the rendered pane only.
+  const params = Object.fromEntries(Object.entries(validated.values as AnalysisInstance['params'])
+    .filter(([key]) => !(instance.toolId === 'eye-diagram' && key === 'shading')));
+  return {
+    toolId: instance.toolId, params, lineId: instance.source.lineId,
+    sources: [source, find(instance.source.secondTraceId), ...Object.values(params).filter(value => typeof value === 'string' && value !== '').map(find)],
+    range: params['range'] === 'visible' && source ? sourceVisibleRange(inputs, source) : null,
+  };
+}
+
+function recordOutput(output: Trace, from: ComputedFrom, key: string | undefined): void {
+  if (output.kind !== 'derived') return;
+  const { data, operationType, parameters, sourceTraceIds, units } = output;
+  computedOutputs.set(data, { ...from, key, operationType, parameters, sourceTraceIds, units });
+}
+
+/** The output already holds what computing from `from` would give. */
+function isCurrentOutput(output: Trace, from: ComputedFrom, key: string | undefined): boolean {
+  const record = computedOutputs.get(output.data);
+  return output.kind === 'derived' && record !== undefined && record.key === key
+    && record.operationType === output.operationType && record.parameters === output.parameters
+    && record.sourceTraceIds === output.sourceTraceIds && record.units === output.units
+    && record.toolId === from.toolId && record.lineId === from.lineId
+    && record.range?.left === from.range?.left && record.range?.right === from.range?.right
+    && sameData(record.params, from.params)
+    && record.sources.length === from.sources.length
+    && record.sources.every((trace, index) => sameTraceInput(trace, from.sources[index]));
+}
+
 /** Assign identity only at creation; later recomputation changes samples alone. */
 export function makeAnalysisOutput(instance: AnalysisInstance, inputs: AnalysisInputs, id: string, name: string, key?: string, eye?: EyeResult): DerivedTrace | null {
   const result = computeInstance(instance, key === undefined ? inputs : { ...inputs, traceOutputKeys: [key] }, eye);
   const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
   if (!output || output.type !== 'trace' || output.trace.kind !== 'derived') return null;
+  // A supplied eye result stands in for one still being built, so it is not this input's result.
+  const from = eye ? null : computedFrom(instance, inputs);
+  if (from) recordOutput(output.trace, from, key);
   return { ...output.trace, id, name, dn: name, analysisId: instance.id };
 }
 
@@ -353,6 +435,9 @@ export function recomputeOutputs(state: AnalysisOutputState) {
       const inputs = { traces, ...state.view, traceOutputKeys: named.map(([key]) => key) };
       const source = instance.source.traceId ? sources.get(instance.source.traceId) : undefined;
       let result: InstanceResult;
+      let from: ComputedFrom | null = null;
+      // Nothing the outputs are computed from changed: keep their samples and only refresh names below.
+      let kept = false;
       if (state.deferLargeEyes && instance.toolId === 'eye-diagram' && source
         && shouldDeferEye(source, inputs, instance.params['range'])) {
         const range = instance.params['range'] === 'visible' ? sourceVisibleRange(inputs, source) : null;
@@ -373,7 +458,13 @@ export function recomputeOutputs(state: AnalysisOutputState) {
           result = { reason: BUILDING_EYE_REASON };
         }
       } else {
-        result = computeInstance(instance, inputs);
+        from = computedFrom(instance, inputs);
+        const current = from;
+        kept = current !== null && live.every(([key, id]) => {
+          const output = derivedTraces[traceIndices.get(id) ?? -1];
+          return output !== undefined && isCurrentOutput(output, current, key);
+        });
+        result = kept ? { outputs: [] } : computeInstance(instance, inputs);
       }
       const unavailable = unavailableSourceReason(source)
         ?? unavailableSourceReason(sources.get(instance.source.secondTraceId ?? ''));
@@ -383,7 +474,7 @@ export function recomputeOutputs(state: AnalysisOutputState) {
         const old = derivedTraces[outputIndex];
         if (old?.kind !== 'derived') continue;
         const output = result.outputs?.find(item => item.type === 'trace' && item.key === key);
-        const metadata = output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace
+        const metadata = kept ? old : output?.type === 'trace' && output.trace.kind === 'derived' ? output.trace
           : key === undefined && !unavailable ? null : {
             ...old, data: [], parameters: { transform: old.parameters?.['transform'], outputReason: result.reason ?? 'No data is available.' },
           };
@@ -391,7 +482,7 @@ export function recomputeOutputs(state: AnalysisOutputState) {
         const data = metadata.data;
         const unchanged = data === old.data || (data.length === old.data.length
           && data.every((point, i) => point.freq === old.data[i]?.freq && point.amp === old.data[i]?.amp));
-        const sameMetadata = JSON.stringify([old.operationType, old.parameters, old.sourceTraceIds, old.units]) === JSON.stringify([metadata.operationType, metadata.parameters, metadata.sourceTraceIds, metadata.units]);
+        const sameMetadata = metadata === old || JSON.stringify([old.operationType, old.parameters, old.sourceTraceIds, old.units]) === JSON.stringify([metadata.operationType, metadata.parameters, metadata.sourceTraceIds, metadata.units]);
         const previousName = key === undefined ? instance.autoName : old.automaticDisplayName;
         const sourcePresent = instance.source.traceId && sources.has(instance.source.traceId);
         const autoName = key !== undefined && !sourcePresent && previousName ? previousName : autoOutputName(instance, traces, key);
@@ -402,6 +493,7 @@ export function recomputeOutputs(state: AnalysisOutputState) {
           sourceTraceIds: metadata.sourceTraceIds, units: metadata.units,
           ...(key === undefined ? {} : { automaticDisplayName: autoName }),
         };
+        if (from && !kept) recordOutput(updated, from, key);
         derivedTraces[outputIndex] = updated;
         sources.set(updated.id, updated);
       }
