@@ -3,6 +3,7 @@ import type { Trace } from '../../../types/trace';
 import { normalizeUnitName } from '../../units';
 import { measureTones } from '../tone-metrics';
 import type { ToneSpectrum } from '../tone-metrics';
+import { readKind, warn } from '../assumed-units';
 import { allowed, denied } from './shared';
 
 const params = {
@@ -45,11 +46,13 @@ export const harmonicsTool: AnalysisTool<typeof params> = {
   kind: 'measure', meta: { id: 'harmonics', title: 'Harmonics', description: 'THD, SNR, SINAD, ENOB and SFDR of a tone.' }, params,
   parameterUnits: { fundamentalHz: 'Hz' },
   outputs: [{ type: 'numbers' }, { type: 'shapes' }],
-  appliesTo: trace => !isSpectrum(trace) ? denied('Select a spectrum trace.') : spectrumUnit(trace.units.y) ? allowed : denied('Select a spectrum in dB, V or W units.'),
+  appliesTo: trace => !isSpectrum(trace) ? denied('Select a spectrum trace.') : allowed,
   compute: ({ traces }, p) => {
     const trace = traces[0];
-    const unit = trace ? spectrumUnit(trace.units.y) : null;
-    if (!trace || !unit || trace.data.length < 3) return [];
+    if (!trace || trace.data.length < 3) return [];
+    const stated = spectrumUnit(trace.units.y);
+    const guess = stated ? null : readKind(trace);
+    const unit = stated ?? { kind: guess?.kind === 'db' ? 'log' as const : guess?.kind ?? 'volts', density: false };
     const fft = fftFacts(trace);
     // A density from an FFT goes back to power per bin (× ENBW·Δf) so tones and noise add up as in the FFT card.
     const perBin = unit.density && fft ? fft.enbw * fft.binHz : 1;
@@ -58,7 +61,6 @@ export const harmonicsTool: AnalysisTool<typeof params> = {
     if (!r) return [];
     const values: Record<string, number> = {
       f0: r.fundamental.freq, f0Level: fromPower(unit.kind, r.fundamental.power), count: r.harmonics.length,
-      unseparable: r.unseparable ?? 0, skipped: r.skipped,
       thd: r.thd, thdDb: r.thdDb, thdn: r.thdn ?? NaN, snr: r.snr ?? NaN, sinad: r.sinad ?? NaN, enob: r.enob ?? NaN,
       sfdr: r.sfdr, spurHz: r.spur?.freq ?? NaN,
       // The noise floor stays in the trace's own unit: per bin, or per Hz for a density.
@@ -72,6 +74,11 @@ export const harmonicsTool: AnalysisTool<typeof params> = {
     for (const h of r.harmonics) { const point = at(h.index); if (point) shapes.push({ kind: 'triangle', x: point.freq, y: point.amp, n: h.order }); }
     const spur = r.spur ? at(r.spur.index) : undefined;
     if (spur) shapes.push({ kind: 'dot', x: spur.freq, y: spur.amp });
-    return [{ type: 'numbers', values }, ...(shapes.length ? [{ type: 'shapes' as const, shapes }] : [])];
+    const warnings = [
+      ...(guess?.warning ? [guess.warning] : []),
+      ...(r.unseparable !== null ? [`H${r.unseparable} lands on the fundamental or DC and cannot be separated, so it is left out: THD covers the other harmonics only and is a lower bound, THD+N may read low, SINAD and ENOB high. Use a longer record or another sample rate.`]
+        : r.skipped ? [`THD leaves out ${r.skipped} harmonic${r.skipped === 1 ? '' : 's'} above H10 that land on the fundamental or DC.`] : []),
+    ];
+    return [{ type: 'numbers', values }, ...(shapes.length ? [{ type: 'shapes' as const, shapes }] : []), ...warnings.map(warn)];
   },
 };

@@ -132,7 +132,7 @@ test("analysis cards show their results for imported spectrum data", async ({ pa
 
   const stats = await addAnalysis(page, "Range Statistics");
   await expect(stats.getByText("Maximum")).toBeVisible();
-  await expect(stats.getByText("Average", { exact: true })).toBeVisible();
+  await expect(stats.getByText("Average of dB values", { exact: true })).toBeVisible();
 
   const peaks = await addAnalysis(page, "Peak Table");
   await expect(peaks.getByText(/^#1 /)).toBeVisible();

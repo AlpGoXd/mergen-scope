@@ -39,6 +39,8 @@ export interface ResultsPaneView {
   readonly message?: string;
   readonly facts?: string;
   readonly capNote?: string;
+  /** What was assumed, or why the values may be wrong. */
+  readonly warnings?: readonly string[];
   /** Underlying card view for identical "Copy results" text. */
   readonly cardNumbers: CardNumbersView | null;
   readonly crossings: readonly CrossingGroupView[] | null;
@@ -229,6 +231,7 @@ export function buildResultsPaneView(
     rows,
     table,
     ...(described.numbers?.facts ? { facts: described.numbers.facts } : {}),
+    ...(described.numbers?.warnings ? { warnings: described.numbers.warnings } : {}),
     ...(described.crossings?.capNote ? { capNote: described.crossings.capNote } : {}),
     cardNumbers: described.numbers,
     crossings: described.crossings?.groups ?? null,
@@ -288,6 +291,7 @@ export function formatResultsTsv(view: ResultsPaneView): string {
       lines.push(row.join('\t'));
     }
   }
+  for (const text of view.warnings ?? []) lines.push(`Warning\t${text}`);
   return lines.join('\n');
 }
 
@@ -307,6 +311,7 @@ export function formatResultsCsv(view: ResultsPaneView): string {
       lines.push(row.map(escapeCsvCell).join(','));
     }
   }
+  for (const text of view.warnings ?? []) lines.push(`Warning,${escapeCsvCell(text)}`);
   return lines.join('\n');
 }
 

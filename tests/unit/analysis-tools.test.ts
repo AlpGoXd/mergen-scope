@@ -42,10 +42,10 @@ describe('analysis tools', () => {
     const density = makeTestTrace({ data, units: { x: 'Hz', y: 'dBm/Hz' } });
     const obw = occupiedBandwidthTool.compute({ traces: [power] }, { percent: 50 })[0];
     expect(obw).toMatchObject({ values: { lower: 0.5, upper: 1.5, bandwidth: 1 } });
-    const channel = channelPowerTool.compute({ traces: [density] }, { bandwidthHz: 2 })[0];
+    const channel = channelPowerTool.compute({ traces: [density] }, { bandwidthHz: 2, rbwHz: 0 })[0];
     if (channel?.type !== 'numbers') throw new Error('Expected channel power');
     expect(channel.values.powerDbm).toBeCloseTo(10 * Math.log10(2));
-    expect(channelPowerTool.appliesTo(power)).toEqual({ allowed: false, reason: 'Select a trace with spectral density units (dBm/Hz or dBW/Hz).' });
+    expect(channelPowerTool.appliesTo(power)).toEqual({ allowed: true });
   });
   it('offsets, scales, smooths and combines traces', () => {
     const transformed = offsetScaleTool.compute({ traces: [trace] }, { offset: 1, scale: 2 })[0];

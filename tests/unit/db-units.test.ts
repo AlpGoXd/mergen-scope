@@ -77,7 +77,7 @@ describe('dB units in readouts', () => {
 
   const data = [0, 0.5, 1, 0.5, 0].map((amp, freq) => ({ freq, amp }));
   const trace = (y: string | null, points = data) => makeTestTrace({ units: { x: 'Hz', y }, data: points });
-  const bandwidth = (y: string) => bandwidthTool.compute({ traces: [trace(y)] }, { drop: 6.020599913279624 })[0];
+  const bandwidth = (y: string) => bandwidthTool.compute({ traces: [trace(y)] }, { drop: 6.020599913279624, scale: 'auto' })[0];
 
   it('applies a dB drop to linear amplitude and power as a factor', () => {
     // 6.02 dB down is half the amplitude (V) and a quarter of the power (W).
@@ -85,19 +85,20 @@ describe('dB units in readouts', () => {
     expect(bandwidth('W')).toMatchObject({ values: { left: 0.5, right: 3.5 } });
   });
 
-  it('refuses a dB drop where the unit does not say how to apply it', () => {
+  it('warns where the unit does not say how to apply a dB drop', () => {
     for (const unit of [null, 'Degrees', 'VSWR', 'Unitless']) {
-      expect(bandwidthTool.appliesTo(trace(unit)).allowed, String(unit)).toBe(false);
+      expect(bandwidthTool.compute({ traces: [trace(unit)] }, { drop: 3, scale: 'auto' }).some(out => out.type === 'warning'), String(unit)).toBe(true);
     }
   });
 
-  it('computes IP3 only from dB levels and labels it in the trace unit', () => {
-    for (const unit of ['V', 'dB', 'dBc', 'dBm/Hz', null]) expect(ip3Tool.appliesTo(trace(unit)).allowed, String(unit)).toBe(false);
-    const view = describeNumbers('ip3', [{ type: 'numbers', values: { oip3_avg: 90, oip3_l: 90, oip3_u: 90, deltaL: 40, deltaU: 40 } }], { x: 'Hz', y: 'dBuV' });
+  it('computes IP3 from any level unit and labels it', () => {
+    for (const unit of ['V', 'dB', 'dBc', 'dBm/Hz', null]) expect(ip3Tool.appliesTo(trace(unit)).allowed, String(unit)).toBe(true);
+    const view = describeNumbers('ip3', [{ type: 'numbers', values: { oip3_avg: 90, oip3_l: 90, oip3_u: 90, deltaL: 40, deltaU: 40 }, unit: 'dBuV' }], { x: 'Hz', y: 'dBuV' });
     expect(view?.summary).toContain('dBuV');
     const markers = ['F1', 'F2', 'IM3L', 'IM3U'].map((label, i) => ({ id: label, freq: i, amp: -i, trace: 't', type: 'normal' as const, label, refId: null, interpolated: false }));
     const card = createInstance('a', 'ip3', { traceId: null });
     if (!card) throw new Error('missing instance');
-    expect(computeInstance(card, { traces: [{ ...trace('dBW'), name: 't' }], markers }).reason).toBeTruthy();
+    const numbers = computeInstance(card, { traces: [{ ...trace('dBW'), name: 't' }], markers }).outputs?.find(out => out.type === 'numbers');
+    expect(numbers).toMatchObject({ unit: 'dBW' });
   });
 });

@@ -7,7 +7,6 @@ import { findThresholdCrossings } from '../../src/domain/analysis/threshold';
 import { buildPeakSpurTable } from '../../src/domain/analysis/range-stats';
 import { bandwidthTool } from '../../src/domain/analysis/tools/bandwidth';
 import { channelPowerTool } from '../../src/domain/analysis/tools/channel-power';
-import { ip3Tool } from '../../src/domain/analysis/tools/ip3';
 import { describeNumbers } from '../../src/domain/analysis/card-view';
 import { buildExtrema } from '../../src/domain/markers';
 import { searchTarget } from '../../src/domain/default-trace';
@@ -63,50 +62,50 @@ describe('wrong measurements', () => {
     expect(searchTarget([a, b], markers, -1, '__auto__', [a, b], a)).toEqual({ trace: a, markerIdx: -1 });
   });
 
-  it('gives no THD when a harmonic cannot be separated from the fundamental', () => {
+  it('leaves a harmonic that cannot be separated out of THD', () => {
     for (const [cycles, window] of [[3, 'hann'], [4, 'flattop'], [5, 'blackman-harris']] as const) {
       const m = tones(cycles, window);
       expect(m.unseparable).toBe(2);
-      expect([m.thd, m.sfdr, m.sinad]).toEqual([NaN, NaN, null]);
+      expect(m.harmonics[0]?.power).toBeNaN();
+      expect(m.thd).toBeLessThan(0.2);
     }
     const m = tones(20, 'hann');
     expect(m.unseparable).toBeNull();
     expect(m.thd).toBeCloseTo(1, 2);
   });
 
-  it('finds the levels of a noisy square wave, and drops the readings noise decides', () => {
+  it('finds the levels of a noisy square wave, and marks the readings noise affects', () => {
     const quiet = measureWaveform(noisySquare(0.012))!;
     expect(quiet.riseTime! * 1e9).toBeCloseTo(40, 0);
-    expect(quiet.overshoot).toBeNull();
+    expect(quiet.noisy).toBe('overshoot');
     const noisy = measureWaveform(noisySquare(0.06))!;
     expect(noisy.top).toBeCloseTo(1, 1);
     expect(noisy.base).toBeCloseTo(0, 1);
-    expect([noisy.riseTime, noisy.fallTime, noisy.overshoot]).toEqual([null, null, null]);
+    expect(noisy.noisy).toBe('levels');
+    expect(noisy.riseTime).not.toBeNull();
     expect(noisy.frequency! / 1e6).toBeCloseTo(1, 2);
-    expect(measureWaveform(noisySquare(0.3))!.frequency).toBeNull();
+    expect(measureWaveform(noisySquare(0.3))!.frequency! / 1e6).toBeCloseTo(1, 1);
   });
 
-  it('shows IP3 in the trace unit and refuses linear data', () => {
-    const view = describeNumbers('ip3', [{ type: 'numbers', values: { ...calcIP3(1, 60, 2, 60, 20, 20) } }], { x: 'Hz', y: 'dBµV' });
+  it('shows IP3 in the trace unit', () => {
+    const view = describeNumbers('ip3', [{ type: 'numbers', values: { ...calcIP3(1, 60, 2, 60, 20, 20) }, unit: 'dBuV' }], { x: 'Hz', y: 'dBµV' });
     expect(view?.result?.unit).toBe('dBuV');
-    expect(ip3Tool.appliesTo(makeTestTrace({ units: { x: 'Hz', y: 'V' } })).allowed).toBe(false);
   });
 
   it('applies the 3 dB drop to linear data as a ratio', () => {
     const data = Array.from({ length: 401 }, (_, f) => ({ freq: f, amp: 10 / Math.sqrt(1 + ((f - 200) / 20) ** 2) }));
-    const out = bandwidthTool.compute({ traces: [makeTestTrace({ units: { x: 'Hz', y: 'V' }, data })] }, { drop: 3 })[0];
+    const out = bandwidthTool.compute({ traces: [makeTestTrace({ units: { x: 'Hz', y: 'V' }, data })] }, { drop: 3, scale: 'auto' })[0];
     expect(out?.type === 'numbers' && out.values['bandwidth']).toBeCloseTo(39.9, 1);
-    expect(bandwidthTool.appliesTo(makeTestTrace({ units: { x: 'Hz', y: 'unitless' } })).allowed).toBe(false);
   });
 
-  it('integrates a channel to its edges and refuses one wider than the trace', () => {
+  it('integrates a channel to its edges and warns for one wider than the trace', () => {
     const data = Array.from({ length: 101 }, (_, i) => ({ freq: 1e6 + i * 1000, amp: -100 }));
     const trace = makeTestTrace({ units: { x: 'Hz', y: 'dBm/Hz' }, data });
     for (const bandwidthHz of [500, 3000, 10500]) {
-      const out = channelPowerTool.compute({ traces: [trace] }, { bandwidthHz })[0];
+      const out = channelPowerTool.compute({ traces: [trace] }, { bandwidthHz, rbwHz: 0 })[0];
       expect(out?.type === 'numbers' && out.values['powerDbm']).toBeCloseTo(-100 + 10 * Math.log10(bandwidthHz), 6);
     }
-    expect(channelPowerTool.appliesToInputs?.({ traces: [trace] }, { bandwidthHz: 2e5 }).allowed).toBe(false);
+    expect(channelPowerTool.compute({ traces: [trace] }, { bandwidthHz: 2e5, rbwHz: 0 }).some(out => out.type === 'warning')).toBe(true);
   });
 
   it('lists a flat top once and no shoulder', () => {

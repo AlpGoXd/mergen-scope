@@ -77,7 +77,14 @@ export function traceMathUnit(aUnit: string | null | undefined, bUnit: string | 
 
   // Plain numbers on both sides.
   if (!an && !bn) return { unit: '' };
-  if (!an || !bn) return noMeaning('one trace has no unit.');
+  if (!an || !bn) {
+    // Assume the likely unit: the same one for + and −, a plain factor for × and ÷.
+    const known = a || b, missing = an ? 'B' : 'A';
+    const factor = op === 'multiply' || op === 'divide';
+    if (factor && (isLogUnit(known) || (op === 'divide' && !an))) return noMeaning('one trace has no unit.');
+    const unit = factor ? known : traceMathUnit(known, known, op).unit;
+    return { unit, warning: `${missing} has no unit: assumed ${factor ? 'to be a plain factor' : known}${unit ? `, so the result is in ${unit}` : ', and the result has no unit'}.` };
+  }
 
   const aLog = isLogUnit(a), bLog = isLogUnit(b);
   if (aLog || bLog) {
