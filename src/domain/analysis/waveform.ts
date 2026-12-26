@@ -3,6 +3,7 @@
 // signal has flat states (square, pulse, settled edge), and fall back to max/min when it does not (sine).
 // Edges are found with 10 % / 90 % hysteresis so noise near the middle cannot add edges.
 import type { DataPoint } from '../../types/trace';
+import { smoothTraceData } from '../trace-ops';
 
 export interface WaveformEdge {
   /** Interpolated time of the 10 % crossing. */
@@ -36,7 +37,8 @@ export interface WaveformResult {
   readonly overshoot: number | null;
   /** High time over period, in percent, averaged over complete cycles. */
   readonly dutyCycle: number | null;
-  /** Set when noise is why readings are missing: overshoot only; also rise and fall; also frequency and duty. */
+  /** Set when noise makes readings doubtful: overshoot only; also rise and fall; also frequency and duty, which
+   * are then read from a smoothed copy. */
   readonly noisy?: 'timing' | 'levels' | 'overshoot';
   /** The first rising edge, for the chart overlay. */
   readonly risingEdge: WaveformEdge | null;
@@ -227,7 +229,7 @@ function findEdges(t: Float64Array, v: Float64Array, low: number, mid: number, h
 }
 
 /** Measure a time trace (x in seconds, y in the trace unit). Null when fewer than two finite samples. */
-export function measureWaveform(input: readonly DataPoint[]): WaveformResult | null {
+export function measureWaveform(input: readonly DataPoint[], smoothed = false): WaveformResult | null {
   const len = input.length;
   if (len < 2) return null;
   const tBuf = new Float64Array(len);
@@ -324,20 +326,27 @@ export function measureWaveform(input: readonly DataPoint[]): WaveformResult | n
 
   const first = rising[0];
   const second = rising[1];
-  return {
+  const measured: WaveformResult = {
     ...flat,
     top,
     base,
     low,
     high,
-    frequency: period && noisy !== 'timing' ? 1 / period : null,
-    period: noisy === 'timing' ? null : period,
-    riseTime: noisy === 'levels' || noisy === 'timing' ? null : riseTime,
-    fallTime: noisy === 'levels' || noisy === 'timing' ? null : fallTime,
-    overshoot: noisy ? null : ((max - top) / amplitude) * 100,
+    frequency: period ? 1 / period : null,
+    period,
+    riseTime,
+    fallTime,
+    overshoot: ((max - top) / amplitude) * 100,
     ...(noisy ? { noisy } : {}),
-    dutyCycle: cycleTime > 0 && noisy !== 'timing' ? (highTime / cycleTime) * 100 : null,
-    risingEdge: noisy === 'levels' || noisy === 'timing' ? null : first ?? null,
-    periodSpan: first && second && noisy !== 'timing' ? { start: first.t50, end: second.t50 } : null,
+    dutyCycle: cycleTime > 0 ? (highTime / cycleTime) * 100 : null,
+    risingEdge: first ?? null,
+    periodSpan: first && second ? { start: first.t50, end: second.t50 } : null,
   };
+  if (noisy !== 'timing' || smoothed) return measured;
+  // Noise adds edges of its own: time the signal on a moving average, wide enough to bring the noise near 2 % of Vpp.
+  const window = Math.max(3, Math.min(Math.floor(n / 20), Math.ceil((sigma / (0.02 * vpp)) ** 2))) | 1;
+  const timing = measureWaveform(smoothTraceData(input, 'moving-average', window).data, true);
+  if (!timing) return measured;
+  const { frequency, period: smoothPeriod, riseTime: rise, fallTime: fall, dutyCycle, risingEdge, periodSpan } = timing;
+  return { ...measured, frequency, period: smoothPeriod, riseTime: rise, fallTime: fall, dutyCycle, risingEdge, periodSpan };
 }

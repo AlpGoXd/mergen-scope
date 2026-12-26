@@ -41,14 +41,14 @@ export interface ToneMetrics {
   readonly enob: number | null;
   /** THD + N in percent. */
   readonly thdn: number | null;
-  /** Lowest of H2–H10 that shares bins with the fundamental or DC: it cannot be measured, so neither can
-   * THD, SINAD, ENOB, THD+N or SFDR (NaN or null). Null when all of them stand apart. */
+  /** Lowest of H2–H10 that shares bins with the fundamental or DC: it cannot be measured, so THD, THD+N,
+   * SINAD and ENOB leave it out (THD is NaN when no harmonic is left to read). Null when all stand apart. */
   readonly unseparable: number | null;
   /** Higher orders that share those bins, left out of THD. */
   readonly skipped: number;
 }
 
-/** A harmonic up to this order must be measurable for a THD figure; higher ones are small enough to leave out. */
+/** A hidden harmonic up to this order matters enough to name; higher ones are only counted. */
 const REQUIRED_ORDER = 10;
 
 export interface ToneOptions {
@@ -172,7 +172,8 @@ export function measureTones(spec: ToneSpectrum, options: ToneOptions): ToneMetr
     else if (!counted[at]) { counted[at] = 1; distortion += power; }
     exclude([lo, hi]);
   }
-  if (unseparable !== null) distortion = NaN;
+  // With every harmonic hidden there is nothing to sum: no figure rather than a perfect one.
+  if (!counted.some(Boolean) && (unseparable !== null || skipped)) distortion = NaN;
 
   // Largest component other than DC and the fundamental (harmonics count).
   let spurIndex = -1;
@@ -188,7 +189,7 @@ export function measureTones(spec: ToneSpectrum, options: ToneOptions): ToneMetr
     const [from, to] = lobeOf(spec, spurIndex);
     for (let k = from; k <= to; k++) if (k < lo || k > hi) spurPower += p(spec, k) / spec.fft.enbw;
   } else if (spurIndex >= 0) spurPower = p(spec, spurIndex);
-  const spur = spurIndex >= 0 && unseparable === null ? { index: spurIndex, freq: toneCentre(spec, spurIndex), power: spurPower } : null;
+  const spur = spurIndex >= 0 ? { index: spurIndex, freq: toneCentre(spec, spurIndex), power: spurPower } : null;
 
   const noiseBins: number[] = [];
   for (let k = 0; k <= last(spec); k++) if (!excluded[k]) noiseBins.push(p(spec, k));
@@ -201,11 +202,9 @@ export function measureTones(spec: ToneSpectrum, options: ToneOptions): ToneMetr
     const band = last(spec) - skip;
     const noise = ((noiseBins.reduce((sum, v) => sum + v, 0) / noiseBins.length) * band) / spec.fft.enbw;
     snr = 10 * Math.log10(p1 / noise);
-    if (unseparable === null) {
-      sinad = 10 * Math.log10(p1 / (noise + distortion));
-      enob = (sinad - 1.76) / 6.02;
-      thdn = 100 * Math.sqrt((noise + distortion) / p1);
-    }
+    sinad = 10 * Math.log10(p1 / (noise + distortion));
+    enob = (sinad - 1.76) / 6.02;
+    thdn = 100 * Math.sqrt((noise + distortion) / p1);
   }
 
   return {

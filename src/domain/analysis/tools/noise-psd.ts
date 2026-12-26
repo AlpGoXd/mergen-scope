@@ -1,31 +1,42 @@
 import type { AnalysisTool } from '../../../types/registry-contract';
-import { normalizeUnitName } from '../../units';
-import { noisePSD } from '../noise-psd';
+import { ENBW, noisePSD } from '../noise-psd';
 import { computeRangeStats } from '../range-stats';
+import { isDensityUnit, powerAverage, readDbm, warn } from '../assumed-units';
+import { resolveRbw } from '../resolve-rbw';
 import { allowed, denied } from './shared';
 
 const params = {
   filter: { kind: 'choice', title: 'Filter', defaultValue: 'gaussian', options: ['gaussian', 'flattop', 'fivepole'] },
   /** 0 = use the RBW in the file header. */
   rbwHz: { kind: 'number', title: 'RBW', defaultValue: 0, min: 0 },
+  average: { kind: 'choice', title: 'Average of', defaultValue: 'shown', options: ['shown', 'power'] },
 } as const;
 export const noisePsdTool: AnalysisTool<typeof params> = {
   kind: 'measure', meta: { id: 'noise-psd', title: 'Noise PSD', description: 'Estimate noise spectral density.' }, params, parameterUnits: { rbwHz: 'Hz' },
   outputs: [{ type: 'numbers' }, { type: 'overlay' }],
-  appliesTo: trace => {
-    if (trace.family !== 'spectrum') return denied('Select a spectrum trace.');
-    const unit = normalizeUnitName(trace.units.y);
-    if (unit === 'dbm/hz' || unit === 'dbmperhz') return denied('This trace is already a density (dBm/Hz).');
-    return unit === 'dbm' ? allowed : denied('Select a spectrum trace in dBm.');
-  },
-  // The RBW is never guessed from the point spacing: the sweep step says nothing about it.
-  appliesToInputs: ({ traces }, p) => !p || p.rbwHz > 0 || traces[0]?.rbwHz !== undefined ? allowed : denied('Enter the RBW this trace was measured with.'),
+  appliesTo: trace => trace.domain !== 'time' ? allowed : denied('Select a spectrum trace.'),
   compute: ({ traces }, p) => {
     const trace = traces[0];
-    const rbw = p.rbwHz > 0 ? p.rbwHz : trace?.rbwHz;
-    if (!trace || rbw === undefined) return [];
-    const density = noisePSD(trace.data, rbw, p.filter);
+    if (!trace) return [];
+    const read = readDbm(trace);
+    const levels = trace.data.map(point => ({ freq: point.freq, amp: read.convert(point.amp) }));
+    const already = isDensityUnit(trace.units.y);
+    const resolved = already ? null : resolveRbw(trace, p.rbwHz, ENBW[p.filter]?.k ?? 1);
+    if (!already && !resolved) return [];
+    const density = resolved ? noisePSD(levels, resolved.rbw, p.filter) : levels;
     const stats = computeRangeStats(density);
-    return stats ? [{ type: 'numbers', values: { peak: stats.max.amp, avg: stats.average, min: stats.min.amp, rbw } }, { type: 'overlay', points: density.map(point => ({ x: point.freq, y: point.amp })) }] : [];
+    if (!stats) return [];
+    const warnings = [
+      ...(trace.family === 'spectrum' ? [] : ['This trace is not marked as a spectrum.']),
+      ...(already ? [`${trace.units.y} is already a density: no RBW correction applied.`] : []),
+      ...(read.warning ? [read.warning] : []),
+      ...(resolved?.warning ? [resolved.warning] : []),
+    ];
+    const average = p.average === 'power' ? powerAverage(density.map(point => point.amp)) : stats.average;
+    return [
+      { type: 'numbers', values: { peak: stats.max.amp, avg: average, min: stats.min.amp, rbw: resolved?.rbw ?? NaN }, unit: `${read.unit}/Hz` },
+      { type: 'overlay', points: density.map(point => ({ x: point.freq, y: point.amp })) },
+      ...warnings.map(warn),
+    ];
   },
 };

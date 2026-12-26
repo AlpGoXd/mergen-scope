@@ -31,7 +31,6 @@ describe('trace math units (decisions 2026-11-10)', () => {
     ['dBm', 'dB', 'divide', 'not multiplied'],
     ['V', 'A', 'add', 'no meaningful unit'],
     ['dBm', 'dBW', 'subtract', 'different references'],
-    ['V', '', 'add', 'no unit'],
     ['dBV', 'dBV', 'add', 'convert to linear'],
     ['dBV', 'dBV', 'multiply', 'not multiplied'],
     ['dBV', 'dBm', 'subtract', 'different references'],

@@ -1,5 +1,6 @@
 import type { AnalysisTool } from '../../../types/registry-contract';
-import { antennaFarFieldCapability, computeAntennaFarField } from '../antenna-far-field';
+import { antennaFarFieldCapability, antennaGainReading, computeAntennaFarField } from '../antenna-far-field';
+import { warn } from '../assumed-units';
 
 export const antennaFarFieldTool: AnalysisTool<Record<string, never>> = {
   kind: 'measure',
@@ -16,6 +17,7 @@ export const antennaFarFieldTool: AnalysisTool<Record<string, never>> = {
     const result = trace && computeAntennaFarField(trace);
     if (!result) return [];
     const { peak, beam3, beam10, oppositeGain, firstMinimumWidth, secondaryLobe } = result;
+    const { warning } = antennaGainReading(trace);
     return [{ type: 'numbers', values: {
       peakAngle: peak.freq, peakGain: peak.amp,
       ...(beam3 ? { bw3: beam3.bandwidth, bw3Left: beam3.left, bw3Right: beam3.right } : {}),
@@ -23,6 +25,6 @@ export const antennaFarFieldTool: AnalysisTool<Record<string, never>> = {
       ...(oppositeGain === undefined ? {} : { frontToBack: peak.amp - oppositeGain, oppositeGain }),
       ...(firstMinimumWidth === undefined ? {} : { firstMinimumWidth }),
       ...(secondaryLobe ? { secondaryLobe: secondaryLobe.amp - peak.amp, secondaryAngle: secondaryLobe.freq } : {}),
-    } }];
+    } }, ...(warning ? [warn(warning)] : [])];
   },
 };

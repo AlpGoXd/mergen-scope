@@ -12,7 +12,7 @@ import { derived, sourceVisibleRange } from './tools/shared';
 import { eyeAnalysisOutputs, shouldDeferEye } from './tools/eye-diagram';
 import type { EyeResult } from './eye';
 import { traceMathUnit } from '../trace-math-units';
-import { normalizeUnitName } from '../units';
+import { isLogUnit } from '../units';
 
 export type InstanceResult = { readonly outputs: readonly AnalysisOutput[]; readonly reason?: never } | { readonly outputs?: never; readonly reason: string };
 
@@ -88,8 +88,6 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
       const capability = toolAppliesTo(tool, trace);
       if (!capability.allowed) return { reason: capability.reason };
     }
-    // With no source trace the card labels its results dBm, so every role trace must be in dBm.
-    if (inputs.traces.some(trace => roleTraceNames.has(trace.name) && normalizeUnitName(trace.units.y) !== 'dbm')) return { reason: 'Pick a source trace: these IP3 markers are not all on traces in dBm.' };
   }
   let selected: readonly Trace[];
   if (instance.toolId === 'line-crossings') {
@@ -113,6 +111,8 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
     const ctleTraceId = typeof validated.values['ctleTraceId'] === 'string' ? validated.values['ctleTraceId'] : '';
     const ctleTrace = ctleTraceId ? inputs.traces.find(trace => trace.id === ctleTraceId) : undefined;
     selected = [primary, ctleTrace].filter((trace): trace is Trace => trace !== undefined);
+  } else if (instance.toolId === 'ip3' && !primary) {
+    selected = inputs.traces.filter(trace => inputs.markers?.some(marker => isIP3Label(marker.label) && marker.trace === trace.name));
   } else {
     selected = [primary, second].filter((trace): trace is Trace => trace !== undefined);
   }
@@ -280,7 +280,8 @@ export function autoOutputName(instance: AnalysisInstance, traces: readonly Trac
   if (instance.toolId === 'smooth') {
     const method = instance.params['method'];
     const label = method === 'median-filter' ? 'Median' : method === 'savitzky-golay' ? 'SG' : method === 'none' ? 'None' : 'MA';
-    return `${a} · smoothed · ${label} ${String(instance.params['window'] ?? 11)}${method === 'savitzky-golay' ? ` order ${String(instance.params['sgOrder'] ?? 2)}` : ''}`;
+    const power = method === 'moving-average' && instance.params['average'] === 'power' && isLogUnit(source?.units.y) ? ' power' : '';
+    return `${a} · smoothed · ${label} ${String(instance.params['window'] ?? 11)}${method === 'savitzky-golay' ? ` order ${String(instance.params['sgOrder'] ?? 2)}` : ''}${power}`;
   }
   const offset = Number(instance.params['offset'] ?? 0), scale = Number(instance.params['scale'] ?? 1);
   const unit = source?.units.y ? ` ${source.units.y}` : '';

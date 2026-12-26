@@ -76,14 +76,14 @@ describe('measureWaveform equivalence', () => {
     const measured = measureWaveform(noisyGauss);
     expect(measured?.top).toBeCloseTo(1, 1);
     expect(measured?.base).toBeCloseTo(0, 1);
-    expect(measured?.riseTime).toBeNull();
+    expect(measured?.noisy).toBe('levels');
 
     // Spread each state uniformly across 3 adjacent histogram bins (bin width = 0.0106)
     // so the single mode bin holds < 40 % while the 3-bin widened band (widen = 1) holds >= 40 %.
     const nextUniform = mulberry32(123);
     const noisyWiden = sampled(2000, 1e-6, (_t, i) => ((i % 100) < 50 ? 1 : 0) + (nextUniform() - 0.5) * 0.03);
     // Its noise peaks are not overshoot, which the reference reported.
-    expect(measureWaveform(noisyWiden)).toEqual({ ...measureWaveformRef(noisyWiden), overshoot: null, noisy: 'overshoot' });
+    expect(measureWaveform(noisyWiden)).toEqual({ ...measureWaveformRef(noisyWiden), noisy: 'overshoot' });
   });
 
   it('5. matches on a sawtooth wave', () => {

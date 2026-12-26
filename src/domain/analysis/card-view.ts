@@ -11,14 +11,14 @@ import { FFT_SCALE_UNITS, FFT_TONE_SCALE } from './fft';
 import type { FftScale } from './fft';
 import { spectrumUnit } from './tools/harmonics';
 import { antennaBearing } from './antenna-far-field';
-import { isIp3LevelUnit } from './ip3';
+import { isLogUnit } from '../units';
 
 const FFT_SCALES: readonly FftScale[] = ['dbv', 'v', 'dbm', 'dbmv', 'dbuv', 'dbvhz', 'vrthz', 'dbmhz'];
 
 export interface CardUnits { x: string | null | undefined; y: string | null | undefined }
 export interface CardRow { label: string; value: string; title?: string }
 export interface CardResult { value: string; unit?: string; note?: string }
-export interface CardNumbersView { result?: CardResult; rows: CardRow[]; summary: string; /** A muted line under the settings (FFT window facts). */ facts?: string }
+export interface CardNumbersView { result?: CardResult; rows: CardRow[]; summary: string; /** A muted line under the settings (FFT window facts). */ facts?: string; /** What was assumed, or why the values may be wrong. */ warnings?: readonly string[] }
 
 export function traceMathAdvice(operation: TraceMathOp, a: Trace, b: Trace): string | undefined {
   return traceMathUnit(a.units.y, b.units.y, operation).warning;
@@ -46,7 +46,16 @@ function numbersOf(outputs: readonly AnalysisOutput[]): Readonly<Record<string, 
 
 /** Rows, headline and collapsed summary for the numeric (Measure) tools. */
 export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput[], units: CardUnits, params: Readonly<Record<string, ParameterValue>> = {}): CardNumbersView | null {
+  const view = describeValues(toolId, outputs, units, params);
+  const warnings = outputs.flatMap(output => output.type === 'warning' ? [output.text] : []);
+  return view && warnings.length ? { ...view, warnings } : view;
+}
+
+function describeValues(toolId: string, outputs: readonly AnalysisOutput[], units: CardUnits, params: Readonly<Record<string, ParameterValue>>): CardNumbersView | null {
   const v = numbersOf(outputs);
+  const stated = outputs.find(output => output.type === 'numbers');
+  const statedUnit = stated?.type === 'numbers' ? stated.unit : undefined;
+  const averageLabel = isLogUnit(statedUnit ?? units.y) ? params['average'] === 'power' ? 'Power average' : 'Average of dB values' : 'Average';
   const table = outputs.find(output => output.type === 'table');
   if (toolId === 'peak-table' && table && table.type === 'table') {
     const rows = table.rows.map(row => ({ label: `#${String(row[0])} · ${fmtX(Number(row[1]), units)}`, value: fmtY(Number(row[2]), units) }));
@@ -109,7 +118,7 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
     case 'range-stats':
       return { rows: [
         { label: 'Maximum', value: at(v['max'] ?? NaN, v['maxX'] ?? NaN) }, { label: 'Minimum', value: at(v['min'] ?? NaN, v['minX'] ?? NaN) },
-        { label: 'Average', value: fmtY(v['average'] ?? NaN, units) }, { label: 'Span', value: fmtX(v['span'] ?? NaN, units) },
+        { label: averageLabel, value: fmtY(v['average'] ?? NaN, units) }, { label: 'Span', value: fmtX(v['span'] ?? NaN, units) },
         { label: 'Samples', value: String(v['count'] ?? 0) },
       ], summary: `max ${fmtY(v['max'] ?? NaN, units)}` };
     case 'ripple': {
@@ -120,14 +129,14 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       ], summary: ripple };
     }
     case 'noise-psd': {
-      const density = (value: number) => fmtY(value, { ...units, y: 'dBm/Hz' });
+      const density = (value: number) => fmtY(value, { ...units, y: statedUnit ?? 'dBm/Hz' });
       return { rows: [
-        { label: 'Peak density', value: density(v['peak'] ?? NaN) }, { label: 'Average', value: density(v['avg'] ?? NaN) },
+        { label: 'Peak density', value: density(v['peak'] ?? NaN) }, { label: averageLabel, value: density(v['avg'] ?? NaN) },
         { label: 'Minimum', value: density(v['min'] ?? NaN) }, { label: 'RBW', value: fmtX(v['rbw'] ?? NaN, { ...units, x: 'Hz' }) },
       ], summary: `avg ${density(v['avg'] ?? NaN)}` };
     }
     case 'ip3': {
-      const level = isIp3LevelUnit(units.y) ? units.y ?? 'dBm' : 'dBm';
+      const level = statedUnit ?? 'dBm';
       const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, level, significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
       return { result: { ...splitUnit(oip3), note: 'OIP3, average of the two IM3 products' }, rows: [
         { label: 'OIP3 lower', value: formatCrossingValue(v['oip3_l'] ?? NaN, level, 0.01) }, { label: 'OIP3 upper', value: formatCrossingValue(v['oip3_u'] ?? NaN, level, 0.01) },
@@ -140,8 +149,8 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       return { result: { ...splitUnit(bandwidth), note: `${fmtPlain(v['percent'] ?? NaN, 4)} % · ${fmtX(v['lower'] ?? NaN, units)} → ${fmtX(v['upper'] ?? NaN, units)}` }, rows: [], summary: bandwidth };
     }
     case 'channel-power': {
-      const power = formatCrossingValue(v['powerDbm'] ?? NaN, 'dBm', 0.001);
-      return { result: { ...splitUnit(power), note: `${formatCrossingValue(v['powerDbw'] ?? NaN, 'dBW', 0.001)}` }, rows: [], summary: power };
+      const power = formatCrossingValue(v['powerDbm'] ?? NaN, statedUnit ?? 'dBm', 0.001);
+      return { result: { ...splitUnit(power), ...(Number.isFinite(v['powerDbw']) ? { note: formatCrossingValue(v['powerDbw'] ?? NaN, 'dBW', 0.001) } : {}) }, rows: [], summary: power };
     }
     case 'reciprocity-isolation':
       return { rows: [
@@ -169,8 +178,7 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
         { label: 'Mean', value: level('mean') }, { label: 'RMS', value: level('rms') },
         { label: 'Rise time', value: time('riseTime') }, { label: 'Fall time', value: time('fallTime') },
         { label: 'Overshoot', value: percent('overshoot') }, { label: 'Duty cycle', value: percent('dutyCycle') },
-      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp`,
-        ...(v['noisy'] ? { facts: v['noisy'] === 3 ? 'Too noisy for frequency, duty cycle, edge times and overshoot. Smooth the trace first.' : v['noisy'] === 2 ? 'Too noisy for rise time, fall time and overshoot. Smooth the trace first.' : 'Too noisy for overshoot: noise peaks would read as overshoot.' } : {}) };
+      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp`};
     }
     case 'fft': {
       // FFT levels are in the card's Scale (a density reads tones in its power unit), not the source trace's unit.
@@ -209,8 +217,6 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       return {
         result: { ...splitUnit(thd), note: `THD ${db('thdDb')} · H2–H${count + 1}${count > shown ? ` (first ${shown} listed)` : ''}` },
         rows, summary: `THD ${thd}`,
-        ...(v['unseparable'] ? { facts: `No THD, SINAD or SFDR: H${v['unseparable']} lands on the fundamental or DC and cannot be separated from it. Use a longer record or another sample rate.` }
-          : v['skipped'] ? { facts: `THD leaves out ${v['skipped']} harmonic${v['skipped'] === 1 ? '' : 's'} above H10 that land on the fundamental or DC.` } : {}),
       };
     }
     default:
@@ -266,6 +272,6 @@ export function crossingsCsv(groups: readonly CrossingGroupView[], paneLabel: (p
 /** Plain-text "Copy results" for a card. */
 export function resultsText(title: string, view: CardNumbersView | null): string {
   if (!view) return title;
-  return [title, ...(view.result ? [`${view.result.value}${view.result.unit ? ` ${view.result.unit}` : ''}${view.result.note ? ` (${view.result.note})` : ''}`] : []), ...view.rows.map(row => `${row.label}: ${row.value}`)].join('\n');
+  return [title, ...(view.result ? [`${view.result.value}${view.result.unit ? ` ${view.result.unit}` : ''}${view.result.note ? ` (${view.result.note})` : ''}`] : []), ...view.rows.map(row => `${row.label}: ${row.value}`), ...(view.warnings ?? []).map(text => `Warning: ${text}`)].join('\n');
 }
 import { eyeDiagramTool } from './tools/eye-diagram';

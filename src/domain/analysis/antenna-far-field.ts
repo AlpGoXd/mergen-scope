@@ -1,6 +1,7 @@
 import type { Capability } from '../../types/registry-contract';
 import type { DataPoint, Trace } from '../../types/trace';
 import { angleAxisUnit } from '../units';
+import { knownKind } from './assumed-units';
 import { interpolatePointAtX, traceBound } from '../trace-math';
 import { computeBandwidth } from './bandwidth';
 import type { BandwidthResult } from './bandwidth';
@@ -12,10 +13,18 @@ const linearGain = (unit: string | null) => /^(?:unitless|linear|ratio|1)$/i.tes
 
 export function antennaFarFieldCapability(trace: Trace): Capability {
   if (!angleAxisUnit(trace.units.x)) return { allowed: false, reason: 'Antenna far-field analysis needs an angle on X.' };
-  if (!gainInDb(trace.units.y) && !linearGain(trace.units.y)) {
-    return { allowed: false, reason: 'Use gain in dB, dBi, dBd or a linear power ratio.' };
-  }
   return { allowed: true };
+}
+
+/** How the gain values read; a unit that does not say is assumed, with a warning. */
+export function antennaGainReading(trace: Trace): { isLinear: boolean; warning: string | null } {
+  const unit = trace.units.y?.trim() ?? '';
+  if (gainInDb(unit)) return { isLinear: false, warning: null };
+  if (linearGain(unit)) return { isLinear: true, warning: null };
+  if (knownKind(unit) === 'db') return { isLinear: false, warning: `${unit} read as relative gain in dB.` };
+  const what = unit ? `Y unit "${unit}" is not a gain unit` : 'Y has no unit';
+  const isLinear = knownKind(unit) === 'watts' || (!unit && trace.data.every(point => point.amp >= 0 && point.amp <= 1));
+  return { isLinear, warning: `${what}. Values read as ${isLinear ? 'a linear power ratio' : 'gain in dB'}.` };
 }
 
 export function antennaBearing(angle: number): number {
@@ -72,7 +81,7 @@ export interface AntennaFarFieldResult {
 export function computeAntennaFarField(trace: Trace): AntennaFarFieldResult | null {
   if (!antennaFarFieldCapability(trace).allowed) return null;
   const scale = angleAxisUnit(trace.units.x) === 'rad' ? 180 / Math.PI : 1;
-  const isLinear = linearGain(trace.units.y);
+  const { isLinear } = antennaGainReading(trace);
   const samples = trace.data.flatMap(point => {
     const freq = point.freq * scale;
     return Number.isFinite(freq) && Number.isFinite(point.amp) && (!isLinear || point.amp >= 0)

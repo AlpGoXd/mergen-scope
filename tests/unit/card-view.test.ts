@@ -22,7 +22,7 @@ describe('card view strings', () => {
 
   it('range statistics: five labelled rows and a collapsed summary', () => {
     const view = describeNumbers('range-stats', [{ type: 'numbers', values: { max: -10, maxX: 2e9, min: -80, minX: 1e9, average: -50, span: 1e9, count: 201 } }], units);
-    expect(view?.rows.map(row => row.label)).toEqual(['Maximum', 'Minimum', 'Average', 'Span', 'Samples']);
+    expect(view?.rows.map(row => row.label)).toEqual(['Maximum', 'Minimum', 'Average of dB values', 'Span', 'Samples']);
     expect(view?.rows[4]?.value).toBe('201');
     expect(view?.summary).toContain('max');
   });
