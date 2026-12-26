@@ -114,10 +114,14 @@ export function computeEye(samples: EyeSamples, settings: EyeSettings = {}, trac
   const models = crossingErrorsS.map(fitDualDirac);
   const statistics = {
     ber,
-    eyes: models.map(model => model ? jitterAtBer(model, period, ber) : null),
+    // Crossing tails say nothing about rails that overlap: such an eye is closed at every BER.
+    eyes: models.map((model, index) => !model ? null : {
+      ...jitterAtBer(model, period, ber),
+      ...(measurements.eyes[index]?.overlapping ? { closed: true, tjS: period, widthS: 0, widthUI: 0 } : {}),
+    }),
     contours: models.map((model, index) => {
       const noise = measurements.amplitude.railNoiseRmsV;
-      return model ? eyeBerContour(model, period, ber, levels[index] ?? NaN, levels[index + 1] ?? NaN,
+      return model && !measurements.eyes[index]?.overlapping ? eyeBerContour(model, period, ber, levels[index] ?? NaN, levels[index + 1] ?? NaN,
         noise[index] ?? NaN, noise[index + 1] ?? NaN) : null;
     }),
   };

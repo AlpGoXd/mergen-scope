@@ -112,17 +112,33 @@ describe('edge times', () => {
   it('follows edges past the symbol centre', () => {
     // Runs of 8 with edges 3 UI wide: the 20% and 80% points lie well past the adjacent centres.
     const result = computeEye(repeated([[0, 0], [2.5, 0], [5.5, 1], [10.5, 1], [13.5, 0]], 16), manual);
-    const { oneLevelV, zeroLevelV } = result.measurements?.amplitude ?? {};
-    const swing = (oneLevelV ?? NaN) - (zeroLevelV ?? NaN);
-    expect((result.measurements?.timing.riseTimeS ?? NaN) / T).toBeCloseTo(0.6 * 3 * swing, 2);
+    expect((result.measurements?.timing.riseTimeS ?? NaN) / T).toBeCloseTo(0.6 * 3, 2);
   });
 
-  it('gives a reason instead of a time when edges turn back first', () => {
+  it('reads thresholds from settled levels on a slow channel', () => {
+    // One pole of 0.45 UI: the true 20-80% time is 0.45 ln 4 = 0.624 UI. Symbol centres read 0.49.
+    const result = computeEye(nrz({ tau: 0.45, symbols: 4000 }), { ...manual, offsetS: 0.3 * T });
+    expect((result.measurements?.timing.riseTimeS ?? NaN) / T).toBeCloseTo(0.45 * Math.log(4), 2);
+    expect((result.measurements?.timing.fallTimeS ?? NaN) / T).toBeCloseTo(0.45 * Math.log(4), 2);
+    expect((result.measurements?.amplitude.settlingTimeS ?? NaN) / T).toBeCloseTo(0.45 * Math.log(10), 1);
+    expect(result.measurements?.timing.levelsUnsettled).toBeUndefined();
+  });
+
+  it('warns when there are no long runs to settle in', () => {
+    const result = computeEye(repeated([[0, 0], [0.9, 0], [1.1, 1], [1.9, 1], [2.1, 0]], 2, 800), manual);
+    const rise = describeEyeCard(result).find(group => group.id === 'timing')?.rows.find(row => row.label === 'Rise time');
+    expect(rise).toMatchObject({ tone: 'warning', detail: expect.stringContaining('no long runs') });
+    expect(rise?.value).not.toBe('—');
+  });
+
+  it('gives a warned time when edges turn back first', () => {
     // Every other pulse turns back at 65% of the swing.
     const result = computeEye(repeated([[0, 0], [1.9, 0], [2.1, 1], [3.9, 1], [4.1, 0], [5.9, 0], [6.55, 0.65], [7.2, 0]], 8), { ...manual, levels: 'nrz' });
-    expect(result.measurements?.timing).toMatchObject({ riseTimeS: null, riseIncomplete: true, slewRateVPerS: null });
+    expect(result.measurements?.timing.riseIncomplete).toBe(true);
+    expect((result.measurements?.timing.riseTimeS ?? NaN) / T).toBeCloseTo(0.12, 1);
     const rise = describeEyeCard(result).find(group => group.id === 'timing')?.rows.find(row => row.label === 'Rise time');
-    expect(rise).toMatchObject({ value: '—', detail: 'edges do not finish' });
+    expect(rise).toMatchObject({ tone: 'warning', detail: expect.stringContaining('some edges turn back') });
+    expect(rise?.value).not.toBe('—');
   });
 });
 
@@ -145,6 +161,62 @@ describe('overshoot', () => {
     const shown = computeEye({ time, value }).measurements?.amplitude.overshootPercent ?? NaN;
     expect(shown).toBeGreaterThan(8);
     expect(shown).toBeLessThan(17);
+  });
+});
+
+describe('few edges', () => {
+  it('gives overshoot from under 20 edges, with a warning', () => {
+    // 8 pulses, each rising edge passing its level by 20%.
+    const result = computeEye(repeated([[0, 0], [2.9, 0], [3.1, 1.2], [3.3, 1], [7.9, 1], [8.1, 0]], 16, 8), { ...manual, levels: 'nrz' });
+    expect(result.measurements?.amplitude.overshootPercent).toBeGreaterThan(15);
+    const row = describeEyeCard(result).find(group => group.id === 'amplitude')?.rows.find(item => item.label === 'Overshoot');
+    expect(row).toMatchObject({ tone: 'warning', detail: expect.stringContaining('under 20 edges') });
+  });
+});
+
+describe('noisy closed eyes', () => {
+  /** PAM4 with random symbols, 0.2 UI edges and Gaussian noise of `sigma`. */
+  function pam4(sigma: number, symbols = 4000, spu = 16) {
+    let s = 5;
+    const sent = Array.from({ length: symbols }, () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) >>> 30) / 3);
+    const g = noise(11);
+    const time = new Float64Array(symbols * spu);
+    const value = new Float64Array(time.length);
+    for (let i = 0; i < time.length; i++) {
+      const u = i / spu - 0.5;
+      const k = Math.max(0, Math.round(u));
+      const before = sent[k - 1] ?? sent[0] ?? 0;
+      time[i] = (i / spu) * T;
+      value[i] = before + ((sent[k] ?? before) - before) * Math.max(0, Math.min(1, (u - k) / 0.2 + 0.5)) + sigma * g();
+    }
+    return { time, value };
+  }
+  const settings = { ...manual, offsetS: 0.5 * T, levels: 'pam4' } as const;
+
+  it('reads closed, not a zero height with a wide opening', () => {
+    const result = computeEye(pam4(0.055, 20_000), settings);
+    const cells = eyeKeyNumbers(result, 'V', '1e-12', 'pam4');
+    expect(cells.slice(0, 2).map(cell => cell.value)).toEqual(['closed', 'closed']);
+    expect(cells.at(-1)?.value).toBe('≥ 1 UI');
+  });
+
+  it('keeps an open noisy eye open', () => {
+    const result = computeEye(pam4(0.02), settings);
+    for (const eye of result.measurements?.eyes ?? []) {
+      expect(eye.heightV).toBeGreaterThan(0.15);
+      expect(eye.heightV).toBeLessThan(0.33);
+      expect(eye.overlapping).toBeUndefined();
+    }
+  });
+
+  it('gives the worst of the measured eyes with a warning when one is missing', () => {
+    const base = computeEye(pam4(0.02), settings);
+    const measured = base.measurements;
+    if (!measured) throw new Error('no measurements');
+    const eyes = measured.eyes.map((eye, i) => i === 1 ? { ...eye, widthUI: null } : eye);
+    const cell = eyeKeyNumbers({ ...base, measurements: { ...measured, eyes } }, 'V', '1e-12', 'pam4')[1];
+    expect(cell?.value).not.toBe('—');
+    expect(cell?.warning).toContain('2 of 3 eyes');
   });
 });
 
@@ -205,12 +277,14 @@ describe('DFE on a millivolt trace', () => {
     expect(result.dfeAppliedTapsVolts?.[0]).toBeCloseTo(Number(taps) / 1000, 9);
   });
 
-  it('takes the unit from the source trace and refuses a current', () => {
+  it('takes the unit from the source trace and warns on a current', () => {
     const params = { ...Object.fromEntries(Object.entries(equalizerTool.params).map(([key, spec]) => [key, spec.defaultValue])), bitRateMode: 'manual' as const, bitRateGbps: 10, dfeEnabled: true, dfeTapsText: '100' } as unknown as Parameters<typeof cachedEqualizerOutcome>[1];
     const trace = (y: string) => ({ id: y, name: y, domain: 'time', kind: 'raw', units: { x: 's', y }, data: [...data] }) as unknown as Trace;
     const millivolts = cachedEqualizerOutcome(trace('mV'), params);
     expect(millivolts.ok && millivolts.dfeAppliedTapsVolts?.[0]).toBeCloseTo(0.1, 9);
-    expect(cachedEqualizerOutcome(trace('A'), params)).toMatchObject({ ok: false, reason: expect.stringContaining('not a voltage') });
+    const amps = cachedEqualizerOutcome(trace('A'), params);
+    expect(amps).toMatchObject({ ok: true, warnings: [expect.stringContaining('not a voltage')] });
+    expect(amps.ok && amps.dfeAppliedTapsVolts?.[0]).toBeCloseTo(0.1, 9);
   });
 });
 
@@ -235,7 +309,29 @@ describe('measured CTLE with a long delay', () => {
     expect(Math.max(...errors)).toBeLessThan(0.05);
   });
 
-  it('refuses a delay the phase steps cannot carry', () => {
-    expect(run(channel(20e-9))).toMatchObject({ ok: false, reason: expect.stringContaining('phase steps') });
+  const worst = (result: ReturnType<typeof run>, delay: number) => {
+    if (!result.ok) throw new Error(result.reason);
+    const shift = Math.round(delay * 160e9);
+    return Math.max(...result.data.filter(p => Math.round(p.freq * 160e9) > shift + 100).slice(0, -100)
+      .map(p => Math.abs(p.amp - 0.5 * (value[Math.round(p.freq * 160e9) - shift] ?? NaN))));
+  };
+
+  it('unwraps a delay that reads as negative, and says so', () => {
+    const result = run(channel(20e-9));
+    expect(worst(result, 20e-9)).toBeLessThan(0.05);
+    expect(result).toMatchObject({ warnings: [expect.stringContaining('up to 12.50 ns')] });
+  });
+
+  it('states the limit when a delay wraps to a plausible one', () => {
+    // 30 ns reads exactly like 5 ns at a 40 MHz step.
+    const result = run(channel(30e-9));
+    expect(worst(result, 5e-9)).toBeLessThan(0.05);
+    expect(result).toMatchObject({ warnings: [expect.stringContaining('a longer path would read wrong')] });
+  });
+
+  it('applies a delay longer than half the capture, with a warning', () => {
+    const result = run(channel(150e-9, 2.5e6));
+    expect(worst(result, 150e-9)).toBeLessThan(0.05);
+    expect(result.ok && result.warnings?.join(' ')).toContain('over half the capture');
   });
 });

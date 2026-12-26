@@ -7,8 +7,8 @@ A Math card: a raw time capture in, an equalized trace (`EQ · <source>`) out. T
 - Stages run in a fixed order: **CTLE → FFE → DFE**. Each is off until turned on and collapses to a one-line summary.
 - Standard presets are sourced from the public specification and say so.
 - The response plot is analytical.
-- DFE taps are true millivolts whatever unit the trace is in (V, mV, …; a trace with no unit reads as volts). A trace that is not a voltage gets no DFE, with the reason.
-- A measured response keeps its delay. A delay too long for the filter is applied as a shift of the output; if the delay cannot be read from the phase steps, or the response rings for longer than the filter holds, the card says so and creates nothing.
+- DFE taps are true millivolts whatever unit the trace is in (V, mV, …; a trace with no unit reads as volts). A trace that is not a voltage still gets DFE, with one trace unit taken as 1 V and a warning.
+- A measured response keeps its delay. A delay too long for the filter is applied as a shift of the output. Phase steps tell delays only up to 1 / (2 × step) apart: a passive response that reads negative is taken as one period longer, and the card warns, stating the limit, whenever a delay that long would fit in the capture. A response that rings longer than the longest filter is applied cut short, with the share left out.
 
 ## Stages
 

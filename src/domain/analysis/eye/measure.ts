@@ -68,7 +68,7 @@ function thresholdTimes(capture: Capture, start: Centre, end: Centre, targets: r
   return times;
 }
 
-/** A direction's mean is withheld when more than this share of its edges cannot be timed:
+/** A direction's mean is flagged when more than this share of its edges cannot be timed:
  * the slow edges are the ones that drop out, so the mean of the rest reads low. */
 const MAX_UNFINISHED_SHARE = 0.02;
 /** How far an edge is followed either side of its 50% crossing, in UI. */
@@ -76,6 +76,53 @@ const EDGE_REACH_UI = 4;
 /** Points per UI of the averaged edge used for overshoot and undershoot, over one UI. */
 const EDGE_BINS = 32;
 const MIN_AVERAGED_EDGES = 20;
+/** A symbol this far into a run of equal symbols reads its level without the ISI of the last edge. */
+const SETTLED_RUN = 3;
+const DEEPEST_RUN = 4;
+const MIN_SETTLED_SYMBOLS = 4;
+
+/** Each level and its noise from the deepest runs the capture has enough of. `run` says how deep. */
+function settledLevels(centres: readonly Centre[], labels: readonly number[], count: number) {
+  const depths = Array.from({ length: count }, () => Array.from({ length: DEEPEST_RUN }, moments));
+  let run = 0;
+  for (const [i, centre] of centres.entries()) {
+    const label = labels[i] ?? 0;
+    run = label === labels[i - 1] && centre.ui === (centres[i - 1]?.ui ?? NaN) + 1 ? run + 1 : 1;
+    // The last symbol of a run may already be on its way to the next level.
+    const next = centres[i + 1];
+    const last = next?.ui === centre.ui + 1 && labels[i + 1] !== label;
+    const stats = depths[label]?.[last ? 0 : Math.min(run, DEEPEST_RUN) - 1];
+    if (stats) observe(stats, centre.value);
+  }
+  return depths.map((byDepth) => {
+    for (let depth = DEEPEST_RUN; depth > 0; depth--) {
+      const pool = byDepth.slice(depth - 1).filter(stats => stats.count > 0);
+      const total = pool.reduce((sum, stats) => sum + stats.count, 0);
+      if (total < (depth > 1 ? MIN_SETTLED_SYMBOLS : 1)) continue;
+      const level = pool.reduce((sum, stats) => sum + stats.mean * stats.count, 0) / total;
+      const m2 = pool.reduce((sum, stats) => sum + stats.m2 + stats.count * (stats.mean - level) ** 2, 0);
+      return { level, noise: total > 1 ? Math.sqrt(m2 / total) : null, run: depth };
+    }
+    return { level: null, noise: null, run: 0 };
+  });
+}
+
+/** Rails cut at the slicing threshold cannot overlap. A closed eye shows instead as samples packed
+ * right up to both sides of the cut: the gap is no wider than their own spacing explains.
+ * `lower` is sorted downwards and `upper` upwards. */
+function packedToTheCut(lower: readonly number[], upper: readonly number[], levelGap: number): boolean {
+  const edge = (rail: readonly number[]) => {
+    const drop = Math.floor(rail.length / 1000);
+    const far = Math.min(rail.length - 1, drop + Math.max(20, 4 * drop));
+    const at = rail[drop] ?? NaN;
+    return { at, drop, spacing: far > drop ? Math.abs((rail[far] ?? NaN) - at) / (far - drop) : 0 };
+  };
+  const low = edge(lower);
+  const high = edge(upper);
+  const height = high.at - low.at;
+  return height < 0.1 * levelGap
+    && height <= 4 * (Math.max(low.drop, high.drop) + 2) * (low.spacing + high.spacing) / 2;
+}
 
 /** Time from the 50% crossing to `goal`, walking forward (step 1) or back (step -1).
  * Null when the signal turns back past `turn` first, or never gets there. */
@@ -155,7 +202,9 @@ function addEdge(average: AveragedEdge, capture: Capture, from: number, crossing
 
 /** Peak excursion of the averaged edge in percent, so that noise does not read as overshoot. */
 function peakExcursion(average: AveragedEdge, direction: 1 | -1): number | null {
-  const enough = Math.max(MIN_AVERAGED_EDGES, average.edges / 10);
+  // With few edges the average still holds noise; the caller flags that.
+  const enough = average.edges < MIN_AVERAGED_EDGES ? Math.max(1, average.edges / 2)
+    : Math.max(MIN_AVERAGED_EDGES, average.edges / 10);
   let peak: number | null = null;
   for (let bin = 0; bin < EDGE_BINS; bin++) {
     const count = average.counts[bin] ?? 0;
@@ -277,7 +326,10 @@ function innerEdges(fold: EyeFold, centres: readonly Centre[], labels: readonly 
   lower.sort((a, b) => b - a);
   upper.sort((a, b) => a - b);
   // Drop the innermost 0.1% of each rail. Short captures use the extrema.
-  return { y1: lower[Math.floor(lower.length / 1000)], y2: upper[Math.floor(upper.length / 1000)] };
+  return {
+    y1: lower[Math.floor(lower.length / 1000)], y2: upper[Math.floor(upper.length / 1000)],
+    packed: (gap: number) => packedToTheCut(lower, upper, gap),
+  };
 }
 
 export function measureEye(capture: Capture, centres: readonly Centre[], estimates: readonly number[], fit: ClockFit,
@@ -292,6 +344,8 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   });
   const levels = rails.map(mean);
   const noise = rails.map(rms);
+  const settled = settledLevels(centres, labels, rails.length);
+  let levelsUnsettled = false;
   const transitions = rails.map(moments);
   const runs = rails.map(moments);
   const crossings: Crossing[][] = rails.slice(1).map(() => []);
@@ -303,6 +357,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   const undershoot = averagedEdge();
   const unfinished = { rise: 0, fall: 0, settling: 0 };
   const seen = { rise: 0, fall: 0, settling: 0 };
+  let longestUnsettledS = 0;
   const innerFraction = riseFall === '10-90' ? 0.1 : 0.2;
 
   for (let i = 1; measureEdges && i < centres.length; i++) {
@@ -315,8 +370,9 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     if (population) observe(population, current.value);
     if (from === to) continue;
     const rising = to > from;
-    const pre = levels[from];
-    const post = levels[to];
+    // Edge thresholds sit between settled levels: symbol centres of a slow channel read inside them.
+    const pre = settled[from]?.level;
+    const post = settled[to]?.level;
     if (pre == null || post == null) continue;
     const older = centres[i - 3];
     const pattern = older?.ui === current.ui - 3
@@ -350,6 +406,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     }
     const mid = times.get(midV);
     if (mid === undefined) continue;
+    if (Math.min(settled[from]?.run ?? 0, settled[to]?.run ?? 0) < SETTLED_RUN) levelsUnsettled = true;
     const swing = Math.abs(post - pre);
     let from_ = previous.after;
     while (from_ < current.after && (capture.time[from_] ?? Infinity) <= mid) from_++;
@@ -368,12 +425,14 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       if (!next || labels[k] !== to || next.ui !== held.ui + 1) break;
       held = next;
     }
-    const band = Math.max(0.05 * swing, 3 * (noise[to] ?? 0));
+    const band = Math.max(0.05 * swing, 3 * (settled[to]?.noise ?? noise[to] ?? 0));
     if (band < swing / 2) {
       seen.settling++;
-      const settled = settlingAfter(capture, previous, current, held, mid, midV, post, band);
-      if (settled === null) unfinished.settling++;
-      else observe(settling, settled);
+      const took = settlingAfter(capture, previous, current, held, mid, midV, post, band);
+      if (took === null) {
+        unfinished.settling++;
+        longestUnsettledS = Math.max(longestUnsettledS, held.time - mid);
+      } else observe(settling, took);
     }
     addEdge(rising ? overshoot : undershoot, capture, from_, mid, held.time, fit.period, post, swing);
   }
@@ -398,6 +457,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     const summary = summaries[i];
     let opening: EyeOverlay['openings'][number] = null;
     let heightV: number | null = null;
+    let overlapping = false;
     let height3SigmaV: number | null = null;
     let widthUI: number | null = null;
     let centreUI: number | null = null;
@@ -415,8 +475,10 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
         if (statisticalHeight > 0) height3SigmaV = statisticalHeight;
         // A manual fold with too few edges can still report rail measurements.
         const phase = hasWidth ? (x1 + x2) / 2 : 0.5;
-        const { y1, y2 } = innerEdges(fold, centres, labels, i, phase);
-        if (y1 !== undefined && y2 !== undefined && y2 > y1) {
+        const { y1, y2, packed } = innerEdges(fold, centres, labels, i, phase);
+        overlapping = y1 !== undefined && y2 !== undefined && packed(gap);
+        if (overlapping) height3SigmaV = null;
+        else if (y1 !== undefined && y2 !== undefined && y2 > y1) {
           heightV = y2 - y1;
           if (hasWidth) {
             widthUI = x2 - x1;
@@ -435,7 +497,8 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       }
     }
     openings.push(opening);
-    eyes.push({ heightV, height3SigmaV, widthUI, widthS: widthUI === null ? null : widthUI * fit.period, qFactor, centreUI });
+    eyes.push({ heightV, height3SigmaV, widthUI, widthS: widthUI === null ? null : widthUI * fit.period, qFactor, centreUI,
+      ...(overlapping ? { overlapping } : {}) });
   }
 
   const nrz = levels.length === 2;
@@ -471,15 +534,19 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       crossingPercent: nrz && primary?.fraction != null ? 100 * primary.fraction : null,
       overshootPercent: peakExcursion(overshoot, 1),
       undershootPercent: peakExcursion(undershoot, -1),
-      settlingTimeS: settlingIncomplete ? null : mean(settling),
+      ...(overshoot.edges < MIN_AVERAGED_EDGES ? { overshootFewEdges: true } : {}),
+      ...(undershoot.edges < MIN_AVERAGED_EDGES ? { undershootFewEdges: true } : {}),
+      // With no settled edge at all, the longest one followed is a floor.
+      settlingTimeS: mean(settling) ?? (unfinished.settling ? longestUnsettledS : null),
       ...(settlingIncomplete ? { settlingIncomplete } : {}),
+      ...(!settling.count && unfinished.settling ? { settlingAtLeast: true } : {}),
     },
     timing: {
       eyeWidthUI: nrz ? eyes[0]?.widthUI ?? null : null,
       eyeWidthS: nrz ? eyes[0]?.widthS ?? null : null,
       jitterRmsS: primary?.jitterRmsS ?? null, jitterPeakToPeakS: primary?.jitterPeakToPeakS ?? null, dcdS: primary?.dcdS ?? null,
-      riseTimeS: riseIncomplete ? null : mean(riseTime), fallTimeS: fallIncomplete ? null : mean(fallTime),
-      slewRateVPerS: riseIncomplete || fallIncomplete ? null : mean(slew),
+      riseTimeS: mean(riseTime), fallTimeS: mean(fallTime), slewRateVPerS: mean(slew),
+      ...(levelsUnsettled ? { levelsUnsettled } : {}),
       ...(riseIncomplete ? { riseIncomplete } : {}), ...(fallIncomplete ? { fallIncomplete } : {}),
     },
     equalization: {

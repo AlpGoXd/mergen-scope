@@ -104,6 +104,8 @@ export interface EqualizerComputationResult {
   readonly dfeTapSource?: 'manual' | 'auto-pulse' | 'auto-ls' | 'usb-gen2-ref' | 'usb-gen2-ref-auto';
   readonly ctleTracePhaseUsed?: 'complex' | 'minimum-phase' | 'zero-phase';
   readonly ctleTraceExtrapolated?: boolean;
+  /** Why the output may be wrong; shown on the card. */
+  readonly warnings?: readonly string[];
 }
 
 export interface EqualizerComputationFailure {
