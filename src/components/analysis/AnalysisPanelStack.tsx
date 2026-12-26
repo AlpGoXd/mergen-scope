@@ -61,7 +61,7 @@ export function AnalysisPanelStack() {
     return [
       ...listAddableTools({ trace: ctx.targetTrace, inputs: ctx.inputs, analyses }).map((item): AddMenuItem => ({
         id: item.id, kind: item.kind === 'math' ? 'math' : 'measure', title: item.title, note: item.description, aliases: item.aliases,
-        ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.open ? { added: true } : {}),
+        ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.fixable ? { fixable: true } : {}), ...(item.open ? { added: true } : {}),
       })),
       ...plugins.map((item): AddMenuItem => ({
         id: item.id, kind: 'measure', title: item.title, note: item.description, caption: item.pluginName,
@@ -83,7 +83,7 @@ export function AnalysisPanelStack() {
       .filter(output => output.title?.toLowerCase().includes(term))
       .map(output => ({
         id: `${item.id}/${output.key}`, kind: item.kind, title: `${item.title} › ${output.title}`,
-        note: 'Create or select this trace.', ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+        note: 'Create or select this trace.', ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}), ...(item.fixable ? { fixable: true } : {}),
       })));
     return [...shortcuts.sort((a, b) => a.title.localeCompare(b.title)), ...matching];
   }, [items, query]);
@@ -97,7 +97,7 @@ export function AnalysisPanelStack() {
   const close = () => { setAnchor(null); setQuery(''); setActiveId(undefined); };
   const pick = (id: string) => {
     const picked = (searching ? found : items).find(item => item.id === id);
-    if (!picked || picked.disabledReason) return;
+    if (!picked || (picked.disabledReason && !picked.fixable)) return;
     const other = ctx.visibleTraces.find(trace => trace.id !== traceId);
     const plugin = pluginById.get(id);
     const [toolId = id, outputKey] = plugin ? [id] : id.split('/');

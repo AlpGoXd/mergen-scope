@@ -15,9 +15,8 @@ describe('trace math stimulus alignment', () => {
     expect(describeStimulus(a, a).identical).toBe(true);
     expect(alignAndCompute(a, a, 'add', undefined, undefined)).toEqual({ data: a.data.map(p => ({ freq: p.freq, amp: p.amp * 2 })) });
   });
-  it('requires both choices', () => {
-    expect(alignAndCompute(a, b, 'add', undefined, undefined)).toEqual({ reason: 'Choose Points and Fill gaps.' });
-    expect(alignAndCompute(a, b, 'add', 'a', undefined)).toEqual({ reason: 'Choose Points and Fill gaps.' });
+  it("defaults to A's points and linear fill", () => {
+    expect(alignAndCompute(a, b, 'add', undefined, undefined)).toEqual(alignAndCompute(a, b, 'add', 'a', 'linear'));
   });
   for (const points of ['a', 'b', 'both'] as MathPoints[]) for (const fill of ['linear', 'cubic', 'nearest', 'previous', 'next', 'sinc'] as MathFill[]) {
     it(`aligns ${points} with ${fill}`, () => {
@@ -53,8 +52,10 @@ describe('trace math stimulus alignment', () => {
     }
   });
   it('reports incompatible domains and disjoint ranges', () => {
-    expect(alignAndCompute(a, { ...b, domain: 'time' }, 'add', 'a', 'linear')).toEqual({ reason: 'Cannot combine a time trace (s) with a frequency trace (Hz).' });
-    expect(alignAndCompute(a, { ...b, data: [{ freq: 3, amp: 1 }] }, 'add', 'a', 'linear')).toEqual({ reason: 'The traces do not overlap in X, nothing to combine.' });
+    expect(alignAndCompute(a, { ...b, units: { x: 's', y: null } }, 'add', 'a', 'linear')).toEqual({ reason: expect.stringContaining('time and frequency have no common axis') });
+    // A domain that is only a guess never blocks.
+    expect('data' in alignAndCompute(a, { ...b, domain: 'time', units: { x: null, y: null } }, 'add', 'a', 'linear')).toBe(true);
+    expect(alignAndCompute(a, { ...b, data: [{ freq: 3, amp: 1 }] }, 'add', 'a', 'linear')).toEqual({ reason: expect.stringContaining('do not overlap in X') });
   });
   it('drops division by zero', () => {
     const result = alignAndCompute(a, a, 'divide', undefined, undefined);
@@ -83,7 +84,7 @@ describe('trace math stimulus alignment', () => {
       for (const operation of ['add', 'subtract', 'multiply', 'divide'] as const) {
         const result = alignAndCompute(left, right, operation, 'a', 'linear');
         const expected = left.data.filter(p => p.freq >= Math.max(left.data[0]?.freq ?? 0, right.data[0]?.freq ?? 0) && p.freq <= Math.min(left.data[left.data.length - 1]?.freq ?? 0, right.data[right.data.length - 1]?.freq ?? 0)).map(p => p.freq);
-        if (expected.length === 0) expect(result).toEqual({ reason: 'No valid points to combine.' });
+        if (expected.length === 0) expect(result).toEqual({ reason: expect.stringContaining('No valid points to combine') });
         else if ('data' in result) expect(result.data.map(p => p.freq)).toEqual(expected);
         else throw new Error(result.reason);
       }

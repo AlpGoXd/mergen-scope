@@ -23,12 +23,12 @@ describe('mixed trace math', () => {
   it('reports disjoint ranges and time/frequency mismatch', () => {
     if (!instance) throw new Error('missing instance');
     const disjoint = { ...coarse, data: [{ freq: 1, amp: 2 }, { freq: 2, amp: 2 }] };
-    expect(computeInstance(instance, { traces: [fine, disjoint] }).reason).toBe('The traces do not overlap in X, nothing to combine.');
-    expect(computeInstance(instance, { traces: [fine, { ...coarse, domain: 'time' }] }).reason).toBe('Cannot combine a time trace (s) with a frequency trace (Hz).');
+    expect(computeInstance(instance, { traces: [fine, disjoint] }).reason).toContain('do not overlap in X');
+    expect(computeInstance(instance, { traces: [fine, { ...coarse, units: { x: 's', y: null } }] }).reason).toContain('time and frequency have no common axis');
     expect(computeBinaryTraceMathData(fine.data, coarse.data, 'exact', 'add').error).toBe('Exact only requires matching X samples over the overlap range.');
     const divide = { ...instance, params: { operation: 'divide', points: 'a', fill: 'linear' } };
     const zero = { ...coarse, data: coarse.data.map(point => ({ ...point, amp: 0 })) };
-    expect(computeInstance(divide, { traces: [fine, zero] }).reason).toBe('No valid points to combine.');
+    expect(computeInstance(divide, { traces: [fine, zero] }).reason).toContain('No valid points to combine');
   });
   it('creates a trace through the tool and aggregate engine', () => {
     expect(traceMathTool.compute({ traces: [fine, coarse] }, { operation: 'add', points: 'a', fill: 'linear' })).toHaveLength(1);

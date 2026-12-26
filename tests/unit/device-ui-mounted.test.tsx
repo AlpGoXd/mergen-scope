@@ -793,11 +793,11 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     expect(target.touchstone?.notMeasured).toEqual(['S12', 'S22']);
     expect(stabilityTool.appliesToInputs?.({ traces: [trace], touchstone: target.touchstone })).toEqual({
       allowed: false,
-      reason: 'Needs all S-parameters',
+      reason: 'Needs all S-parameters: some are missing. Measure them, or pick a trace from a complete Touchstone file.',
     });
     expect(reciprocityIsolationTool.appliesToInputs?.({ traces: [trace], touchstone: target.touchstone })).toEqual({
       allowed: false,
-      reason: 'Needs all S-parameters',
+      reason: 'Needs all S-parameters: some are missing. Measure them, or pick a trace from a complete Touchstone file.',
     });
 
     await act(async () => {

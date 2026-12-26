@@ -59,8 +59,9 @@ test('+ Add analysis: task groups that follow the trace, a closed "Not for this 
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   const folded = menu.getByRole('listbox', { name: 'Not for this trace' });
-  await expect(folded.getByRole('option', { name: /^Waveform/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(folded.getByRole('option', { name: /^Waveform/ })).toContainText('Select a time trace.');
+  // A refusal the card can fix stays pickable.
+  await expect(folded.getByRole('option', { name: /^Waveform/ })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(folded.getByRole('option', { name: /^Waveform/ })).toContainText('This is a frequency trace');
   await fold.click();
   await expect(folded).toHaveCount(0);
   // Arrow keys walk the enabled tools in the order shown.
@@ -72,7 +73,7 @@ test('+ Add analysis: task groups that follow the trace, a closed "Not for this 
   // Search is one flat list that still shows greyed tools with their reason, with no groups and no fold.
   await search.fill('waveform');
   await expect(menu.getByText('Matching “waveform”')).toBeVisible();
-  await expect(options.getByRole('option', { name: /^Waveform/ })).toHaveAttribute('aria-disabled', 'true');
+  await expect(options.getByRole('option', { name: /^Waveform/ })).toContainText('This is a frequency trace');
   await expect(fold).toHaveCount(0);
   await expect(menu.locator('.an-menu__heading')).toHaveCount(1);
   await search.fill('rank');
@@ -125,7 +126,7 @@ test('a card collapses to one line with its summary, edits a parameter, shows a 
   await expect(card.locator('.an-card__body')).toBeVisible();
 
   await card.locator('.an-icon-btn--more').click();
-  await expect(page.getByRole('menu', { name: 'Bandwidth actions' }).getByRole('menuitem')).toHaveText([/Show in pane/, /Copy results/, /Remove/]);
+  await expect(page.getByRole('menu', { name: 'Bandwidth actions' }).getByRole('menuitem')).toHaveText([/Show in pane/, /Copy results/, /Change X unit/, /Change Y unit/, /Remove/]);
   await page.keyboard.press('Escape');
 
   await card.locator('.an-icon-btn').last().click();

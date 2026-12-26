@@ -54,7 +54,7 @@ describe('analysis card results', () => {
     const peaks = createInstance('a', 'peak-table', { traceId: flat.id });
     const noise = createInstance('b', 'noise-psd', { traceId: flat.id });
     if (!peaks || !noise) throw new Error('missing instance');
-    expect(computeInstance(peaks, { traces: [flat] }).reason).toBe('No peaks found.');
+    expect(computeInstance(peaks, { traces: [flat] }).reason).toBe('No peaks found: the trace has no local maximum. Lower Minimum spacing or pick another trace.');
     expect(describeInstance(noise, computeInstance(noise, { traces: [flat] }), { x: 'Hz', y: 'dBm' }).message).toBeTruthy();
   });
   it('explains missing bandwidth edges and empty power data', () => {

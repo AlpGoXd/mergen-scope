@@ -5,7 +5,7 @@ import { isDensityUnit, readDbm, warn } from '../assumed-units';
 import { ENBW } from '../noise-psd';
 import { resolveRbw } from '../resolve-rbw';
 import { formatCrossingValue, significantStep } from '../crossing-rows';
-import { allowed, denied } from './shared';
+import { spectrumCapability, xAssumption } from '../x-rules';
 
 const params = {
   bandwidthHz: { kind: 'number', title: 'Bandwidth', defaultValue: 0, min: 0 },
@@ -14,9 +14,9 @@ const params = {
 } as const;
 const hz = (value: number) => formatCrossingValue(value, 'Hz', significantStep(value, 4));
 export const channelPowerTool: AnalysisTool<typeof params> = {
-  kind: 'measure', meta: { id: 'channel-power', title: 'Channel power', description: 'Integrate spectral power density.' }, params, parameterUnits: { bandwidthHz: 'Hz', rbwHz: 'Hz' },
+  kind: 'measure', acceptsEnvelope: 'mid', meta: { id: 'channel-power', title: 'Channel power', description: 'Integrate spectral power density.' }, params, parameterUnits: { bandwidthHz: 'Hz', rbwHz: 'Hz' },
   outputs: [{ type: 'numbers' }, { type: 'shapes' }],
-  appliesTo: trace => trace.domain !== 'time' || isDensityUnit(trace.units.y) ? allowed : denied('Select a spectrum trace.'),
+  appliesTo: trace => spectrumCapability(trace, 'Channel power'),
   compute: ({ traces }, p) => {
     const t = traces[0];
     const first = t?.data[0], last = t?.data[t.data.length - 1];
@@ -33,7 +33,9 @@ export const channelPowerTool: AnalysisTool<typeof params> = {
     const r = computeChannelPower(data, 'dBm/Hz', sweepBreaks(t), range);
     if (r.powerDbm === undefined || r.powerDbw === undefined) return [];
     const span = last.freq - first.freq;
+    const assumption = xAssumption(t, 'frequency');
     const warnings = [
+      ...(assumption ? [assumption] : []),
       ...(p.bandwidthHz > span * (1 + 1e-9) ? [`Bandwidth ${hz(p.bandwidthHz)} is wider than the trace (${hz(span)}): only the measured part is included.`] : []),
       ...(density ? [] : ['This trace is not a density: each level is divided by the RBW noise bandwidth first.']),
       ...(read.warning ? [read.warning] : []),

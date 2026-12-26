@@ -8,7 +8,8 @@ import type { EyeResult } from '../domain/analysis/eye/types';
 /** A capability check either succeeds or explains why the operation is unavailable. */
 export type Capability =
   | { readonly allowed: true }
-  | { readonly allowed: false; readonly reason: string };
+  /** `fix` names the way out the card offers: correct the X unit, or make a spectrum with FFT. */
+  | { readonly allowed: false; readonly reason: string; readonly fix?: { readonly xUnit?: boolean; readonly fft?: boolean } };
 
 export type DataKindId = 'spectrum' | 'waveform' | 'network';
 
@@ -161,8 +162,8 @@ export interface AnalysisTool<
 > {
   readonly kind: AnalysisToolKind;
   readonly addable?: boolean;
-  /** Opt in only when results are valid on min-max display envelopes (defaults to false / fail-closed). */
-  readonly acceptsEnvelope?: boolean;
+  /** What the tool reads from a min-max display envelope; unset = it needs the real waveform and refuses. */
+  readonly acceptsEnvelope?: 'max' | 'mid' | 'extremes';
   /** The card explains and fixes missing inputs itself (for example IP3's Auto-place markers), so the Add menu does not block it. */
   readonly cardGuidesInputs?: boolean;
   readonly parameterUnits?: Readonly<Record<string, string>>;

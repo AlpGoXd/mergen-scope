@@ -1,3 +1,5 @@
+import { withTraceUnit } from '../domain/trace-units';
+import type { UnitAxis } from '../domain/trace-units';
 import React, { createContext, useContext, useReducer, useEffect, useMemo } from 'react';
 import type { Trace } from '../types/trace';
 import type { Dataset } from '../types/dataset';
@@ -30,6 +32,7 @@ export type TraceAction =
   | { type: 'REMOVE_MULTIPLE_DERIVED'; payload: string[] }
   | { type: 'RECONCILE'; payload: Trace[] }
   | { type: 'RENAME_DERIVED'; payload: { traceId: string; label: string } }
+  | { type: 'SET_DERIVED_UNIT'; payload: { traceId: string; axis: UnitAxis; unit: string } }
   | { type: 'SET_DERIVED_INTERPOLATION'; payload: { traceId: string; interpolation: InterpolationStrategy } }
   | { type: 'SET_VISIBILITY'; name: string; visible: boolean }
   | { type: 'SET_ALL_VISIBILITY'; visible: boolean }
@@ -90,6 +93,10 @@ export function traceReducer(state: TraceState, action: TraceAction): TraceState
       const derivedTraces = recomputeDerivedTraces(rawTraces, result.kept);
       if (result.removed.length === 0 && derivedTraces.every((trace, index) => trace === state.derivedTraces[index])) return state;
       return { ...state, derivedTraces };
+    }
+    case 'SET_DERIVED_UNIT': {
+      const { traceId, axis, unit } = action.payload;
+      return { ...state, derivedTraces: state.derivedTraces.map(trace => trace.id === traceId ? withTraceUnit(trace, axis, unit) : trace) };
     }
     case 'RENAME_DERIVED': {
       return { ...state, derivedTraces: state.derivedTraces.map(trace => trace.id === action.payload.traceId && trace.kind === 'derived' ? { ...trace, automaticDisplayName: trace.automaticDisplayName ?? trace.dn, dn: action.payload.label } : trace) };

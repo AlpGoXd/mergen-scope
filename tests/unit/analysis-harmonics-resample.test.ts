@@ -138,8 +138,8 @@ describe('harmonics on an analyzer spectrum', () => {
 
   it('applies to spectrum traces only', () => {
     expect(harmonicsTool.appliesTo(trace)).toEqual({ allowed: true });
-    expect(harmonicsTool.appliesTo(timeTrace(sampled(10, 1, () => 0)))).toEqual({ allowed: false, reason: 'Select a spectrum trace.' });
-    expect(harmonicsTool.appliesTo(makeTestTrace({ family: 'network', units: { x: 'Hz', y: 'dB' } }))).toEqual({ allowed: false, reason: 'Select a spectrum trace.' });
+    expect(harmonicsTool.appliesTo(timeTrace(sampled(10, 1, () => 0)))).toMatchObject({ allowed: false, fix: { fft: true, xUnit: true } });
+    expect(harmonicsTool.appliesTo(makeTestTrace({ family: 'network', units: { x: 'Hz', y: 'dB' } }))).toEqual({ allowed: false, reason: expect.stringContaining('no tones to measure') });
   });
 
   it('formats the card', () => {
@@ -184,12 +184,13 @@ describe('resample', () => {
     expect(output.trace).toMatchObject({ domain: 'time', units: { x: 's', y: 'V' }, isUniform: true, sourceTraceIds: ['ch1'] });
     const fft = createInstance('analysis-1', 'fft', { traceId: 'ch1' });
     if (!fft) throw new Error('no instance');
-    expect(computeInstance(fft, { traces: [source] })).toEqual({ reason: 'FFT needs evenly spaced samples' });
+    // FFT now resamples by itself and says so.
+    expect(computeInstance(fft, { traces: [source] }).outputs).toContainEqual({ type: 'warning', text: expect.stringContaining('resampled by linear interpolation') });
     expect(computeInstance(fft, { traces: [{ ...output.trace, id: 'ch1' }] }).reason).toBeUndefined();
   });
 
   it('applies to time traces and names its trace after the channel', () => {
-    expect(resampleTool.appliesTo(makeTestTrace())).toEqual({ allowed: false, reason: 'Select a time trace.' });
+    expect(resampleTool.appliesTo(makeTestTrace())).toEqual({ allowed: true });
     const instance = createInstance('analysis-1', 'resample', { traceId: 'ch1' });
     if (!instance) throw new Error('no instance');
     expect(autoOutputName(instance, [timeTrace([])])).toBe('CH1 · resampled');

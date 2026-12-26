@@ -54,8 +54,8 @@ describe('declarative fail-closed envelope gating', () => {
     });
   });
 
-  it('allows only ripple and peak-table on envelope traces and denies all other tools', () => {
-    const allowedIds = new Set(['ripple', 'peak-table']);
+  it('allows peak, level and bandwidth tools on envelope traces and denies tools that need the waveform', () => {
+    const allowedIds = new Set(['ripple', 'peak-table', 'range-stats', 'bandwidth', 'ip3', 'antenna-far-field', 'occupied-bandwidth', 'channel-power', 'noise-psd']);
     expect(ANALYSIS_TOOLS.filter(tool => tool.acceptsEnvelope).map(tool => tool.meta.id).sort()).toEqual([...allowedIds].sort());
 
     for (const envelope of [makeEnvelopeTimeTrace(), makeEnvelopeSpectrumTrace()]) {
@@ -67,12 +67,14 @@ describe('declarative fail-closed envelope gating', () => {
         const capFromTool = tool.appliesTo(envelope);
         const capFromHelper = toolAppliesTo(tool, envelope);
 
+        // A time envelope is still a time signal: spectrum tools refuse it for that reason.
+        if (envelope.domain === 'time' && ['noise-psd', 'occupied-bandwidth', 'channel-power'].includes(id)) continue;
         if (allowedIds.has(id)) {
-          expect(tool.acceptsEnvelope).toBe(true);
+          expect(tool.acceptsEnvelope).toBeDefined();
           expect(capFromTool).toEqual({ allowed: true });
           expect(capFromHelper).toEqual({ allowed: true });
         } else {
-          expect(tool.acceptsEnvelope).not.toBe(true);
+          expect(tool.acceptsEnvelope).toBeUndefined();
           expect(capFromTool).toEqual({ allowed: false, reason: EXPECTED_DENIAL });
           expect(capFromHelper).toEqual({ allowed: false, reason: EXPECTED_DENIAL });
         }
@@ -100,14 +102,16 @@ describe('declarative fail-closed envelope gating', () => {
     expect(toolAppliesTo(fftTool, normalTime)).toEqual({ allowed: true });
 
     const normalSpectrum = makeTestTrace({ id: 'normal-spec', domain: 'frequency', units: { x: 'Hz', y: 'dBm' } });
-    expect(toolAppliesTo(fftTool, normalSpectrum)).toEqual({ allowed: false, reason: 'Select a time trace.' });
+    expect(toolAppliesTo(fftTool, normalSpectrum)).toMatchObject({ allowed: false, fix: { xUnit: true } });
   });
 
   it('gates listAddableTools for envelope vs normal traces', () => {
     const envelope = makeEnvelopeTimeTrace();
     const envItems = listAddableTools({ trace: envelope, inputs: { traces: [envelope] }, analyses: [] });
     for (const item of envItems) {
-      if (item.id === 'ripple' || item.id === 'peak-table') {
+      if (['noise-psd', 'occupied-bandwidth', 'channel-power'].includes(item.id)) {
+        expect(item.disabledReason).toContain('This is a time signal');
+      } else if (getAnalysisTool(item.id)?.acceptsEnvelope) {
         expect(item.disabledReason).toBeUndefined();
       } else {
         expect(item.disabledReason).toBe(EXPECTED_DENIAL);
@@ -140,7 +144,7 @@ describe('declarative fail-closed envelope gating', () => {
   it('gates computeInstance on primary envelope traces and allows ripple and peak-table', () => {
     const envelope = makeEnvelopeTimeTrace();
 
-    for (const toolId of ['fft', 'harmonics', 'waveform', 'noise-psd', 'range-stats', 'offset-scale']) {
+    for (const toolId of ['fft', 'harmonics', 'waveform', 'smooth', 'resample', 'offset-scale']) {
       const instance = createInstance(`inst-${toolId}`, toolId, { traceId: envelope.id });
       expect(instance).not.toBeNull();
       if (!instance) continue;
@@ -240,7 +244,7 @@ describe('declarative fail-closed envelope gating', () => {
     });
   });
 
-  it('gates ip3 when primary trace is omitted or deleted and role markers point to an envelope trace', () => {
+  it('reads the upper envelope for ip3 and says so, when primary trace is omitted or deleted and role markers point to an envelope trace', () => {
     const envSpec = makeEnvelopeSpectrumTrace('env-spec');
     const normalSpec = makeTestTrace({
       id: 'norm-spec',
@@ -263,11 +267,9 @@ describe('declarative fail-closed envelope gating', () => {
     if (!ip3Null || !ip3Deleted) return;
 
     const envMarkers = makeIp3Markers({ f1: envSpec.name, f2: envSpec.name, im3l: envSpec.name, im3u: envSpec.name });
-    expect(computeInstance(ip3Null, { traces: [envSpec], markers: envMarkers })).toEqual({ reason: EXPECTED_DENIAL });
-    expect(computeInstance(ip3Deleted, { traces: [envSpec], markers: envMarkers })).toEqual({ reason: EXPECTED_DENIAL });
-
-    const mixedRoleMarkers = makeIp3Markers({ f1: envSpec.name, f2: normalSpec.name, im3l: normalSpec.name, im3u: normalSpec.name });
-    expect(computeInstance(ip3Null, { traces: [envSpec, normalSpec], markers: mixedRoleMarkers })).toEqual({ reason: EXPECTED_DENIAL });
+    for (const [instance, markers, traces] of [[ip3Null, envMarkers, [envSpec]], [ip3Deleted, envMarkers, [envSpec]]] as const) {
+      expect(computeInstance(instance, { traces, markers }).outputs).toContainEqual({ type: 'warning', text: expect.stringContaining('the max (upper) envelope was used') });
+    }
 
     // Normal IP3 computation with traceId: null works even if an unrelated envelope trace exists in the workspace
     const normalMarkers: Marker[] = [

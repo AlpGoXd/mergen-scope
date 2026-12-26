@@ -101,6 +101,7 @@ export interface AddMenuItem {
   caption?: string;
   aliases?: readonly string[];
   disabledReason?: string;  // replaces the note and greys the item, e.g. "needs a dBm/Hz trace"
+  fixable?: boolean;        // refused, but the card offers the way out, so the item can still be picked
   added?: boolean;          // already in the panel (✓)
 }
 export interface AddMenuGroup {

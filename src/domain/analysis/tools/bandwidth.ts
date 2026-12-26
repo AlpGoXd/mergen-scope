@@ -10,7 +10,7 @@ const params = {
   scale: { kind: 'choice', title: 'Y is', defaultValue: 'auto', options: VALUE_KIND_OPTIONS },
 } as const;
 export const bandwidthTool: AnalysisTool<typeof params> = {
-  kind: 'measure', meta: { id: 'bandwidth', title: 'Bandwidth', description: 'Measure bandwidth at a drop from the peak.' }, params, parameterUnits: { drop: 'dB' },
+  kind: 'measure', acceptsEnvelope: 'max', meta: { id: 'bandwidth', title: 'Bandwidth', description: 'Measure bandwidth at a drop from the peak.' }, params, parameterUnits: { drop: 'dB' },
   outputs: [{ type: 'numbers' }, { type: 'shapes' }], appliesTo: anyTrace,
   compute: ({ traces }, p) => {
     const trace = traces[0];

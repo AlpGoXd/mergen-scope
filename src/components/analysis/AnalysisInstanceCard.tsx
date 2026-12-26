@@ -32,8 +32,10 @@ import { useMarkerDispatch } from '../../stores/marker-store';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
 import { autoOutputName, eyeCardNames, namedTraceOutputs } from '../../domain/analysis/instances';
 import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
-import { describeStimulus } from '../../domain/analysis/trace-math-align';
-import { UNEVEN_SAMPLES } from '../../domain/analysis/fft';
+import { DEFAULT_FILL, DEFAULT_POINTS, describeStimulus } from '../../domain/analysis/trace-math-align';
+import { analysisOutputIds } from '../../domain/analysis/instances';
+import { UNIT_CHOICES } from '../../domain/trace-units';
+import type { UnitAxis } from '../../domain/trace-units';
 import { crossingsCsv, describeInstance, resultsText, traceMathAdvice } from '../../domain/analysis/card-view';
 import type { CardUnits } from '../../domain/analysis/card-view';
 import { analysisCardTitle } from '../../domain/analysis/results-pane-view';
@@ -259,7 +261,8 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     }
     if (instance.toolId === 'trace-math' && (key === 'points' || key === 'fill')) {
       if (!stimulus || stimulus.identical || stimulus.domainMismatch || !stimulus.overlap || field.kind !== 'choice') continue;
-      const value = String(instance.params[key] ?? '');
+      // A card saved without a choice computes with the default, so it shows that one.
+      const value = String(instance.params[key] || (key === 'points' ? DEFAULT_POINTS : DEFAULT_FILL));
       fields.push(
         {
           id: key,
@@ -480,6 +483,33 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   };
   const pickTrace = (anchor: HTMLElement) => openSelect(anchor, 'Trace', traceOptions, source?.id ?? '', value => setSource({ traceId: value }));
 
+  // Correcting a unit: files and frozen copies can be edited; a card's live output follows its source, and Touchstone states its own.
+  const unitEditable = (trace: Trace): boolean => !!aggregate
+    && !(trace.kind === 'raw' && trace.touchstoneNetwork)
+    && !analyses.some(card => analysisOutputIds(card).includes(trace.id));
+  const editUnit = (anchor: HTMLElement, trace: Trace, axis: UnitAxis) => openSelect(anchor, `${axis.toUpperCase()} unit of ${traceLabel(trace)}`,
+    [...UNIT_CHOICES[axis]], trace.units[axis] ?? 'unitless', unit => {
+      const command = trace.kind === 'raw'
+        ? { slice: 'files' as const, action: { type: 'SET_TRACE_UNIT' as const, payload: { traceId: trace.id, axis, unit } } }
+        : { slice: 'traces' as const, action: { type: 'SET_DERIVED_UNIT' as const, payload: { traceId: trace.id, axis, unit } } };
+      aggregate?.historyDispatch({ type: 'change', toastMessage: `${axis.toUpperCase()} unit of ${traceLabel(trace)} set to ${unit === 'unitless' ? 'none' : unit}`, command });
+    });
+  const inputs = [source, instance.toolId === 'trace-math' ? second : undefined].filter((trace): trace is Trace => !!trace);
+  const refused = inputs.map(trace => toolAppliesTo(tool, trace)).find(capability => !capability.allowed);
+  const fix = refused && !refused.allowed ? refused.fix : undefined;
+  // The same way out after a run that had to assume an X unit, or two traces that cannot be combined.
+  const unitDoubt = !!numbers?.warnings?.some(text => /^X /.test(text))
+    || (instance.toolId === 'trace-math' && !!result.reason && !!source && !!second);
+  const unitFixTraces = fix?.xUnit || unitDoubt ? inputs.filter(unitEditable) : [];
+  const unitFix = !isEye && !isEqualizer && (unitFixTraces.length > 0 || (fix?.fft && source)) ? (
+    <CardMsg tone="info" text={fix || result.reason ? 'Fix it here:' : 'Wrong unit?'}>
+      {' '}
+      {fix?.fft && source ? <button type="button" className="an-link" onClick={() => analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId: 'fft', source: { traceId: source.id } } })}>Add FFT</button> : null}
+      {unitFixTraces.map((trace, index) => <button key={trace.id} type="button" className="an-link" title={`Change the X unit of ${traceLabel(trace)}; undo with Ctrl+Z`}
+        onClick={event => editUnit(event.currentTarget, trace, 'x')}>{inputs.length > 1 ? `Change X unit of ${index === 0 ? 'A' : 'B'}` : 'Change X unit'}</button>)}
+    </CardMsg>
+  ) : null;
+
   const eyePlots = isEye ? (
     <section aria-label="Create trace" className="an-eye-create">
       <div>Create trace</div>
@@ -624,16 +654,6 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         <Results>
         {!result.reason && numbers?.warnings?.map(text => <CardMsg key={text} tone="warning" text={text} />)}
         {numbers?.facts ? <div className="an-result__note" data-testid="analysis-facts">{numbers.facts}</div> : null}
-        {instance.toolId === 'fft' && result.reason === UNEVEN_SAMPLES && source
-          ? <CardMsg
-            tone="info"
-            text="Resample makes an evenly spaced copy of this trace."
-            action={{
-              label: 'Add Resample',
-              onClick: () => analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId: 'resample', source: { traceId: source.id } } })
-            }}
-          />
-          : null}
         {stimulus && !stimulus.identical && !stimulus.domainMismatch && source && second
           ? <CardMsg
             tone="warning"
@@ -645,7 +665,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
               stimulus.bRange[0], second.units.x, significantStep(stimulus.bRange[0], 6)
             )} to ${formatCrossingValue(
               stimulus.bRange[1], second.units.x, significantStep(stimulus.bRange[1], 6)
-            )}.`}
+            )}. Using ${({ a: "A's points", b: "B's points", both: 'the points of both' } as Record<string, string>)[String(instance.params['points'] || DEFAULT_POINTS)]} with ${String(instance.params['fill'] || DEFAULT_FILL)} fill, only where both have data.`}
           />
           : null}
         {mathWarning ? <CardMsg tone="warning" text={mathWarning} /> : null}
@@ -668,6 +688,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
               : {})}
           />
           : null}
+        {unitFix}
         {!result.reason && numbers?.result ? <Result {...numbers.result} /> : null}
         {!result.reason && instance.toolId === 'peak-table' && peakRows.length ? <div className="an-peak-rows">{peakRows.map(row => {
           const selected = highlightedPeak?.analysisId === instance.id && highlightedPeak.n === row.n;
@@ -936,6 +957,11 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
                   ...(!isEye ? ['separator' as const] : []),
                 ]
                 : []),
+              ...(!isEye && !isEqualizer && !isLine ? (['x', 'y'] as const).map(axis => ({
+                label: `Change ${axis.toUpperCase()} unit of trace…`,
+                disabledReason: !source ? 'Pick a trace first.' : unitEditable(source) ? undefined : source.kind === 'raw' ? 'A Touchstone file states its own units.' : 'This trace follows its card: change the unit on the source trace.',
+                onSelect: () => { setMenu(null); if (source) editUnit(menu, source, axis); },
+              })) : []),
               ...(!isEye ? [{ label: 'Remove', danger: true, onSelect: () => { setMenu(null); remove(); } }] : []),
             ]} />
           )}

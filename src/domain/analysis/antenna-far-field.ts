@@ -1,6 +1,5 @@
-import type { Capability } from '../../types/registry-contract';
 import type { DataPoint, Trace } from '../../types/trace';
-import { angleAxisUnit } from '../units';
+import { angleAxisUnit, isUnitlessAxisUnit } from '../units';
 import { knownKind } from './assumed-units';
 import { interpolatePointAtX, traceBound } from '../trace-math';
 import { computeBandwidth } from './bandwidth';
@@ -11,9 +10,11 @@ const ANGLE_TOLERANCE = 1e-6;
 const gainInDb = (unit: string | null) => /^db(?:i|d)?$/i.test(unit?.trim() ?? '');
 const linearGain = (unit: string | null) => /^(?:unitless|linear|ratio|1)$/i.test(unit?.trim() ?? '');
 
-export function antennaFarFieldCapability(trace: Trace): Capability {
-  if (!angleAxisUnit(trace.units.x)) return { allowed: false, reason: 'Antenna far-field analysis needs an angle on X.' };
-  return { allowed: true };
+/** The assumption to keep with the result when X does not state an angle. */
+export function antennaAngleWarning(trace: Trace): string | null {
+  if (angleAxisUnit(trace.units.x)) return null;
+  const unit = trace.units.x?.trim();
+  return `${unit && !isUnitlessAxisUnit(unit) ? `X is in ${unit}, not an angle` : 'X has no angle unit'}: values read as degrees.`;
 }
 
 /** How the gain values read; a unit that does not say is assumed, with a warning. */
@@ -79,7 +80,6 @@ export interface AntennaFarFieldResult {
 
 /** Calculate one angular cut. Interpolate in the input gain scale and report gain in dB. */
 export function computeAntennaFarField(trace: Trace): AntennaFarFieldResult | null {
-  if (!antennaFarFieldCapability(trace).allowed) return null;
   const scale = angleAxisUnit(trace.units.x) === 'rad' ? 180 / Math.PI : 1;
   const { isLinear } = antennaGainReading(trace);
   const samples = trace.data.flatMap(point => {

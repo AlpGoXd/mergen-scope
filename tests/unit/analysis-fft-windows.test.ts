@@ -155,7 +155,7 @@ describe('averaging and detrend', () => {
 
   it('with a chosen point count, averaging needs enough samples', () => {
     const r = computeFft(sine(2000, dt, 1000), { window: 'hann', points: 1024, scale: 'dbv', averaging: 'avg4' });
-    expect(r).toEqual({ ok: false, reason: 'Only 2000 samples in range: 4 averages of 1024 points need 2560.' });
+    expect(r).toEqual({ ok: false, reason: 'Only 2000 samples in range: 4 averages of 1024 points need 2560. Choose fewer points or averages.' });
   });
 
   it('removes a DC offset or a linear trend before the window', () => {

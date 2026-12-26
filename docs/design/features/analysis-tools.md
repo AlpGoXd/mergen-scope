@@ -36,13 +36,31 @@ Line crossings is added from a line, not from the menu. VSWR, return loss and gr
 - Channel power integrates the band asked for (edges between samples are interpolated); a band wider than the trace gives the covered part, with a warning. A trace that is not a density is divided by the RBW noise bandwidth first.
 - A peak is a sample or flat run with lower values on both sides, listed once.
 - Noise PSD gives dBm/Hz (dBc/Hz, dB/Hz on relative input). A trace that is already a density gets no RBW correction. A typed RBW wins; the point spacing is never used as one.
-- Min/max envelope data (decimated captures) is refused by tools that would give wrong answers on it.
+- Min/max envelope data (decimated captures): peak, level and bandwidth tools compute and warn which was used (max for Peak table, Bandwidth, IP3 and Antenna far field; middle for Noise PSD, Channel power and Occupied bandwidth; the stored max and min samples for Range statistics and Ripple). Tools that need the real waveform (FFT, Waveform, Harmonics, Trace math, Smoothing, Resample, Threshold and line crossings, Offset / scale, Equalizer, Eye) refuse it.
+
+### X axis
+
+A stated X unit decides what a trace is. No unit, or an unknown one, is only a guess: the tool runs and says what it assumed.
+
+| Tool | Refused when | Otherwise |
+|---|---|---|
+| FFT | X is Hz, or another stated unit on a trace that is not a time capture | runs; X not stated in s: "read as seconds" |
+| Waveform | X is Hz | same warning; levels stay right for any X |
+| Noise PSD, Channel power, Occupied bandwidth, Harmonics | X is in seconds (the card suggests FFT) | X not stated in Hz: "read as Hz" |
+| Harmonics | also S-parameter traces: there are no tones to measure | |
+| Antenna far field | never | no angle unit: read as degrees |
+| Resample | never (envelope apart) | |
+
+- A prefixed second (ms, µs, ns) is scaled to seconds.
+- FFT resamples unevenly spaced samples by linear interpolation to their mean rate, and says so.
+- A refusal says why and offers the way out on the card: **Change X unit** (and **Add FFT** for a time signal). The Add menu keeps such a tool pickable, so the card can be reached. The card menu changes the X or Y unit of its trace at any time.
+- Changing a unit relabels the axis without rescaling values, is one undo step and is saved with the workspace. Touchstone traces and a card's live output keep their own.
 
 ### Trace math
 
 - Same X points: computed point by point.
-- Different points: show the mismatch and make the user choose the points (A's, B's, both) and the fill method. No default.
-- Compute only where both exist. Hz against s, or no overlap, is refused.
+- Different points: show the mismatch and use A's points with linear fill, say so, and let the user choose the points (A's, B's, both) and the fill method.
+- Compute only where both exist, never extrapolated. Stated Hz against stated s, or no overlap, is refused; a guessed domain never refuses.
 - Units combine by one table (`trace-math-units.ts`: for example dBm − dBm = dB); other pairs are allowed with a warning and no unit.
 - Every unit written dB… is logarithmic. level ± dB keeps the level; a level or density minus the same one is dB; dB + dB is dB; dBm + dBi is dBm. Two levels or densities are never added, dBc and dBFS are never turned into an absolute level, and nothing in dB is multiplied or divided: those results have no unit, with a warning. A trace with no unit is assumed to have the other's (for × and ÷, to be a plain factor).
 

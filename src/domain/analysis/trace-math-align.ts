@@ -1,10 +1,22 @@
 import { nearestBand, traceBands } from '../sweep-bands';
+import { xKind } from './x-rules';
 import type { Trace, DataPoint } from '../../types/trace';
 import type { BinaryOp } from '../trace-ops';
 import { isUniformDataPoints, isUniformScalarPoints, resolveComplex, resolveValue } from '../interpolation';
 
 export type MathPoints = 'a' | 'b' | 'both';
 export type MathFill = 'linear' | 'cubic' | 'nearest' | 'previous' | 'next' | 'sinc';
+
+export const DEFAULT_POINTS: MathPoints = 'a';
+export const DEFAULT_FILL: MathFill = 'linear';
+
+/** Why two traces cannot be combined at all, and the way out. */
+export function mathRefusal(a: Trace, b: Trace): string | null {
+  const description = describeStimulus(a, b);
+  if (description.domainMismatch) return `A has X in ${a.units.x} and B in ${b.units.x}: time and frequency have no common axis. Pick two of a kind, or change an X unit if it is wrong.`;
+  if (!a.data.length || !b.data.length || (!description.overlap && !description.identical)) return 'The traces do not overlap in X, nothing to combine (values are never extrapolated). Pick traces that share an X range, or change an X unit if it is wrong.';
+  return null;
+}
 
 export function describeStimulus(a: Trace, b: Trace) {
   const range = (trace: Trace): [number, number] => [trace.data[0]?.freq ?? NaN, trace.data[trace.data.length - 1]?.freq ?? NaN];
@@ -17,9 +29,12 @@ export function describeStimulus(a: Trace, b: Trace) {
     }),
     aCount: a.data.length, bCount: b.data.length, aRange, bRange,
     overlap: Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi ? [lo, hi] as [number, number] : null,
-    domainMismatch: a.domain !== b.domain,
+    // Only two stated units that disagree make the traces incompatible; a guessed domain never does.
+    domainMismatch: [xKind(a), xKind(b)].includes('time') && [xKind(a), xKind(b)].includes('frequency'),
   };
 }
+
+const NO_POINTS = 'No valid points to combine: every result is undefined (for example a divide by zero), or the traces share no sample. Check trace B, or choose other Points and Fill gaps.';
 
 function sampler(trace: Trace, fill: MathFill): (x: number) => number {
   if (trace.kind === 'raw' && trace.touchstoneNetwork && trace.networkSource && !trace.networkSource.metric) {
@@ -57,16 +72,14 @@ function sampler(trace: Trace, fill: MathFill): (x: number) => number {
   };
 }
 
-export function alignAndCompute(a: Trace, b: Trace, operation: BinaryOp, points: MathPoints | undefined, fill: MathFill | undefined): { data: DataPoint[] } | { reason: string } {
+export function alignAndCompute(a: Trace, b: Trace, operation: BinaryOp, points: MathPoints = DEFAULT_POINTS, fill: MathFill = DEFAULT_FILL): { data: DataPoint[] } | { reason: string } {
   try {
+  const refusal = mathRefusal(a, b);
+  if (refusal) return { reason: refusal };
   const description = describeStimulus(a, b);
-  if (description.domainMismatch) return { reason: 'Cannot combine a time trace (s) with a frequency trace (Hz).' };
-  if (!description.overlap && !description.identical) return { reason: 'The traces do not overlap in X, nothing to combine.' };
-  if (!a.data.length || !b.data.length) return { reason: 'The traces do not overlap in X, nothing to combine.' };
-  if (!description.identical && (!points || !fill)) return { reason: 'Choose Points and Fill gaps.' };
   const [lo, hi] = description.overlap ?? description.aRange;
   const xs = description.identical || points === 'a' ? a.data.map(p => p.freq) : points === 'b' ? b.data.map(p => p.freq) : [...new Set([...a.data, ...b.data].map(p => p.freq))].sort((x, y) => x - y);
-  const getA = sampler(a, fill ?? 'linear'), getB = sampler(b, fill ?? 'linear');
+  const getA = sampler(a, fill), getB = sampler(b, fill);
   const data: DataPoint[] = [];
   for (const [index, x] of xs.entries()) {
     if (!description.identical && (x < lo || x > hi)) continue;
@@ -76,8 +89,8 @@ export function alignAndCompute(a: Trace, b: Trace, operation: BinaryOp, points:
     const amp = operation === 'add' ? av + bv : operation === 'subtract' ? av - bv : operation === 'multiply' ? av * bv : av / bv;
     if (Number.isFinite(amp)) data.push({ freq: x, amp });
   }
-  return data.length ? { data } : { reason: 'No valid points to combine.' };
+  return data.length ? { data } : { reason: NO_POINTS };
   } catch {
-    return { reason: 'No valid points to combine.' };
+    return { reason: NO_POINTS };
   }
 }

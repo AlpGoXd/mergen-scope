@@ -123,7 +123,7 @@ describe('waveform tool', () => {
   const trace = timeTrace(sine(5000, 1e-6, 1000));
   it('applies to time traces only', () => {
     expect(waveformTool.appliesTo(trace)).toEqual({ allowed: true });
-    expect(waveformTool.appliesTo(makeTestTrace())).toEqual({ allowed: false, reason: 'Select a time trace.' });
+    expect(waveformTool.appliesTo(makeTestTrace())).toMatchObject({ allowed: false, fix: { xUnit: true } });
   });
   it('draws dashed 10 % / 90 % levels over one rising edge and a band over one period', () => {
     const outputs = waveformTool.compute({ traces: [trace] }, { range: 'all' });
@@ -223,9 +223,11 @@ describe('fft', () => {
     expect(Math.abs((r.result.fundamental?.level ?? 0) - dBV(Math.SQRT1_2))).toBeLessThan(0.01);
   });
 
-  it('refuses unevenly spaced samples', () => {
+  it('resamples unevenly spaced samples, and refuses only when there is no step at all', () => {
     const data = sine(N, dt, 100 * bin).map((point, i) => ({ ...point, freq: (i + (i % 2 ? 0.05 : 0)) * dt }));
-    expect(computeFft(data, { window: 'hann', points: 'auto', scale: 'dbv' })).toEqual({ ok: false, reason: 'FFT needs evenly spaced samples' });
+    const resampled = computeFft(data, { window: 'hann', points: 'auto', scale: 'dbv' });
+    expect(resampled.ok && resampled.result.resampled).toBe(true);
+    expect(computeFft(data.map(point => ({ ...point, freq: 1 })), { window: 'hann', points: 'auto', scale: 'dbv' }).ok).toBe(false);
   });
 
   it('refuses more points than samples', () => {
@@ -242,9 +244,9 @@ describe('fft tool', () => {
   it('applies to time traces only, also in the Add menu', () => {
     expect(fftTool.appliesTo(trace)).toEqual({ allowed: true });
     const spectrum = makeTestTrace();
-    expect(fftTool.appliesTo(spectrum)).toEqual({ allowed: false, reason: 'Select a time trace.' });
-    expect(listAddableTools({ trace: spectrum, inputs: { traces: [spectrum] }, analyses: [] }).find(item => item.id === 'fft')?.disabledReason).toBe('Select a time trace.');
-    expect(listAddableTools({ trace: spectrum, inputs: { traces: [spectrum] }, analyses: [] }).find(item => item.id === 'waveform')?.disabledReason).toBe('Select a time trace.');
+    expect(fftTool.appliesTo(spectrum)).toMatchObject({ allowed: false, fix: { xUnit: true } });
+    expect(listAddableTools({ trace: spectrum, inputs: { traces: [spectrum] }, analyses: [] }).find(item => item.id === 'fft')?.disabledReason).toContain('X is really time');
+    expect(listAddableTools({ trace: spectrum, inputs: { traces: [spectrum] }, analyses: [] }).find(item => item.id === 'waveform')?.disabledReason).toContain('X is really time');
     expect(listAddableTools({ trace, inputs: { traces: [trace] }, analyses: [] }).find(item => item.id === 'fft')?.disabledReason).toBeUndefined();
   });
 
@@ -260,12 +262,12 @@ describe('fft tool', () => {
     expect(output.trace.data.every(point => Number.isFinite(point.amp))).toBe(true);
   });
 
-  it('refuses uneven sampling through the instance, so Create trace is disabled', () => {
+  it('runs on uneven sampling through the instance and says the method and rate', () => {
     const uneven = timeTrace(trace.data.map((point, i) => ({ ...point, freq: (i + (i % 2 ? 0.05 : 0)) * dt })));
     const instance = createInstance('analysis-1', 'fft', { traceId: 'ch1' });
     if (!instance) throw new Error('no instance');
-    expect(computeInstance(instance, { traces: [uneven] })).toEqual({ reason: 'FFT needs evenly spaced samples' });
-    expect(computeInstance(instance, { traces: [trace] }).reason).toBeUndefined();
+    expect(computeInstance(instance, { traces: [uneven] }).outputs).toContainEqual({ type: 'warning', text: expect.stringMatching(/resampled by linear interpolation to .*Sa\/s/) });
+    expect(computeInstance(instance, { traces: [trace] }).outputs?.filter(output => output.type === 'warning')).toEqual([]);
   });
 
   it('keeps the card lean: the fundamental, then one line of window facts', () => {

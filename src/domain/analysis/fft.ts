@@ -3,6 +3,7 @@
 // The tone level sums the power over the window's main lobe and divides by the equivalent noise bandwidth,
 // which removes scalloping loss for tones between bins. Density scales divide each bin by ENBW·Δf instead.
 // Measurements read off a spectrum (harmonics, THD, SNR …) live in tone-metrics.ts, not here.
+import { resampleEven } from './resample';
 import type { DataPoint } from '../../types/trace';
 import { findFundamental, tonePowerAt, toneCentre } from './tone-metrics';
 
@@ -60,6 +61,8 @@ export interface FftResult {
   readonly facts: WindowFacts;
   /** Per-bin RMS power in V², bins 0 … ⌊N/2⌋ (averaged, or max-held). */
   readonly power: Float64Array;
+  /** The samples were uneven and were resampled first. */
+  readonly resampled: boolean;
   /** The level per bin in the chosen scale. */
   readonly spectrum: DataPoint[];
   /** Level in the tone unit of the scale (a density scale reads tones in its power unit). */
@@ -68,7 +71,7 @@ export interface FftResult {
 
 export type FftOutcome = { readonly ok: true; readonly result: FftResult } | { readonly ok: false; readonly reason: string };
 
-export const UNEVEN_SAMPLES = 'FFT needs evenly spaced samples';
+export const UNEVEN_SAMPLES = 'All samples have the same X value, so there is no sample rate. Pick a trace with a time axis.';
 const STEP_TOLERANCE = 0.01;
 const MIN_POINTS = 8;
 /** Below these the levels are clamped, so the created trace stays finite (−300 dBV). */
@@ -548,17 +551,26 @@ function allFinitePoints(data: readonly DataPoint[]): boolean {
 }
 
 type SegmentPlan =
-  | { readonly ok: true; readonly length: number; readonly count: number; readonly hop: number; readonly finite: readonly DataPoint[] }
+  | { readonly ok: true; readonly length: number; readonly count: number; readonly hop: number; readonly finite: readonly DataPoint[]; readonly resampled?: boolean }
   | { readonly ok: false; readonly reason: string };
 
+/** As `planSegments`; unevenly spaced samples are first resampled (linear) to their mean rate. */
 function resolveFftSegments(data: readonly DataPoint[], points: 'auto' | number, averaging: FftAveraging = 'off'): SegmentPlan {
+  const plan = planSegments(data, points, averaging);
+  if (plan.ok || plan.reason !== UNEVEN_SAMPLES) return plan;
+  const distinct = data.filter((point, i) => Number.isFinite(point.freq) && Number.isFinite(point.amp) && point.freq !== data[i - 1]?.freq);
+  const even = planSegments(resampleEven(distinct, 'linear'), points, averaging);
+  return even.ok ? { ...even, resampled: true } : even;
+}
+
+function planSegments(data: readonly DataPoint[], points: 'auto' | number, averaging: FftAveraging): SegmentPlan {
   const finite = allFinitePoints(data)
     ? data
     : data.filter(point => Number.isFinite(point.freq) && Number.isFinite(point.amp));
   const m = finite.length;
   const count = SEGMENT_COUNTS[averaging];
   if (count === 1) {
-    if (m < MIN_POINTS) return { ok: false, reason: `FFT needs at least ${MIN_POINTS} samples in range.` };
+    if (m < MIN_POINTS) return { ok: false, reason: `FFT needs at least ${MIN_POINTS} samples in range. Zoom out or choose Range: All.` };
     const length = points === 'auto' ? m : points;
     if (length > m) return { ok: false, reason: `Only ${m} samples in range: choose ${largestPowerOfTwo(m)} points or fewer, or Auto.` };
     return isEvenlySpacedPrefix(finite, length)
@@ -568,8 +580,8 @@ function resolveFftSegments(data: readonly DataPoint[], points: 'auto' | number,
   const length = points === 'auto' ? Math.floor((2 * m) / (count + 1)) : points;
   const hop = Math.floor(length / 2);
   const need = hop * (count - 1) + length;
-  if (length < MIN_POINTS) return { ok: false, reason: `FFT needs at least ${MIN_POINTS} samples per segment: ${count} averages need ${Math.ceil(((count + 1) * MIN_POINTS) / 2)} samples in range.` };
-  if (need > m) return { ok: false, reason: `Only ${m} samples in range: ${count} averages of ${length} points need ${need}.` };
+  if (length < MIN_POINTS) return { ok: false, reason: `FFT needs at least ${MIN_POINTS} samples per segment: ${count} averages need ${Math.ceil(((count + 1) * MIN_POINTS) / 2)} samples in range. Choose fewer averages, or zoom out.` };
+  if (need > m) return { ok: false, reason: `Only ${m} samples in range: ${count} averages of ${length} points need ${need}. Choose fewer points or averages.` };
   if (!isEvenlySpacedPrefix(finite, need)) return { ok: false, reason: UNEVEN_SAMPLES };
   return { ok: true, length, count, hop, finite };
 }
@@ -653,7 +665,7 @@ export function fftLevel(power: number, scale: FftScale, impedance = 50): number
 export function computeFft(data: readonly DataPoint[], options: FftOptions): FftOutcome {
   const chosen = resolveFftSegments(data, options.points, options.averaging ?? 'off');
   if (!chosen.ok) return chosen;
-  const { length: n, count: segmentCount, hop, finite } = chosen;
+  const { length: n, count: segmentCount, hop, finite, resampled = false } = chosen;
   const first = finite[0], last = finite[n - 1];
   if (!first || !last) return { ok: false, reason: UNEVEN_SAMPLES };
   const dt = (last.freq - first.freq) / (n - 1);
@@ -733,5 +745,5 @@ export function computeFft(data: readonly DataPoint[], options: FftOptions): Fft
     return { freq: toneCentre(tones, peak), rms: Math.sqrt(p1), level: fftLevel(p1, FFT_TONE_SCALE[options.scale], impedance) };
   })();
 
-  return { ok: true, result: { points: n, segments: segmentCount, binHz, sampleRate, facts, power, spectrum, fundamental } };
+  return { ok: true, result: { points: n, segments: segmentCount, binHz, sampleRate, resampled, facts, power, spectrum, fundamental } };
 }

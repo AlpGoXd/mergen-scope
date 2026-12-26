@@ -66,6 +66,18 @@ export function moveInstance(instances: readonly AnalysisInstance[], id: string,
   return next;
 }
 
+/** Why a measurement came out empty, and what to change. */
+const NOTHING_TO_MEASURE: Readonly<Record<string, string>> = {
+  waveform: 'Too few samples in range to measure a waveform. Zoom out or choose Range: All.',
+  harmonics: 'No tone to measure: the spectrum is too short or flat. Pick a spectrum with a tone, or change Fundamental.',
+  bandwidth: 'The trace does not fall by Drop on both sides of its peak. Lower Drop, pick a wider trace, or set what Y is.',
+  'antenna-far-field': 'An antenna cut needs at least 3 samples covering no more than 360°, with gain above zero. Pick an angle cut, or change the X unit if it is wrong.',
+  'occupied-bandwidth': 'Too few samples with power to find the occupied bandwidth. Pick a spectrum with more points.',
+  'channel-power': 'Too few samples to integrate. Pick a longer trace, or widen Bandwidth.',
+  'noise-psd': 'Too few samples to estimate noise. Pick a longer trace, or enter the RBW.',
+  ip3: 'IP3 needs F1, F2, IM3L and IM3U markers with finite levels. Place them again or use Auto-place markers.',
+};
+
 export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInputs, eye?: EyeResult): InstanceResult {
   const registered = getAnalysisTool(instance.toolId);
   if (!registered) return { reason: 'Unknown analysis tool.' };
@@ -136,12 +148,12 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
   const outputs = eye && primary && instance.toolId === 'eye-diagram'
     ? eyeAnalysisOutputs(primary, eye, inputs.traceOutputKeys)
     : tool.compute(resolved, validated.values);
-  if (instance.toolId === 'peak-table' && outputs.some(output => output.type === 'table' && output.rows.length === 0)) return { reason: 'No peaks found.' };
+  if (instance.toolId === 'peak-table' && outputs.some(output => output.type === 'table' && output.rows.length === 0)) return { reason: 'No peaks found: the trace has no local maximum. Lower Minimum spacing or pick another trace.' };
   if (tool.kind === 'measure' && outputs.length === 0) {
     const view = inputs.visibleRange;
     return { reason: instance.toolId === 'range-stats' && validated.values['range'] === 'visible' && view && Number.isFinite(view.left) && Number.isFinite(view.right) && view.left < view.right && (primary?.data.length ?? 0) > 0
       ? 'No samples in the visible range: zoom out or choose Range: All.'
-      : 'Nothing to measure on this trace.' };
+      : NOTHING_TO_MEASURE[instance.toolId] ?? 'Nothing to measure on this trace: it has too few finite samples. Pick another trace.' };
   }
   return { outputs };
 }

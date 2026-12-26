@@ -11,6 +11,7 @@ import type { TouchstoneNetwork, TouchstoneParameterType, NetworkSource } from '
 import type { DataPoint, RawTrace, Trace } from '../types/trace';
 import { traceDataOfSamples } from './dataset-builders';
 import { rbwFromMeta } from './analysis/noise-psd';
+import { domainOfXUnit } from './trace-units';
 import { makeTraceId, makeTouchstoneTraceLabel, makeTouchstoneTraceName } from './trace-model';
 import { mixedModeCellLabel } from './touchstone/mixed-mode';
 
@@ -160,7 +161,7 @@ function adaptSeriesTrace(
     mode: '',
     detector: '',
     family: dataset.family,
-    domain: dataset.family === 'waveform' ? 'time' : 'frequency',
+    domain: domainOfXUnit(xUnit) ?? (dataset.family === 'waveform' ? 'time' : 'frequency'),
     data: legacySeriesData(points),
     file: file?.fileName ?? dataset.fileName ?? null,
     dn: getLegacyDisplayName(displayTrace),

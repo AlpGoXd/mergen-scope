@@ -3,7 +3,7 @@ import { ENBW, noisePSD } from '../noise-psd';
 import { computeRangeStats } from '../range-stats';
 import { isDensityUnit, powerAverage, readDbm, warn } from '../assumed-units';
 import { resolveRbw } from '../resolve-rbw';
-import { allowed, denied } from './shared';
+import { spectrumCapability, xAssumption } from '../x-rules';
 
 const params = {
   filter: { kind: 'choice', title: 'Filter', defaultValue: 'gaussian', options: ['gaussian', 'flattop', 'fivepole'] },
@@ -12,9 +12,9 @@ const params = {
   average: { kind: 'choice', title: 'Average of', defaultValue: 'shown', options: ['shown', 'power'] },
 } as const;
 export const noisePsdTool: AnalysisTool<typeof params> = {
-  kind: 'measure', meta: { id: 'noise-psd', title: 'Noise PSD', description: 'Estimate noise spectral density.' }, params, parameterUnits: { rbwHz: 'Hz' },
+  kind: 'measure', acceptsEnvelope: 'mid', meta: { id: 'noise-psd', title: 'Noise PSD', description: 'Estimate noise spectral density.' }, params, parameterUnits: { rbwHz: 'Hz' },
   outputs: [{ type: 'numbers' }, { type: 'overlay' }],
-  appliesTo: trace => trace.domain !== 'time' ? allowed : denied('Select a spectrum trace.'),
+  appliesTo: trace => spectrumCapability(trace, 'Noise PSD'),
   compute: ({ traces }, p) => {
     const trace = traces[0];
     if (!trace) return [];
@@ -26,7 +26,9 @@ export const noisePsdTool: AnalysisTool<typeof params> = {
     const density = resolved ? noisePSD(levels, resolved.rbw, p.filter) : levels;
     const stats = computeRangeStats(density);
     if (!stats) return [];
+    const assumption = xAssumption(trace, 'frequency');
     const warnings = [
+      ...(assumption ? [assumption] : []),
       ...(trace.family === 'spectrum' ? [] : ['This trace is not marked as a spectrum.']),
       ...(already ? [`${trace.units.y} is already a density: no RBW correction applied.`] : []),
       ...(read.warning ? [read.warning] : []),

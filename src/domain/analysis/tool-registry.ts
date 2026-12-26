@@ -2,6 +2,9 @@ import type { AnalysisInputs, Capability } from '../../types/registry-contract';
 import type { Trace } from '../../types/trace';
 import { isEnvelopeTrace } from '../trace-model';
 import { envelopeDenied } from './tools/shared';
+import { readEnvelopes } from './envelope';
+import type { EnvelopeUse } from './envelope';
+import { warn } from './assumed-units';
 import { noisePsdTool } from './tools/noise-psd';
 import { ip3Tool } from './tools/ip3';
 import { peakTableTool } from './tools/peak-table';
@@ -26,7 +29,7 @@ import { resampleTool } from './tools/resample';
 import { equalizerTool } from './tools/equalizer';
 
 export function toolAppliesTo(
-  tool: { readonly acceptsEnvelope?: boolean; readonly appliesTo: (trace: Trace) => Capability },
+  tool: { readonly acceptsEnvelope?: EnvelopeUse; readonly appliesTo: (trace: Trace) => Capability },
   trace: Trace,
 ): Capability {
   if (!tool.acceptsEnvelope && isEnvelopeTrace(trace) && trace.envelopeOf !== undefined) {
@@ -35,9 +38,20 @@ export function toolAppliesTo(
   return tool.appliesTo(trace);
 }
 
-function withEnvelopeGate<Tool extends { readonly acceptsEnvelope?: boolean; readonly appliesTo: (trace: Trace) => Capability }>(tool: Tool): Tool {
-  if (tool.acceptsEnvelope) return tool;
-  return { ...tool, appliesTo: (trace: Trace) => toolAppliesTo(tool, trace) };
+type ToolOutput = { readonly type: string };
+/** Refuse envelopes a tool cannot read; for the others, hand them what the tool declares and keep the warning with the result. */
+function withEnvelopeGate<Tool extends {
+  readonly acceptsEnvelope?: EnvelopeUse; readonly appliesTo: (trace: Trace) => Capability;
+  readonly compute: (inputs: AnalysisInputs, params: never) => readonly ToolOutput[];
+}>(tool: Tool): Tool {
+  const use = tool.acceptsEnvelope;
+  if (!use) return { ...tool, appliesTo: (trace: Trace) => toolAppliesTo(tool, trace) };
+  const compute = (inputs: AnalysisInputs, params: never) => {
+    const read = readEnvelopes(inputs, use);
+    const outputs = tool.compute(read.inputs, params);
+    return read.warning && outputs.length ? [...outputs, warn(read.warning)] : outputs;
+  };
+  return { ...tool, compute };
 }
 
 export const ANALYSIS_TOOLS = [
@@ -78,6 +92,6 @@ export function listAddableTools(target: AddableToolTarget) {
     const capability: Capability = target.trace ? toolAppliesTo(tool, target.trace) : tool.kind === 'math' ? { allowed: true } : { allowed: false, reason: 'Select a trace.' };
     const inputCapability = capability.allowed && tool.kind !== 'math' && !tool.cardGuidesInputs ? tool.appliesToInputs?.(target.inputs) : capability;
     const failure = !capability.allowed ? capability : inputCapability && !inputCapability.allowed ? inputCapability : undefined;
-    return { id: tool.meta.id, kind: tool.kind, title: tool.meta.title, description: tool.meta.description, aliases: tool.meta.aliases, open: target.analyses.some(instance => instance.toolId === tool.meta.id), ...(failure ? { disabledReason: failure.reason } : {}) };
+    return { id: tool.meta.id, kind: tool.kind, title: tool.meta.title, description: tool.meta.description, aliases: tool.meta.aliases, open: target.analyses.some(instance => instance.toolId === tool.meta.id), ...(failure ? { disabledReason: failure.reason, ...(failure.fix ? { fixable: true } : {}) } : {}) };
   }).sort((a, b) => a.title.localeCompare(b.title));
 }

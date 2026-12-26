@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { antennaBearing, antennaFarFieldCapability, computeAntennaFarField } from '../../src/domain/analysis/antenna-far-field';
+import { antennaBearing, antennaAngleWarning, computeAntennaFarField } from '../../src/domain/analysis/antenna-far-field';
 import { makeTestTrace } from './helpers';
 
 const sweep = [
@@ -45,6 +45,6 @@ it('keeps the peak on partial cuts without estimating data outside the sweep', (
   const trace = cut('dBi');
   const result = computeAntennaFarField({ ...trace, data: trace.data.slice(0, 4) });
   expect(result).toMatchObject({ peak: { freq: 0, amp: 10 }, beam3: null, beam10: null, oppositeGain: undefined });
-  expect(antennaFarFieldCapability(makeTestTrace())).toEqual({ allowed: false, reason: 'Antenna far-field analysis needs an angle on X.' });
-  expect(antennaFarFieldCapability(cut('V')).allowed).toBe(true);
+  expect(antennaAngleWarning(makeTestTrace())).toBe('X is in Hz, not an angle: values read as degrees.');
+  expect(antennaAngleWarning(cut('V'))).toBeNull();
 });

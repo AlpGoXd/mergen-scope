@@ -1,3 +1,5 @@
+import { withTraceUnit } from '../domain/trace-units';
+import type { UnitAxis } from '../domain/trace-units';
 import React, { createContext, useContext, useReducer } from 'react';
 import type { FileMetadata, RawFileRecord, WizardConfig, ParsedFile } from '../types/file';
 import type { OpenChoice } from '../types/open-files-plan';
@@ -91,6 +93,7 @@ export type FileAction =
   | { type: 'SET_DISPLAY_TRACE_HIDDEN'; payload: { fileId: string; displayTraceId: string; hidden: boolean } }
   | { type: 'RENAME_DISPLAY_TRACE'; payload: { fileId: string; displayTraceId: string; label: string } }
   | { type: 'RENAME_RAW_TRACE'; payload: { traceId: string; label: string } }
+  | { type: 'SET_TRACE_UNIT'; payload: { traceId: string; axis: UnitAxis; unit: string } }
   | { type: 'SET_DISPLAY_TRACE_INTERPOLATION'; payload: { fileId: string; displayTraceId: string; interpolation: InterpolationStrategy } }
   /** For a network whose views were all closed, the ones a new file opens with. */
   | { type: 'SHOW_DISPLAY_TRACES'; payload: { fileId: string; displayTraceIds: readonly string[] } }
@@ -518,6 +521,20 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
     case 'RENAME_RAW_TRACE': {
       const { traceId, label } = action.payload;
       return { ...state, files: state.files.map(file => ({ ...file, traces: file.traces.map(trace => trace.id === traceId ? { ...trace, automaticDisplayName: trace.automaticDisplayName ?? trace.dn, dn: label } : trace) })) };
+    }
+    case 'SET_TRACE_UNIT': {
+      const { traceId, axis, unit } = action.payload;
+      return { ...state, files: state.files.map(file => {
+        // Network traces take their units from the Touchstone format itself.
+        if (file.datasets?.length && file.displayTraces) {
+          if (!file.displayTraces.some(display => display.id === traceId && display.valueType === 'scalar' && display.family !== 'network')) return file;
+          const displayTraces = file.displayTraces.map(display => display.id === traceId && display.valueType === 'scalar'
+            ? { ...display, [axis === 'x' ? 'xUnit' : 'yUnit']: unit } : display);
+          return { ...file, displayTraces, traces: adaptDisplayTracesToLegacyTraces(file.datasets, displayTraces.filter(display => !display.hidden), file) };
+        }
+        if (!file.traces.some(trace => trace.id === traceId)) return file;
+        return { ...file, traces: file.traces.map(trace => trace.id === traceId ? withTraceUnit(trace, axis, unit) : trace) };
+      }) };
     }
     case 'RENAME_DISPLAY_TRACE': {
       const { fileId, displayTraceId, label } = action.payload;

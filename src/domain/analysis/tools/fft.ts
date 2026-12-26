@@ -3,7 +3,10 @@ import type { DataPoint, Trace } from '../../../types/trace';
 import { normalizeUnitName } from '../../units';
 import { FFT_SCALE_UNITS, canComputeFftSegments, computeFft } from '../fft';
 import type { WindowSpec } from '../fft';
-import { allowed, denied, derived, sourceVisibleRange, timeTraceOnly } from './shared';
+import { formatCrossingValue, significantStep } from '../crossing-rows';
+import { fftCapability, secondsPer, xAssumption } from '../x-rules';
+import { warn } from '../assumed-units';
+import { allowed, denied, derived, sourceVisibleRange } from './shared';
 
 export const FFT_POINT_OPTIONS = ['auto', '64', '128', '256', '512', '1024', '2048', '4096', '8192', '16384', '32768', '65536'] as const;
 const DENSITY_DBM = ['dbm', 'dbmhz'];
@@ -44,13 +47,14 @@ function validRange(range: { readonly left: number; readonly right: number } | n
 
 function samplesInRange(trace: Trace, range: { readonly left: number; readonly right: number } | null, factor: number): readonly DataPoint[] {
   const data = trace.data;
-  if (!range && factor === 1) return data;
+  const seconds = secondsPer(trace);
+  if (!range && factor === 1 && seconds === 1) return data;
   const out: DataPoint[] = [];
   for (let i = 0; i < data.length; i++) {
     const point = data[i];
     if (!point || !Number.isFinite(point.freq) || !Number.isFinite(point.amp)) continue;
     if (range && (point.freq < range.left || point.freq > range.right)) continue;
-    out.push(factor === 1 ? point : { freq: point.freq, amp: point.amp * factor });
+    out.push(factor === 1 && seconds === 1 ? point : { freq: point.freq * seconds, amp: point.amp * factor });
   }
   return out;
 }
@@ -65,6 +69,7 @@ function fftCacheKey(
     trace.id,
     trace.name,
     trace.dn ?? '',
+    trace.units.x ?? '',
     factor,
     range ? `${range.left}:${range.right}` : 'all',
     p.window,
@@ -89,7 +94,7 @@ export function windowSpecOf(p: Pick<FftParams, 'window' | 'terms' | 'beta' | 's
 export const fftTool: AnalysisTool<typeof params> = {
   kind: 'math', meta: { id: 'fft', title: 'FFT', description: 'Spectrum of a time trace.' }, params,
   parameterUnits: { sidelobe: 'dB', impedance: 'Ω' },
-  outputs: [{ type: 'numbers' }, { type: 'trace' }], appliesTo: timeTraceOnly,
+  outputs: [{ type: 'numbers' }, { type: 'trace' }], appliesTo: fftCapability,
   appliesToInputs: (inputs, p = FFT_DEFAULTS) => {
     const trace = inputs.traces[0];
     if (!trace) return allowed;
@@ -118,7 +123,12 @@ export const fftTool: AnalysisTool<typeof params> = {
     }
     const r = outcome.result, facts = r.facts;
     // The created trace carries what Harmonics needs to read tone power and noise exactly.
-    const fft = { enbw: facts.enbw, lobe: facts.lobe, binHz: r.binHz, sampleRate: r.sampleRate };
+    const assumption = xAssumption(trace, 'time');
+    const notes = [
+      ...(assumption ? [assumption] : []),
+      ...(r.resampled ? [`Samples were not evenly spaced: resampled by linear interpolation to ${formatCrossingValue(r.sampleRate, 'Sa/s', significantStep(r.sampleRate, 4))}.`] : []),
+    ];
+    const fft = { enbw: facts.enbw, lobe: facts.lobe, binHz: r.binHz, sampleRate: r.sampleRate, ...(notes.length ? { notes } : {}) };
     const spectrum = derived(trace, r.spectrum, 'derived', { ...p, transform: 'fft', points: r.points, fft });
     const outputs: readonly AnalysisOutput[] = [
       { type: 'numbers', values: {
@@ -127,6 +137,7 @@ export const fftTool: AnalysisTool<typeof params> = {
         enbw: facts.enbw, enbwHz: facts.enbw * r.binHz, cgDb: facts.coherentGainDb, scallopDb: facts.scallopDb, sidelobeDb: facts.sidelobeDb,
       } },
       { type: 'trace', trace: { ...spectrum, domain: 'frequency', family: 'spectrum', isUniform: true, units: { x: 'Hz', y: FFT_SCALE_UNITS[p.scale] } } },
+      ...notes.map(warn),
     ];
     if (trace.data.length >= FFT_CACHE_MIN_POINTS) {
       fftOutputCache.set(trace.data, { key, capability: allowed, outputs });
