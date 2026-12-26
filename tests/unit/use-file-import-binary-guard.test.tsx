@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreRoot } from '../../src/stores/StoreRoot';
 import { useFileImport } from '../../src/hooks/use-file-import';
 import { useFileState } from '../../src/stores/file-store';
-import { REFUSE_BYTES, WARN_BYTES, refuseLargeFileMessage } from '../../src/domain/file-size-policy';
-import { warnLargeFileText } from '../../src/domain/confirm-text';
+import { REFUSE_BYTES, WARN_BYTES } from '../../src/domain/file-size-policy';
+import { warnHugeFileText, warnLargeFileText } from '../../src/domain/confirm-text';
 
 function harness() {
   return {
@@ -53,23 +53,44 @@ afterEach(() => {
 });
 
 describe('useFileImport binary file-size guard (R6)', () => {
-  it('refuses binary files over 500 MB without calling slice, arrayBuffer, or text', async () => {
+  it('asks before a file over 500 MB and skips all reads when cancelled', async () => {
     const { result } = renderHook(harness, { wrapper });
     const size = REFUSE_BYTES + 1;
     const mock = makeMockBinaryFile('huge_capture.cf32', size);
 
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.open([mock.file]);
+    });
+    const expected = warnHugeFileText('huge_capture.cf32', size);
+    expect(await screen.findByRole('dialog', { name: expected.title })).toBeInTheDocument();
     await act(async () => {
-      await result.current.open([mock.file]);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await pending;
     });
 
     expect(mock.slice).not.toHaveBeenCalled();
     expect(mock.arrayBuffer).not.toHaveBeenCalled();
     expect(mock.text).not.toHaveBeenCalled();
     expect(result.current.files.wizardQueue).toHaveLength(0);
-    expect(result.current.files.files).toHaveLength(0);
-    expect(result.current.files.importErrors).toMatchObject([
-      { fileName: 'huge_capture.cf32', message: refuseLargeFileMessage(size) },
-    ]);
+    expect(result.current.files.importErrors).toHaveLength(0);
+  });
+
+  it('opens a file over 500 MB when confirmed', async () => {
+    const { result } = renderHook(harness, { wrapper });
+    const size = REFUSE_BYTES + 1;
+    const mock = makeMockBinaryFile('huge_capture.cf32', size, new ArrayBuffer(64));
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.open([mock.file]);
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: warnHugeFileText('huge_capture.cf32', size).confirmLabel }));
+      await pending;
+    });
+
+    expect(result.current.files.wizardQueue).toHaveLength(1);
   });
 
   it('prompts on binary files over 50 MB and skips all reads when cancelled', async () => {
@@ -123,28 +144,6 @@ describe('useFileImport binary file-size guard (R6)', () => {
     expect(result.current.files.wizardQueue).toHaveLength(1);
     expect(result.current.files.wizardQueue[0]?.fileName).toBe('capture_warn.cf32');
     expect(result.current.files.wizardQueue[0]?.rawBinary).toBe(cf32);
-  });
-
-  it('retains import error for refused binary file in a mixed batch while still queueing valid binary file', async () => {
-    const { result } = renderHook(harness, { wrapper });
-    const refusedSize = REFUSE_BYTES + 1024;
-    const refused = makeMockBinaryFile('refused.bin', refusedSize);
-    const valid = makeMockBinaryFile('valid.cf32', 64, new ArrayBuffer(64));
-
-    await act(async () => {
-      await result.current.open([refused.file, valid.file]);
-    });
-
-    expect(refused.slice).not.toHaveBeenCalled();
-    expect(refused.arrayBuffer).not.toHaveBeenCalled();
-    expect(refused.text).not.toHaveBeenCalled();
-    expect(valid.slice).toHaveBeenCalledTimes(1);
-    expect(valid.arrayBuffer).toHaveBeenCalledTimes(1);
-    expect(result.current.files.importErrors).toMatchObject([
-      { fileName: 'refused.bin', message: refuseLargeFileMessage(refusedSize) },
-    ]);
-    expect(result.current.files.wizardQueue).toHaveLength(1);
-    expect(result.current.files.wizardQueue[0]?.fileName).toBe('valid.cf32');
   });
 });
 

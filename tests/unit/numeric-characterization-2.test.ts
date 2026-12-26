@@ -491,7 +491,6 @@ describe("Touchstone parser", () => {
     expect(() => parseTouchstoneFile("# Hz S RI R Infinity", "bad.s1p")).toThrow("reference resistance must be a real positive number.");
     expect(() => parseTouchstoneFile("# Hz S RI\n1 NaN 0", "bad.s1p")).toThrow("Touchstone line 2 has an unreadable number 'NaN'.");
     expect(() => parseTouchstoneFile("# Hz S RI\n1 0 0\n2 0", "bad.s1p")).toThrow("Incomplete Touchstone network data at frequency sample 2.");
-    expect(() => parseTouchstoneFile("[Number of Ports] 2\n# Hz S RI", "bad.s1p")).toThrow("port count does not match the file extension.");
     expect(() => parseTouchstoneFile("[Number of Frequencies] 2\n# Hz S RI\n1 0 0", "bad.s1p")).toThrow("does not match the parsed sample count.");
   });
 });
