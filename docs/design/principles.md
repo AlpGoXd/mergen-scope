@@ -12,7 +12,7 @@ Rules every screen follows. If a module disagrees with this page, this page wins
 - **Never invent data.** Interpolated values are marked as such. Math is computed only where all inputs exist; there is no extrapolation.
 - **Never hide data.** Symbols, markers and decorations sit on top of samples; no sample dot is removed to make room.
 - **Say why.** A disabled control, a greyed tile or a refused drop shows its reason, before the user commits where possible.
-- **Units are real.** Numbers follow the visible span, use a real minus, a space before the unit, and engineering prefixes.
+- **Units are real.** Axis numbers follow the visible span; a single value (marker, delta, pointer, line) takes its prefix and digits from itself, up to 10 significant digits, and a nonzero value never reads zero. Numbers use a real minus, a space before the unit, and engineering prefixes.
 
 ## Interface
 
