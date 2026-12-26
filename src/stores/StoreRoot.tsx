@@ -21,6 +21,7 @@ import { eyeResultOf, useCachedAnalysisResult } from '../hooks/use-analysis-cach
 import type { AnalysisInstance } from '../types/analysis-instance';
 import type { PluginSource } from '../types/plugin';
 import { usePluginAnalysisCompute } from '../hooks/use-plugin-analysis-compute';
+import { WorkGuardRecorder } from './work-guard-store';
 import { PluginParseToast } from '../components/shared/PluginParseToast';
 
 function EyeOutputSync({ instance }: { instance: AnalysisInstance }) {
@@ -97,6 +98,7 @@ export function StoreRoot({ children, bundled }: { children: React.ReactNode; bu
             <PointerReadoutProvider>
               <PaneViewProvider>
                 <AggregateWorkspaceProvider>
+                  <WorkGuardRecorder />
                   <SpectreImportProvider>
                     <PluginProvider bundled={bundled}>
                       <PluginParseProvider>

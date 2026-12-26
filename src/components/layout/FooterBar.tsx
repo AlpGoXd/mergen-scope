@@ -15,6 +15,7 @@ import { AboutPanel, FeedbackLinks, HelpSheet } from '../help/HelpSheet';
 import { APP_VERSION } from '../help/shortcuts';
 import { SettingsSheet } from '../settings/SettingsSheet';
 import { Btn } from '../shared/Btn';
+import { DialogBoundary } from '../shared/ErrorBoundary';
 import { PopoverAt } from '../shared/Controls';
 import { FooterIcon } from './footer-icons';
 import { paneName } from '../../domain/line-view';
@@ -133,8 +134,10 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
     </div>
     {localOnly && <PopoverAt label="Local only" at={localOnly} onClose={() => setLocalOnly(null)}><div className="footer-note t-caption" data-testid="footer-local-only">Your files are read in this browser and never uploaded. No cookies; settings are kept in this browser.</div></PopoverAt>}
     {feedback && <PopoverAt label="Feedback" at={feedback} onClose={() => setFeedback(null)}><div className="footer-feedback" role="menu" aria-label="Feedback" data-testid="footer-feedback"><FeedbackLinks menu /></div></PopoverAt>}
+    <DialogBoundary what="Help or Settings" onClose={() => open(null)}>
     {(sheet === 'help' || sheet === 'help-keys') && <HelpSheet key={sheet} focus={sheet === 'help-keys' ? 'keyboard' : 'top'} onClose={() => open(null)} onAbout={() => open('about')} />}
     {sheet === 'about' && <AboutPanel onClose={() => open(null)} />}
     {sheet === 'settings' && workspaceRef.current && createPortal(<SettingsSheet onClose={() => open(null)} onShowShortcuts={() => open('help-keys')} onAbout={() => open('about')} />, workspaceRef.current)}
+    </DialogBoundary>
   </footer>;
 }
