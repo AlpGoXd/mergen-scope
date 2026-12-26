@@ -5,12 +5,13 @@ import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { InstanceResult } from './instances';
 import type { Trace } from '../../types/trace';
 import type { TraceMathOp } from '../trace-math-units';
-import { traceMathUnit } from '../trace-math-units';
+import { differenceUnit, traceMathUnit } from '../trace-math-units';
 import { formatCrossingValue, significantStep } from './crossing-rows';
 import { FFT_SCALE_UNITS, FFT_TONE_SCALE } from './fft';
 import type { FftScale } from './fft';
 import { spectrumUnit } from './tools/harmonics';
 import { antennaBearing } from './antenna-far-field';
+import { isIp3LevelUnit } from './ip3';
 
 const FFT_SCALES: readonly FftScale[] = ['dbv', 'v', 'dbm', 'dbmv', 'dbuv', 'dbvhz', 'vrthz', 'dbmhz'];
 
@@ -112,7 +113,8 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
         { label: 'Samples', value: String(v['count'] ?? 0) },
       ], summary: `max ${fmtY(v['max'] ?? NaN, units)}` };
     case 'ripple': {
-      const ripple = fmtY(v['ripple'] ?? NaN, units);
+      // Max − min of two levels: dB, not dBm.
+      const ripple = fmtY(v['ripple'] ?? NaN, { ...units, y: units.y && differenceUnit(units.y) });
       return { result: splitUnit(ripple), rows: [
         { label: 'Maximum', value: fmtY(v['max'] ?? NaN, units) }, { label: 'Minimum', value: fmtY(v['min'] ?? NaN, units) }, { label: 'Span', value: fmtX(v['span'] ?? NaN, units) },
       ], summary: ripple };
@@ -125,11 +127,12 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       ], summary: `avg ${density(v['avg'] ?? NaN)}` };
     }
     case 'ip3': {
-      const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, 'dBm', significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
+      const level = isIp3LevelUnit(units.y) ? units.y ?? 'dBm' : 'dBm';
+      const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, level, significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
       return { result: { ...splitUnit(oip3), note: 'OIP3, average of the two IM3 products' }, rows: [
-        { label: 'OIP3 lower', value: formatCrossingValue(v['oip3_l'] ?? NaN, 'dBm', 0.01) }, { label: 'OIP3 upper', value: formatCrossingValue(v['oip3_u'] ?? NaN, 'dBm', 0.01) },
+        { label: 'OIP3 lower', value: formatCrossingValue(v['oip3_l'] ?? NaN, level, 0.01) }, { label: 'OIP3 upper', value: formatCrossingValue(v['oip3_u'] ?? NaN, level, 0.01) },
         { label: 'Delta lower', value: formatCrossingValue(v['deltaL'] ?? NaN, 'dB', 0.01) }, { label: 'Delta upper', value: formatCrossingValue(v['deltaU'] ?? NaN, 'dB', 0.01) },
-        ...(v['iip3'] !== undefined ? [{ label: 'IIP3', value: formatCrossingValue(v['iip3'], 'dBm', 0.01) }] : []),
+        ...(v['iip3'] !== undefined ? [{ label: 'IIP3', value: formatCrossingValue(v['iip3'], level, 0.01) }] : []),
       ], summary: oip3 };
     }
     case 'occupied-bandwidth': {
