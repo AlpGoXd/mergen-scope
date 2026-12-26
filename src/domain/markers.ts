@@ -182,6 +182,25 @@ export function getIP3PointsFromMarkers(
 // Extrema detection
 // ---------------------------------------------------------------------------
 
+/**
+ * Local extrema, one per run of equal values, at the run's first sample. Both sides of the run must be lower
+ * (higher for a minimum): a shoulder on a rising edge is not a peak. The first and last samples are never one.
+ */
+export function plateauExtrema(points: readonly DataPoint[], kind: ExtremumKind): DataPoint[] {
+  const sign = kind === "max" ? 1 : -1;
+  const out: DataPoint[] = [];
+  for (let start = 1; start < points.length - 1;) {
+    const cur = points[start]!;
+    let end = start + 1;
+    while (points[end]?.amp === cur.amp) end++;
+    const prev = points[start - 1]!;
+    const next = points[end];
+    if (next && sign * (cur.amp - prev.amp) > 0 && sign * (cur.amp - next.amp) > 0) out.push(cur);
+    start = end;
+  }
+  return out;
+}
+
 /** Build a list of local extrema (peaks or valleys) from trace data. */
 export function buildExtrema(
   data: readonly DataPoint[],
@@ -192,20 +211,7 @@ export function buildExtrema(
   );
   if (!finite.length) return [];
 
-  const out: DataPoint[] = [];
-  for (let i = 1; i < finite.length - 1; i++) {
-    const prev = finite[i - 1];
-    const cur = finite[i];
-    const next = finite[i + 1];
-    if (!prev || !cur || !next) continue;
-    if (kind === "max") {
-      if (cur.amp >= prev.amp && cur.amp >= next.amp && (cur.amp > prev.amp || cur.amp > next.amp)) {
-        out.push(cur);
-      }
-    } else if (cur.amp <= prev.amp && cur.amp <= next.amp && (cur.amp < prev.amp || cur.amp < next.amp)) {
-      out.push(cur);
-    }
-  }
+  const out = plateauExtrema(finite, kind);
 
   if (!out.length) {
     const fallback = finite.reduce((best, point) => {

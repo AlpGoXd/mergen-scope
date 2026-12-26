@@ -36,6 +36,8 @@ export interface WaveformResult {
   readonly overshoot: number | null;
   /** High time over period, in percent, averaged over complete cycles. */
   readonly dutyCycle: number | null;
+  /** Set when noise is why readings are missing: overshoot only; also rise and fall; also frequency and duty. */
+  readonly noisy?: 'timing' | 'levels' | 'overshoot';
   /** The first rising edge, for the chart overlay. */
   readonly risingEdge: WaveformEdge | null;
   /** The first complete period (rising 50 % to the next rising 50 %), for the chart overlay. */
@@ -96,6 +98,56 @@ function stateLevel(values: Float64Array, min: number, max: number, upper: boole
     if (Math.abs(bin - mode) <= widen) bandSum += val;
   }
   return bandSum / expectedCount;
+}
+
+/** Linear-interpolated quantile of an ascending array. */
+function quantile(sorted: Float64Array, q: number): number {
+  const at = q * (sorted.length - 1);
+  const lo = sorted[Math.floor(at)] ?? NaN;
+  return lo + ((sorted[Math.ceil(at)] ?? lo) - lo) * (at - Math.floor(at));
+}
+
+/**
+ * Top and base of a two-level signal whose noise spreads each state over many histogram bins. Each side of the
+ * middle must be a tight cluster: its interquartile range at most a quarter of the distance between the two.
+ * A sine, triangle or noise alone is not, and gives null. The level is the densest value near the median
+ * (mean shift over ±`reach`), so samples on the edges do not pull it inwards.
+ */
+function clusterLevels(values: Float64Array, min: number, max: number, reach: number): { top: number; base: number } | null {
+  const mid = (min + max) / 2;
+  const sides = [values.filter(v => v >= mid).sort(), values.filter(v => v < mid).sort()].map(side => {
+    const median = quantile(side, 0.5);
+    const iqr = quantile(side, 0.75) - quantile(side, 0.25);
+    let level = median;
+    for (let pass = 0; pass < 8; pass++) {
+      let sum = 0, count = 0;
+      for (const v of side) if (Math.abs(v - level) <= reach) { sum += v; count++; }
+      if (count) level = sum / count;
+    }
+    return { median, iqr, level };
+  });
+  const [upper, lower] = sides;
+  if (!upper || !lower || !(4 * Math.max(upper.iqr, lower.iqr) <= upper.median - lower.median)) return null;
+  return { top: upper.level, base: lower.level };
+}
+
+/**
+ * Standard deviation of sample-to-sample noise, from the median fourth difference: a smooth signal and the few
+ * corners of a square wave barely move it.
+ */
+function noiseSigma(v: Float64Array): number {
+  // Too few samples to tell noise from the signal's own shape.
+  if (v.length < 100) return 0;
+  const count = Math.min(v.length - 4, 20000);
+  const step = (v.length - 4) / count;
+  const diffs = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const k = Math.floor(i * step);
+    diffs[i] = Math.abs((v[k] ?? 0) - 4 * (v[k + 1] ?? 0) + 6 * (v[k + 2] ?? 0) - 4 * (v[k + 3] ?? 0) + (v[k + 4] ?? 0));
+  }
+  diffs.sort();
+  // Gaussian noise: the fourth difference has √70 σ, and the median of its size is 0.6745 of that.
+  return quantile(diffs, 0.5) / (0.6745 * Math.sqrt(70));
 }
 
 /** Time where the segment t0 → t1 crosses `level` (linear interpolation). */
@@ -208,8 +260,15 @@ export function measureWaveform(input: readonly DataPoint[]): WaveformResult | n
   const flat: WaveformResult = { count: n, max, min, vpp, mean, rms, top: max, base: min, low: min, high: max, frequency: null, period: null, riseTime: null, fallTime: null, overshoot: null, dutyCycle: null, risingEdge: null, periodSpan: null };
   if (!(vpp > 0)) return flat;
 
-  const top = stateLevel(v, min, max, true) ?? max;
-  const base = stateLevel(v, min, max, false) ?? min;
+  let upper = stateLevel(v, min, max, true);
+  let lower = stateLevel(v, min, max, false);
+  const sigma = noiseSigma(v);
+  if ((upper === null || lower === null) && Number.isFinite(vpp)) {
+    const clusters = clusterLevels(v, min, max, Math.max(2 * sigma, vpp / BINS));
+    if (clusters) { upper = clusters.top; lower = clusters.base; }
+  }
+  const top = upper ?? max;
+  const base = lower ?? min;
   const amplitude = top - base;
   if (!(amplitude > 0)) return flat;
   const low = base + 0.1 * amplitude;
@@ -255,6 +314,14 @@ export function measureWaveform(input: readonly DataPoint[]): WaveformResult | n
   }
   const fallTime = falling.length > 0 ? fallSum / falling.length : null;
 
+  // Without state levels, noise inflates max and min and so moves every reference level. With them, noise peaks
+  // still read as overshoot, and strong noise shortens the measured edges. Stronger still, without state levels,
+  // it adds edges of its own, so the frequency and duty cycle go too.
+  const stateless = upper === null || lower === null;
+  const noisy = stateless && sigma > 0.05 * vpp ? 'timing'
+    : sigma > (stateless ? 0.01 * vpp : 0.02 * amplitude) ? 'levels'
+    : sigma > 0.005 * amplitude ? 'overshoot' : undefined;
+
   const first = rising[0];
   const second = rising[1];
   return {
@@ -263,13 +330,14 @@ export function measureWaveform(input: readonly DataPoint[]): WaveformResult | n
     base,
     low,
     high,
-    frequency: period ? 1 / period : null,
-    period,
-    riseTime,
-    fallTime,
-    overshoot: ((max - top) / amplitude) * 100,
-    dutyCycle: cycleTime > 0 ? (highTime / cycleTime) * 100 : null,
-    risingEdge: first ?? null,
-    periodSpan: first && second ? { start: first.t50, end: second.t50 } : null,
+    frequency: period && noisy !== 'timing' ? 1 / period : null,
+    period: noisy === 'timing' ? null : period,
+    riseTime: noisy === 'levels' || noisy === 'timing' ? null : riseTime,
+    fallTime: noisy === 'levels' || noisy === 'timing' ? null : fallTime,
+    overshoot: noisy ? null : ((max - top) / amplitude) * 100,
+    ...(noisy ? { noisy } : {}),
+    dutyCycle: cycleTime > 0 && noisy !== 'timing' ? (highTime / cycleTime) * 100 : null,
+    risingEdge: noisy === 'levels' || noisy === 'timing' ? null : first ?? null,
+    periodSpan: first && second && noisy !== 'timing' ? { start: first.t50, end: second.t50 } : null,
   };
 }

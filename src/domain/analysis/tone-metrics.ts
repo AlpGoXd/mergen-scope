@@ -41,7 +41,15 @@ export interface ToneMetrics {
   readonly enob: number | null;
   /** THD + N in percent. */
   readonly thdn: number | null;
+  /** Lowest of H2–H10 that shares bins with the fundamental or DC: it cannot be measured, so neither can
+   * THD, SINAD, ENOB, THD+N or SFDR (NaN or null). Null when all of them stand apart. */
+  readonly unseparable: number | null;
+  /** Higher orders that share those bins, left out of THD. */
+  readonly skipped: number;
 }
+
+/** A harmonic up to this order must be measurable for a THD figure; higher ones are small enough to leave out. */
+const REQUIRED_ORDER = 10;
 
 export interface ToneOptions {
   /** Highest harmonic order, or every harmonic below Nyquist. */
@@ -129,6 +137,10 @@ export function measureTones(spec: ToneSpectrum, options: ToneOptions): ToneMetr
   const skip = dcBins(spec);
   for (let k = 0; k <= skip; k++) excluded[k] = 1;
   exclude(lobeOf(spec, index));
+  const counted = new Uint8Array(spec.power.length);
+  let unseparable: number | null = null;
+  let skipped = 0;
+  let distortion = 0;
 
   // Harmonics: folded back below Nyquist for an FFT spectrum, otherwise only those inside the trace.
   const fs = spec.fft?.sampleRate ?? null;
@@ -143,11 +155,24 @@ export function measureTones(spec: ToneSpectrum, options: ToneOptions): ToneMetr
     const centre = nearestIndex(spec, freq);
     let at = centre;
     for (let k = centre - reach; k <= centre + reach; k++) if (k >= 0 && k <= last(spec) && p(spec, k) > p(spec, at)) at = k;
-    const power = tonePowerAt(spec, at);
+    // Main lobes closer than two half-widths share bins, so the sum would read the other tone's power.
+    const [f1Lo, f1Hi] = lobeOf(spec, index);
+    const hidden = spec.fft
+      ? Math.abs(centre - index) < 2 * spec.fft.lobe || centre < 2 * spec.fft.lobe
+      : centre >= f1Lo && centre <= f1Hi;
+    const power = hidden ? NaN : tonePowerAt(spec, at);
     harmonics.push({ order, freq: spec.fft ? freq : spec.freqs[at] ?? freq, index: at, power, dBc: 10 * Math.log10(Math.max(power, 1e-300) / p1), aliased: target > top });
-    exclude(lobeOf(spec, at));
+    if (hidden) {
+      if (order <= REQUIRED_ORDER) unseparable ??= order; else skipped++;
+      continue;
+    }
+    // Harmonics that fold onto each other share bins; each bin is counted once.
+    const [lo, hi] = lobeOf(spec, at);
+    if (spec.fft) { for (let k = lo; k <= hi; k++) if (!counted[k]) { counted[k] = 1; distortion += p(spec, k) / spec.fft.enbw; } }
+    else if (!counted[at]) { counted[at] = 1; distortion += power; }
+    exclude([lo, hi]);
   }
-  const distortion = harmonics.reduce((sum, item) => sum + item.power, 0);
+  if (unseparable !== null) distortion = NaN;
 
   // Largest component other than DC and the fundamental (harmonics count).
   let spurIndex = -1;
@@ -156,7 +181,14 @@ export function measureTones(spec: ToneSpectrum, options: ToneOptions): ToneMetr
     if (k >= lo && k <= hi) continue;
     if (spurIndex < 0 || p(spec, k) > p(spec, spurIndex)) spurIndex = k;
   }
-  const spur = spurIndex >= 0 ? { index: spurIndex, freq: toneCentre(spec, spurIndex), power: tonePowerAt(spec, spurIndex) } : null;
+  // The spur's power never includes the fundamental's own bins.
+  let spurPower = 0;
+  if (spurIndex >= 0 && spec.fft) {
+    const [lo, hi] = lobeOf(spec, index);
+    const [from, to] = lobeOf(spec, spurIndex);
+    for (let k = from; k <= to; k++) if (k < lo || k > hi) spurPower += p(spec, k) / spec.fft.enbw;
+  } else if (spurIndex >= 0) spurPower = p(spec, spurIndex);
+  const spur = spurIndex >= 0 && unseparable === null ? { index: spurIndex, freq: toneCentre(spec, spurIndex), power: spurPower } : null;
 
   const noiseBins: number[] = [];
   for (let k = 0; k <= last(spec); k++) if (!excluded[k]) noiseBins.push(p(spec, k));
@@ -169,15 +201,17 @@ export function measureTones(spec: ToneSpectrum, options: ToneOptions): ToneMetr
     const band = last(spec) - skip;
     const noise = ((noiseBins.reduce((sum, v) => sum + v, 0) / noiseBins.length) * band) / spec.fft.enbw;
     snr = 10 * Math.log10(p1 / noise);
-    sinad = 10 * Math.log10(p1 / (noise + distortion));
-    enob = (sinad - 1.76) / 6.02;
-    thdn = 100 * Math.sqrt((noise + distortion) / p1);
+    if (unseparable === null) {
+      sinad = 10 * Math.log10(p1 / (noise + distortion));
+      enob = (sinad - 1.76) / 6.02;
+      thdn = 100 * Math.sqrt((noise + distortion) / p1);
+    }
   }
 
   return {
     fundamental: { index, freq: f0, power: p1 }, harmonics,
     thd: 100 * Math.sqrt(distortion / p1), thdDb: 10 * Math.log10(Math.max(distortion, 1e-300) / p1),
     spur, sfdr: spur ? 10 * Math.log10(p1 / Math.max(spur.power, 1e-300)) : NaN,
-    noiseFloor, snr, sinad, enob, thdn,
+    noiseFloor, snr, sinad, enob, thdn, unseparable, skipped,
   };
 }

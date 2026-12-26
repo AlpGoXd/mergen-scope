@@ -169,7 +169,8 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
         { label: 'Mean', value: level('mean') }, { label: 'RMS', value: level('rms') },
         { label: 'Rise time', value: time('riseTime') }, { label: 'Fall time', value: time('fallTime') },
         { label: 'Overshoot', value: percent('overshoot') }, { label: 'Duty cycle', value: percent('dutyCycle') },
-      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp` };
+      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp`,
+        ...(v['noisy'] ? { facts: v['noisy'] === 3 ? 'Too noisy for frequency, duty cycle, edge times and overshoot. Smooth the trace first.' : v['noisy'] === 2 ? 'Too noisy for rise time, fall time and overshoot. Smooth the trace first.' : 'Too noisy for overshoot: noise peaks would read as overshoot.' } : {}) };
     }
     case 'fft': {
       // FFT levels are in the card's Scale (a density reads tones in its power unit), not the source trace's unit.
@@ -208,6 +209,8 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       return {
         result: { ...splitUnit(thd), note: `THD ${db('thdDb')} · H2–H${count + 1}${count > shown ? ` (first ${shown} listed)` : ''}` },
         rows, summary: `THD ${thd}`,
+        ...(v['unseparable'] ? { facts: `No THD, SINAD or SFDR: H${v['unseparable']} lands on the fundamental or DC and cannot be separated from it. Use a longer record or another sample rate.` }
+          : v['skipped'] ? { facts: `THD leaves out ${v['skipped']} harmonic${v['skipped'] === 1 ? '' : 's'} above H10 that land on the fundamental or DC.` } : {}),
       };
     }
     default:

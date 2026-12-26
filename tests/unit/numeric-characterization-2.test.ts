@@ -293,7 +293,7 @@ describe("range statistics and bandwidth", () => {
       { rank: 1, freq: 1, amp: 7 }, { rank: 2, freq: 4, amp: 7 },
     ]);
     expect(buildPeakSpurTable(data, { limit: 3 })).toEqual([
-      { rank: 1, freq: 1, amp: 7 }, { rank: 2, freq: 2, amp: 7 }, { rank: 3, freq: 4, amp: 7 },
+      { rank: 1, freq: 1, amp: 7 }, { rank: 2, freq: 4, amp: 7 }, { rank: 3, freq: 6, amp: 5 },
     ]);
     expect(buildPeakSpurTable(samples([[3, 2], [2, 3], [1, 4]]))).toEqual([{ rank: 1, freq: 1, amp: 4 }]);
     expect(buildPeakSpurTable(samples([[3, 2], [2, 3]]), { limit: 1 })).toEqual([{ rank: 1, freq: 2, amp: 3 }]);
@@ -400,7 +400,7 @@ describe("markers", () => {
 
   it("finds plateau extrema and falls back to absolute extrema on short or monotonic runs", () => {
     const data = samples([[8, 1], [3, 5], [3, 5], [2, 0], [1, 4], [0, 2], [NaN, -5], [9, Infinity]]);
-    expectPoints(buildExtrema(data, "max"), [[3, 5], [3, 5], [1, 4]]);
+    expectPoints(buildExtrema(data, "max"), [[3, 5], [1, 4]]);
     expectPoints(buildExtrema(data, "min"), [[2, 0]]);
     expectPoints(buildExtrema(samples([[4, 8], [2, 3]]), "min"), [[2, 3]]);
     expectPoints(buildExtrema(samples([[4, 8]]), "max"), [[4, 8]]);

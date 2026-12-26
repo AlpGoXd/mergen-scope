@@ -27,6 +27,10 @@ Line crossings is added from a line, not from the menu. VSWR, return loss and gr
 - A difference of two levels is dB, not the level unit: ripple of a dBm trace and the ΔY of two horizontal lines read in dB.
 - Bandwidth's drop in dB is subtracted on a dB trace and applied as a factor on a V, A, Ω or W trace. Any other unit, or none, is refused.
 - IP3 takes tone levels in dBm, dBW, dBV, dBµV, dBmV or dBFS and labels its results in that unit.
+- Harmonics: if one of H2–H10 shares bins with the fundamental or DC (short record, or aliasing), there is no THD, SINAD, ENOB, THD+N or SFDR.
+- Waveform: noise removes what it decides, in this order: overshoot; then rise and fall time; then, on a signal without clear levels, frequency and duty cycle.
+- Channel power integrates exactly the band asked for (edges between samples are interpolated) and refuses a band wider than the trace.
+- A peak is a sample or flat run with lower values on both sides, listed once.
 - Noise PSD takes a spectrum in dBm and gives dBm/Hz. Its RBW is the one typed on the card, else the one in the file header (R&S `.dat`); it is never guessed from the point spacing.
 - Min/max envelope data (decimated captures) is refused by tools that would give wrong answers on it.
 

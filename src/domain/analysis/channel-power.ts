@@ -46,6 +46,7 @@ function integrateLinearArea(
   data: readonly DataPoint[],
   linearValueFn: (amp: number) => number | null,
   breaks?: ReadonlySet<number>,
+  range?: { left: number; right: number } | null,
 ): IntegrationResult | null {
   const points = finiteData(data);
   if (points.length < 2) return null;
@@ -60,12 +61,17 @@ function integrateLinearArea(
     const pa = linearValueFn(a.amp);
     const pb = linearValueFn(b.amp);
     if (!Number.isFinite(pa) || pa === null || !Number.isFinite(pb) || pb === null) continue;
-    const width = b.freq - a.freq;
+    if (!(b.freq - a.freq > 0)) continue;
+    // A range edge between two samples takes the power on the line between them.
+    const left = Math.max(a.freq, range?.left ?? a.freq);
+    const right = Math.min(b.freq, range?.right ?? b.freq);
+    const width = right - left;
     if (!Number.isFinite(width) || width <= 0) continue;
-    const area = ((pa + pb) / 2) * width;
+    const middle = ((left + right) / 2 - a.freq) / (b.freq - a.freq);
+    const area = (pa + (pb - pa) * middle) * width;
     if (!Number.isFinite(area) || area < 0) continue;
     total += area;
-    segs.push({ left: a.freq, right: b.freq, area });
+    segs.push({ left, right, area });
   }
 
   return total > 0 ? { total, segs } : null;
@@ -159,13 +165,14 @@ export function computeChannelPower(
   data: readonly DataPoint[],
   yUnit: string,
   breaks?: ReadonlySet<number>,
+  range?: { left: number; right: number } | null,
 ): ChannelPowerResult {
   const norm = normalizeUnitName(yUnit);
   if (!(norm === "dbm/hz" || norm === "dbmperhz" || norm === "dbw/hz" || norm === "dbwperhz")) {
     return { supported: false, reason: "Channel power is deferred unless the trace unit is explicit spectral power density such as dBm/Hz or dBW/Hz." };
   }
 
-  const integrated = integrateLinearArea(data, (amp) => spectralDensityToMilliwattsPerHz(amp, yUnit), breaks);
+  const integrated = integrateLinearArea(data, (amp) => spectralDensityToMilliwattsPerHz(amp, yUnit), breaks, range);
   if (!integrated) {
     return { supported: false, reason: "Not enough visible samples to integrate channel power." };
   }
