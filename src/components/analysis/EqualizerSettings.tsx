@@ -263,7 +263,7 @@ export function EqualizerSettings({
     () => (p.ctleTraceId ? traces.find(t => t.id === p.ctleTraceId) : undefined),
     [traces, p.ctleTraceId],
   );
-  const eqParams = equalizerParamsFromTool(p, selectedCtleTrace);
+  const eqParams = equalizerParamsFromTool(p, selectedCtleTrace, source);
   const outcome: EqualizerOutcome | null = source ? cachedEqualizerOutcome(source, p, selectedCtleTrace) : null;
 
   const activeBitRateHz =

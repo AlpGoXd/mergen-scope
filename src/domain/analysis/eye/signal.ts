@@ -134,7 +134,26 @@ function cluster(bins: readonly LevelBin[], count: number, total: number) {
     hi = bin.mean;
     if (occurrences >= hiRank) break;
   }
-  let levels = Array.from({ length: count }, (_, i) => lo + (hi - lo) * i / (count - 1));
+  const spaced = settle(bins, Array.from({ length: count }, (_, i) => lo + (hi - lo) * i / (count - 1)));
+  if (count === 2) return spaced;
+  // Evenly spaced seeds can settle with one level split in two and two close levels merged.
+  // Seeds with equal shares of the samples do not; keep whichever fits the samples more tightly.
+  let seen = 0;
+  let index = 0;
+  const shared = settle(bins, Array.from({ length: count }, (_, i) => {
+    const rank = total * (i + 0.5) / count;
+    while (index < bins.length - 1 && seen + (bins[index]?.count ?? 0) < rank) seen += bins[index++]?.count ?? 0;
+    return bins[index]?.mean ?? lo;
+  }));
+  return spread(bins, shared) < spread(bins, spaced) ? shared : spaced;
+}
+
+function spread(bins: readonly LevelBin[], levels: readonly number[]): number {
+  return bins.reduce((sum, bin) => sum + bin.count * (bin.mean - (levels[nearestLevel(bin.mean, levels)] ?? 0)) ** 2, 0);
+}
+
+function settle(bins: readonly LevelBin[], seeds: number[]): number[] {
+  let levels = seeds;
   for (let iteration = 0; iteration < 24; iteration++) {
     const groups = levels.map(() => ({ count: 0, mean: 0 }));
     for (const bin of bins) {

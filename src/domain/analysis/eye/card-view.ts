@@ -7,6 +7,9 @@ import { DEFAULT_EYE_BER, eyeBerLabel, TOO_FEW_TAIL_CROSSINGS } from './statisti
 import type { EyeMessage, EyeResult, EyeTiming } from './types';
 
 const DASH = '—';
+const CLOSED_TJ = '≥ 1 UI';
+const UNFINISHED_EDGES = 'edges do not finish';
+const UNSETTLED_EDGES = 'not settled before the next edge';
 const PS_PER_SECOND = 1e12;
 const HEIGHT_3_SIGMA_NOTE = 'Assumes Gaussian noise. Smaller than the opening when ISI dominates.';
 
@@ -43,6 +46,15 @@ function timeRow(label: string, seconds: number | null | undefined, period: numb
   if (seconds == null || !Number.isFinite(seconds)) return { label, value: DASH };
   const ps = scalar(seconds * PS_PER_SECOND, 'ps');
   return period ? { label, value: scalar(ui ?? seconds / period, 'UI'), detail: ps } : { label, value: ps };
+}
+
+/** TJ of the worst eye. A dash when any eye lacks an estimate: the missing one may be the worst. */
+function worstTj(result: EyeResult | undefined, count: number): { value: string; detail?: string } {
+  const eyes = result?.statistics?.eyes ?? [];
+  const present = eyes.flatMap(eye => eye ? [eye] : []);
+  if (present.some(eye => eye.closed)) return { value: CLOSED_TJ };
+  if (!present.length || present.length < count - 1) return { value: DASH };
+  return { value: scalar(Math.max(...present.map(eye => eye.tjS)) * PS_PER_SECOND, 'ps') };
 }
 
 function compact(...values: (string | false)[]): string {
@@ -141,11 +153,7 @@ export function eyeKeyNumbers(
   const period = result?.timing?.bitLengthS;
   const closed = result?.messages.some(message => message.code === 'closed-eye') ?? false;
   const ber = eyeBerLabel(result?.statistics?.ber ?? Number(targetBer));
-  const tjValues = (result?.statistics?.eyes ?? []).flatMap(eye => eye ? [eye.tjS] : []);
-  const worstTj = Math.max(...tjValues);
-  const tj: EyeKeyNumber = {
-    label: `TJ@${ber}`, value: Number.isFinite(worstTj) ? scalar(worstTj * PS_PER_SECOND, 'ps') : DASH,
-  };
+  const tj: EyeKeyNumber = { label: `TJ@${ber}`, value: worstTj(result, count).value };
   if (count <= 2) {
     return [
       { label: 'Height', value: closed ? DASH : scalar(measured?.amplitude?.eyeHeightV, unit) },
@@ -158,9 +166,10 @@ export function eyeKeyNumbers(
   const closedEye = closed && eyes.some(eye => eye && eye.heightV === null && eye.widthUI === null);
   const heights = eyes.flatMap(eye => eye?.heightV != null ? [eye.heightV] : []);
   const widths = eyes.flatMap(eye => eye?.widthUI != null ? [eye.widthUI] : []);
+  // A worst value over only some of the eyes would pass over the one that could not be measured.
   return [
-    { label: 'Worst H', value: closedEye ? 'closed' : heights.length ? scalar(Math.min(...heights), unit) : DASH },
-    { label: 'Worst W', value: widths.length ? scalar(Math.min(...widths), 'UI') : DASH },
+    { label: 'Worst H', value: closedEye ? 'closed' : heights.length === count - 1 ? scalar(Math.min(...heights), unit) : DASH },
+    { label: 'Worst W', value: closedEye ? 'closed' : widths.length === count - 1 ? scalar(Math.min(...widths), 'UI') : DASH },
     { label: 'Eyes', value: String(count - 1) },
     tj,
   ];
@@ -259,7 +268,7 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
         { label: 'Rail noise (RMS)', value: voltageList(multiLevel ? amplitude?.railNoiseRmsV ?? [] : [...(amplitude?.railNoiseRmsV ?? [])].reverse(), unit) },
         { label: 'Overshoot', value: scalar(amplitude?.overshootPercent, '%', 1) },
         { label: 'Undershoot', value: scalar(amplitude?.undershootPercent, '%', 1) },
-        timeRow('Settling time', amplitude?.settlingTimeS, period),
+        { ...timeRow('Settling time', amplitude?.settlingTimeS, period), ...(amplitude?.settlingIncomplete ? { detail: UNSETTLED_EDGES } : {}) },
       ],
     },
     {
@@ -269,8 +278,8 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
         timeRow('RMS jitter', timing?.jitterRmsS, period),
         timeRow('Peak-to-peak jitter', timing?.jitterPeakToPeakS, period),
         timeRow('Duty-cycle distortion', timing?.dcdS, period),
-        timeRow('Rise time', timing?.riseTimeS, period),
-        timeRow('Fall time', timing?.fallTimeS, period),
+        { ...timeRow('Rise time', timing?.riseTimeS, period), ...(timing?.riseIncomplete ? { detail: UNFINISHED_EDGES } : {}) },
+        { ...timeRow('Fall time', timing?.fallTimeS, period), ...(timing?.fallIncomplete ? { detail: UNFINISHED_EDGES } : {}) },
         { label: 'Slew rate', value: scalar(timing?.slewRateVPerS == null ? null : timing.slewRateVPerS / 1e9, unit ? `${unit}/ns` : '/ns') },
       ],
     },
@@ -338,19 +347,20 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
   });
   const ber = eyeBerLabel(result?.statistics?.ber ?? Number(DEFAULT_EYE_BER));
   const estimates = result?.statistics?.eyes ?? [];
-  const worstTj = Math.max(...estimates.flatMap(eye => eye ? [eye.tjS] : []));
+  const tjSummary = worstTj(result, count).value;
   const missing = estimates.filter(Boolean).length < count - 1;
   groups.push({
     id: 'statistics', label: 'Statistics', badge: 'estimated',
-    summary: Number.isFinite(worstTj) ? `TJ ${scalar(worstTj * PS_PER_SECOND, 'ps')}` : DASH,
+    summary: tjSummary === DASH ? DASH : `TJ ${tjSummary}`,
     rows: Array.from({ length: count - 1 }, (_, index) => {
       const eye = estimates[index];
       const prefix = multiLevel ? `Eye ${index + 1} · ` : '';
       return [
         timeRow(`${prefix}RJ rms`, eye?.rjS, period),
         timeRow(`${prefix}DJ δδ`, eye?.djS, period),
-        timeRow(`${prefix}TJ @ ${ber}`, eye?.tjS, period),
-        timeRow(`${prefix}Eye width @ ${ber}`, eye?.widthS, period, eye?.widthUI),
+        eye?.closed ? { label: `${prefix}TJ @ ${ber}`, value: CLOSED_TJ } : timeRow(`${prefix}TJ @ ${ber}`, eye?.tjS, period),
+        eye?.closed ? { label: `${prefix}Eye width @ ${ber}`, value: 'closed', tone: 'danger' as const }
+          : timeRow(`${prefix}Eye width @ ${ber}`, eye?.widthS, period, eye?.widthUI),
       ];
     }).flat(),
     ...(missing ? { note: result?.timing ? TOO_FEW_TAIL_CROSSINGS : 'Bit timing is unavailable.' } : {}),

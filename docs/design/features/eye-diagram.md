@@ -19,9 +19,12 @@ An eye needs at least 100 UI and is called rough below 10 000.
 - **Eye height:** inner opening midway between crossings, from the upper rail's 0.1st and the lower rail's 99.9th percentile (inner extrema below 1000 samples). A 3σ height is reported too.
 - **Eye width:** horizontal opening at the crossing level.
 - **Q:** (μ1 − μ0) / (σ1 + σ0).
+- **Rise, fall and settling time:** each edge is followed past the symbol centre to the threshold (settling: into a band of 5 % of the swing or 3σ, whichever is larger). If more than 2 % of the edges turn back first, the value is "—" with the reason, not a mean of the faster ones.
+- **Overshoot and undershoot:** the peak past the new level of the average of all rising (falling) edges, aligned on their 50 % crossings, in percent of the swing. Averaging keeps noise from counting. Fewer than 20 edges give "—".
 - **Equalization check:** level right after a transition against level inside a run, in dB: below −0.4 Under, above +0.4 Over, else Balanced.
-- **Statistics (always tagged estimated):** random and deterministic jitter from a dual-Dirac fit of the crossing tails; width and total jitter at the target BER from the fitted bathtub.
-- **Masks:** hits and margin (how far the mask can grow before the first hit).
+- **Statistics (always tagged estimated):** random and deterministic jitter from a dual-Dirac fit of the crossing tails; width and total jitter at the target BER from the fitted bathtub. A closed bathtub reads "≥ 1 UI" and width "closed".
+- **Worst values (PAM):** a closed eye reads "closed"; if any eye could not be measured the worst value is "—".
+- **Masks:** hits and margin (how far the mask can grow before the first hit). The straight line between two samples counts too, as drawn; a line that crosses the mask between clean samples counts as one hit.
 
 ## Masks
 
