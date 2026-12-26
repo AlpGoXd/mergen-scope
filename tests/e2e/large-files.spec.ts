@@ -16,11 +16,14 @@ test('a 51 MB CSV asks before reading and can be cancelled or opened', async ({ 
 
   await page.goto('/app.html');
   await page.evaluate(() => {
+    // The app reads a whole file as text or as bytes; a slice is a Blob and does not count.
     const readText = File.prototype.text;
-    File.prototype.text = function (this: File) {
-      if (this.name === 'large.csv') document.documentElement.dataset['largeFileRead'] = 'true';
-      return readText.call(this);
+    const readBytes = File.prototype.arrayBuffer;
+    const mark = (file: File) => {
+      if (file.name === 'large.csv') document.documentElement.dataset['largeFileRead'] = 'true';
     };
+    File.prototype.text = function (this: File) { mark(this); return readText.call(this); };
+    File.prototype.arrayBuffer = function (this: File) { mark(this); return readBytes.call(this); };
   });
   const input = page.getByTestId('app-open-input');
   const root = page.locator('html');
@@ -52,10 +55,12 @@ test('a refused file is never read and another file in the same pane drop opens'
         return this.name === 'too-large.csv' ? 612 * 1024 * 1024 : Number(readSize.call(this));
       },
     });
-    File.prototype.text = function (this: File) {
-      if (this.name === 'too-large.csv') document.documentElement.dataset['refusedFileRead'] = 'true';
-      return readText.call(this);
+    const readBytes = File.prototype.arrayBuffer;
+    const mark = (file: File) => {
+      if (file.name === 'too-large.csv') document.documentElement.dataset['refusedFileRead'] = 'true';
     };
+    File.prototype.text = function (this: File) { mark(this); return readText.call(this); };
+    File.prototype.arrayBuffer = function (this: File) { mark(this); return readBytes.call(this); };
     const transfer = new DataTransfer();
     transfer.items.add(new File([text], 'too-large.csv', { type: 'text/csv' }));
     transfer.items.add(new File([text], 'small.csv', { type: 'text/csv' }));
