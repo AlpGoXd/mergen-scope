@@ -73,6 +73,6 @@ describe('analysis tools', () => {
     const reciprocity = reciprocityIsolationTool.compute({ traces: [], touchstone: context }, {})[0];
     if (reciprocity?.type !== 'numbers') throw new Error('Expected reciprocity');
     expect(reciprocity.values.reciprocityError).toBeCloseTo(20 * Math.log10(5));
-    expect(reciprocity.values.worstIsolationDb).toBeCloseTo(-20 * Math.log10(0.5));
+    expect(reciprocity.values.worstIsolationDb).toBeCloseTo(20);
   });
 });

@@ -178,7 +178,7 @@ test("Touchstone import exposes matrix controls and the 2-port analysis tools wi
   const stability = await addAnalysis(page, "Stability");
   await expect(stability.getByText("Min K")).toBeVisible();
   const reciprocity = await addAnalysis(page, "Reciprocity / Isolation");
-  await expect(reciprocity.getByText("Worst isolation")).toBeVisible();
+  await expect(reciprocity.getByText("Min reverse isolation (S12)")).toBeVisible();
 
   // VSWR, Return loss and Group delay are matrix views now, not analysis tools.
   await page.locator(".an-panel__head").getByRole("button", { name: "+ Add analysis" }).click();

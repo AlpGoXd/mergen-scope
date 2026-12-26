@@ -22,15 +22,9 @@ export interface ReturnLossSummary {
   readonly count: number;
 }
 
-export interface GroupDelaySummary {
-  readonly min: ScalarPoint;
-  readonly max: ScalarPoint;
-  readonly average: number;
-  readonly count: number;
-}
-
 export interface ReciprocityIsolationSummary {
   readonly reciprocityError: ScalarPoint;
+  /** Lowest -20 log|S12| (port 2 back into port 1): S21 is the wanted path, so it says nothing about isolation. */
   readonly worstIsolationDb: ScalarPoint;
   readonly averageReciprocityErrorDb: number;
   readonly count: number;
@@ -50,13 +44,6 @@ function getCell(sample: TouchstoneSample, row: number, col: number): Complex | 
   const sampleRow = sample.sMatrix[row];
   if (!sampleRow) return null;
   return sampleRow[col] ?? null;
-}
-
-function getSelectedCell(context: TouchstoneContext, sample: TouchstoneSample): Complex | null {
-  const row = context.row;
-  const col = context.col;
-  if (row === null || col === null) return null;
-  return getCell(sample, row, col);
 }
 
 function minPoint(points: readonly ScalarPoint[]): ScalarPoint | null {
@@ -89,93 +76,6 @@ function toMagnitudeDb(magnitude: number): number {
   return 20 * Math.log10(magnitude);
 }
 
-function unwrapPhaseRad(phases: readonly number[]): number[] {
-  const first = phases[0];
-  if (first === undefined) return [];
-  const out: number[] = [first];
-  let offset = 0;
-  for (let i = 1; i < phases.length; i++) {
-    const prev = phases[i - 1];
-    const curr = phases[i];
-    if (prev === undefined || curr === undefined) return [];
-    const delta = curr - prev;
-    if (delta > Math.PI) offset -= 2 * Math.PI;
-    if (delta < -Math.PI) offset += 2 * Math.PI;
-    out.push(curr + offset);
-  }
-  return out;
-}
-
-export function computeVSWR(context: TouchstoneContext | null): VswrSummary | null {
-  if (!context?.network?.samples || context.row === null || context.col === null) return null;
-
-  const points: ScalarPoint[] = [];
-  for (const sample of context.network.samples) {
-    const gamma = getSelectedCell(context, sample);
-    if (!gamma) continue;
-    const mag = Math.min(abs(gamma), 0.999999999999);
-    const value = (1 + mag) / Math.max(1 - mag, 1e-12);
-    points.push({ freq: sample.freq, value });
-  }
-
-  const min = minPoint(points);
-  const max = maxPoint(points);
-  if (!min || !max) return null;
-  return { min, max, average: average(points), count: points.length };
-}
-
-export function computeReturnLoss(context: TouchstoneContext | null): ReturnLossSummary | null {
-  if (!context?.network?.samples || context.row === null || context.col === null) return null;
-
-  const points: ScalarPoint[] = [];
-  for (const sample of context.network.samples) {
-    const gamma = getSelectedCell(context, sample);
-    if (!gamma) continue;
-    const rlDb = -toMagnitudeDb(abs(gamma));
-    points.push({ freq: sample.freq, value: rlDb });
-  }
-
-  const min = minPoint(points);
-  const max = maxPoint(points);
-  if (!min || !max) return null;
-  return { min, max, average: average(points), count: points.length };
-}
-
-export function computeGroupDelay(context: TouchstoneContext | null): GroupDelaySummary | null {
-  if (!context?.network?.samples || context.row === null || context.col === null) return null;
-
-  const freq: number[] = [];
-  const phase: number[] = [];
-  for (const sample of context.network.samples) {
-    const sij = getSelectedCell(context, sample);
-    if (!sij) continue;
-    freq.push(sample.freq);
-    phase.push(Math.atan2(sij.im, sij.re));
-  }
-  if (freq.length < 3) return null;
-
-  const unwrapped = unwrapPhaseRad(phase);
-  const points: ScalarPoint[] = [];
-  for (let i = 1; i < freq.length - 1; i++) {
-    const fPrev = freq[i - 1];
-    const fNext = freq[i + 1];
-    const pPrev = unwrapped[i - 1];
-    const pNext = unwrapped[i + 1];
-    const centerFreq = freq[i];
-    if (fPrev === undefined || fNext === undefined || pPrev === undefined || pNext === undefined || centerFreq === undefined) continue;
-    const df = fNext - fPrev;
-    if (!Number.isFinite(df) || df === 0) continue;
-    const dphiDf = (pNext - pPrev) / df;
-    const tau = -dphiDf / (2 * Math.PI);
-    points.push({ freq: centerFreq, value: tau });
-  }
-
-  const min = minPoint(points);
-  const max = maxPoint(points);
-  if (!min || !max) return null;
-  return { min, max, average: average(points), count: points.length };
-}
-
 export function computeReciprocityIsolation(
   context: TouchstoneContext | null,
 ): ReciprocityIsolationSummary | null {
@@ -193,8 +93,7 @@ export function computeReciprocityIsolation(
     const s12Db = toMagnitudeDb(abs(s12));
     reciprocityError.push({ freq: sample.freq, value: Math.abs(s21Db - s12Db) });
 
-    const worstCoupling = Math.max(s21Db, s12Db);
-    isolation.push({ freq: sample.freq, value: -worstCoupling });
+    isolation.push({ freq: sample.freq, value: -s12Db });
   }
 
   const worstReciprocity = maxPoint(reciprocityError);

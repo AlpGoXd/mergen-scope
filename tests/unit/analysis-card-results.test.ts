@@ -47,7 +47,7 @@ describe('analysis card results', () => {
     const density = { ...peak, units: { x: 'Hz', y: 'dBm/Hz' } };
     expect(card('channel-power', { traces: [density] }, { bandwidthHz: 0 }).numbers?.result?.note).toContain('dBW');
   });
-  it('shows reciprocity', () => expect(card('reciprocity-isolation', { traces: [peak], touchstone }).numbers?.rows.map(row => row.label)).toContain('Worst isolation'));
+  it('shows reciprocity', () => expect(card('reciprocity-isolation', { traces: [peak], touchstone }).numbers?.rows.map(row => row.label)).toContain('Min reverse isolation (S12)'));
   it('shows stability', () => expect(card('stability', { traces: [peak], touchstone }).numbers?.rows.map(row => row.label)).toContain('Min K'));
   it('explains a peak search with no peaks and missing data', () => {
     const flat = { ...peak, data: [] };

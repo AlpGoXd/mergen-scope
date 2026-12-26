@@ -23,6 +23,7 @@ import { isUserMaskId, readEyeMaskCopy } from './analysis/eye/mask-templates';
 import { DEFAULT_EYE_BER } from './analysis/eye/statistics';
 import { eyeFoldWindow, parseCustomEyeLevels } from './analysis/eye/signal';
 import { panXDomain } from './chart/plot-coords';
+import { recentreGroupDelay } from './workspace/recentre-group-delay';
 import { SOURCE_HUES, CREATED_HUES } from './trace-palette';
 import type { TraceColorAssignment } from './trace-palette';
 import { validateMixedModeConfig } from './touchstone/mixed-mode';
@@ -1059,7 +1060,7 @@ export function migrateWorkspaceV5(raw: unknown): WorkspaceSnapshotV5 | null {
     : file);
   const { preset, paneOrder, sizes } = snapshot.layout;
   const grid = workspaceLayoutGrid(snapshot.layout, snapshot.panes.length);
-  return linkLegacyPanes({ ...snapshot, files, layout: { preset, paneOrder, sizes, grid } });
+  return recentreGroupDelay(linkLegacyPanes({ ...snapshot, files, layout: { preset, paneOrder, sizes, grid } }));
 }
 
 function migrateWorkspaceV5Body(raw: unknown): WorkspaceSnapshotV5 | null {

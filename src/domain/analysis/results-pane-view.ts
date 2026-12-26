@@ -63,7 +63,7 @@ const FIXED_PLACEHOLDER_LABELS: Readonly<Record<string, readonly string[]>> = {
   ip3: ['OIP3', 'OIP3 lower', 'OIP3 upper', 'Delta lower', 'Delta upper'],
   'occupied-bandwidth': ['Occupied bandwidth'],
   'channel-power': ['Channel power'],
-  'reciprocity-isolation': ['Worst reciprocity error', 'Average reciprocity error', 'Worst isolation', 'Samples'],
+  'reciprocity-isolation': ['Worst reciprocity error', 'Average reciprocity error', 'Min reverse isolation (S12)', 'Samples'],
   stability: ['Min K', 'Min μ1', 'Min μ2', '|Δ| min → max', 'Unstable points'],
   waveform: ['Frequency', 'Period', 'Vpp', 'Max', 'Min', 'Mean', 'RMS', 'Rise time', 'Fall time', 'Overshoot', 'Duty cycle'],
   'antenna-far-field': [
