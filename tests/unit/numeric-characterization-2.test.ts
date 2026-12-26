@@ -584,7 +584,7 @@ describe("tabular parser", () => {
     expectPoints(auto.traces[0]?.data, [[2e6, -7], [4e6, -5]]);
     const ambiguous = parseTabularFile(tabularText, "run.csv", null);
     expect(ambiguous.format).toBe("needs-import-wizard");
-    expect(ambiguous.suggestedConfig).toMatchObject({ delimiter: ";", skipRows: 2, xCol: 0, yCols: [1, 2] });
+    expect(ambiguous.suggestedConfig).toMatchObject({ delimiter: ";", skipRows: 1, xCol: 0, yCols: [1, 2] });
     expect(ambiguous.suggestedConfig?.confidence).toBeLessThan(0.55);
     expect(ambiguous.traces).toEqual([]);
     const single = parseTabularFile("Time (ms);Amp (mV);CH2\n1;10;7", "run.csv", wizard);

@@ -11,13 +11,14 @@ import { useMarkerState } from '../../stores/marker-store';
 import type { OpenChoice } from '../../types/open-files-plan';
 import type { WizardConfig } from '../../types/file';
 import { breaksFrequencyGaps } from '../../domain/sweep-bands';
-import { detectSParameterNetwork, detectTabular } from '../../domain/parsers/tabular-detect';
+import { contentLines, detectSParameterNetwork, detectTabular } from '../../domain/parsers/tabular-detect';
+import type { TabularDetection } from '../../domain/parsers/tabular-detect';
 import {
   columnDisplayName, columnRole, hasColumnNames, hasNonIncreasingFrequencies, importableYCols, listNames, matchPriorColumns,
   networkCellName, networkOverviewPlot, networkPreviewCell, overviewPlot, plotCaption, previewCaption, previewRangeSummary,
   readNumericTable, setColumnRole, unmappedNetworkCells, wizardBlocker, wizardLayout,
 } from '../../domain/import-wizard';
-import type { ColumnRole } from '../../domain/import-wizard';
+import type { ColumnRole, WizardLayout } from '../../domain/import-wizard';
 import { useWizardTraceColors } from '../../hooks/use-wizard-trace-colors';
 import { Btn } from '../shared/Btn';
 import { Icon, MessageBar, Segmented } from '../shared/Controls';
@@ -27,10 +28,13 @@ import { WizardPreviewPlot } from './WizardPreviewPlot';
 import { BinaryWizardDialog } from './BinaryWizardDialog';
 import './import-wizard.css';
 
-function configFor(entry: WizardEntry): WizardConfig {
-  const detected = detectTabular(entry.rawText).config;
-  const base = entry.suggestedConfig ?? detected;
-  return { ...base, headers: wizardLayout(entry.rawText, base).headers };
+/** What the dialog starts from, worked out once per file: the guess, the settings and how the file reads with them. */
+function openingState(entry: WizardEntry): { detection: TabularDetection; config: WizardConfig; layout: WizardLayout } {
+  const lines = contentLines(entry.rawText);
+  const detection = detectTabular(entry.rawText, lines);
+  const base = entry.suggestedConfig ?? detection.config;
+  const layout = wizardLayout(entry.rawText, base, lines);
+  return { detection, config: { ...base, headers: layout.headers }, layout };
 }
 
 /** Is focus somewhere Enter already means something else (a button, a menu, a list)? */
@@ -78,14 +82,19 @@ function WizardDialog({ entry, position, total, others, queue, priorFile }: Wiza
   const asking = useRef(false);
   const { allKnownTraces } = useTraceState();
   const { markers } = useMarkerState();
-  const [config, setConfig] = useState<WizardConfig>(() => configFor(entry));
+  const [opening] = useState(() => openingState(entry));
+  const [config, setConfig] = useState<WizardConfig>(opening.config);
   const [rowLimit, setRowLimit] = useState(PREVIEW_ROWS);
   const [applyToOthers, setApplyToOthers] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const editing = entry.mode === 'edit';
 
-  const detection = useMemo(() => detectTabular(entry.rawText), [entry.rawText]);
-  const layout = useMemo(() => wizardLayout(entry.rawText, config), [entry.rawText, config.delimiter, config.valueDelimiter, config.skipRows]);
+  const { detection } = opening;
+  const layout = useMemo(() => {
+    const first = opening.config;
+    const unchanged = config.delimiter === first.delimiter && config.valueDelimiter === first.valueDelimiter && config.skipRows === first.skipRows;
+    return unchanged ? opening.layout : wizardLayout(entry.rawText, config, opening.layout.lines);
+  }, [entry.rawText, config.delimiter, config.valueDelimiter, config.skipRows]);
   const headers = layout.headers;
   const named = hasColumnNames(config, headers);
   const yCols = importableYCols(config, layout);
@@ -136,7 +145,7 @@ function WizardDialog({ entry, position, total, others, queue, priorFile }: Wiza
   const updateLayout = (delimiter: string, skipRows: number, valueDelimiter?: WizardConfig['valueDelimiter']) => {
     setConfig(prev => {
       const next = { ...prev, delimiter, valueDelimiter, skipRows };
-      const nextLayout = wizardLayout(entry.rawText, next);
+      const nextLayout = wizardLayout(entry.rawText, next, opening.layout.lines);
       if (prev.network) {
         const sameSep = prev.delimiter === delimiter && prev.valueDelimiter === valueDelimiter;
         const xCol = sameSep && nextLayout.numeric.includes(prev.xCol) ? prev.xCol : (nextLayout.numeric[0] ?? 0);

@@ -1,5 +1,5 @@
 ﻿import { breaksFrequencyGaps } from './sweep-bands';
-import { splitHeader } from './parsers/tabular-detect';
+import { headerCells } from './parsers/tabular-detect';
 import type { Dataset, NetworkDataset } from '../types/dataset';
 import type { DisplayTrace } from '../types/display';
 import type { ColumnIdentity, ParsedFile, RawFileRecord, WizardConfig } from '../types/file';
@@ -49,9 +49,8 @@ function legacyTabularColumns(prior: RawFileRecord | undefined, rawText?: string
   const config = prior.wizardConfig;
   if (!Number.isInteger(config.skipRows) || config.skipRows < 0 || config.yCols.length !== prior.traces.length || config.yCols.some(index => !Number.isInteger(index) || index < 0) || new Set(config.yCols).size !== config.yCols.length) return undefined;
   const lines = rawText?.split(/\r?\n/).filter(line => line.trim().length > 0) ?? [];
-  const headers = config.skipRows > 0 ? splitHeader(lines[config.skipRows - 1] ?? '', config, config.headers?.length ?? 0) : undefined;
-  const actualHeaders = headers?.some(cell => cell !== '' && !Number.isFinite(Number(cell))) ? headers : undefined;
-  return config.yCols.map(index => ({index,...(actualHeaders?.[index] ? {header:actualHeaders[index]} : {})}));
+  const headers = config.skipRows > 0 ? headerCells(lines, config, config.skipRows) : undefined;
+  return config.yCols.map(index => ({index,...(headers?.[index] ? {header:headers[index]} : {})}));
 }
 
 function legacyTabularDisplays(prior: RawFileRecord | undefined, columns: readonly ColumnIdentity[] | undefined): readonly DisplayTrace[] {

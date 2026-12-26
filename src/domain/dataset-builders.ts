@@ -24,6 +24,29 @@ function makeDisplayTraceId(prefix: string, suffix: string): string {
   return `${prefix}-${suffix}`;
 }
 
+interface SeriesSamples {
+  readonly samples: ScalarSeries['samples'];
+  readonly uniform: boolean;
+}
+
+// Sample arrays are never changed in place, so the same trace data always gives the same samples and back.
+const samplesByData = new WeakMap<Trace['data'], SeriesSamples>();
+const dataBySamples = new WeakMap<ScalarSeries['samples'], Trace['data']>();
+
+function seriesSamples(data: Trace['data']): SeriesSamples {
+  const cached = samplesByData.get(data);
+  if (cached) return cached;
+  const made = { samples: data.map((point) => ({ x: point.freq, y: point.amp })), uniform: isUniformDataPoints(data) };
+  samplesByData.set(data, made);
+  dataBySamples.set(made.samples, data);
+  return made;
+}
+
+/** The trace data that `samples` was built from, when it came from buildSeriesDatasetFromTrace. */
+export function traceDataOfSamples(samples: ScalarSeries['samples']): Trace['data'] | undefined {
+  return dataBySamples.get(samples);
+}
+
 export function buildSeriesDatasetFromTrace(
   trace: Trace,
   family: 'spectrum' | 'waveform',
@@ -32,12 +55,13 @@ export function buildSeriesDatasetFromTrace(
 ): SpectrumDataset | WaveformDataset {
   const datasetId = makeDatasetId(family, trace.id);
   const seriesId = makeDatasetId('series', trace.id);
+  const shared = seriesSamples(trace.data);
   const series: ScalarSeries = {
     id: seriesId,
     label: trace.dn || trace.name,
     xUnit: trace.units.x,
     yUnit: trace.units.y,
-    samples: trace.data.map((point) => ({ x: point.freq, y: point.amp })),
+    samples: shared.samples,
   };
   const base = {
     id: datasetId,
@@ -46,7 +70,7 @@ export function buildSeriesDatasetFromTrace(
     label: trace.file ? `${trace.file} ${trace.dn || trace.name}` : (trace.dn || trace.name),
     fileId,
     fileName,
-    isUniform: trace.envelopeOf !== undefined ? false : isUniformDataPoints(trace.data),
+    isUniform: trace.envelopeOf !== undefined ? false : shared.uniform,
     ...(trace.envelopeOf !== undefined ? { envelopeOf: trace.envelopeOf } : {}),
     provenance: makeRootProvenance(datasetId),
     capabilities: makeDatasetCapabilities(family),

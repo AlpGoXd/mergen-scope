@@ -5,13 +5,13 @@
 // ============================================================================
 
 import type { ParsedFile, FileClassification } from "../../types/file.ts";
-import { classify, looksLikeTouchstoneText, TOUCHSTONE_OPTION_TOKEN } from "./classifier.ts";
+import { classify, looksLikeRsDatText, looksLikeTouchstoneText, startsWithTouchstoneOptions, TOUCHSTONE_OPTION_TOKEN } from "./classifier.ts";
 import { parseRSDat } from "./rs-dat.ts";
 import { parseTouchstoneFile } from "./touchstone.ts";
 import { parseTabularFile } from "./tabular.ts";
-import { contentLines, detectTabular } from "./tabular-detect.ts";
+import { detectTabular, firstContentLines } from "./tabular-detect.ts";
 
-export { looksLikeTouchstoneText, TOUCHSTONE_OPTION_TOKEN };
+export { looksLikeRsDatText, looksLikeTouchstoneText, TOUCHSTONE_OPTION_TOKEN };
 
 // ---------------------------------------------------------------------------
 // Format detection helpers
@@ -58,41 +58,29 @@ export function parseMeasurementFile(
 // Opening files from the UI: the content decides, never the extension
 // ---------------------------------------------------------------------------
 
-const RS_DAT_KEYS = /^(type|version|date|mode|center freq|start|stop|span|ref level|rbw|vbw|swt|x-axis|y-axis|x-unit|y-unit|trace|trace mode|detector|values)$/i;
-
-/** An R&S instrument export: "R&S" on the first line, or a "Key;Value;" header with x-Unit or Values. */
-export function looksLikeRsDatText(text: string): boolean {
-  const lines = contentLines(text).slice(0, 60);
-  if (lines[0]?.includes("R&S")) return true;
-  let keys = 0;
-  let anchor = false;
-  for (const line of lines) {
-    const key = line.split(";")[0]?.trim() ?? "";
-    if (!line.includes(";") || !RS_DAT_KEYS.test(key)) continue;
-    keys += 1;
-    if (/^(x-unit|values)$/i.test(key)) anchor = true;
-  }
-  return anchor && keys >= 3;
-}
-
 /** A recognised file signature, or null when the file needs the import wizard. */
-export function detectFileSignature(text: string): "rs-dat" | "touchstone" | null {
-  if (looksLikeTouchstoneText(text)) return "touchstone";
+export function detectFileSignature(text: string, fileName = ""): "rs-dat" | "touchstone" | null {
+  if (looksLikeTouchstoneText(text) || (isTouchstoneFileName(fileName) && startsWithTouchstoneOptions(text))) return "touchstone";
   if (looksLikeRsDatText(text)) return "rs-dat";
   return null;
 }
 
 /** Parse a file opened by the user: signatures import directly, everything else goes to the wizard. */
 export function parseForImport(text: string, fileName: string): ParsedFile {
-  const signature = detectFileSignature(text);
+  const signature = detectFileSignature(text, fileName);
   if (signature === "touchstone") return parseTouchstoneFile(text, fileName);
-  if (signature === "rs-dat") return parseRSDat(text, fileName);
+  if (signature === "rs-dat") {
+    const parsed = parseRSDat(text, fileName);
+    if (parsed.traces.length > 0) return parsed;
+    // Not that format after all: the wizard can still read a table in it.
+    if (detectTabular(text).config.yCols.length === 0) return parsed;
+  }
   return {
     format: "needs-import-wizard",
     text,
     fileName,
     suggestedConfig: detectTabular(text).config,
-    previewLines: contentLines(text).slice(0, 100),
+    previewLines: firstContentLines(text, 100),
     meta: {},
     traces: [],
   };

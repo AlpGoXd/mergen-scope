@@ -10,6 +10,7 @@ import { classify } from '../domain/parsers/classifier';
 import { parseTabularFile } from '../domain/parsers/tabular';
 import { detectTabular } from '../domain/parsers/tabular-detect';
 import { BINARY_SNIFF_BYTES, detectBinarySignature } from '../domain/parsers/binary-detect';
+import { decodeMeasurementText } from '../domain/text-decoding';
 import { defaultBinaryConfig } from '../domain/parsers/raw-binary';
 import type { BinaryImportConfig } from '../domain/parsers/raw-binary';
 import type { TraceDomain } from '../types/trace';
@@ -324,7 +325,7 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
       const targetId = action.payload.id;
       const entry = state.wizardQueue.find((item) => item.id === targetId);
       if (!entry) return state;
-      const decodedText = entry.rawText || (entry.rawBinary ? new TextDecoder('utf-8', { fatal: false }).decode(entry.rawBinary) : '');
+      const decodedText = entry.rawText || (entry.rawBinary ? decodeMeasurementText(new Uint8Array(entry.rawBinary)) ?? new TextDecoder('utf-8', { fatal: false }).decode(entry.rawBinary) : '');
       const detected = detectTabular(decodedText);
       const nextEntry: WizardEntry = {
         ...entry,

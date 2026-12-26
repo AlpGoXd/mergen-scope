@@ -102,7 +102,11 @@ describe("penetrating CSV parser heuristics", () => {
   });
 
   it("ignores bad rows without throwing and keeps valid parsed points", () => {
-    const parsed = parseCsv("Time (s),CH1 (V)\n0,1\nbad,row\n\n1,\n2,3\n", "bad-rows.csv");
+    const text = "Time (s),CH1 (V)\n0,1\nbad,row\n\n1,\n2,3\n";
+    // A quarter of the rows cannot be read: ask first, then import what is good.
+    const asked = parseCsv(text, "bad-rows.csv");
+    expect(asked.format).toBe("needs-import-wizard");
+    const parsed = parseTabularFile(text, "bad-rows.csv", asked.suggestedConfig ?? null);
 
     expect(parsed.format).toBe("tabular");
     expect(parsed.traces).toHaveLength(1);
@@ -114,7 +118,11 @@ describe("penetrating CSV parser heuristics", () => {
   });
 
   it("normalizes unsorted and duplicate X values with latest duplicate winning", () => {
-    const parsed = parseCsv("Frequency (Hz),Magnitude (dBm)\n300,-30\n100,-10\n200,-20\n100,-11\n", "stress.csv");
+    const text = "Frequency (Hz),Magnitude (dBm)\n300,-30\n100,-10\n200,-20\n100,-11\n";
+    // One of four readings would be lost, so the wizard says so first.
+    const asked = parseCsv(text, "stress.csv");
+    expect(asked.format).toBe("needs-import-wizard");
+    const parsed = parseTabularFile(text, "stress.csv", asked.suggestedConfig ?? null);
 
     expect(parsed.format).toBe("tabular");
     expect(parsed.traces).toHaveLength(1);

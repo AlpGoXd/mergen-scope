@@ -13,6 +13,7 @@ import type { ReadFileResult } from '../domain/open-file-read';
 import { BINARY_SNIFF_BYTES, BINARY_TEXT_SNIFF_BYTES, detectBinarySignature } from '../domain/parsers/binary-detect';
 import { detectSpectreFormat, LTSPICE_UNSUPPORTED_REASON, SPECTRE_SNIFF_BYTES } from '../domain/parsers/spectre';
 import { isStrictRawBinaryExtension } from '../domain/parsers/raw-binary';
+import { decodeMeasurementText } from '../domain/text-decoding';
 import { copyName } from '../domain/open-files-plan';
 import { classifyFileSize, refuseLargeFileMessage } from '../domain/file-size-policy';
 import { MAX_PARSER_INPUT_BYTES } from '../domain/plugin-api';
@@ -190,21 +191,21 @@ export function useFileImport() {
             }
           }
           const head = sniffBytes.subarray(0, Math.min(sniffBytes.byteLength, BINARY_SNIFF_BYTES));
-          const hasBinaryBytes = sniffBytes.some(byte => byte === 0 || (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d));
-          if (detectBinarySignature(head) || isStrictRawBinaryExtension(file.name) || (!isJsonLike && hasBinaryBytes)) {
+          if (detectBinarySignature(head) || isStrictRawBinaryExtension(file.name)) {
             const buffer = await file.arrayBuffer();
             const classified = classifyReadBinary(file.name, buffer, id);
             return wrapIfPluginCandidate(classified, new Uint8Array(buffer));
           }
-          // When an enabled plugin parser matches this extension, read the file bytes once.
-          if (hasMatchingPlugins && withinPluginSizeLimit) {
+          if (!isJsonLike) {
             const buffer = await file.arrayBuffer();
             const bytes = new Uint8Array(buffer);
-            const text = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
-            if (text.includes(String.fromCharCode(0))) {
-              return wrapIfPluginCandidate(classifyReadBinary(file.name, buffer, id), bytes);
-            }
-            return wrapIfPluginCandidate(classifyReadFile(file.name, text, workspaceRoute, id), bytes);
+            const text = decodeMeasurementText(bytes);
+            if (text === null) return wrapIfPluginCandidate(classifyReadBinary(file.name, buffer, id), bytes);
+            // An enabled plugin parser that matches this extension gets the bytes that were just read.
+            return wrapIfPluginCandidate(
+              classifyReadFile(file.name, text, workspaceRoute, id),
+              hasMatchingPlugins && withinPluginSizeLimit ? bytes : undefined,
+            );
           }
         }
         const text = await file.text();

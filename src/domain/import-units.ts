@@ -43,6 +43,7 @@ export const X_UNIT_GROUPS: readonly XUnitGroup[] = [
       { id: "MHz", factor: 1e6, base: "Hz", name: "megahertz", category: "frequency", domain: "frequency" },
       { id: "GHz", factor: 1e9, base: "Hz", name: "gigahertz", category: "frequency", domain: "frequency" },
       { id: "THz", factor: 1e12, base: "Hz", name: "terahertz", category: "frequency", domain: "frequency" },
+      { id: "mHz", factor: 1e-3, base: "Hz", name: "millihertz", category: "frequency", domain: "frequency" },
     ],
   },
   {
@@ -54,6 +55,8 @@ export const X_UNIT_GROUPS: readonly XUnitGroup[] = [
       { id: "µs", factor: 1e-6, base: "s", name: "microseconds", category: "time", domain: "time" },
       { id: "ns", factor: 1e-9, base: "s", name: "nanoseconds", category: "time", domain: "time" },
       { id: "ps", factor: 1e-12, base: "s", name: "picoseconds", category: "time", domain: "time" },
+      { id: "min", factor: 60, base: "s", name: "minutes", category: "time", domain: "time" },
+      { id: "h", factor: 3600, base: "s", name: "hours", category: "time", domain: "time" },
     ],
   },
   {
@@ -109,6 +112,28 @@ export const Y_UNITS: readonly ImportUnit[] = [
   { id: "dBm", factor: 1, base: "dBm", name: "dB milliwatt" },
   { id: "dBV", factor: 1, base: "dBV", name: "dB volt" },
   { id: "Ohm", factor: 1, base: "Ohm", name: "ohms" },
+  { id: "nV", factor: 1e-9, base: "V", name: "nanovolts" },
+  { id: "kV", factor: 1e3, base: "V", name: "kilovolts" },
+  { id: "MV", factor: 1e6, base: "V", name: "megavolts" },
+  { id: "µA", factor: 1e-6, base: "A", name: "microamperes" },
+  { id: "nA", factor: 1e-9, base: "A", name: "nanoamperes" },
+  { id: "pA", factor: 1e-12, base: "A", name: "picoamperes" },
+  { id: "kA", factor: 1e3, base: "A", name: "kiloamperes" },
+  { id: "µW", factor: 1e-6, base: "W", name: "microwatts" },
+  { id: "nW", factor: 1e-9, base: "W", name: "nanowatts" },
+  { id: "kW", factor: 1e3, base: "W", name: "kilowatts" },
+  { id: "MW", factor: 1e6, base: "W", name: "megawatts" },
+  { id: "dBµV", factor: 1, base: "dBµV", name: "dB microvolt" },
+  { id: "dBmV", factor: 1, base: "dBmV", name: "dB millivolt" },
+  { id: "dBc", factor: 1, base: "dBc", name: "dB relative to carrier" },
+  { id: "dBFS", factor: 1, base: "dBFS", name: "dB full scale" },
+  { id: "mOhm", factor: 1e-3, base: "Ohm", name: "milliohms" },
+  { id: "kOhm", factor: 1e3, base: "Ohm", name: "kilohms" },
+  { id: "MOhm", factor: 1e6, base: "Ohm", name: "megohms" },
+  { id: "°", factor: 1, base: "°", name: "degrees" },
+  { id: "rad", factor: 1, base: "rad", name: "radians" },
+  ...X_UNIT_GROUPS.filter((group) => group.id === "frequency" || group.id === "time")
+    .flatMap((group) => group.units.map(({ id, factor, base, name }) => ({ id, factor, base, name }))),
   { id: "", factor: 1, base: "", name: "no unit" },
 ];
 
@@ -147,13 +172,148 @@ export function storedYUnit(id: string): string | null {
   return base === "" ? null : base;
 }
 
-/** Text inside (…) or […], else the whole header. */
-function unitText(header: string): string {
-  return (header.match(/[([]([^)\]]+)[)\]]/)?.[1] ?? header).trim();
+// ---------------------------------------------------------------------------
+// Units named in a column header
+// ---------------------------------------------------------------------------
+
+/** A header that names time, so "S" and "mS" can only be seconds and "min" is a duration. */
+const TIME_WORD = /(?:^|[^a-z])(?:time|zeit|timestamp|elapsed|t)(?=$|[^a-z])/i;
+
+const DB_UNITS: Readonly<Record<string, string>> = {
+  db: "dB", dbm: "dBm", dbi: "dBi", dbv: "dBV", dbc: "dBc", dbfs: "dBFS", dbmv: "dBmV", "dbµv": "dBµV", dbuv: "dBµV",
+};
+const SPELLED_UNITS: Readonly<Record<string, string>> = {
+  hertz: "Hz", volt: "V", volts: "V", millivolt: "mV", millivolts: "mV", amp: "A", amps: "A", ampere: "A", amperes: "A",
+  milliamp: "mA", milliamps: "mA", watt: "W", watts: "W", milliwatt: "mW", milliwatts: "mW", ohm: "Ohm", ohms: "Ohm",
+  sec: "s", secs: "s", second: "s", seconds: "s", msec: "ms", millisecond: "ms", milliseconds: "ms",
+  usec: "µs", "µsec": "µs", microsecond: "µs", microseconds: "µs", nsec: "ns", nanosecond: "ns", nanoseconds: "ns",
+  psec: "ps", picosecond: "ps", picoseconds: "ps", minute: "min", minutes: "min", mins: "min", hour: "h", hours: "h", hr: "h", hrs: "h",
+  "°": "°", deg: "°", degs: "°", degree: "°", degrees: "°", rad: "rad", radian: "rad", radians: "rad",
+};
+
+interface TokenUnit {
+  readonly id: string;
+  /** Upper/lower case decides between milli and mega, and files often get it wrong. */
+  readonly caseMatters?: boolean;
 }
 
-function hasBracketedUnit(header: string): boolean {
-  return /[([][^)\]]+[)\]]/.test(header);
+/** The unit one word stands for. `loud` headers are all capitals, so their case says nothing. */
+function unitOfToken(raw: string, timeNamed: boolean, loud: boolean): TokenUnit | null {
+  const token = raw.replace(/\u03BC/g, "\u00B5").replace(/[\u2126\u03A9]/g, "Ohm");
+  const lower = token.toLowerCase();
+  const db = DB_UNITS[lower];
+  if (db) return { id: db };
+  const spelled = SPELLED_UNITS[lower];
+  if (spelled) return { id: spelled };
+  if (lower === "min" || lower === "h") return timeNamed ? { id: lower } : null;
+
+  const hertz = /^([mkgt]?)hz$/i.exec(token);
+  if (hertz) {
+    const prefix = hertz[1] ?? "";
+    if (prefix === "") return { id: "Hz" };
+    // "mhz" and "MHZ" are megahertz written carelessly; only "mHz" spells millihertz.
+    if (/^mHz$/.test(token)) return { id: "mHz", caseMatters: true };
+    return { id: `${prefix.toLowerCase() === "k" ? "k" : prefix.toUpperCase()}Hz` };
+  }
+
+  const seconds = /^([mµunp]?)s$/i.exec(token);
+  if (seconds) {
+    // A capital S is siemens unless the column is a time or the whole header is capitals.
+    if (token.endsWith("S") && !timeNamed && !loud) return null;
+    const prefix = (seconds[1] ?? "").toLowerCase();
+    return { id: `${prefix === "u" ? "µ" : prefix}s` };
+  }
+
+  const scaled = /^([pnuµmk]?)(v|a|w|ohms?)$/i.exec(token);
+  if (scaled) {
+    const quantity = (scaled[2] ?? "").toLowerCase();
+    const base = quantity.startsWith("ohm") ? "Ohm" : quantity.toUpperCase();
+    const written = scaled[1] ?? "";
+    if (written === "P" || written === "N") return null; // "Pa" is pascal, "NA" is not available.
+    if (written === "M" && !loud) return { id: `M${base}`, caseMatters: true };
+    const prefix = written.toLowerCase() === "u" ? "µ" : written.toLowerCase();
+    const id = `${prefix}${base}`;
+    if (!Y_UNITS.some((unit) => unit.id === id)) return null;
+    return written === "M" ? { id, caseMatters: true } : { id };
+  }
+  return null;
+}
+
+export interface HeaderUnit {
+  /** Unit the header names, or null when it names none that is known here. */
+  readonly unit: string | null;
+  /** Unit text that was found but is not one of ours, e.g. "V/Hz" or "bar". */
+  readonly unknown: string | null;
+  /** True for a unit whose milli/mega prefix hangs on upper or lower case only. */
+  readonly caseMatters: boolean;
+  /** The unit stands in brackets or is the whole header, so it cannot be an ordinary word. */
+  readonly marked: boolean;
+}
+
+/** True when the slash divides units ("V/Hz", "S/s", "dBc/Hz"), not a quantity by its unit ("Time/ms"). */
+function dividesUnits(left: string, right: string, timeNamed: boolean): boolean {
+  const divisor = /^\s*(?:rt|sqrt|√)?\s*\(?\s*([a-zµ°]+)/i.exec(right)?.[1];
+  if (!divisor || !(divisor.toLowerCase() === "div" || unitOfToken(divisor, true, false))) return false;
+  if (left.includes("/")) return true;
+  const dividend = left.trim().split(/[\s_,;:([]+/).pop() ?? "";
+  return /^(?:[kMG]?S|[kMG]?Sa|counts?|samples?)$/i.test(dividend) || unitOfToken(dividend, timeNamed, false) !== null;
+}
+
+/** Read the unit out of a column header: "(ms)", "[dBm]", "freq_ghz", "C1 in V", "Time / ms". */
+export function headerUnit(header: string): HeaderUnit {
+  const text = String(header ?? "").trim();
+  const none: HeaderUnit = { unit: null, unknown: null, caseMatters: false, marked: false };
+  const timeNamed = TIME_WORD.test(text.replace(/[([][^)\]]*[)\]]/g, " "));
+  const loud = !/[a-zµ]/.test(text) && /[A-Z]{2}/.test(text.replace(/[([][^)\]]*[)\]]/g, " "));
+  const found = (token: TokenUnit, marked: boolean): HeaderUnit => ({ unit: token.id, unknown: null, caseMatters: token.caseMatters === true, marked });
+
+  // SPICE names such as "V(out)" and "I(R1)" hold a node or a part, not a unit, in the brackets.
+  const spice = /^([vi])[a-z]?\(([^)]*)\)$/i.exec(text);
+  if (spice) {
+    const base = (spice[1] ?? "").toLowerCase() === "v" ? "V" : "A";
+    const inner = unitOfToken(spice[2] ?? "", false, loud);
+    return inner && inner.id.endsWith(base) && !inner.id.startsWith("d") ? found(inner, true) : { ...none, unit: base, marked: true };
+  }
+
+  let unknown: string | null = null;
+  for (const match of text.matchAll(/[([]([^)\]]+)[)\]]/g)) {
+    const inner = (match[1] ?? "").trim();
+    const token = unitOfToken(inner, timeNamed, loud) ?? unitOfToken(inner.replace(/^in\s+/i, ""), timeNamed, loud);
+    if (token) return found(token, true);
+    if (!/^[\d\s,.:;+-]*$/.test(inner)) unknown = inner;
+  }
+  // A unit next to a longer note: "(V, filtered)", "[dB re 1V]".
+  if (unknown !== null && !unknown.includes("/")) {
+    const first = unitOfToken(/^[^\s,;]+/.exec(unknown)?.[0] ?? "", timeNamed, loud);
+    if (first) return found(first, true);
+    if (unknown.length > 6 && /\s/.test(unknown)) unknown = null; // a remark, not a unit
+  }
+
+  const bare = text.replace(/[([][^)\]]*[)\]]/g, " ").trim();
+  const slash = bare.lastIndexOf("/");
+  if (unknown === null && slash > 0 && dividesUnits(bare.slice(0, slash), bare.slice(slash + 1), timeNamed)) {
+    return { ...none, unknown: /\S+$/.exec(bare)?.[0] ?? bare };
+  }
+  const whole = unitOfToken(bare, timeNamed || /^s$/i.test(bare), loud);
+  if (whole && bare !== "a" && bare !== "A") return found(whole, true);
+
+  const tokens = bare.split(/([\s_,;:=./|-]+)/);
+  for (let i = tokens.length - 1; i >= 0; i -= 2) {
+    const word = tokens[i] ?? "";
+    if (word === "") continue;
+    const token = unitOfToken(word, timeNamed, loud);
+    if (!token) continue;
+    if (word.length === 1) {
+      // One letter is a unit only where it is written like one: "C1 in V", "ch1_v", "Time/s", "Time s".
+      const joint = tokens[i - 1] ?? "";
+      const before = (tokens[i - 2] ?? "").toLowerCase();
+      const named = token.id === "s" ? timeNamed : token.id === "V" || (token.id === "A" ? /curr|^i|amp/i : /pow|^p/i).test(bare);
+      if (i !== tokens.length - 1 || !(before === "in" || joint.includes("/") || ((joint.includes("_") || joint.includes(",") || token.id === "s" || /^v$/i.test(word)) && named))) continue;
+    }
+    // "deg" and "rad" are ordinary parts of a name for X; the caller decides with `marked`.
+    return unknown === null ? found(token, false) : { ...found(token, false), unknown: null };
+  }
+  return { ...none, unknown };
 }
 
 export interface DetectedXUnit {
@@ -162,43 +322,16 @@ export interface DetectedXUnit {
   readonly unit: string;
 }
 
-const PRIMARY_X_PATTERNS: readonly (readonly [RegExp, TraceDomain, XUnitCategory, string])[] = [
-  [/^(?:°|deg(?:rees?)?)$/, "frequency", "angle", "°"],
-  [/^rad(?:ians?)?$/, "frequency", "angle", "rad"],
-  [/\bthz\b/, "frequency", "frequency", "THz"],
-  [/\bghz\b/, "frequency", "frequency", "GHz"],
-  [/\bmhz\b/, "frequency", "frequency", "MHz"],
-  [/\bkhz\b/, "frequency", "frequency", "kHz"],
-  [/\bhz\b/, "frequency", "frequency", "Hz"],
-  [/\bps\b/, "time", "time", "ps"],
-  [/\bns\b/, "time", "time", "ns"],
-  [/(\bus\b|µs|μs)/, "time", "time", "µs"],
-  [/\bms\b/, "time", "time", "ms"],
-  [/\bs\b|\bsec\b|\bseconds?\b/, "time", "time", "s"],
-];
-
-const ELECTRICAL_X_PATTERNS: readonly (readonly [RegExp, string])[] = [
-  [/\bdbm\b/, "dBm"],
-  [/\bdb\b/, "dB"],
-  [/\bmv\b/, "mV"],
-  [/\bv\b|\bvolts?\b/, "V"],
-  [/\bma\b/, "mA"],
-  [/\ba\b|\bamps?\b|\bamperes?\b/, "A"],
-  [/\bmw\b/, "mW"],
-  [/\bw\b|\bwatts?\b/, "W"],
-  [/\bohms?\b|ω|Ω/, "Ohm"],
-];
-
 /**
  * Primary X-axis unit named in a column header (frequency, time, angle),
- * e.g. "Time (ms)" → ms, "Freq [GHz]" → GHz, "Azimuth (°)" → °.
+ * e.g. "Time (ms)" → ms, "Freq [GHz]" → GHz, "Azimuth (°)" → °. Rates such as "S/s" or "V/Hz" are not units of X.
  */
 export function detectXUnit(header: string): DetectedXUnit | null {
-  const text = unitText(header).toLowerCase();
-  for (const [pattern, domain, category, unit] of PRIMARY_X_PATTERNS) {
-    if (pattern.test(text)) return { domain, category, unit };
-  }
-  return null;
+  const { unit, marked } = headerUnit(header);
+  const found = findXUnit(unit ?? undefined);
+  if (!found || found.category === "electrical" || found.category === "other") return null;
+  if (found.category === "angle" && !marked) return null;
+  return { domain: found.domain, category: found.category, unit: found.id };
 }
 
 /**
@@ -206,34 +339,15 @@ export function detectXUnit(header: string): DetectedXUnit | null {
  * (e.g. "Vgs (V)", "Pin [dBm]", "Bias (mA)"). Requires bracketed unit or explicit sweep unit token.
  */
 export function detectElectricalXUnit(header: string): DetectedXUnit | null {
-  const text = unitText(header).toLowerCase();
-  const bracketed = hasBracketedUnit(header);
-  for (const [pattern, unit] of ELECTRICAL_X_PATTERNS) {
-    // Avoid matching stray single-letter tokens like "A" in "Channel A" unless inside () or [].
-    if (!bracketed && unit.length === 1) continue;
-    if (pattern.test(text)) return { domain: "frequency", category: "electrical", unit };
-  }
-  return null;
+  const { unit, marked } = headerUnit(header);
+  const found = findXUnit(unit ?? undefined);
+  if (!found || found.category !== "electrical") return null;
+  // A single letter outside brackets may be part of a name ("Channel A").
+  if (!marked && found.id.length === 1) return null;
+  return { domain: "frequency", category: "electrical", unit: found.id };
 }
 
-const Y_PATTERNS: readonly (readonly [RegExp, string])[] = [
-  [/\bdbi\b/, "dBi"],
-  [/\bdbm\b/, "dBm"],
-  [/\bdbv\b/, "dBV"],
-  [/\bdb\b/, "dB"],
-  [/\bmv\b/, "mV"],
-  [/(\buv\b|µv|μv)/, "µV"],
-  [/\bv\b|\bvolts?\b/, "V"],
-  [/\bma\b/, "mA"],
-  [/\ba\b|\bamps?\b|\bamperes?\b/, "A"],
-  [/\bmw\b/, "mW"],
-  [/\bw\b|\bwatts?\b/, "W"],
-  [/\bohms?\b|ω|Ω/, "Ohm"],
-];
-
-/** Y unit named in a column header, e.g. "CH1 (V)" → V, "Power dBm" → dBm. */
+/** Y unit named in a column header, e.g. "CH1 (V)" → V, "Power dBm" → dBm; null when none is known. */
 export function detectYUnit(header: string): string | null {
-  const text = unitText(header).toLowerCase();
-  for (const [pattern, unit] of Y_PATTERNS) if (pattern.test(text)) return unit;
-  return null;
+  return headerUnit(header).unit;
 }

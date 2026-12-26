@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { FileClassification, FileDomain, FileFormat } from "../../types/file.ts";
+import { firstContentLines } from "./tabular-detect.ts";
 
 // ---------------------------------------------------------------------------
 // Column domain guessing
@@ -26,15 +27,17 @@ export function guessColumnDomain(headerName: string): "frequency" | "time" | nu
 export const TOUCHSTONE_OPTION_TOKEN =
   /^(?:hz|khz|mhz|ghz|s|y|z|h|g|db|ma|ri|r|[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?)$/i;
 
-function getFirstNonCommentLine(text: string): string {
-  const lines = String(text ?? "").split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.replace(/^\uFEFF/, "").trim();
-    if (!line) continue;
-    if (line.charAt(0) === "!") continue;
-    return line;
+/** The first `count` lines that are neither blank nor a "!" comment, without splitting the whole file. */
+function firstNonCommentLines(text: string, count: number): string[] {
+  const source = String(text ?? "");
+  const out: string[] = [];
+  for (let from = 0; from <= source.length && out.length < count;) {
+    const at = source.indexOf("\n", from);
+    const line = source.slice(from, at < 0 ? undefined : at).replace(/^\uFEFF/, "").trim();
+    from = at < 0 ? source.length + 1 : at + 1;
+    if (line && line.charAt(0) !== "!") out.push(line);
   }
-  return "";
+  return out;
 }
 
 function isTouchstoneOptionLine(line: string): boolean {
@@ -43,9 +46,16 @@ function isTouchstoneOptionLine(line: string): boolean {
   return tokens.every((token) => TOUCHSTONE_OPTION_TOKEN.test(token));
 }
 
-/** True when the first non-comment line matches Touchstone v1/v2 syntax. */
+/** A Touchstone data line: a frequency and pairs of numbers, so an odd count of plain numbers and nothing else. */
+function isTouchstoneDataLine(line: string): boolean {
+  const cells = line.replace(/!.*$/, "").trim().split(/\s+/);
+  return cells.length >= 3 && cells.length % 2 === 1 && cells.every((cell) => Number.isFinite(Number(cell)));
+}
+
+/** True when the first non-comment line matches Touchstone v1/v2 syntax. A "#" line also starts many CSV
+ * banners ("#", "# Hz dB"), so the line after it must be Touchstone data. */
 export function looksLikeTouchstoneText(text: string): boolean {
-  const first = getFirstNonCommentLine(text);
+  const [first, second] = firstNonCommentLines(text, 2);
   if (!first) return false;
   if (/^\[Version\]/i.test(first)) return true;
   if (
@@ -55,8 +65,31 @@ export function looksLikeTouchstoneText(text: string): boolean {
   ) {
     return true;
   }
-  if (/^#/.test(first)) return isTouchstoneOptionLine(first);
+  if (/^#/.test(first)) return isTouchstoneOptionLine(first) && (second === undefined ? first.length > 1 : second.startsWith("[") || isTouchstoneDataLine(second));
   return false;
+}
+
+/** True when the first non-comment line is a Touchstone option line, whatever follows. Enough for a file named .sNp. */
+export function startsWithTouchstoneOptions(text: string): boolean {
+  const [first] = firstNonCommentLines(text, 1);
+  return first !== undefined && first.startsWith("#") && isTouchstoneOptionLine(first);
+}
+
+const RS_DAT_KEYS = /^(type|version|date|mode|center freq|start|stop|span|ref level|rbw|vbw|swt|x-axis|y-axis|x-unit|y-unit|trace|trace mode|detector|values)$/i;
+
+/** An R&S instrument export: a "Key;Value;" header with x-Unit or Values. The brand name alone is not a signature. */
+export function looksLikeRsDatText(text: string): boolean {
+  const lines = firstContentLines(text, 60);
+  const branded = lines[0]?.includes("R&S") === true;
+  let keys = 0;
+  let anchor = false;
+  for (const line of lines) {
+    const key = line.split(";")[0]?.trim() ?? "";
+    if (!line.includes(";") || !RS_DAT_KEYS.test(key)) continue;
+    keys += 1;
+    if (/^(x-unit|values)$/i.test(key)) anchor = true;
+  }
+  return (anchor && keys >= 3) || (branded && keys >= 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -85,7 +118,7 @@ export function classify(fileText: string, fileName: string): FileClassification
   let conf = 0.5;
 
   // Fast R&S DAT detector
-  if (lines.length > 0 && lines[0]!.indexOf("R&S") !== -1) {
+  if (lines[0]?.includes("R&S") && looksLikeRsDatText(fileText)) {
     return { domain: "frequency", format: "rs-dat", confidence: 0.95 };
   }
 

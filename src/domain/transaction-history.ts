@@ -32,9 +32,68 @@ interface LiveGraphSummary {
   sharedWithAnotherBucket: boolean;
 }
 
-const bucketOwnersByCache = new WeakMap<WeakMap<object, LiveGraphSummary>, WeakMap<object, LiveGraphSummary>>();
+/** A large array in a memento. An array of plain number records (samples) is summarized only when a check needs its identities. */
+interface LiveBucket {
+  readonly root: object;
+  /** Property names shared by every record, or null when the array holds anything else. */
+  readonly recordKeys: readonly string[] | null;
+  full: LiveGraphSummary | null;
+  /** Lookups answered by walking the records; after a few, building the set is cheaper. */
+  scans: number;
+}
 
-function getElementOwnerMap(cache: WeakMap<object, LiveGraphSummary>): WeakMap<object, LiveGraphSummary> {
+type LiveGraphCache = WeakMap<object, LiveBucket>;
+
+const RECORD_KEYS_MAX = 8;
+const BUCKET_SCANS_MAX = 8;
+
+/** The property names of an array whose items are all plain records with the same number properties, else null. */
+function numberRecordKeys(items: readonly unknown[]): readonly string[] | null {
+  const first = items[0];
+  if (first === null || typeof first !== 'object') return null;
+  const keys = Object.keys(first);
+  if (keys.length === 0 || keys.length > RECORD_KEYS_MAX) return null;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item === null || typeof item !== 'object' || Object.getPrototypeOf(item) !== Object.prototype) return null;
+    let count = 0;
+    for (const key in item) {
+      if (key !== keys[count] || typeof (item as Record<string, unknown>)[key] !== 'number') return null;
+      count += 1;
+    }
+    if (count !== keys.length || Object.getOwnPropertySymbols(item).length > 0) return null;
+  }
+  return keys;
+}
+
+function fullSummary(bucket: LiveBucket, cache: LiveGraphCache): LiveGraphSummary {
+  bucket.full ??= summarizeGraph(bucket.root, getElementOwnerMap(cache));
+  return bucket.full;
+}
+
+function bucketHas(bucket: LiveBucket, value: object, cache: LiveGraphCache): boolean {
+  if (value === bucket.root) return true;
+  const keys = bucket.recordKeys;
+  if (keys && !bucket.full) {
+    // Only a record of the same shape can be one of the samples.
+    if (Array.isArray(value)) return false;
+    let count = 0;
+    for (const key in value) {
+      if (key !== keys[count]) return false;
+      count += 1;
+    }
+    if (count !== keys.length) return false;
+    if (bucket.scans < BUCKET_SCANS_MAX) {
+      bucket.scans += 1;
+      return (bucket.root as readonly unknown[]).includes(value);
+    }
+  }
+  return fullSummary(bucket, cache).objects.has(value);
+}
+
+const bucketOwnersByCache = new WeakMap<LiveGraphCache, WeakMap<object, LiveGraphSummary>>();
+
+function getElementOwnerMap(cache: LiveGraphCache): WeakMap<object, LiveGraphSummary> {
   let map = bucketOwnersByCache.get(cache);
   if (!map) {
     map = new WeakMap();
@@ -43,16 +102,14 @@ function getElementOwnerMap(cache: WeakMap<object, LiveGraphSummary>): WeakMap<o
   return map;
 }
 
-function getOrSummarize(
-  value: object,
-  cache: WeakMap<object, LiveGraphSummary>,
-): LiveGraphSummary {
-  let summary = cache.get(value);
-  if (!summary) {
-    summary = summarizeGraph(value, getElementOwnerMap(cache));
-    cache.set(value, summary);
+function getBucket(value: readonly unknown[], cache: LiveGraphCache): LiveBucket {
+  let bucket = cache.get(value);
+  if (!bucket) {
+    bucket = { root: value, recordKeys: numberRecordKeys(value), full: null, scans: 0 };
+    if (!bucket.recordKeys) fullSummary(bucket, cache);
+    cache.set(value, bucket);
   }
-  return summary;
+  return bucket;
 }
 
 function hasAnyOverlap(small: ReadonlySet<object>, large: ReadonlySet<object>): boolean {
@@ -71,7 +128,7 @@ export interface TransactionHistory<T> {
   readonly future: readonly TransactionHistoryEntry<T>[];
   readonly limits: Readonly<TransactionHistoryLimits>;
   /** Weak, history-owned summaries for large immutable arrays in live mementos. */
-  readonly liveGraphCache: WeakMap<object, LiveGraphSummary>;
+  readonly liveGraphCache: LiveGraphCache;
 }
 
 export interface RecordTransactionResult<T> {
@@ -119,7 +176,7 @@ type WorkItem = { readonly kind: 'value'; readonly value: unknown };
 interface LiveGraph {
   readonly objects: ReadonlySet<object>;
   readonly strings: ReadonlySet<string>;
-  readonly buckets: readonly LiveGraphSummary[];
+  readonly buckets: readonly LiveBucket[];
 }
 
 const CACHED_ARRAY_MIN_LENGTH = 1_024;
@@ -139,7 +196,7 @@ export function estimateRetainedHistoryBytes<T>(
   future: readonly TransactionHistoryEntry<T>[] = [],
   liveState?: unknown,
 ): number {
-  const cache = new WeakMap<object, LiveGraphSummary>();
+  const cache: LiveGraphCache = new WeakMap();
   return estimateWithExcluded(past, future, collectLiveGraph(liveState, cache), cache);
 }
 
@@ -147,16 +204,16 @@ function estimateWithExcluded<T>(
   past: readonly TransactionHistoryEntry<T>[],
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
-  cache: WeakMap<object, LiveGraphSummary>,
+  cache: LiveGraphCache,
 ): number {
   const seen = new Set<object>();
-  const countedBuckets: LiveGraphSummary[] = [];
+  const countedBuckets: LiveBucket[] = [];
   const seenEntries = new Set<TransactionHistoryEntry<T>>();
   const stack: WorkItem[] = [];
   let bytes = 0;
 
   const alreadySeen = (obj: object): boolean =>
-    seen.has(obj) || countedBuckets.some(bucket => bucket.objects.has(obj));
+    seen.has(obj) || countedBuckets.some(bucket => bucketHas(bucket, obj, cache));
 
   // Entry objects are internal retained records and are counted explicitly.
   for (const entry of [...past, ...future]) {
@@ -178,11 +235,14 @@ function estimateWithExcluded<T>(
       // conservative for their printable magnitude.
       bytes += value.toString().length * STRING_CODE_UNIT_BYTES;
     } else if (value !== null && typeof value === 'object') {
-      if (containsObject(excluded, value)) continue;
+      if (containsObject(excluded, value, cache)) continue;
       if (alreadySeen(value)) continue;
 
       if (Array.isArray(value) && value.length >= CACHED_ARRAY_MIN_LENGTH) {
-        const summary = getOrSummarize(value, cache);
+        const bucket = getBucket(value, cache);
+        const summary = fullSummary(bucket, cache);
+        // Shared samples are found while summarizing, so every bucket this one is compared with needs its summary.
+        for (const other of excluded.buckets) fullSummary(other, cache);
         if (
           !summary.sharedWithAnotherBucket
           && summary.strings.size === 0
@@ -190,7 +250,7 @@ function estimateWithExcluded<T>(
           && !hasAnyOverlap(seen, summary.objects)
         ) {
           bytes += summary.bytes;
-          countedBuckets.push(summary);
+          countedBuckets.push(bucket);
           continue;
         }
       }
@@ -219,19 +279,19 @@ function estimateWithExcluded<T>(
   return bytes;
 }
 
-function containsObject(graph: LiveGraph, value: object): boolean {
-  return graph.objects.has(value) || graph.buckets.some(bucket => bucket.objects.has(value));
+function containsObject(graph: LiveGraph, value: object, cache: LiveGraphCache): boolean {
+  return graph.objects.has(value) || graph.buckets.some(bucket => bucketHas(bucket, value, cache));
 }
 
 function containsString(graph: LiveGraph, value: string): boolean {
-  return graph.strings.has(value) || graph.buckets.some(bucket => bucket.strings.has(value));
+  return graph.strings.has(value) || graph.buckets.some(bucket => bucket.full?.strings.has(value));
 }
 
 /** Mark live identities and reuse separate cached buckets for large arrays. */
-function collectLiveGraph(root: unknown, cache: WeakMap<object, LiveGraphSummary>): LiveGraph {
+function collectLiveGraph(root: unknown, cache: LiveGraphCache): LiveGraph {
   const reachable = new Set<object>();
   const strings = new Set<string>();
-  const buckets: LiveGraphSummary[] = [];
+  const buckets: LiveBucket[] = [];
   const stack: unknown[] = [root];
   while (stack.length) {
     const value = stack.pop();
@@ -239,9 +299,9 @@ function collectLiveGraph(root: unknown, cache: WeakMap<object, LiveGraphSummary
       strings.add(value);
       continue;
     }
-    if (value === null || typeof value !== 'object' || containsObject({ objects: reachable, strings, buckets }, value)) continue;
+    if (value === null || typeof value !== 'object' || containsObject({ objects: reachable, strings, buckets }, value, cache)) continue;
     if (Array.isArray(value) && value.length >= CACHED_ARRAY_MIN_LENGTH) {
-      buckets.push(getOrSummarize(value, cache));
+      buckets.push(getBucket(value, cache));
       continue;
     }
     reachable.add(value);
@@ -380,7 +440,7 @@ function withinLimits<T>(
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
-  cache: WeakMap<object, LiveGraphSummary>,
+  cache: LiveGraphCache,
 ): { readonly ok: boolean; readonly bytes: number } {
   const bytes = estimateWithExcluded(past, future, excluded, cache);
   return { ok: past.length + future.length <= limits.maxEntries && bytes <= limits.maxBytes, bytes };
@@ -392,7 +452,7 @@ function fewestPastDrops<T>(
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
-  cache: WeakMap<object, LiveGraphSummary>,
+  cache: LiveGraphCache,
   keep: number,
 ): { readonly drops: number; readonly bytes: number } | null {
   let high = past.length - keep;
@@ -422,7 +482,7 @@ function fewestFutureTailDrops<T>(
   future: readonly TransactionHistoryEntry<T>[],
   excluded: LiveGraph,
   limits: Readonly<TransactionHistoryLimits>,
-  cache: WeakMap<object, LiveGraphSummary>,
+  cache: LiveGraphCache,
   keep: number,
 ): { readonly drops: number; readonly bytes: number } | null {
   let high = future.length - keep;

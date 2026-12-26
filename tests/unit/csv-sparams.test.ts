@@ -117,7 +117,9 @@ describe("CSV / Tabular S-parameter parsing", () => {
       "3000000;-12,5;30,0;-1,5;-40,0",
     ].join("\n");
 
-    const parsed = parseTabularFile(csv, "eu_vna.csv", null);
+    // Two of the four rows cannot be used, so this is not opened without asking any more.
+    expect(parseTabularFile(csv, "eu_vna.csv", null).format).toBe("needs-import-wizard");
+    const parsed = parseTabularFile(csv, "eu_vna.csv", detectTabular(csv).config);
     expect(parsed.format).toBe("touchstone");
     expect(parsed.suggestedConfig?.delimiter).toBe(";");
     expect(parsed.suggestedConfig?.skipRows).toBe(2);

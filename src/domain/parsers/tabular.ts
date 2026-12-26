@@ -20,7 +20,7 @@ import { makeComplexMatrix, touchstonePairToComplex } from "../touchstone-math.t
 import { incrementFileCounter } from "./rs-dat.ts";
 import { normalizeTraceData } from "./helpers.ts";
 import { baseXUnit, detectElectricalXUnit, detectXUnit, detectYUnit, storedXUnit, storedYUnit } from "../import-units.ts";
-import { columnDecimalLayout, contentLines, detectTabular, isTabularNumber, parseTabularNumber, splitCells, splitHeader } from "./tabular-detect.ts";
+import { columnDecimalLayout, contentLines, detectTabular, headerCells, isTabularNumber, parseTabularNumber, splitCells } from "./tabular-detect.ts";
 
 // ---------------------------------------------------------------------------
 // Wizard preview summary
@@ -69,6 +69,18 @@ function inferHeaderUnit(header: string, axis: "x" | "y"): string | null {
 // Tabular parser
 // ---------------------------------------------------------------------------
 
+/** Fields 0..lastCol of an unquoted row, untrimmed (parseTabularNumber ignores spaces); shorter when the row is. */
+function readFields(line: string, delimiter: string, lastCol: number, out: (string | undefined)[]): void {
+  out.length = 0;
+  let from = 0;
+  for (let col = 0; col <= lastCol; col++) {
+    const at = line.indexOf(delimiter, from);
+    out.push(at < 0 ? line.slice(from) : line.slice(from, at));
+    if (at < 0) return;
+    from = at + 1;
+  }
+}
+
 /** Parse a generic tabular (CSV/TSV/DAT) file. */
 export function parseTabularFile(
   text: string,
@@ -79,7 +91,7 @@ export function parseTabularFile(
 
   let config = explicitConfig;
   if (!config) {
-    const detection = detectTabular(text);
+    const detection = detectTabular(text, lines);
     const packedOrSpace = Boolean(detection.config.valueDelimiter) || detection.config.delimiter === " ";
     if (detection.confidenceLevel === "low" && !packedOrSpace) {
       return {
@@ -99,9 +111,7 @@ export function parseTabularFile(
 
   // Use the physical source header rather than possibly stale wizard labels.
   const firstDataRow = Math.max(0, Math.floor(Number.isFinite(config.skipRows) ? config.skipRows : 0));
-  const headerRow = firstDataRow > 0 ? splitHeader(lines[firstDataRow - 1] ?? "", config, config.headers?.length ?? 0) : undefined;
-  const physicalHeaders = headerRow?.some((cell) => cell !== "" && !isTabularNumber(cell, config)) ? headerRow : undefined;
-  if (physicalHeaders) sourceHeaders = physicalHeaders;
+  if (firstDataRow > 0) sourceHeaders = headerCells(lines, config, firstDataRow);
 
   const xHeader = sourceHeaders?.[config.xCol] ?? config.headers?.[config.xCol] ?? "";
   if (config.network) {
@@ -121,22 +131,29 @@ export function parseTabularFile(
   const xLayout = columnDecimalLayout(config, sourceHeaders?.[config.xCol]);
   const yLayouts = config.yCols.map((yCol) => columnDecimalLayout(config, sourceHeaders?.[yCol]));
   const series: DataPoint[][] = config.yCols.map(() => []);
+  const xMult = config.xMult || 1;
+  const yMult = config.yMult || 1;
+  // One plain separator: fields are cut out of the line without building every cell.
+  const plain = config.delimiter.length === 1 && config.delimiter !== " " && (!config.valueDelimiter || config.valueDelimiter === config.delimiter);
+  const lastCol = config.yCols.reduce((last, col) => Math.max(last, col), config.xCol);
+  const fields: (string | undefined)[] = [];
   for (let i = firstDataRow; i < lines.length; i++) {
     const line = lines[i];
     if (line === undefined) continue;
-    const row = splitCells(line, config);
+    let row: readonly (string | undefined)[] = fields;
+    if (plain && !line.includes('"')) readFields(line, config.delimiter, lastCol, fields);
+    else row = splitCells(line, config);
     const xCell = row[config.xCol];
-    if (xCell === undefined || !isTabularNumber(xCell, xLayout)) continue;
-    const xVal = parseTabularNumber(xCell, xLayout) * (config.xMult || 1);
+    if (xCell === undefined) continue;
+    const xVal = parseTabularNumber(xCell, xLayout) * xMult;
     if (!Number.isFinite(xVal)) continue;
 
-    config.yCols.forEach((yCol, tIdx) => {
-      const yCell = row[yCol];
-      const yLayout = yLayouts[tIdx];
-      if (yCell === undefined || !isTabularNumber(yCell, yLayout)) return;
-      const yVal = parseTabularNumber(yCell, yLayout) * (config.yMult || 1);
+    for (let tIdx = 0; tIdx < config.yCols.length; tIdx++) {
+      const yCell = row[config.yCols[tIdx] ?? -1];
+      if (yCell === undefined) continue;
+      const yVal = parseTabularNumber(yCell, yLayouts[tIdx]) * yMult;
       if (Number.isFinite(yVal)) series[tIdx]?.push({ freq: xVal, amp: yVal });
-    });
+    }
   }
 
   for (const [yIdx, yColIdx] of config.yCols.entries()) {

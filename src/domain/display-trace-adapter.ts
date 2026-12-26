@@ -9,6 +9,7 @@ import type {
 import type { RawFileRecord } from '../types/file';
 import type { TouchstoneNetwork, TouchstoneParameterType, NetworkSource } from '../types/touchstone';
 import type { DataPoint, RawTrace, Trace } from '../types/trace';
+import { traceDataOfSamples } from './dataset-builders';
 import { rbwFromMeta } from './analysis/noise-psd';
 import { makeTraceId, makeTouchstoneTraceLabel, makeTouchstoneTraceName } from './trace-model';
 import { mixedModeCellLabel } from './touchstone/mixed-mode';
@@ -32,7 +33,7 @@ function makeLegacyData(points: readonly { x: number; y: number }[]) {
 const seriesDataCache = new WeakMap<ScalarDisplayTrace['points'], readonly DataPoint[]>();
 
 function legacySeriesData(points: ScalarDisplayTrace['points']): readonly DataPoint[] {
-  const cached = seriesDataCache.get(points);
+  const cached = seriesDataCache.get(points) ?? traceDataOfSamples(points);
   if (cached) return cached;
   const data = new Array<DataPoint>(points.length);
   for (let i = 0; i < points.length; i += 1) {
