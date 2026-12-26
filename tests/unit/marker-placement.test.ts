@@ -3,8 +3,10 @@ import {
   computeLogMarkerHitTolerance,
   computeMarkerHitTolerance,
   computeNearestPixelDist,
-  findMarkerHit,
-  pickPlacementTraceIndex,
+  distanceToCurve,
+  findMarkerAt,
+  nearestCurveIndex,
+  withinXAxisTolerance,
 } from '../../src/domain/chart/marker-placement';
 
 describe('marker hit tolerance', () => {
@@ -29,110 +31,118 @@ describe('marker hit tolerance', () => {
   });
 });
 
-describe('marker hit lookup', () => {
-  const first = { marker: { freq: 96 }, index: 4 };
-  const nearer = { marker: { freq: 101 }, index: 7 };
-
-  it('returns the first hit even when a later marker is closer', () => {
-    expect(findMarkerHit([first, nearer], 100, 5)).toBe(first);
-    expect(findMarkerHit([nearer, first], 100, 5)).toBe(nearer);
-  });
-
-  it('excludes hits exactly at the tolerance and skips NaN frequencies', () => {
-    const invalid = { marker: { freq: NaN }, index: 9 };
-    expect(findMarkerHit([first, invalid, nearer], 100, 4)).toBe(nearer);
-    expect(findMarkerHit([first, invalid, nearer], 100, 1)).toBeUndefined();
-  });
-
+describe('X axis hit tolerance', () => {
   it('uses the same pixel radius near the low and high ends of a log axis', () => {
     const view = { min: 1e4, max: 1e10 };
-    const width = 600;
-    const tolerance = computeLogMarkerHitTolerance(width, view, view);
+    const tolerance = computeLogMarkerHitTolerance(600, view, view);
     expect(tolerance).toBeCloseTo(0.07);
     for (const freq of [1e5, 1e9]) {
-      const marker = { marker: { freq } };
-      expect(findMarkerHit([marker], freq * 10 ** 0.06, tolerance, 'log')).toBe(marker);
-      expect(findMarkerHit([marker], freq * 10 ** 0.08, tolerance, 'log')).toBeUndefined();
+      expect(withinXAxisTolerance(freq, freq * 10 ** 0.06, tolerance, 'log')).toBe(true);
+      expect(withinXAxisTolerance(freq, freq * 10 ** 0.08, tolerance, 'log')).toBe(false);
     }
-    expect(findMarkerHit([{ marker: { freq: 0 } }], 1e5, tolerance, 'log')).toBeUndefined();
-    expect(computeLogMarkerHitTolerance(width, { min: 0, max: 10 }, view)).toBe(0);
+    expect(withinXAxisTolerance(0, 1e5, tolerance, 'log')).toBe(false);
+    expect(computeLogMarkerHitTolerance(600, { min: 0, max: 10 }, view)).toBe(0);
   });
 });
 
-describe('auto marker trace picking', () => {
-  const ticks = [{ val: 0, clientY: 120 }, { val: 100, clientY: 20 }];
-  const fallback = { top: 10, height: 140, traces: [], xZoom: null };
+describe('marker under the pointer', () => {
+  const upper = { id: 'upper', centre: { x: 100, y: 60 } };
+  const lower = { id: 'lower', centre: { x: 100, y: 200 } };
 
-  it('picks the closest of three traces above, below, and between their Y positions', () => {
-    const amps = [20, 50, 80];
-    expect(pickPlacementTraceIndex(ticks, amps, 25, fallback)).toBe(2);
-    expect(pickPlacementTraceIndex(ticks, amps, 115, fallback)).toBe(0);
-    expect(pickPlacementTraceIndex(ticks, amps, 60, fallback)).toBe(1);
-    expect(ticks[0]?.clientY).toBe(120);
+  it('needs the pointer near the marker, not only at its frequency', () => {
+    expect(findMarkerAt([upper, lower], { x: 100, y: 130 })).toBeUndefined();
+    expect(findMarkerAt([upper, lower], { x: 104, y: 205 })).toBe(lower);
+    expect(findMarkerAt([lower, upper], { x: 98, y: 55 })).toBe(upper);
   });
 
-  it('keeps the first trace on a tie and returns the only trace when mapped', () => {
-    expect(pickPlacementTraceIndex(ticks, [80, 40], 60, fallback)).toBe(0);
-    expect(pickPlacementTraceIndex(ticks, [40], 60, fallback)).toBe(0);
+  it('takes the nearest of two close markers, and the one on top when they coincide', () => {
+    const near = { id: 'near', centre: { x: 110, y: 60 } };
+    expect(findMarkerAt([upper, near], { x: 107, y: 60 })).toBe(near);
+    const twin = { id: 'twin', centre: { x: 100, y: 60 } };
+    expect(findMarkerAt([upper, twin], { x: 100, y: 60 })).toBe(twin);
   });
 
-  it('extrapolates from the rendered tick positions outside the plot', () => {
-    expect(pickPlacementTraceIndex(ticks, [100, 120], 0, fallback)).toBe(1);
-    expect(pickPlacementTraceIndex(ticks, [0, -20], 140, fallback)).toBe(1);
+  it('takes a marker by its tag, above it or below it near the top edge, but a glyph wins', () => {
+    const tagged = { centre: { x: 100, y: 100 }, tag: 'M1 1 GHz' };
+    expect(findMarkerAt([tagged], { x: 125, y: 80 })).toBe(tagged);
+    expect(findMarkerAt([{ ...tagged, tag: null }], { x: 125, y: 80 })).toBeUndefined();
+    const top = { centre: { x: 100, y: 10 }, tag: 'M1 1 GHz' };
+    expect(findMarkerAt([top], { x: 125, y: 20 })).toBe(top);
+    const under = { centre: { x: 100, y: 80 } };
+    expect(findMarkerAt([under, tagged], { x: 100, y: 80 })).toBe(under);
   });
 
-  it('treats separated ticks with equal values as a constant mapping', () => {
-    const flatTicks = [{ val: 40, clientY: 20 }, { val: 40, clientY: 120 }];
-    expect(pickPlacementTraceIndex(flatTicks, [80, 40], 25, fallback)).toBe(1);
-    expect(pickPlacementTraceIndex(flatTicks, [80, 40], 115, fallback)).toBe(1);
+  it('skips markers the axes cannot show', () => {
+    expect(findMarkerAt([{ centre: null, tag: 'M1' }], { x: 0, y: 0 })).toBeUndefined();
+  });
+});
+
+describe('curve under the pointer', () => {
+  const identity = (value: number) => value;
+  const line = (amp: number) => ({ bands: [[{ freq: 0, amp }, { freq: 100, amp }]] });
+  const pick = (curves: Parameters<typeof nearestCurveIndex>[0], x: number, y: number, preferred?: number) =>
+    nearestCurveIndex(curves, { x, y }, identity, identity, undefined, preferred);
+
+  it('picks the nearest of three curves', () => {
+    const curves = [line(20), line(50), line(80)];
+    expect(pick(curves, 50, 25)).toBe(0);
+    expect(pick(curves, 50, 60)).toBe(1);
+    expect(pick(curves, 50, 500)).toBe(2);
   });
 
-  it('uses finite samples inside the X window when ticks are missing', () => {
-    const visibleSamples = {
-      ...fallback,
-      traces: [{ data: [{ freq: 0, amp: 1000 }, { freq: 1, amp: 10 }, { freq: 2, amp: 30 }, { freq: 2, amp: NaN }] }],
-      xZoom: { left: 1, right: 2 },
-    };
-    expect(pickPlacementTraceIndex([], [100, 30], 20, visibleSamples)).toBe(1);
-    expect(pickPlacementTraceIndex([], [30, 10], 120, visibleSamples)).toBe(1);
+  it('uses the distance to the drawn line, so a steep edge beats a flat curve further away', () => {
+    const steep = { bands: [[{ freq: 0, amp: 0 }, { freq: 50, amp: 0 }, { freq: 52, amp: 100 }, { freq: 100, amp: 100 }]] };
+    // At X 48 the steep curve is 60 px below the pointer, but its edge is only about 3 px to the right.
+    expect(pick([line(80), steep], 48, 60)).toBe(1);
   });
 
-  it('includes a lone tick in the fallback range and clamps outside the plot', () => {
-    const sampleRange = { ...fallback, traces: [{ data: [{ freq: 100, amp: 20 }, { freq: 200, amp: 40 }] }] };
-    expect(pickPlacementTraceIndex([{ val: 80, clientY: 20 }], [40, 80, 100], 0, sampleRange)).toBe(1);
+  it('prefers the given curve only where curves lie on top of each other', () => {
+    expect(pick([line(50), line(50.5)], 50, 50, 1)).toBe(1);
+    expect(pick([line(50), line(55)], 50, 50, 1)).toBe(0);
   });
 
-  it('defaults to a 0–1 range without ticks or finite samples', () => {
-    expect(pickPlacementTraceIndex([], [0, 1], 20, fallback)).toBe(1);
-    expect(pickPlacementTraceIndex([], [0, 1], 120, fallback)).toBe(0);
+  it('leaves gaps between bands and at samples the axis cannot show', () => {
+    const gap = { bands: [[{ freq: 0, amp: 50 }, { freq: 10, amp: 50 }], [{ freq: 90, amp: 50 }, { freq: 100, amp: 50 }]] };
+    expect(pick([gap, line(70)], 50, 52)).toBe(1);
+    const log = (value: number) => value > 0 ? Math.log10(value) * 10 : null;
+    expect(nearestCurveIndex([{ bands: [[{ freq: 1, amp: 0 }, { freq: 100, amp: 0 }]] }, { bands: [[{ freq: 1, amp: 10 }, { freq: 100, amp: 10 }]] }],
+      { x: 10, y: 0 }, log, log)).toBe(1);
   });
 
-  it('uses the tick value range when two tick positions coincide', () => {
-    const coincidentTicks = [{ val: 0, clientY: 60 }, { val: 100, clientY: 60 }];
-    expect(pickPlacementTraceIndex(coincidentTicks, [20, 80], 25, fallback)).toBe(1);
+  it('ignores what lies outside the visible Y range, also for a curve that is partly visible', () => {
+    const view = { top: 0, bottom: 100 };
+    const pickInView = (curves: Parameters<typeof nearestCurveIndex>[0], x: number, y: number) =>
+      nearestCurveIndex(curves, { x, y }, identity, identity, view);
+    expect(pickInView([line(-3), line(60)], 50, 2)).toBe(1);
+    expect(pickInView([line(-3), line(130)], 50, 2)).toBeNull();
+    // Enters the plot at X 90; at X 50 it is just above the top edge.
+    const entering = { bands: [[{ freq: 0, amp: -10 }, { freq: 80, amp: -10 }, { freq: 100, amp: 10 }]] };
+    expect(pickInView([entering, line(30)], 50, 2)).toBe(1);
+    expect(pickInView([entering, line(60)], 92, 4)).toBe(0);
   });
 
-  it('leaves the choice to the pane if both tick ranges collapse or plot height is zero', () => {
-    const collapsedTicks = [{ val: 20, clientY: 60 }, { val: 20, clientY: 60 }];
-    expect(pickPlacementTraceIndex(collapsedTicks, [20, 80], 25, fallback)).toBeNull();
-    expect(pickPlacementTraceIndex([], [0, 1], 25, { ...fallback, height: 40 })).toBeNull();
+  it('returns null without a drawable curve', () => {
+    expect(pick([], 0, 0)).toBeNull();
+    expect(pick([{ bands: [[{ freq: 1, amp: NaN }]] }], 0, 0)).toBeNull();
   });
 
-  it('skips NaN distances and uses the first trace if no comparison wins', () => {
-    expect(pickPlacementTraceIndex(ticks, [NaN, 40], 60, fallback)).toBe(1);
-    expect(pickPlacementTraceIndex(ticks, [NaN, NaN], 60, fallback)).toBe(0);
-    expect(pickPlacementTraceIndex(ticks, [40, 60], NaN, fallback)).toBe(0);
-  });
-
-  it('handles large traces (250k+ points) in fallback amplitude scanning without stack overflow', () => {
-    const count = 250_000;
-    const points = Array.from({ length: count }, (_, i) => ({
-      freq: i,
-      amp: i === 0 ? 0 : i === count - 1 ? 100 : 50,
-    }));
-    const largeFallback = { ...fallback, traces: [{ data: points }] };
-    expect(pickPlacementTraceIndex([], [20, 80], 25, largeFallback)).toBe(1);
-    expect(pickPlacementTraceIndex([], [20, 80], 115, largeFallback)).toBe(0);
+  it('matches a full scan on random curves and stays fast on a million samples', () => {
+    const data = Array.from({ length: 400 }, (_, index) => ({ freq: index, amp: 100 + 90 * Math.sin(index * index * 0.01) }));
+    for (let x = -20; x < 420; x += 13) for (const y of [0, 90, 210]) {
+      let full = Infinity;
+      for (let index = 1; index < data.length; index++) {
+        const a = data[index - 1], b = data[index];
+        if (!a || !b) continue;
+        const dx = b.freq - a.freq, dy = b.amp - a.amp;
+        const along = Math.max(0, Math.min(1, ((x - a.freq) * dx + (y - a.amp) * dy) / (dx * dx + dy * dy)));
+        full = Math.min(full, Math.hypot(a.freq + dx * along - x, a.amp + dy * along - y));
+      }
+      expect(distanceToCurve(data, { x, y }, identity, identity)).toBeCloseTo(full, 9);
+    }
+    const million = Array.from({ length: 1_000_000 }, (_, index) => ({ freq: index, amp: 50 }));
+    const visited: number[] = [];
+    distanceToCurve(million, { x: 500, y: 60 }, value => { visited.push(1); return value / 1000; }, identity);
+    expect(visited.length).toBeLessThan(80_000);
   });
 });
 

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { centerOf } from './chart-helpers';
 import { clearWorkspace } from './workspace-helpers';
 import { acceptImport } from './import-helpers';
 
@@ -94,8 +95,9 @@ test('Log X selects a marker only near its screen position at low frequencies', 
   await page.mouse.click(at.x, at.y);
   const selected = plot.locator('circle[r="9"]');
   await expect(selected).toBeVisible();
-  await page.mouse.click(at.x + 30, at.y);
+  const ring = await centerOf(selected);
+  await page.mouse.click(ring.x + 60, at.y);
   await expect(selected).toHaveCount(0);
-  await page.mouse.click(at.x + 2, at.y);
+  await page.mouse.click(ring.x + 2, ring.y);
   await expect(selected).toBeVisible();
 });
