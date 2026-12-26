@@ -32,7 +32,10 @@ interface WavFmtInfo {
   readonly sampleRate: number;
   readonly blockAlign: number;
   readonly bitsPerSample: number;
+  /** Bytes one sample is read as: ceil(bitsPerSample / 8). */
   readonly bytesPerSample: number;
+  /** Bytes each channel takes inside a frame. */
+  readonly slotBytes: number;
 }
 
 interface WavInspectedHeader extends WavFmtInfo {
@@ -102,14 +105,14 @@ function parseFmtChunk(
   }
 
   if (encoding === "pcm") {
-    if (bitsPerSample !== 8 && bitsPerSample !== 16 && bitsPerSample !== 24 && bitsPerSample !== 32) {
-      return { ok: false, error: `Unsupported PCM bit depth (${bitsPerSample}-bit). Expected 8, 16, 24, or 32.` };
+    if (bitsPerSample < 1 || bitsPerSample > 32) {
+      return { ok: false, error: `Unsupported PCM bit depth (${bitsPerSample}-bit). Expected 1 to 32.` };
     }
   } else if (bitsPerSample !== 32 && bitsPerSample !== 64) {
     return { ok: false, error: `Unsupported IEEE Float bit depth (${bitsPerSample}-bit). Expected 32 or 64.` };
   }
 
-  const bytesPerSample = bitsPerSample / 8;
+  const bytesPerSample = Math.ceil(bitsPerSample / 8);
   const minBlockAlign = numChannels * bytesPerSample;
   if (blockAlign < minBlockAlign) {
     return {
@@ -118,14 +121,7 @@ function parseFmtChunk(
     };
   }
 
-  // Samples are read packed. A wider per-channel slot (e.g. 24-bit in 4 bytes) does not say which end is
-  // padding, so reading it either way would be a guess.
-  if (blockAlign % numChannels === 0 && blockAlign / numChannels !== bytesPerSample) {
-    return {
-      ok: false,
-      error: `Unsupported WAV layout: ${bitsPerSample}-bit samples in ${blockAlign / numChannels}-byte containers. Re-export the file as packed PCM or as 32-bit.`,
-    };
-  }
+  const slotBytes = blockAlign % numChannels === 0 ? blockAlign / numChannels : bytesPerSample;
 
   return {
     ok: true,
@@ -136,6 +132,7 @@ function parseFmtChunk(
       blockAlign,
       bitsPerSample,
       bytesPerSample,
+      slotBytes,
     },
   };
 }
@@ -247,6 +244,52 @@ function decodeWavSample(
   }
 }
 
+interface WavAlignment {
+  /** Where the sample starts inside its channel slot. */
+  readonly offset: number;
+  /** Multiplier for a sample that sits in the low bits of its bytes. */
+  readonly gain: number;
+  readonly warning: string | null;
+}
+
+/**
+ * WAVEFORMATEXTENSIBLE puts the valid bits in the most significant end of a wider slot. Files that break
+ * this (right-aligned samples) would read many times too small, so the padding bytes are checked.
+ */
+function wavAlignment(info: WavInspectedHeader): WavAlignment {
+  const { view, bytesPerSample, slotBytes, bitsPerSample, encoding, numChannels } = info;
+  const padBytes = slotBytes - bytesPerSample;
+  const padBits = encoding === "pcm" ? bytesPerSample * 8 - bitsPerSample : 0;
+  if (padBytes <= 0 && padBits === 0) return { offset: 0, gain: 1, warning: null };
+
+  let lowBytesUsed = false;
+  let highBytesAreSignOnly = true;
+  let lowBitsUsed = false;
+  for (let frame = 0; frame < info.frameCount; frame++) {
+    for (let channel = 0; channel < numChannels; channel++) {
+      const slot = info.dataOffset + frame * info.blockAlign + channel * slotBytes;
+      for (let i = 0; i < padBytes; i++) {
+        if (view.getUint8(slot + i) !== 0) lowBytesUsed = true;
+      }
+      const negative = (view.getUint8(slot + bytesPerSample - 1) & 0x80) !== 0;
+      for (let i = bytesPerSample; i < slotBytes; i++) {
+        const byte = view.getUint8(slot + i);
+        if (byte !== 0 && !(byte === 0xff && negative)) highBytesAreSignOnly = false;
+      }
+      if (padBits > 0 && (view.getUint8(slot + padBytes) & ((1 << Math.min(padBits, 8)) - 1)) !== 0) lowBitsUsed = true;
+    }
+  }
+
+  const right = padBytes > 0 && lowBytesUsed && highBytesAreSignOnly;
+  const lowAligned = padBytes === 0 && lowBitsUsed;
+  const side = right || lowAligned ? "low (right-aligned)" : "high (left-aligned, the WAVE_FORMAT_EXTENSIBLE convention)";
+  return {
+    offset: right ? 0 : padBytes,
+    gain: lowAligned ? 2 ** padBits : 1,
+    warning: `WAV layout: ${bitsPerSample}-bit samples in ${slotBytes}-byte slots. Read from the ${side} bits of each slot. If the levels look wrong, re-export as packed PCM.`,
+  };
+}
+
 /** Header-only probe returning total sample points across all channels without allocating sample arrays. */
 export function probeWavBinPoints(buffer: ArrayBuffer): ScopeProbeResult {
   const inspected = inspectWavBin(buffer);
@@ -280,12 +323,13 @@ export function parseWavBin(
   const prefix = `${fileName.replace(/\.[^.]+$/, "")} `;
   const dt = 1 / info.sampleRate;
   const traces: RawTrace[] = [];
+  const alignment = wavAlignment(info);
   const columnIdentities: ColumnIdentity[] = [];
   let decimatedNote: string | null = null;
 
   for (let chIdx = 0; chIdx < info.numChannels; chIdx++) {
     const label = `CH${chIdx + 1}`;
-    const channelByteOffset = chIdx * info.bytesPerSample;
+    const channelByteOffset = chIdx * info.slotBytes + alignment.offset;
 
     const reduced = reduceBinarySeries({
       count: sliceCount,
@@ -293,7 +337,7 @@ export function parseWavBin(
       dt,
       readY: (i) => {
         const offset = info.dataOffset + (sliceStart + i) * info.blockAlign + channelByteOffset;
-        return decodeWavSample(info.view, offset, info.encoding, info.bitsPerSample);
+        return decodeWavSample(info.view, offset, info.encoding, info.bytesPerSample * 8) * alignment.gain;
       },
       reduction: options.reduction,
       xAt: options.xAt,
@@ -336,6 +380,7 @@ export function parseWavBin(
   if (decimatedNote) {
     meta["Decimation"] = decimatedNote;
   }
+  if (alignment.warning) meta["Import warning"] = alignment.warning;
 
   const durationSec = info.frameCount / info.sampleRate;
   const summaryLines = [
@@ -349,6 +394,7 @@ export function parseWavBin(
   if (info.skippedChunks.length > 0) {
     summaryLines.push(`Skipped Chunks: ${info.skippedChunks.join(", ")}`);
   }
+  if (alignment.warning) summaryLines.push(`Warning: ${alignment.warning}`);
   const summaryText = summaryLines.join("\n");
 
   const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, "waveform"));

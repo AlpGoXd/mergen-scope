@@ -10,8 +10,8 @@ Open button, drop on a pane, drop elsewhere and the empty app all follow **one p
 - While a plugin parses, the app stays usable with a status toast showing the plugin, file, optional progress and **Cancel** (skipping only that file). Turning off, removing or replacing the plugin stops the parse and says so. If another workspace is opened during the wait, the late result is dropped with a message.
 - Dropping loose Spectre files and results folders together opens one **Open simulation results** session; nothing dropped disappears without a message.
 - Files are untrusted input: bounds are checked, and a file that fails stays listed with its reason.
-- Large files warn at 50 MB and are refused at 500 MB.
-- A value or axis is never guessed silently. Refused with the reason: Tektronix envelope records, LeCroy sequence mode, WAV samples in containers wider than the sample. R&S exports take their axis units from the file (zero span is a time axis); a short `Values` block or a second level column is named in the "Opened" toast and the file's info.
+- Large files ask before opening: over 50 MB (may be slow) and over 500 MB (may crash the tab). Both can be opened.
+- Warn, never block: a file read under an assumption opens, and the assumption stays in the file's info (`Import warning`) and the "Opened" toast. LeCroy sequence captures open one trace per segment, timed from its own trigger (64 at a time; the sample window reaches the rest); Tektronix envelope records open as min and max traces; WAV samples in wider slots are read from the end the data shows; a Touchstone port count that disagrees with the file name follows the file. R&S exports take their axis units from the file (zero span is a time axis); a short `Values` block or a second level column is named in the "Opened" toast and the file's info.
 - Drop feedback is local to what would receive the drop.
 - The file picker accepts enabled parser plugin extensions in addition to the built-in formats.
 

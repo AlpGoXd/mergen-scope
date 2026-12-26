@@ -24,28 +24,38 @@ function npy(values: readonly number[]): ArrayBuffer {
   return out.buffer;
 }
 
-function trc(segments: number): ArrayBuffer {
-  const out = new Uint8Array(346 + segments * 16 + 4);
+function sequence(segments: number, length: number, triggers: readonly (readonly [number, number])[] | null): ArrayBuffer {
+  const table = triggers ? segments * 16 : 0;
+  const points = segments * length;
+  const out = new Uint8Array(346 + table + points);
   out.set(Buffer.from('WAVEDESC', 'latin1'));
   const view = new DataView(out.buffer);
   view.setUint16(34, 1, true);
   view.setInt32(36, 346, true);
-  view.setInt32(48, segments > 1 ? segments * 16 : 0, true);
-  view.setInt32(60, 4, true);
-  view.setInt32(116, 4, true);
-  view.setInt32(128, 3, true);
+  view.setInt32(48, table, true);
+  view.setInt32(60, points, true);
+  view.setInt32(116, points, true);
+  view.setInt32(128, points - 1, true);
   view.setInt32(144, segments, true);
   view.setFloat32(156, 1, true);
   view.setFloat32(176, 1e-9, true);
+  triggers?.forEach(([time, offset], k) => {
+    view.setFloat64(346 + k * 16, time, true);
+    view.setFloat64(346 + k * 16 + 8, offset, true);
+  });
+  for (let i = 0; i < points; i++) view.setInt8(346 + table + i, i % 100);
   return out.buffer;
 }
 
-function wav24(blockAlign: number): ArrayBuffer {
+const trc = (segments: number) => sequence(segments, 4, null);
+
+function wav24(blockAlign: number, samples: readonly number[]): ArrayBuffer {
   const data = blockAlign * 2;
   const out = new Uint8Array(44 + data);
   out.set(Buffer.from('RIFF', 'latin1'), 0);
   out.set(Buffer.from('WAVEfmt ', 'latin1'), 8);
   out.set(Buffer.from('data', 'latin1'), 36);
+  out.set(samples, 44);
   const view = new DataView(out.buffer);
   view.setUint32(4, 36 + data, true);
   view.setUint32(16, 16, true);
@@ -74,25 +84,82 @@ describe('Tektronix .isf', () => {
     expect(result.ok && result.parsed.traces[0]?.data.map((p) => p.amp)).toEqual([1, 2]);
   });
 
-  it('refuses envelope records', () => {
-    const result = parseTekIsf(isf(`:WFMP:${TEK}PT_F ENV;`, [0, 1, 0, 2]), 'a.isf');
-    expect(result.ok ? '' : result.error).toMatch(/envelope/);
+  it.each([
+    // NR_PT counts pairs: XINCR is the time between pairs.
+    ['NR_P 2', [0, 0.5]],
+    // NR_PT counts values: XINCR is the time between values.
+    ['NR_P 4', [0, 1]],
+  ])('opens an envelope record as min and max traces (%s)', (count, x) => {
+    const result = parseTekIsf(isf(`:WFMP:BYT_N 1;BN_F RI;${count};XIN 0.5;YMU 1;PT_F ENV;`, [5, 1, 2, 7]), 'a.isf');
+    if (!result.ok) throw new Error(result.error);
+    const [min, max] = result.parsed.traces;
+    expect(min?.data.map((p) => p.amp)).toEqual([1, 2]);
+    expect(max?.data.map((p) => p.amp)).toEqual([5, 7]);
+    expect(min?.data.map((p) => p.freq)).toEqual(x);
+    expect(max?.data.map((p) => p.freq)).toEqual(x);
+    expect(result.parsed.meta['Import warning']).toMatch(/envelope/);
   });
 });
 
 describe('LeCroy .trc', () => {
-  it('refuses sequence mode and keeps single records', () => {
-    expect(parseLeCroyTrc(trc(1), 'a.trc').ok).toBe(true);
-    const result = parseLeCroyTrc(trc(3), 'a.trc');
-    expect(result.ok ? '' : result.error).toMatch(/3 segments/);
+  it('leaves a single record alone', () => {
+    const result = parseLeCroyTrc(trc(1), 'a.trc');
+    if (!result.ok) throw new Error(result.error);
+    expect(result.parsed.traces).toHaveLength(1);
+    expect(result.parsed.meta['Import warning']).toBeUndefined();
+  });
+
+  it('splits a sequence into segments on their TRIGTIME offsets', () => {
+    const result = parseLeCroyTrc(sequence(3, 4, [[0, -1e-9], [0.5, -2e-9], [1.5, -3e-9]]), 'a.trc');
+    if (!result.ok) throw new Error(result.error);
+    const { traces, meta } = result.parsed;
+    expect(traces.map((t) => t.data.map((p) => p.amp))).toEqual([[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]);
+    expect(traces[1]?.data[0]?.freq).toBeCloseTo(-2e-9, 15);
+    expect(traces[2]?.data[1]?.freq).toBeCloseTo(-2e-9, 15);
+    expect(meta['Trigger Times']).toBe('1: 0 s, 2: 0.5 s, 3: 1.5 s');
+    expect(meta['Import warning']).toMatch(/3 segments/);
+  });
+
+  it('warns when the trigger-time table is missing', () => {
+    const result = parseLeCroyTrc(sequence(2, 4, null), 'a.trc');
+    if (!result.ok) throw new Error(result.error);
+    expect(result.parsed.traces).toHaveLength(2);
+    expect(result.parsed.meta['Import warning']).toMatch(/no usable trigger-time table/);
+  });
+
+  it('shows 64 segments at a time and reaches the rest through the sample window', () => {
+    const file = sequence(70, 2, null);
+    const first = parseLeCroyTrc(file, 'a.trc');
+    const later = parseLeCroyTrc(file, 'a.trc', { slice: { start: 128, count: 12 } });
+    if (!first.ok || !later.ok) throw new Error('parse failed');
+    expect(first.parsed.traces).toHaveLength(64);
+    expect(first.parsed.meta['Import warning']).toMatch(/64 of 70 segments/);
+    expect(later.parsed.traces).toHaveLength(6);
+    expect(later.parsed.columnIdentities?.[0]?.header).toBe('C1 seg 65');
   });
 });
 
 describe('WAV', () => {
-  it('refuses 24-bit samples in 4-byte containers', () => {
-    expect(parseWavBin(wav24(3), 'a.wav').ok).toBe(true);
-    const result = parseWavBin(wav24(4), 'a.wav');
-    expect(result.ok ? '' : result.error).toMatch(/4-byte containers/);
+  const amps = (bytes: ArrayBuffer) => {
+    const result = parseWavBin(bytes, 'a.wav');
+    if (!result.ok) throw new Error(result.error);
+    return { amp: result.parsed.traces[0]?.data.map((p) => p.amp), warning: result.parsed.meta['Import warning'] };
+  };
+
+  it('reads packed 24-bit without a warning', () => {
+    expect(amps(wav24(3, [0, 0, 0x40, 0, 0, 0xc0])).warning).toBeUndefined();
+  });
+
+  it.each([
+    ['left-aligned', [0, 0, 0, 0x40, 0, 0, 0, 0xc0]],
+    ['right-aligned, sign-extended', [0, 0, 0x40, 0, 0, 0, 0xc0, 0xff]],
+  ])('reads %s 24-bit in 4-byte slots and warns', (name, data) => {
+    // The right-aligned case needs a used low byte to be told apart.
+    const bytes = name.startsWith('right') ? [1, 0, 0x40, 0, 1, 0, 0xc0, 0xff] : data;
+    const read = amps(wav24(4, bytes));
+    expect(read.amp?.[0]).toBeCloseTo(0.5, 5);
+    expect(read.amp?.[1]).toBeCloseTo(-0.5, 5);
+    expect(read.warning).toMatch(/4-byte slots/);
   });
 });
 

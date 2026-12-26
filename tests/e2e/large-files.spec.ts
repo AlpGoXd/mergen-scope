@@ -66,9 +66,11 @@ test('a refused file is never read and another file in the same pane drop opens'
     transfer.items.add(new File([text], 'small.csv', { type: 'text/csv' }));
     target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   }, csv);
+  await expect(appDialog(page)).toContainText('too-large.csv is 612 MB, over 500 MB.');
+  await appDialog(page).getByRole('button', { name: 'Cancel' }).click();
   await acceptImport(page);
   await expect(appDialog(page)).toHaveCount(0);
   await expect(page.locator('.lp-file')).toHaveText(/small\.csv/);
-  await expect(page.getByTestId('import-error')).toContainText("Could not import too-large.csv: File size is 612 MB. Files over 500 MB can't be opened in the browser.");
+  await expect(page.getByTestId('import-error')).toHaveCount(0);
   expect(await page.locator('html').getAttribute('data-refused-file-read')).toBeNull();
 });

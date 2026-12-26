@@ -21,6 +21,8 @@ export type BinaryParseResult =
   | { readonly ok: false; readonly error: string };
 
 const MIN_WAVEDESC_BYTES = 346;
+/** Sequence captures open one trace per segment; more than this would stall the browser. */
+const MAX_SEGMENT_TRACES = 64;
 
 function findWavedescOffset(bytes: Uint8Array): number {
   const limit = Math.min(bytes.byteLength - 8, 64);
@@ -84,6 +86,12 @@ interface LeCroyHeaderInfo {
   readonly vertUnitRaw: string;
   readonly horizUnitRaw: string;
   readonly waveSource: number;
+  /** 1 for a single record. */
+  readonly segments: number;
+  /** Stored samples per segment. */
+  readonly segmentLength: number;
+  /** TRIGTIME entries, or null when the file has no complete table. */
+  readonly triggers: readonly { readonly time: number; readonly offset: number }[] | null;
 }
 
 function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly info: LeCroyHeaderInfo } | { readonly ok: false; readonly error: string } {
@@ -110,6 +118,8 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
   const userTextLen = view.getInt32(base + 40, littleEndian);
   const trigTimeLen = view.getInt32(base + 48, littleEndian);
   const risTimeLen = view.getInt32(base + 52, littleEndian);
+  const resDesc1Len = view.getInt32(base + 44, littleEndian);
+  const resArray1Len = view.getInt32(base + 56, littleEndian);
   const waveArray1Len = view.getInt32(base + 60, littleEndian);
 
   if (
@@ -117,19 +127,15 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
     || userTextLen < 0
     || trigTimeLen < 0
     || risTimeLen < 0
+    || resDesc1Len < 0
+    || resArray1Len < 0
     || waveArray1Len <= 0
   ) {
     return { ok: false, error: "Invalid block lengths in LeCroy WAVEDESC header." };
   }
 
-  // Sequence mode: DATA_ARRAY_1 holds SUBARRAY_COUNT (@ +144) segments, each with its own trigger time
-  // in TRIGTIME (16 bytes each). Drawing them as one record would give wrong times after segment 1.
-  const segments = Math.max(view.getInt32(base + 144, littleEndian), Math.floor(trigTimeLen / 16));
-  if (segments > 1) {
-    return { ok: false, error: `LeCroy sequence-mode files (${segments} segments) are not supported: the segments are separate triggers, not one continuous record. Save a single segment from the scope, or export the segments as CSV.` };
-  }
-
-  const dataOffset = base + waveDescriptorLen + userTextLen + trigTimeLen + risTimeLen;
+  const trigTimeOffset = base + waveDescriptorLen + userTextLen + resDesc1Len;
+  const dataOffset = trigTimeOffset + trigTimeLen + risTimeLen + resArray1Len;
   if (dataOffset < base || dataOffset + waveArray1Len > buffer.byteLength) {
     return { ok: false, error: "LeCroy waveform data array exceeds file bounds." };
   }
@@ -159,6 +165,21 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
     return { ok: false, error: "LeCroy .trc file has fewer than two valid sample points." };
   }
 
+  // Sequence mode: DATA_ARRAY_1 holds SUBARRAY_COUNT (@ +144) equal segments, one trigger each. TRIGTIME
+  // holds 16 bytes per segment: trigger time from the first trigger, then trigger-to-first-sample offset.
+  const declaredSegments = Math.max(view.getInt32(base + 144, littleEndian), Math.floor(trigTimeLen / 16), 1);
+  const segments = declaredSegments <= totalCount / 2 ? declaredSegments : 1;
+  let triggers: { time: number; offset: number }[] | null = null;
+  if (segments > 1 && trigTimeLen >= segments * 16) {
+    triggers = [];
+    for (let k = 0; k < segments; k++) {
+      const time = view.getFloat64(trigTimeOffset + k * 16, littleEndian);
+      const offset = view.getFloat64(trigTimeOffset + k * 16 + 8, littleEndian);
+      if (!Number.isFinite(time) || !Number.isFinite(offset)) { triggers = null; break; }
+      triggers.push({ time, offset });
+    }
+  }
+
   return {
     ok: true,
     info: {
@@ -177,6 +198,9 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
       vertUnitRaw,
       horizUnitRaw,
       waveSource,
+      segments,
+      segmentLength: Math.floor(totalCount / segments),
+      triggers,
     },
   };
 }
@@ -218,20 +242,6 @@ export function parseLeCroyTrc(
     return raw * info.verticalGain - info.verticalOffset;
   };
 
-  const reduced = reduceBinarySeries({
-    count: sliceCount,
-    xStart: winStart * info.horizInterval + info.horizOffset,
-    dt: info.horizInterval,
-    readY: (i) => readSample(winStart + i),
-    reduction: options.reduction,
-    xAt: options.xAt,
-  });
-
-  const normalized = normalizeTraceData(reduced.points);
-  if (normalized.length < 2) {
-    return { ok: false, error: "LeCroy .trc file has no finite waveform data." };
-  }
-
   const xUnit = normalizeUnit(info.horizUnitRaw, "s") ?? "s";
   const yUnit = normalizeUnit(info.vertUnitRaw, "V");
   const isFrequency = xUnit.toLowerCase() === "hz";
@@ -241,16 +251,63 @@ export function parseLeCroyTrc(
   const fileSerial = incrementFileCounter();
   const prefix = `${fileName.replace(/\.[^.]+$/, "")} `;
 
-  const trace: RawTrace = {
-    ...makeTrace(prefix, fileName, label, fileSerial),
-    domain,
-    family,
-    isUniform: reduced.isUniform,
-    ...(reduced.envelopeOf !== undefined ? { envelopeOf: reduced.envelopeOf } : {}),
-    dn: `${fileName} ${label}`,
-    units: { x: xUnit, y: yUnit },
-    data: normalized,
-  };
+  // The part of each segment that lies inside the selected window of the data array.
+  const winEnd = winStart + sliceCount;
+  const parts: { readonly segment: number; readonly from: number; readonly to: number }[] = [];
+  let segmentsInWindow = 0;
+  for (let segment = 0; segment < info.segments; segment++) {
+    const from = info.segments > 1 ? Math.max(winStart, segment * info.segmentLength) : winStart;
+    const to = info.segments > 1 ? Math.min(winEnd, (segment + 1) * info.segmentLength) : winEnd;
+    if (to - from < 2) continue;
+    segmentsInWindow++;
+    if (parts.length < MAX_SEGMENT_TRACES) parts.push({ segment, from, to });
+  }
+
+  const traces: RawTrace[] = [];
+  const columnIdentities: ColumnIdentity[] = [];
+  let decimationNote: string | null = null;
+  for (const { segment, from, to } of parts) {
+    const segmentStart = info.segments > 1 ? segment * info.segmentLength : 0;
+    const offset = info.triggers?.[segment]?.offset ?? info.horizOffset;
+    const xAt = options.xAt;
+    const reduced = reduceBinarySeries({
+      count: to - from,
+      xStart: (from - segmentStart) * info.horizInterval + offset,
+      dt: info.horizInterval,
+      readY: (i) => readSample(from + i),
+      reduction: options.reduction,
+      // A replaced X axis stays indexed by the sample's place in the whole selected window.
+      xAt: xAt ? (i) => xAt(from - winStart + i, sliceCount) : undefined,
+    });
+    const normalized = normalizeTraceData(reduced.points);
+    if (normalized.length < 2) continue;
+    decimationNote = reduced.decimationNote ?? decimationNote;
+    const traceLabel = info.segments > 1 ? `${label} seg ${segment + 1}` : label;
+    traces.push({
+      ...makeTrace(prefix, fileName, traceLabel, fileSerial),
+      domain,
+      family,
+      isUniform: reduced.isUniform,
+      ...(reduced.envelopeOf !== undefined ? { envelopeOf: reduced.envelopeOf } : {}),
+      dn: `${fileName} ${traceLabel}`,
+      units: { x: xUnit, y: yUnit },
+      data: normalized,
+    });
+    columnIdentities.push({ index: columnIdentities.length, header: traceLabel });
+  }
+  if (traces.length === 0) {
+    return { ok: false, error: "LeCroy .trc file has no finite waveform data." };
+  }
+
+  const warnings: string[] = [];
+  if (info.segments > 1) {
+    warnings.push(info.triggers
+      ? `LeCroy sequence capture: each of the ${info.segments} segments is a separate trace, timed from its own trigger. The gaps between triggers are not drawn.`
+      : `LeCroy sequence capture with no usable trigger-time table: the ${info.segments} segments are separate traces, assumed equal in length and all starting at the header's horizontal offset. Their timing may be wrong.`);
+    if (segmentsInWindow > parts.length) {
+      warnings.push(`Only ${parts.length} of ${segmentsInWindow} segments are shown, starting at segment ${(parts[0]?.segment ?? 0) + 1}. Set the sample window in the import settings to see later ones.`);
+    }
+  }
 
   const meta: Record<string, MetadataEntry> = {
     Format: `Teledyne LeCroy Binary (${info.templateName || "WAVEDESC"})`,
@@ -261,14 +318,21 @@ export function parseLeCroyTrc(
   };
   if (info.instrumentName) meta["Instrument"] = info.instrumentName;
   if (!isFrequency && info.horizInterval > 0) meta["Sample Rate"] = { value: 1 / info.horizInterval, unit: "Hz" };
-  if (reduced.decimationNote) {
-    meta["Decimation"] = reduced.decimationNote;
+  if (decimationNote) meta["Decimation"] = decimationNote;
+  if (info.segments > 1) {
+    meta["Segments"] = `${info.segments} of ${info.segmentLength} samples`;
+    if (info.triggers) {
+      meta["Trigger Times"] = parts.map(({ segment }) => `${segment + 1}: ${info.triggers?.[segment]?.time ?? "?"} s`).join(", ");
+    }
   }
+  if (warnings.length > 0) meta["Import warning"] = warnings.join(" ");
 
-  const dataset = buildSeriesDatasetFromTrace(trace, family);
-  const firstSeries = dataset.series[0];
-  const displayTraces = firstSeries ? [buildScalarDisplayTraceFromSeriesDataset(dataset, firstSeries, trace)] : [];
-  const columnIdentities: ColumnIdentity[] = [{ index: 0, header: label }];
+  const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, family));
+  const displayTraces = datasets.flatMap((dataset, index) => {
+    const series = dataset.series[0];
+    const trace = traces[index];
+    return series && trace ? [buildScalarDisplayTraceFromSeriesDataset(dataset, series, trace)] : [];
+  });
 
   const summaryText = [
     `Format: ${String(meta["Format"])}`,
@@ -276,13 +340,14 @@ export function parseLeCroyTrc(
     `Channel: ${label} · ${info.sampleCount} pts (${info.commType === 0 ? "Int8" : "Int16"}, ${info.littleEndian ? "LE" : "BE"})`,
     `X: offset=${info.horizOffset} ${xUnit}, interval=${info.horizInterval} ${xUnit}`,
     `Y: gain=${info.verticalGain}, offset=${info.verticalOffset} (${yUnit ?? "unitless"})`,
+    ...warnings.map((warning) => `Warning: ${warning}`),
   ].join("\n");
 
   const parsed: ParsedFile = {
     format: "lecroy-trc",
     meta: meta as FileMetadata,
-    traces: [trace],
-    datasets: [dataset],
+    traces,
+    datasets,
     displayTraces,
     columnIdentities,
     rawText: summaryText,
