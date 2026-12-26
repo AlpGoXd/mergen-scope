@@ -55,6 +55,7 @@ import { analysisCardTitle, buildResultsPaneView, formatResultsMenuCopy } from '
 import type { CardUnits } from '../../../domain/analysis/card-view';
 import type { FormValues } from '../../../types/plugin';
 import { ExportDocumentDialog } from './ExportDocumentDialog';
+import { DialogBoundary, ErrorBoundary } from '../../shared/ErrorBoundary';
 
 declare global {
   interface Window {
@@ -287,11 +288,16 @@ export function ExportImageProvider({ children, shortcutsOff = false }: { childr
   return (
     <PaneImageExportContext.Provider value={value}>
       {children}
+      <DialogBoundary what="Export" onClose={() => { setOptions(null); setDialog(null); }}>
       {options && <ExportOptionsPopover paneName={paneName(panes, options.paneId)} at={options.at} onClose={() => setOptions(null)}
         onCopy={() => { const paneId = options.paneId; setOptions(null); copyImage(paneId); }}
         onDownload={() => { const paneId = options.paneId; setOptions(null); downloadImage(paneId); }} />}
       {dialog && <ExportDocumentDialog {...dialog} close={() => setDialog(null)} renderPane={renderPane} pluginOptionsCache={pluginExportOptions.current} />}
-      {job && createPortal(<ExportStage key={job.id} job={job} onDone={finish} />, document.body)}
+      </DialogBoundary>
+      {/* A failed drawing fails its export, which reports it like any other export error. */}
+      {job && createPortal(<ErrorBoundary key={job.id} fallback={() => null} onError={error => { job.reject(error instanceof Error ? error : new Error(String(error))); finish(job.id); }}>
+        <ExportStage job={job} onDone={finish} />
+      </ErrorBoundary>, document.body)}
     </PaneImageExportContext.Provider>
   );
 }

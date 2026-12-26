@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { StoreRoot } from './stores/StoreRoot';
+import { WorkGuardProvider } from './stores/work-guard-store';
+import { RootBoundary } from './components/shared/CrashScreen';
 import './index.css';
 import './text-roles.css';
 import './components/panes/pane-types.css';
@@ -16,11 +18,16 @@ const preferences = readAppPreferences();
 applyAppSize(preferences.size);
 applyAppAppearance(preferences);
 const bundled = readBundledPlugins(document, new Set(BUILTIN_PLUGIN_IDS));
+const embed = new URL(window.location.href).searchParams.get('embed') === '1';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <StoreRoot bundled={bundled}>
-      <App />
-    </StoreRoot>
+    <WorkGuardProvider embed={embed}>
+      <RootBoundary>
+        <StoreRoot bundled={bundled}>
+          <App />
+        </StoreRoot>
+      </RootBoundary>
+    </WorkGuardProvider>
   </StrictMode>
 );

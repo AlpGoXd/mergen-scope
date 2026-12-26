@@ -717,6 +717,8 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <h1 id="flows/workspaces-and-history:workspaces-history-and-demos">Workspaces, history and demos</h1>
 <h2 id="flows/workspaces-and-history:workspace-files">Workspace files</h2>
 <ul><li>A saved workspace holds the work: files and their data, traces, panes and layout, markers, lines, analysis cards and zooms. Never browser preferences.</li><li>Format <strong>v5</strong> is the only one written. Every older version still loads through migrations.</li><li>Changing the saved shape needs a migration and a test.</li><li>A loaded file is untrusted: it is validated before use.</li><li>A save that cannot be written downloads nothing and says <strong>Workspace NOT saved</strong> with the reason, in a message that does not time out. A workspace too large for one file is not split: it could not be opened again.</li></ul>
+<h2 id="flows/workspaces-and-history:leaving-the-page-and-failures">Leaving the page, and failures</h2>
+<ul><li>The browser asks before the page is closed or reloaded only when files or created traces are open and differ from the last save, or were never saved. A workspace just opened counts as saved.</li><li>It never asks for an empty app, a demo (until the user adds a file of their own) or <code>?embed=1</code>. Selection and hover are not work.</li><li>A part that cannot be drawn (a pane, a side panel, the toolbar, the footer, a dialog) shows what failed with <strong>Retry</strong>; a dialog also offers <strong>Close</strong>. The rest keeps working.</li><li>If the whole app fails, the crash screen offers <strong>Save workspace</strong> and <strong>Reload</strong>. The save does not depend on the part that failed.</li></ul>
 <h2 id="flows/workspaces-and-history:undo">Undo</h2>
 <ul><li>One user action is one step; a drag is one step.</li><li>History is bounded (50 steps or 128 MB); the oldest drop silently. The last step done, undone or redone is kept even if it alone is over 128 MB (removing a very large file stays undoable); the next edit drops it.</li><li>Anything destructive is either undoable or asks first.</li><li>Live device sweeps update in place without adding undo steps, and undo never brings back an older sweep.</li></ul>
 <h2 id="flows/workspaces-and-history:kept-in-the-browser">Kept in the browser</h2>
@@ -724,9 +726,9 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <h2 id="flows/workspaces-and-history:demos">Demos</h2>
 <p>Demos are ordinary workspaces built from sample files, so they exercise the real open path. <code>?demo=&lt;id&gt;</code> opens one; <code>?embed=1</code> is the landing page's frame (no side panels, toasts or Help).</p>
 <h2 id="flows/workspaces-and-history:code">Code</h2>
-<p><code>src/hooks/use-workspace-v5.ts</code>, <code>src/types/workspace-v5.ts</code>, <code>src/domain/workspace-migrate-v5.ts</code>, <code>workspace-migrate-v4.ts</code>, <code>transaction-history.ts</code>; <code>src/stores/workspace/</code>; <code>src/demo/</code></p>
+<p><code>src/hooks/use-workspace-v5.ts</code>, <code>src/types/workspace-v5.ts</code>, <code>src/domain/workspace-migrate-v5.ts</code>, <code>workspace-migrate-v4.ts</code>, <code>transaction-history.ts</code>; <code>src/stores/workspace/</code>; <code>src/stores/work-guard-store.tsx</code>, <code>src/components/shared/ErrorBoundary.tsx</code>, <code>CrashScreen.tsx</code>; <code>src/demo/</code></p>
 <h2 id="flows/workspaces-and-history:tests">Tests</h2>
-<p><code>workspace-v5</code>, <code>aggregate-workspace</code>, <code>demo-data</code>, <code>demo-recipes</code> (unit) · <code>demos</code>, <code>demo-workspace</code>, <code>embed-mode</code>, <code>history-warning</code> (e2e) · <code>demo-local</code> (static)</p>
+<p><code>workspace-v5</code>, <code>aggregate-workspace</code>, <code>demo-data</code>, <code>demo-recipes</code>, <code>work-guard</code> (unit) · <code>demos</code>, <code>demo-workspace</code>, <code>embed-mode</code>, <code>history-warning</code> (e2e) · <code>demo-local</code> (static)</p>
 </article>
 <div class="pager"></div>
 </main>

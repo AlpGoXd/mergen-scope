@@ -4,6 +4,7 @@ import type { WorkspaceSnapshotV5 } from '../types/workspace-v5';
 import { syncParserFileCounter } from '../domain/parsers/rs-dat';
 import { syncTraceIdCounter } from '../domain/trace-model';
 import { useAggregateWorkspace } from '../stores/aggregate-workspace-store';
+import { useOptionalWorkGuard } from '../stores/work-guard-store';
 import type { OpenDataCommand } from '../stores/aggregate-workspace-store';
 import type { WizardEntry } from '../stores/file-store';
 import { useAsk } from '../stores/dialog-store';
@@ -113,6 +114,7 @@ export function useFileImport() {
   const workspace = useAggregateWorkspace();
   const ask = useAsk();
   const toast = useOptionalToast();
+  const guard = useOptionalWorkGuard();
   const spectreActions = useOptionalSpectreImportActions();
   const parseRuntime = useOptionalPluginParseRuntime();
   const stateRef = useRef(workspace.state);
@@ -443,6 +445,7 @@ export function useFileImport() {
       reportStaleDrop(remainingNonSpectreNames());
       return;
     }
+    if (workspaceInput) guard?.openingWorkspace(accepted, chosen.length);
     workspace.historyDispatch({
       type: 'change',
       toastMessage: [`Opened ${chosen.length} file${chosen.length === 1 ? '' : 's'}`, ...chosen.flatMap(input => {
