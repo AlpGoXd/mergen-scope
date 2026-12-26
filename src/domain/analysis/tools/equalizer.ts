@@ -1,3 +1,4 @@
+import { findYUnit } from '../../import-units';
 import type { AnalysisOutput, AnalysisTool, ParameterValues } from '../../../types/registry-contract';
 import type { DataPoint, Trace } from '../../../types/trace';
 import {
@@ -68,6 +69,12 @@ interface CachedEntry {
 
 const outcomeCache = new WeakMap<readonly DataPoint[], CachedEntry>();
 
+/** Volts in one unit of the trace, or null when it is not a voltage. A trace with no unit reads as volts. */
+function voltsPerUnit(trace: Trace): number | null {
+  const unit = findYUnit(trace.units.y ?? 'V');
+  return unit?.base === 'V' ? unit.factor : null;
+}
+
 function cacheKey(p: EqualizerToolParams, ctleTrace?: Trace | null): string {
   return [
     p.bitRateMode, p.bitRateGbps,
@@ -83,8 +90,10 @@ function cacheKey(p: EqualizerToolParams, ctleTrace?: Trace | null): string {
 export function equalizerParamsFromTool(
   p: EqualizerToolParams,
   ctleTrace?: Trace | null,
+  source?: Trace | null,
 ): EqualizerParams {
   return {
+    ...(source ? { voltsPerUnit: voltsPerUnit(source) } : {}),
     bitRateMode: p.bitRateMode,
     bitRateGbps: p.bitRateGbps,
     ctleEnabled: p.ctleEnabled,
@@ -123,11 +132,11 @@ export function cachedEqualizerOutcome(
   p: EqualizerToolParams,
   ctleTrace?: Trace | null,
 ): EqualizerOutcome {
-  const key = cacheKey(p, ctleTrace);
+  const key = `${cacheKey(p, ctleTrace)}|${voltsPerUnit(trace)}`;
   const ctleTraceData = ctleTrace?.data ?? null;
   const cached = outcomeCache.get(trace.data);
   if (cached && cached.key === key && cached.ctleTraceData === ctleTraceData) return cached.outcome;
-  const outcome = computeEqualizer(trace.data, equalizerParamsFromTool(p, ctleTrace));
+  const outcome = computeEqualizer(trace.data, equalizerParamsFromTool(p, ctleTrace, trace));
   outcomeCache.set(trace.data, { key, ctleTraceData, outcome });
   return outcome;
 }

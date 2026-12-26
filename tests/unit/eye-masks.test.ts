@@ -8,8 +8,9 @@ import { eyeSignal } from './eye-signal';
 
 const header = 'polygon,time_ui,amplitude';
 
+// Lone samples: two symbol pairs apart, so no line is drawn between them and the display fold keeps their x.
 function fold(points: readonly MaskPoint[]): EyeFold {
-  return { phaseUI: Float64Array.from(points, point => point[0]), value: Float64Array.from(points, point => point[1]),
+  return { phaseUI: Float64Array.from(points, (point, i) => point[0] + 4 * i), value: Float64Array.from(points, point => point[1]),
     xSpanUI: [-0.5, 1.5], ySpanV: [-4, 10] };
 }
 

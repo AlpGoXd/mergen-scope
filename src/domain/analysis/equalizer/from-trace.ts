@@ -43,6 +43,8 @@ export interface ApplyTraceFilterResult {
   readonly phaseUsed: 'complex' | 'minimum-phase' | 'zero-phase';
   readonly extrapolatedLow: boolean;
   readonly extrapolatedHigh: boolean;
+  /** Set when the FIR cannot represent the response; `output` is then the input, unfiltered. */
+  readonly error?: string;
 }
 
 export interface TraceFilterKernel {
@@ -67,6 +69,8 @@ const MAX_KERNEL_LENGTH = 16_384;
 const DESIGN_OVERSAMPLE = 4;
 const TAIL_TAPER_FRACTION = 0.1;
 const SETTLING_THRESHOLD = 0.01;
+/** Largest share of the impulse response's energy the FIR may leave out. */
+const MAX_LOST_ENERGY = 0.01;
 
 /** Touchstone views that cannot be read as a (linear or dB) magnitude response. */
 const NON_MAGNITUDE_VIEWS: ReadonlySet<string> = new Set([
@@ -426,6 +430,73 @@ export function designTraceKernel(
   return { kernel, delay, phaseUsed: phase };
 }
 
+/** Delay of the response in seconds: the magnitude-weighted median of its group delay. A step in
+ * phase can only be read within half a turn, so delays beyond 1 / (2 × step) come out wrong. */
+function bulkDelaySeconds(resp: MeasuredTraceResponse): number {
+  const steps: { delay: number; weight: number }[] = [];
+  let total = 0;
+  for (let i = 1; i < resp.freqsHz.length; i++) {
+    const re0 = resp.re[i - 1] ?? 0, im0 = resp.im[i - 1] ?? 0;
+    const re1 = resp.re[i] ?? 0, im1 = resp.im[i] ?? 0;
+    const step = (resp.freqsHz[i] ?? 0) - (resp.freqsHz[i - 1] ?? 0);
+    const weight = (re0 * re0 + im0 * im0) * (re1 * re1 + im1 * im1);
+    if (!(step > 0 && weight > 0)) continue;
+    const turn = Math.atan2(im1 * re0 - re1 * im0, re1 * re0 + im1 * im0);
+    steps.push({ delay: -turn / (2 * Math.PI * step), weight });
+    total += weight;
+  }
+  steps.sort((a, b) => a.delay - b.delay);
+  let sum = 0;
+  for (const { delay, weight } of steps) {
+    sum += weight;
+    if (sum >= total / 2) return delay;
+  }
+  return 0;
+}
+
+/** The response with `seconds` of delay taken out. */
+function advanceResponse(resp: MeasuredTraceResponse, seconds: number, sampleRateHz: number, bins: number): MeasuredTraceResponse {
+  const size = bins / 2 + 1;
+  const freqsHz = new Float64Array(size);
+  const re = new Float64Array(size);
+  const im = new Float64Array(size);
+  // Rotate on the design grid: between coarse measured points the raw phase turns too far to interpolate.
+  for (let k = 0; k < size; k++) {
+    const f = k * sampleRateHz / bins;
+    const c = evalMeasuredResponseComplex(resp, f);
+    const angle = 2 * Math.PI * f * seconds;
+    freqsHz[k] = f;
+    re[k] = c.re * Math.cos(angle) - c.im * Math.sin(angle);
+    im[k] = c.re * Math.sin(angle) + c.im * Math.cos(angle);
+  }
+  return { ...resp, freqsHz, re, im };
+}
+
+/** Share of the impulse response's energy that falls outside the kernel's window. */
+function lostEnergy(resp: MeasuredTraceResponse, sampleRateHz: number, length: number, pre: number): number {
+  const bins = length * DESIGN_OVERSAMPLE;
+  const re = new Float64Array(bins);
+  const im = new Float64Array(bins);
+  for (let k = 0; k <= bins / 2; k++) {
+    const c = evalMeasuredResponseComplex(resp, k * sampleRateHz / bins);
+    re[k] = c.re;
+    if (k === 0 || k === bins / 2) continue;
+    im[k] = c.im;
+    re[bins - k] = c.re;
+    im[bins - k] = -c.im;
+  }
+  ifftInPlace(re, im);
+  const end = length - pre - Math.floor(length * TAIL_TAPER_FRACTION / 2);
+  let all = 0;
+  let outside = 0;
+  for (let n = 0; n < bins; n++) {
+    const energy = (re[n] ?? 0) ** 2;
+    all += energy;
+    if (n >= end && n < bins - pre) outside += energy;
+  }
+  return all > 0 ? outside / all : 0;
+}
+
 // ---------------------------------------------------------------------------
 // Overlap-save convolution
 // ---------------------------------------------------------------------------
@@ -519,11 +590,33 @@ export function applyTraceCtle(
   }
 
   const length = chooseKernelLength(options.kernelLength, input.length);
-  const { kernel, delay } = designTraceKernel(resp, sampleRateHz, phaseUsed, length);
-  const output = convolveOverlapSave(clean, kernel, delay);
+  // Only measured phase carries a delay. One too long for the FIR is taken out before the design
+  // and put back as a shift of the output, so the taps cover just the shape of the response.
+  let shaped = resp;
+  let shift = 0;
+  const refuse = (error: string): ApplyTraceFilterResult =>
+    ({ output: clean, settlingSamples: 0, phaseUsed, extrapolatedLow, extrapolatedHigh, error });
+  if (phaseUsed === 'complex') {
+    const samples = Math.round(bulkDelaySeconds(resp) * sampleRateHz);
+    const pre = Math.max(4, length >> 3);
+    if (samples < -pre) {
+      return refuse('The response phase steps are too coarse for its delay. Use a finer frequency step.');
+    }
+    if (samples > length >> 2) {
+      if (samples >= input.length / 2) return refuse('The response delay is too long for this capture.');
+      shift = samples;
+      shaped = advanceResponse(resp, samples / sampleRateHz, sampleRateHz, length * DESIGN_OVERSAMPLE);
+    }
+    if (lostEnergy(shaped, sampleRateHz, length, pre) > MAX_LOST_ENERGY) {
+      return refuse('The response rings for longer than the filter can hold. Try minimum phase.');
+    }
+  }
+  const design = designTraceKernel(shaped, sampleRateHz, phaseUsed, length);
+  const delay = design.delay - shift;
+  const output = convolveOverlapSave(clean, design.kernel, delay);
   return {
     output,
-    settlingSamples: measureKernelSettling(kernel, delay),
+    settlingSamples: measureKernelSettling(design.kernel, delay),
     phaseUsed,
     extrapolatedLow,
     extrapolatedHigh,

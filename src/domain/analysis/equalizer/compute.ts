@@ -72,6 +72,8 @@ export interface EqualizerParams {
   readonly dfeTapCount?: number;
   readonly dfeTapsText?: string;
   readonly dfeUsbAutoD1?: boolean;
+  /** Volts in one unit of the trace's amplitude (default 1); null when the trace is not a voltage. */
+  readonly voltsPerUnit?: number | null;
 }
 
 const RESPONSE_POINT_COUNT = 120;
@@ -435,6 +437,9 @@ export function computeEqualizer(
     const traceRes = applyTraceCtle(signal, sampleRateHz, ctleResolved.measured, {
       phaseMode: params.ctleTracePhaseMode ?? 'auto',
     });
+    if (traceRes.error) {
+      return { ok: false, reason: traceRes.error, fieldErrors: { ctle: traceRes.error }, bitRateHz, nyquistHz };
+    }
     signal = traceRes.output;
     settlingSamples = traceRes.settlingSamples;
     ctleTracePhaseUsed = traceRes.phaseUsed;
@@ -475,6 +480,11 @@ export function computeEqualizer(
   let dfeTapSource: 'manual' | 'auto-pulse' | 'auto-ls' | 'usb-gen2-ref' | 'usb-gen2-ref-auto' | undefined;
   let dfeSettlingUi = 0;
   if (dfeEnabled) {
+    const voltsPerUnit = params.voltsPerUnit === undefined ? 1 : params.voltsPerUnit;
+    if (voltsPerUnit === null) {
+      const reason = 'DFE taps are in mV and this trace is not a voltage.';
+      return { ok: false, reason, fieldErrors: { dfe: reason }, bitRateHz, response, nyquistHz, nyquistGainDb };
+    }
     const dfeTime = timeArr.subarray(offsetIndex, offsetIndex + signal.length);
     const tapsMv = parseDfeTapsMv(params.dfeTapsText ?? '20', dfeTapCount);
     const dfeRes = applyDfe(dfeTime, signal, bitRateHz, {
@@ -482,6 +492,7 @@ export function computeEqualizer(
       tapCount: dfeTapCount,
       tapsMv,
       usbAutoD1: params.dfeUsbAutoD1 === true,
+      voltsPerUnit,
     });
     if (!dfeRes.ok) {
       return {

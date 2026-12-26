@@ -119,7 +119,8 @@ export function jitterAtBer(model: DualDirac, bitLengthS: number, ber: number) {
   const origin = bathtubPhase([model], bitLengthS);
   const opening = bathtubOpening([model], bitLengthS, ber, origin);
   const widthUI = opening ? opening[1] - opening[0] : 0;
-  return { rjS: model.rjS, djS, tjS: (1 - widthUI) * bitLengthS, widthS: widthUI * bitLengthS, widthUI };
+  // With no opening, TJ is one UI or more; the model cannot say how much more.
+  return { closed: !opening, rjS: model.rjS, djS, tjS: (1 - widthUI) * bitLengthS, widthS: widthUI * bitLengthS, widthUI };
 }
 
 function timingBer(model: DualDirac, period: number, x: number): number {

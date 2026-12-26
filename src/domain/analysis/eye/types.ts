@@ -90,6 +90,8 @@ export interface EyeMeasurements {
     readonly overshootPercent: number | null;
     readonly undershootPercent: number | null;
     readonly settlingTimeS: number | null;
+    /** Set when too many edges are not settled by the next edge to give a time. */
+    readonly settlingIncomplete?: boolean;
   };
   readonly timing: {
     readonly eyeWidthUI: number | null;
@@ -100,6 +102,9 @@ export interface EyeMeasurements {
     readonly riseTimeS: number | null;
     readonly fallTimeS: number | null;
     readonly slewRateVPerS: number | null;
+    /** Set when too many edges turn back before the far threshold to give a time. */
+    readonly riseIncomplete?: boolean;
+    readonly fallIncomplete?: boolean;
   };
   readonly equalization: {
     readonly transitionMeanV: number | null;

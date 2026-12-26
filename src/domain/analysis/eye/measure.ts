@@ -68,27 +68,101 @@ function thresholdTimes(capture: Capture, start: Centre, end: Centre, targets: r
   return times;
 }
 
-function edgeTail(capture: Capture, start: Centre, end: Centre, crossing: number, midV: number, target: number, band: number, rising: boolean) {
-  let outside = true;
-  let entry = crossing;
-  let extreme = end.value;
+/** A direction's mean is withheld when more than this share of its edges cannot be timed:
+ * the slow edges are the ones that drop out, so the mean of the rest reads low. */
+const MAX_UNFINISHED_SHARE = 0.02;
+/** How far an edge is followed either side of its 50% crossing, in UI. */
+const EDGE_REACH_UI = 4;
+/** Points per UI of the averaged edge used for overshoot and undershoot, over one UI. */
+const EDGE_BINS = 32;
+const MIN_AVERAGED_EDGES = 20;
+
+/** Time from the 50% crossing to `goal`, walking forward (step 1) or back (step -1).
+ * Null when the signal turns back past `turn` first, or never gets there. */
+function reachThreshold(capture: Capture, from: number, step: 1 | -1, crossing: number, midV: number,
+  goal: number, turn: number, rising: boolean, reach: number): number | null {
+  const sign = (rising ? 1 : -1) * step;
   let lastTime = crossing;
   let lastValue = midV;
-  for (let i = start.after; i <= end.after; i++) {
-    const t = i === end.after ? end.time : capture.time[i];
-    const v = i === end.after ? end.value : capture.value[i];
-    if (t === undefined || v === undefined || t < crossing) continue;
-    extreme = rising ? Math.max(extreme, v) : Math.min(extreme, v);
+  for (let i = from; i >= 0 && i < capture.time.length; i += step) {
+    const t = capture.time[i] ?? NaN;
+    const v = capture.value[i] ?? NaN;
+    if (!(Math.abs(t - crossing) <= reach)) return null;
+    if (sign * (v - goal) >= 0) return lastTime + (t - lastTime) * ((goal - lastValue) / (v - lastValue));
+    if (sign * (v - turn) <= 0) return null;
+    lastTime = t;
+    lastValue = v;
+  }
+  return null;
+}
+
+/** Time from the crossing until the signal stays in the band at the symbol centre. An edge still
+ * outside there is followed while the symbol is held; null when it never enters the band. */
+function settlingAfter(capture: Capture, start: Centre, end: Centre, held: Centre, crossing: number,
+  midV: number, target: number, band: number): number | null {
+  let outside = true;
+  let entry = crossing;
+  let lastTime = crossing;
+  let lastValue = midV;
+  const visit = (t: number, v: number) => {
     const nextOutside = Math.abs(v - target) > band;
     if (outside && !nextOutside) {
       const boundary = lastValue > target ? target + band : target - band;
-      entry = lastTime + (t - lastTime) * (boundary - lastValue) / (v - lastValue);
+      entry = lastTime + (t - lastTime) * ((boundary - lastValue) / (v - lastValue));
     }
     outside = nextOutside;
     lastTime = t;
     lastValue = v;
+  };
+  for (let i = start.after; i < end.after; i++) {
+    const t = capture.time[i] ?? NaN;
+    if (t >= crossing) visit(t, capture.value[i] ?? NaN);
   }
-  return { extreme, settling: outside ? null : entry - crossing };
+  visit(end.time, end.value);
+  for (let i = end.after; outside && i < held.after; i++) visit(capture.time[i] ?? NaN, capture.value[i] ?? NaN);
+  if (outside) visit(held.time, held.value);
+  return outside ? null : entry - crossing;
+}
+
+interface AveragedEdge {
+  readonly sums: Float64Array;
+  readonly counts: Uint32Array;
+  edges: number;
+}
+
+function averagedEdge(): AveragedEdge {
+  return { sums: new Float64Array(EDGE_BINS), counts: new Uint32Array(EDGE_BINS), edges: 0 };
+}
+
+/** Add one edge, as excursion past its new level over its swing, aligned on the 50% crossing. */
+function addEdge(average: AveragedEdge, capture: Capture, from: number, crossing: number, until: number,
+  period: number, target: number, swing: number) {
+  average.edges++;
+  let i = from;
+  for (let bin = 0; bin < EDGE_BINS; bin++) {
+    const t = crossing + (bin + 1) * period / EDGE_BINS;
+    if (t > until) return;
+    while (i < capture.time.length - 1 && (capture.time[i] ?? Infinity) < t) i++;
+    const t0 = capture.time[i - 1] ?? NaN;
+    const t1 = capture.time[i] ?? NaN;
+    const v0 = capture.value[i - 1] ?? NaN;
+    const v = v0 + ((capture.value[i] ?? NaN) - v0) * ((t - t0) / (t1 - t0));
+    if (!Number.isFinite(v)) continue;
+    average.sums[bin] = (average.sums[bin] ?? 0) + (v - target) / swing;
+    average.counts[bin] = (average.counts[bin] ?? 0) + 1;
+  }
+}
+
+/** Peak excursion of the averaged edge in percent, so that noise does not read as overshoot. */
+function peakExcursion(average: AveragedEdge, direction: 1 | -1): number | null {
+  const enough = Math.max(MIN_AVERAGED_EDGES, average.edges / 10);
+  let peak: number | null = null;
+  for (let bin = 0; bin < EDGE_BINS; bin++) {
+    const count = average.counts[bin] ?? 0;
+    if (count < enough) continue;
+    peak = Math.max(peak ?? 0, direction * 100 * ((average.sums[bin] ?? 0) / count));
+  }
+  return peak;
 }
 
 // Find the voltage where the averaged rising and falling trajectories intersect.
@@ -225,8 +299,10 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   const fallTime = moments();
   const slew = moments();
   const settling = moments();
-  const overshoot = moments();
-  const undershoot = moments();
+  const overshoot = averagedEdge();
+  const undershoot = averagedEdge();
+  const unfinished = { rise: 0, fall: 0, settling: 0 };
+  const seen = { rise: 0, fall: 0, settling: 0 };
   const innerFraction = riseFall === '10-90' ? 0.1 : 0.2;
 
   for (let i = 1; measureEdges && i < centres.length; i++) {
@@ -250,7 +326,7 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
     const startV = pre + (post - pre) * innerFraction;
     const midV = Math.min(pre, post) + Math.abs(post - pre) / 2;
     const endV = post - (post - pre) * innerFraction;
-    const targets = [startV, midV, endV];
+    const targets = [midV];
     const eyeThresholds = [];
     for (let eye = Math.min(from, to); eye < Math.max(from, to); eye++) {
       const lower = levels[eye];
@@ -272,21 +348,34 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       if (mid === undefined) continue;
       group.push({ before: low === undefined ? null : phase(low), mid: phase(mid), after: high === undefined ? null : phase(high), rising, pattern });
     }
-    const first = times.get(startV);
     const mid = times.get(midV);
-    const last = times.get(endV);
+    if (mid === undefined) continue;
     const swing = Math.abs(post - pre);
-    if (first !== undefined && last !== undefined && last > first) {
+    let from_ = previous.after;
+    while (from_ < current.after && (capture.time[from_] ?? Infinity) <= mid) from_++;
+    const reach = EDGE_REACH_UI * fit.period;
+    const first = reachThreshold(capture, from_ - 1, -1, mid, midV, startV, (midV + endV) / 2, rising, reach);
+    const last = reachThreshold(capture, from_, 1, mid, midV, endV, (midV + startV) / 2, rising, reach);
+    const direction = rising ? 'rise' : 'fall';
+    seen[direction]++;
+    if (first !== null && last !== null && last > first) {
       observe(rising ? riseTime : fallTime, last - first);
       observe(slew, swing * (1 - 2 * innerFraction) / (last - first));
+    } else unfinished[direction]++;
+    let held = current;
+    for (let k = i + 1; k < centres.length; k++) {
+      const next = centres[k];
+      if (!next || labels[k] !== to || next.ui !== held.ui + 1) break;
+      held = next;
     }
-    if (mid !== undefined) {
-      const band = Math.max(0.05 * swing, 3 * (noise[to] ?? 0));
-      const tail = edgeTail(capture, previous, current, mid, midV, post, band, rising);
-      if (tail.settling !== null && band < swing / 2) observe(settling, tail.settling);
-      const excess = Math.max(0, (tail.extreme - post) * (rising ? 1 : -1));
-      observe(rising ? overshoot : undershoot, 100 * (excess / swing));
+    const band = Math.max(0.05 * swing, 3 * (noise[to] ?? 0));
+    if (band < swing / 2) {
+      seen.settling++;
+      const settled = settlingAfter(capture, previous, current, held, mid, midV, post, band);
+      if (settled === null) unfinished.settling++;
+      else observe(settling, settled);
     }
+    addEdge(rising ? overshoot : undershoot, capture, from_, mid, held.time, fit.period, post, swing);
   }
 
   const primaryIndex = Math.floor(rails.length / 2) - 1;
@@ -368,6 +457,9 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
   const eyeCentres = eyes.flatMap(eye => eye.centreUI === null ? [] : [eye.centreUI]);
   const eyeSkewS = !nrz && eyeCentres.length === eyes.length
     ? (Math.max(...eyeCentres) - Math.min(...eyeCentres)) * fit.period : null;
+  const riseIncomplete = unfinished.rise > MAX_UNFINISHED_SHARE * seen.rise;
+  const fallIncomplete = unfinished.fall > MAX_UNFINISHED_SHARE * seen.fall;
+  const settlingIncomplete = unfinished.settling > MAX_UNFINISHED_SHARE * seen.settling;
   const measurements: EyeMeasurements = {
     amplitude: {
       eyeHeightV: nrz ? eyes[0]?.heightV ?? null : null,
@@ -377,15 +469,18 @@ export function measureEye(capture: Capture, centres: readonly Centre[], estimat
       // Signal power is the squared half-swing for equally weighted NRZ rails.
       snrDb: nrz && amplitude !== null && combined > 0 ? 20 * (Math.log10(amplitude / 2) - Math.log10(combined)) : null,
       crossingPercent: nrz && primary?.fraction != null ? 100 * primary.fraction : null,
-      overshootPercent: overshoot.count > 0 ? overshoot.max : null,
-      undershootPercent: undershoot.count > 0 ? undershoot.max : null,
-      settlingTimeS: mean(settling),
+      overshootPercent: peakExcursion(overshoot, 1),
+      undershootPercent: peakExcursion(undershoot, -1),
+      settlingTimeS: settlingIncomplete ? null : mean(settling),
+      ...(settlingIncomplete ? { settlingIncomplete } : {}),
     },
     timing: {
       eyeWidthUI: nrz ? eyes[0]?.widthUI ?? null : null,
       eyeWidthS: nrz ? eyes[0]?.widthS ?? null : null,
       jitterRmsS: primary?.jitterRmsS ?? null, jitterPeakToPeakS: primary?.jitterPeakToPeakS ?? null, dcdS: primary?.dcdS ?? null,
-      riseTimeS: mean(riseTime), fallTimeS: mean(fallTime), slewRateVPerS: mean(slew),
+      riseTimeS: riseIncomplete ? null : mean(riseTime), fallTimeS: fallIncomplete ? null : mean(fallTime),
+      slewRateVPerS: riseIncomplete || fallIncomplete ? null : mean(slew),
+      ...(riseIncomplete ? { riseIncomplete } : {}), ...(fallIncomplete ? { fallIncomplete } : {}),
     },
     equalization: {
       transitionMeanV: equalization?.t ?? null, runMeanV: equalization?.r ?? null, ratioDb,
