@@ -74,6 +74,8 @@ export interface EyeOpening {
   readonly qFactor: number | null;
   /** Centre of the horizontal opening relative to the recovered UI boundary. */
   readonly centreUI: number | null;
+  /** The rails run into each other: the eye is closed. */
+  readonly overlapping?: boolean;
 }
 
 export interface EyeMeasurements {
@@ -90,8 +92,13 @@ export interface EyeMeasurements {
     readonly overshootPercent: number | null;
     readonly undershootPercent: number | null;
     readonly settlingTimeS: number | null;
-    /** Set when too many edges are not settled by the next edge to give a time. */
+    /** Set when too many edges are not settled by the next edge: the time is of the others. */
     readonly settlingIncomplete?: boolean;
+    /** Set when no edge settled: the time is the longest one followed. */
+    readonly settlingAtLeast?: boolean;
+    /** Set when the averaged edge holds too few edges to average noise out. */
+    readonly overshootFewEdges?: boolean;
+    readonly undershootFewEdges?: boolean;
   };
   readonly timing: {
     readonly eyeWidthUI: number | null;
@@ -102,7 +109,9 @@ export interface EyeMeasurements {
     readonly riseTimeS: number | null;
     readonly fallTimeS: number | null;
     readonly slewRateVPerS: number | null;
-    /** Set when too many edges turn back before the far threshold to give a time. */
+    /** Set when the capture lacks long runs, so edge levels come from short ones. */
+    readonly levelsUnsettled?: boolean;
+    /** Set when too many edges turn back before the far threshold: the time is of the others. */
     readonly riseIncomplete?: boolean;
     readonly fallIncomplete?: boolean;
   };

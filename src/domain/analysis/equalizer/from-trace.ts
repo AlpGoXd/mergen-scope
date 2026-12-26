@@ -1,4 +1,5 @@
 import { fftInPlace } from '../fft';
+import { formatScalarWithUnit } from '../../format';
 import type { TouchstoneSample } from '../../../types/touchstone';
 import type { Trace } from '../../../types/trace';
 
@@ -43,8 +44,8 @@ export interface ApplyTraceFilterResult {
   readonly phaseUsed: 'complex' | 'minimum-phase' | 'zero-phase';
   readonly extrapolatedLow: boolean;
   readonly extrapolatedHigh: boolean;
-  /** Set when the FIR cannot represent the response; `output` is then the input, unfiltered. */
-  readonly error?: string;
+  /** Why the output may be wrong: what was assumed about the delay, or what the FIR left out. */
+  readonly warnings?: readonly string[];
 }
 
 export interface TraceFilterKernel {
@@ -455,22 +456,26 @@ function bulkDelaySeconds(resp: MeasuredTraceResponse): number {
 }
 
 /** The response with `seconds` of delay taken out. */
-function advanceResponse(resp: MeasuredTraceResponse, seconds: number, sampleRateHz: number, bins: number): MeasuredTraceResponse {
-  const size = bins / 2 + 1;
-  const freqsHz = new Float64Array(size);
-  const re = new Float64Array(size);
-  const im = new Float64Array(size);
-  // Rotate on the design grid: between coarse measured points the raw phase turns too far to interpolate.
-  for (let k = 0; k < size; k++) {
-    const f = k * sampleRateHz / bins;
-    const c = evalMeasuredResponseComplex(resp, f);
-    const angle = 2 * Math.PI * f * seconds;
-    freqsHz[k] = f;
-    re[k] = c.re * Math.cos(angle) - c.im * Math.sin(angle);
-    im[k] = c.re * Math.sin(angle) + c.im * Math.cos(angle);
+function advanceResponse(resp: MeasuredTraceResponse, seconds: number): MeasuredTraceResponse {
+  // Rotate the measured points: between them the raw phase may turn too far to interpolate.
+  const re = new Float64Array(resp.re.length);
+  const im = new Float64Array(resp.im.length);
+  for (let k = 0; k < re.length; k++) {
+    const angle = 2 * Math.PI * (resp.freqsHz[k] ?? 0) * seconds;
+    const a = resp.re[k] ?? 0, b = resp.im[k] ?? 0;
+    re[k] = a * Math.cos(angle) - b * Math.sin(angle);
+    im[k] = a * Math.sin(angle) + b * Math.cos(angle);
   }
-  return { ...resp, freqsHz, re, im };
+  return { ...resp, re, im };
 }
+
+/** The usual spacing of the measured frequencies. */
+function frequencyStep(resp: MeasuredTraceResponse): number {
+  const steps = resp.freqsHz.slice(1).map((f, i) => f - (resp.freqsHz[i] ?? 0)).sort();
+  return steps[steps.length >> 1] ?? 0;
+}
+
+const nanoseconds = (seconds: number) => `${formatScalarWithUnit(seconds * 1e9, '', { digits: 2 })} ns`;
 
 /** Share of the impulse response's energy that falls outside the kernel's window. */
 function lostEnergy(resp: MeasuredTraceResponse, sampleRateHz: number, length: number, pre: number): number {
@@ -589,36 +594,54 @@ export function applyTraceCtle(
     return { output: clean, settlingSamples: 0, phaseUsed, extrapolatedLow, extrapolatedHigh };
   }
 
-  const length = chooseKernelLength(options.kernelLength, input.length);
+  let length = chooseKernelLength(options.kernelLength, input.length);
   // Only measured phase carries a delay. One too long for the FIR is taken out before the design
   // and put back as a shift of the output, so the taps cover just the shape of the response.
   let shaped = resp;
   let shift = 0;
-  const refuse = (error: string): ApplyTraceFilterResult =>
-    ({ output: clean, settlingSamples: 0, phaseUsed, extrapolatedLow, extrapolatedHigh, error });
+  const warnings: string[] = [];
   if (phaseUsed === 'complex') {
-    const samples = Math.round(bulkDelaySeconds(resp) * sampleRateHz);
-    const pre = Math.max(4, length >> 3);
-    if (samples < -pre) {
-      return refuse('The response phase steps are too coarse for its delay. Use a finer frequency step.');
+    const step = frequencyStep(resp);
+    // Phase steps can only be read within half a turn: delays 1 / step apart look the same.
+    const limit = 1 / (2 * step);
+    let seconds = bulkDelaySeconds(resp);
+    const negative = Math.round(seconds * sampleRateHz) < -Math.max(4, length >> 3);
+    const passive = resp.re.every((value, i) => Math.hypot(value, resp.im[i] ?? 0) <= 1.05);
+    const stepText = `The ${formatScalarWithUnit(step / 1e6, '', { digits: 2 })} MHz frequency step only tells delays up to ${nanoseconds(limit)} apart`;
+    if (negative && passive && step > 0) {
+      seconds += 1 / step;
+      warnings.push(`${stepText}. The phase reads as a negative delay, so ${nanoseconds(seconds)} was assumed. Check it, or use a finer step.`);
+    } else if (limit < input.length / sampleRateHz) {
+      warnings.push(`${stepText}. The delay was read as ${nanoseconds(seconds)}; a longer path would read wrong.`);
     }
-    if (samples > length >> 2) {
-      if (samples >= input.length / 2) return refuse('The response delay is too long for this capture.');
+    const samples = Math.round(seconds * sampleRateHz);
+    if (samples < -Math.max(4, length >> 3) || samples > length >> 2) {
       shift = samples;
-      shaped = advanceResponse(resp, samples / sampleRateHz, sampleRateHz, length * DESIGN_OVERSAMPLE);
+      shaped = advanceResponse(resp, samples / sampleRateHz);
     }
-    if (lostEnergy(shaped, sampleRateHz, length, pre) > MAX_LOST_ENERGY) {
-      return refuse('The response rings for longer than the filter can hold. Try minimum phase.');
+    let lost = lostEnergy(shaped, sampleRateHz, length, Math.max(4, length >> 3));
+    while (lost > MAX_LOST_ENERGY && options.kernelLength === undefined && length < MAX_KERNEL_LENGTH) {
+      length *= 2;
+      lost = lostEnergy(shaped, sampleRateHz, length, Math.max(4, length >> 3));
+    }
+    if (lost > MAX_LOST_ENERGY) {
+      warnings.push(`The response rings for longer than the filter holds: about ${Math.ceil(100 * lost)} % of it is left out. Minimum phase may fit better.`);
     }
   }
   const design = designTraceKernel(shaped, sampleRateHz, phaseUsed, length);
   const delay = design.delay - shift;
   const output = convolveOverlapSave(clean, design.kernel, delay);
+  // Dropping the settling of so long a delay would leave next to nothing to show.
+  const longDelay = shift >= input.length / 2;
+  if (longDelay) {
+    warnings.push(`The delay of ${nanoseconds(shift / sampleRateHz)} is over half the capture: the output up to there is filter settling, not signal.`);
+  }
   return {
     output,
-    settlingSamples: measureKernelSettling(design.kernel, delay),
+    settlingSamples: longDelay ? 0 : measureKernelSettling(design.kernel, delay),
     phaseUsed,
     extrapolatedLow,
     extrapolatedHigh,
+    ...(warnings.length ? { warnings } : {}),
   };
 }

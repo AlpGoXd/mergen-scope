@@ -1264,6 +1264,7 @@ export function EqualizerSettings({
       </div>
 
       {/* Status messages */}
+      {outcome?.ok && outcome.warnings?.map(text => <CardMsg key={text} tone="warning" text={text} />)}
       {outcome?.ok && outcome.lowSampleRateWarning && (
         <CardMsg tone="warning" text="The sample rate is too low for this CTLE; results are approximate." />
       )}
