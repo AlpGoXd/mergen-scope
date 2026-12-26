@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { addAnalysis } from './analysis-helpers';
 import { answerAppDialog } from './workspace-helpers';
 
-test('mismatched stimulus requires alignment choices', async ({ page }) => {
+test('mismatched stimulus states its alignment and can be created', async ({ page }) => {
   await page.goto('/app.html');
   const input = page.getByTestId('app-open-input');
   const rows = page.locator('[data-testid^="trace-row-"]');
@@ -22,11 +22,8 @@ test('mismatched stimulus requires alignment choices', async ({ page }) => {
   await page.getByRole('menu', { name: 'Trace B' }).getByRole('menuitemcheckbox', { name: traceB }).click();
   await expect(card.getByText(/Stimulus mismatch/)).toContainText('1001 points');
   await expect(card.getByText(/Stimulus mismatch/)).toContainText('201 points');
-  await expect(card.getByRole('button', { name: 'Create trace' })).toBeDisabled();
-  await card.getByText('Choose…').first().click();
-  await page.getByRole('menu', { name: 'Points' }).getByRole('menuitemcheckbox', { name: "A's" }).click();
-  await card.getByText('Choose…').click();
-  await page.getByRole('menu', { name: 'Fill gaps' }).getByRole('menuitemcheckbox', { name: 'Linear' }).click();
+  await expect(card.getByText(/Stimulus mismatch/)).toContainText("Using A's points with linear fill");
+  await expect(card.getByRole('button', { name: 'Create trace' })).toBeEnabled();
   const count = await rows.count();
   await card.getByRole('button', { name: 'Create trace' }).click();
   await expect(rows).toHaveCount(count + 1);

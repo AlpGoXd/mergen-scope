@@ -16,10 +16,8 @@ test('mixed spectrum and network trace math creates one trace', async ({ page })
   await page.getByRole('menu', { name: 'Trace', exact: true }).getByRole('menuitemcheckbox').first().click();
   await card.locator('.an-select').nth(1).click();
   await page.getByRole('menu', { name: 'Trace B' }).getByRole('menuitemcheckbox', { name: /S21/ }).first().click();
-  await card.getByText('Choose…').first().click();
-  await page.getByRole('menu', { name: 'Points' }).getByRole('menuitemcheckbox', { name: "A's" }).click();
-  await card.getByText('Choose…').click();
-  await page.getByRole('menu', { name: 'Fill gaps' }).getByRole('menuitemcheckbox', { name: 'Linear' }).click();
+  // Points and Fill gaps start at A's and Linear; the card says so.
+  await expect(card).toContainText("Using A's points with linear fill");
   await card.getByRole('button', { name: 'Create trace' }).click();
   await expect(rows).toHaveCount(count + 1);
 });
@@ -36,5 +34,5 @@ test('time and frequency inputs explain why creation is disabled', async ({ page
   await card.locator('.an-select').nth(1).click();
   await page.getByRole('menu', { name: 'Trace B' }).getByRole('menuitemcheckbox', { name: /time.csv/i }).first().click();
   await expect(card.getByRole('button', { name: 'Create trace' })).toBeDisabled();
-  await expect(card).toContainText('Cannot combine a time trace (s) with a frequency trace (Hz).');
+  await expect(card).toContainText('time and frequency have no common axis');
 });
