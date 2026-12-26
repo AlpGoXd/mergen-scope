@@ -69,6 +69,8 @@ const PREFIX_TABLE: readonly PrefixEntry[] = [
   { factor: 1e-6, prefix: "u" },
   { factor: 1e-9, prefix: "n" },
   { factor: 1e-12, prefix: "p" },
+  { factor: 1e-15, prefix: "f" },
+  { factor: 1e-18, prefix: "a" },
 ];
 
 function choosePrefixEntry(referenceValue: number): PrefixEntry {
@@ -98,6 +100,14 @@ export function getAdaptiveDecimalsForSpan(
   return clampDecimals(-Math.floor(Math.log10(scaledSpan)) + 3);
 }
 
+/** Significant digits of a single value: enough for 1 kHz at 2.4 GHz and beyond, short of float noise. */
+const VALUE_DIGITS = 10;
+
+/** One value on a scale, with its own digits. The visible span never decides how many are shown. */
+function formatValueText(value: number): string {
+  return String(Number(value.toPrecision(VALUE_DIGITS)));
+}
+
 export function formatAdaptiveEngineeringValue(
   value: number,
   baseUnit: string,
@@ -106,12 +116,11 @@ export function formatAdaptiveEngineeringValue(
   const n = Number(value);
   if (!Number.isFinite(n)) return "--";
 
-  const reference = Math.max(Math.abs(n), Math.abs(visibleSpan), 1e-12);
-  const choice = choosePrefixEntry(reference);
-  const digits = getAdaptiveDecimalsForSpan(visibleSpan, choice.factor);
-  const scaled = n / choice.factor;
-  const text = trimFixedNumber(scaled.toFixed(digits));
-  return `${text === '-0' ? '0' : text} ${choice.prefix}${baseUnit}`;
+  const span = Number.isFinite(visibleSpan) ? Math.abs(visibleSpan) : 0;
+  // Float noise around the origin of the view is zero.
+  const exact = Math.abs(n) <= span * 1e-12 ? 0 : Number(n.toPrecision(VALUE_DIGITS));
+  const choice = choosePrefixEntry(exact !== 0 ? exact : span || 1);
+  return `${formatValueText(exact / choice.factor)} ${choice.prefix}${baseUnit}`;
 }
 
 function formatFixedEngineeringValue(
@@ -174,7 +183,9 @@ export function formatEngineeringValue(
   const choice = choosePrefixEntry(n);
 
   const scaled = n / choice.factor;
-  const txt = trimFixedNumber(scaled.toFixed(digits));
+  let txt = trimFixedNumber(scaled.toFixed(digits));
+  // Never print a nonzero value as zero (below the smallest prefix, or digits = 0).
+  if (Number(txt) === 0) txt = String(Number(scaled.toPrecision(3)));
   return `${txt} ${choice.prefix}${baseUnit}`;
 }
 
@@ -188,6 +199,19 @@ export interface FormatScalarOptions {
   readonly valueOnly?: boolean;
   readonly disableEngineering?: boolean;
   readonly preferredUnit?: string;
+}
+
+const PREFIXED_UNIT = /^(V|A|W|F|H|V\/√Hz|A\/√Hz|W\/Hz)$/;
+
+/** Fixed decimals after an SI prefix chosen from the value itself. */
+function formatPrefixed(value: number, unit: string, digits: number): string {
+  let choice = choosePrefixEntry(value);
+  // A value that rounds up to 1000 moves to the next prefix.
+  if (Math.abs(Number((value / choice.factor).toFixed(digits))) >= 1000) choice = choosePrefixEntry(choice.factor * 1000);
+  const scaled = value / choice.factor;
+  // Below the smallest prefix the fixed decimals would print zero.
+  const text = Math.abs(scaled) < 1e-3 ? scaled.toPrecision(3) : scaled.toFixed(digits);
+  return `${text} ${choice.prefix}${unit}`;
 }
 
 /** Format a scalar value with its unit, auto-selecting SI prefixes for time/impedance. */
@@ -214,6 +238,10 @@ export function formatScalarWithUnit(
   }
 
   // Seconds → auto-scaled time units
+  if (isSecondUnit(unitText) && !options.disableEngineering && !options.preferredUnit && n !== 0 && Math.abs(n) < 1e-12) {
+    const eng = formatPrefixed(n, "s", digits);
+    return options.valueOnly ? (n * 1e12).toPrecision(3) : eng;
+  }
   if (isSecondUnit(unitText) && !options.disableEngineering) {
     const absVal = Math.abs(n);
     const preferred = String(options.preferredUnit ?? "").trim().toLowerCase();
@@ -236,12 +264,20 @@ export function formatScalarWithUnit(
       else if (absVal > 0 && absVal < 1e-9) { factor = 1e12; displayUnit = "ps"; displayDigits = 3; }
     }
 
-    const scaled = (n * factor).toFixed(displayDigits);
+    let scaled = (n * factor).toFixed(displayDigits);
+    if (n !== 0 && Number(scaled) === 0) scaled = (n * factor).toPrecision(3);
     return options.valueOnly ? scaled : `${scaled} ${displayUnit}`;
   }
 
-  // Default numeric formatting
-  const base = n.toFixed(digits);
+  // Linear SI units take a prefix, so 0.4 mV never reads "0.000 V".
+  if (!options.disableEngineering && !options.valueOnly && n !== 0 && PREFIXED_UNIT.test(unitText)) {
+    return formatPrefixed(n, unitText, digits);
+  }
+
+  // Default numeric formatting. Values too small for the fixed decimals keep significant digits,
+  // except on log, percent and degree scales, where the decimals are the resolution.
+  const tiny = n !== 0 && Math.abs(n) < 10 ** (1 - digits) && !/^(db|%|°|deg)/i.test(unitText);
+  const base = tiny ? n.toPrecision(Math.max(1, digits)) : n.toFixed(digits);
   if (options.valueOnly) return base;
   return unitText ? `${base} ${unitText}` : base;
 }
@@ -275,7 +311,7 @@ export function formatWithUnit(value: number, unit: string | null | undefined): 
   const normalized = String(unit ?? "").trim().toLowerCase();
   const freqScale = FREQUENCY_UNIT_SCALE[normalized];
   if (freqScale !== undefined) {
-    return formatEngineeringValue(value * freqScale, "Hz", 3);
+    return formatAdaptiveEngineeringValue(value * freqScale, "Hz", 0);
   }
 
   const timeScale = TIME_UNIT_SCALE[normalized];
@@ -330,42 +366,31 @@ export function formatAdaptiveXAxisValue(
   options?: XAxisFormat,
 ): string {
   if (!Number.isFinite(value)) return '--';
-  if (options?.psFactor) return formatFixedEngineeringValue(value, options.psFactor, getAdaptiveDecimalsForSpan(visibleSpan, options.psFactor), ' ps');
+  if (options?.psFactor) return `${formatValueText(value / options.psFactor)} ps`;
   const domain = options?.domain ?? null;
   const unit = options?.unit ?? null;
   const angle = angleAxisUnit(unit);
 
-  if (angle) return formatFixedEngineeringValue(value, 1, getAdaptiveDecimalsForSpan(visibleSpan), angle === 'rad' ? ' rad' : angle);
-  if (isUnitlessAxisUnit(unit)) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "--";
-    return formatFixedEngineeringValue(n, 1, getAdaptiveDecimalsForSpan(visibleSpan), "");
-  }
+  if (angle) return `${formatValueText(value)}${angle === 'rad' ? ' rad' : angle}`;
+  if (isUnitlessAxisUnit(unit)) return formatValueText(value);
 
   const trimmedUnit = String(unit ?? "").trim();
-  if (normalizeUnitName(trimmedUnit) === 'ui') return formatFixedEngineeringValue(value, 1, getAdaptiveDecimalsForSpan(visibleSpan), ' UI');
+  if (normalizeUnitName(trimmedUnit) === 'ui') return `${formatValueText(value)} UI`;
   if (trimmedUnit) {
-    if (isLogUnit(trimmedUnit)) {
-      const n = Number(value);
-      if (!Number.isFinite(n)) return "--";
-      return formatFixedEngineeringValue(n, 1, getAdaptiveDecimalsForSpan(visibleSpan), ` ${trimmedUnit}`);
-    }
-    const prefixable = prefixableXUnit(trimmedUnit);
-    if (prefixable) {
-      return formatAdaptiveEngineeringValue(value, prefixable, visibleSpan);
-    }
-    return formatScalarWithUnit(value, trimmedUnit, { digits: 3 });
+    const prefixable = isLogUnit(trimmedUnit) ? null : prefixableXUnit(trimmedUnit);
+    if (prefixable) return formatAdaptiveEngineeringValue(value, prefixable, visibleSpan);
+    return `${formatValueText(value)} ${trimmedUnit}`;
   }
 
   if (domain === "frequency") {
     return formatAdaptiveEngineeringValue(value, "Hz", visibleSpan);
   }
 
-  if (domain === "time" || isSecondUnit(unit)) {
+  if (domain === "time") {
     return formatAdaptiveEngineeringValue(value, "s", visibleSpan);
   }
 
-  return formatScalarWithUnit(value, unit, { digits: 3 });
+  return formatValueText(value);
 }
 
 /**
@@ -428,7 +453,7 @@ export function formatAdaptiveXAxisTickLabels(
   const reference = finiteValues.reduce((max, value) => Math.max(max, Math.abs(value)), Math.abs(visibleSpan));
   const usePlainScale = Boolean(angle) || unitless || isLog || customNonPrefixable;
   const choice = options?.psFactor ? { factor: options.psFactor, prefix: "" }
-    : usePlainScale ? { factor: 1, prefix: "" } : choosePrefixEntry(Math.max(reference, 1e-12));
+    : usePlainScale ? { factor: 1, prefix: "" } : choosePrefixEntry(Math.max(reference, 1e-18));
   const suffix = options?.psFactor ? ' ps' : angle === 'rad' ? ' rad'
     : angle ? angle
     : unitless || isLog || customNonPrefixable ? ""

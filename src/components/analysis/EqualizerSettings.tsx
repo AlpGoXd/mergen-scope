@@ -55,6 +55,7 @@ import {
   equalizerParamsFromTool,
   equalizerTool,
 } from '../../domain/analysis/tools/equalizer';
+import { formatScalarWithUnit } from '../../domain/format';
 import type { EqualizerToolParams } from '../../domain/analysis/tools/equalizer';
 import { validateParameters } from '../../domain/analysis/tool-contract';
 import type { AnalysisInstance } from '../../types/analysis-instance';
@@ -106,6 +107,7 @@ const STAGE_HINTS = {
 function formatEyeMv(volts: number): string {
   if (!Number.isFinite(volts) || volts <= 0) return '0 mV';
   if (volts >= 1) return `${volts.toFixed(3).replace(/\.?0+$/, '')} V`;
+  if (volts < 1e-3) return formatScalarWithUnit(volts, 'V', { digits: 1 });
   return `${(volts * 1e3).toFixed(1).replace(/\.0$/, '')} mV`;
 }
 

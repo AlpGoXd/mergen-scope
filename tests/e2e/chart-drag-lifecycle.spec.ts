@@ -243,9 +243,9 @@ test('wheel zoom anchors Y at the cursor and Shift+wheel pans Y without changing
   const fitted = await plotView(page);
   const firstCursor = pointAt(fitted.box, 0.5, 0.65);
   const fittedAnchor = fitted.y[1] - (firstCursor.y - fitted.box.y) / fitted.box.height * span(fitted.y);
-  const readoutVolts = (text: string) => Number(text.match(/([−-]?\d+\.\d{2}) V$/)?.[1]?.replace('−', '-'));
+  const readoutVolts = (text: string) => { const [, value, milli] = text.match(/([−-]?\d+\.\d{2}) (m?)V$/) ?? []; return Number(value?.replace('−', '-')) / (milli ? 1000 : 1); };
   await page.mouse.move(firstCursor.x, firstCursor.y);
-  await expect(readout(page)).toHaveText(/\d+\.\d{2} V$/);
+  await expect(readout(page)).toHaveText(/\d+\.\d{2} m?V$/);
   const beforeWheel = await readout(page).innerText();
   await page.mouse.wheel(0, -120);
   await expectDomain(page, 'y', [

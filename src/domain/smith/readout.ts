@@ -129,10 +129,13 @@ export function formatSmithFrequency(hz: number): string {
   if (!Number.isFinite(hz)) return SMITH_NO_VALUE;
   const a = Math.abs(hz);
   const sign = hz < 0 ? MINUS : '';
-  if (a >= 1e9) return `${sign}${(a / 1e9).toFixed(4)} GHz`;
-  if (a >= 1e6) return `${sign}${(a / 1e6).toFixed(3)} MHz`;
-  if (a >= 1e3) return `${sign}${(a / 1e3).toFixed(3)} kHz`;
-  return `${sign}${a.toFixed(1)} Hz`;
+  const [factor, decimals, unit] = a >= 1e9 ? [1e9, 4, 'GHz'] as const : a >= 1e6 ? [1e6, 3, 'MHz'] as const
+    : a >= 1e3 ? [1e3, 3, 'kHz'] as const : [1, 1, 'Hz'] as const;
+  const scaled = a / factor;
+  const short = scaled.toFixed(decimals);
+  // Longer only when the short form would print a different frequency.
+  const text = Math.abs(Number(short) - scaled) <= scaled * 1e-9 ? short : String(Number(scaled.toPrecision(10)));
+  return `${sign}${text} ${unit}`;
 }
 
 /** Three significant digits, no trailing zeros, no sign: 42.1, 8.3, 1230. */

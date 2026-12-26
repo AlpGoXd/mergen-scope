@@ -3,7 +3,7 @@ import type { SmithSample, SmithViewport } from '../types/smith-plot';
 import type { Complex } from '../types/touchstone';
 import type { Trace } from '../types/trace';
 import type { Capability } from '../types/registry-contract';
-import { formatEngineeringValue } from './format';
+import { formatWithUnit } from './format';
 import { gammaAtFrequency } from './smith/hit';
 import { angleAxisUnit, isLogUnit } from './units';
 import { splitByBand } from './smith/band';
@@ -199,5 +199,5 @@ export function polarReadout(trace: PolarTrace, x: number, marker?: string, inte
   if (trace.kind === 'pattern') {
     return `${prefix}${trace.name} ${fixed(value.angle, 1)}° ${fixed(sample.re, 1)}${trace.trace.units.y ? ` ${trace.trace.units.y}` : ''}`;
   }
-  return `${prefix}${trace.name} ${formatEngineeringValue(x, 'Hz', 3)} |${trace.name}| ${fixed(value.linear, 2)} (${fixed(value.db, 2)} dB) ∠ ${fixed(value.angle, 1)}°`;
+  return `${prefix}${trace.name} ${formatWithUnit(x, 'Hz')} |${trace.name}| ${fixed(value.linear, 2)} (${fixed(value.db, 2)} dB) ∠ ${fixed(value.angle, 1)}°`;
 }

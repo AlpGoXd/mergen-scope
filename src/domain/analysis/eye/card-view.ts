@@ -30,8 +30,9 @@ export interface EyeCardGroup {
 
 function scalar(value: number | null | undefined, unit = '', digits = 2): string {
   if (value == null || !Number.isFinite(value)) return DASH;
-  const rounded = Number(value.toFixed(digits));
-  return formatScalarWithUnit(rounded, unit, { digits, disableEngineering: true }).replace('-', '−');
+  // Times and ratios round first, so float noise reads 0. Amplitudes keep small values.
+  const shown = /^(UI|ps|%|dB|MHz|Gb\/s)$/.test(unit) ? Number(value.toFixed(digits)) : value;
+  return formatScalarWithUnit(shown, unit, { digits, disableEngineering: true }).replace('-', '−');
 }
 
 function voltageList(values: readonly (number | null)[], unit: string): string {

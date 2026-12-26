@@ -321,7 +321,7 @@ export function makeNiceTicks(
   const start = Math.floor(domain.min / step) * step;
   const end = Math.ceil(domain.max / step) * step;
   const ticks: number[] = [];
-  const decimals = precisionFromStep(step, 12);
+  const decimals = precisionFromStep(step, 100);
 
   for (let v = start; v <= end + step * 0.5; v += step) {
     const rounded = Number(v.toFixed(decimals));
@@ -332,7 +332,7 @@ export function makeNiceTicks(
   }
 
   if (ticks.length < 2) {
-    const fbDigits = precisionFromStep(span / (tickCount - 1), 12);
+    const fbDigits = precisionFromStep(span / (tickCount - 1), 100);
     return [Number(domain.min.toFixed(fbDigits)), Number(domain.max.toFixed(fbDigits))];
   }
 

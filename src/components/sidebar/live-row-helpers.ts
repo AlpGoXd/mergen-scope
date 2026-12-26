@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { formatAdaptiveXAxisValue, formatEngineeringValue, formatWithUnit, traceXAxisFormat } from '../../domain/format';
+import { formatAdaptiveXAxisValue, formatWithUnit, traceXAxisFormat } from '../../domain/format';
 import { parseAxisValue } from '../../domain/chart/axis-range';
 import { parseEngInput } from '../../domain/units';
 import type { RefLine } from '../../types/ref-line';
@@ -42,24 +42,7 @@ export function sidebarButtonStyle(color: string, active = false, compact = fals
 }
 
 export function formatTraceXValue(value: number, trace: Trace | null, visibleSpan?: number, uiPsFactor?: number): string {
-  const hasVisibleSpan = Number.isFinite(visibleSpan) && (visibleSpan ?? 0) > 0;
-  const xFormat = traceXAxisFormat(trace, uiPsFactor);
-  if (xFormat.psFactor || xFormat.unit === 'UI') return formatAdaptiveXAxisValue(value, visibleSpan ?? (Math.abs(value) || 1), xFormat);
-  if (!trace) {
-    return hasVisibleSpan
-      ? formatAdaptiveXAxisValue(value, visibleSpan!, { domain: 'frequency', unit: 'Hz' })
-      : formatEngineeringValue(value, 'Hz', 3);
-  }
-  if (!hasVisibleSpan) {
-    if (trace.domain === 'frequency') {
-      return formatEngineeringValue(value, 'Hz', 3);
-    }
-    return formatWithUnit(value, trace.units.x ?? 's');
-  }
-  return formatAdaptiveXAxisValue(value, visibleSpan!, {
-    domain: trace.domain,
-    unit: trace.units.x ?? (trace.domain === 'time' ? 's' : 'Hz'),
-  });
+  return formatAdaptiveXAxisValue(value, visibleSpan ?? 0, traceXAxisFormat(trace, uiPsFactor));
 }
 
 export function formatTraceYValue(value: number, trace: Trace | null): string {

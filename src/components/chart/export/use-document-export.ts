@@ -168,7 +168,7 @@ export function useDocumentExport(renderPane: RenderExportPane) {
       const date = options.include.date ? new Intl.DateTimeFormat('sv-SE').format(now) : '';
       const markerRows = options.include.markerTable ? entries.flatMap(entry => entry.selectedMarkers.map(marker => {
         const trace = entry.traces.find(item => item.name === marker.trace);
-        return `${marker.name}   ${Number(marker.x.toPrecision(6))} ${trace?.units.x ?? ''}   ${Number(marker.y.toPrecision(6))} ${trace?.units.y ?? ''}   ${trace ? exportTraceName(trace) : ''}`;
+        return `${marker.name}   ${Number(marker.x.toPrecision(10))} ${trace?.units.x ?? ''}   ${Number(marker.y.toPrecision(10))} ${trace?.units.y ?? ''}   ${trace ? exportTraceName(trace) : ''}`;
       })) : [];
       const layout = sheetLayout(appearance, geometry, markerRows, title, date);
       const drawings = [];
