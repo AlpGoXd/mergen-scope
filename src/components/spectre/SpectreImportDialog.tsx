@@ -20,7 +20,8 @@ import type {
   SpectreComplexDisplay,
 } from '../../domain/parsers/spectre';
 import { formatBytes } from '../../domain/point-budget';
-import { sameNameText, warnLargeFileText } from '../../domain/confirm-text';
+import { sameNameText, warnHugeFileText, warnLargeFileText, warnManySignalsText } from '../../domain/confirm-text';
+import { REFUSE_BYTES } from '../../domain/file-size-policy';
 import { copyName } from '../../domain/open-files-plan';
 import type { OpenChoice } from '../../types/open-files-plan';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
@@ -91,7 +92,6 @@ export function SpectreResultsDialogView({
   const [focusedRowIdx, setFocusedRowIdx] = useState(0);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [capNotice, setCapNotice] = useState(false);
 
   const cancelTokenRef = useRef(0);
 
@@ -159,31 +159,19 @@ export function SpectreResultsDialogView({
     if (busy || !activeEntry?.openable) return;
     setErrorText(null);
     const next = new Set(selectedSet);
-    if (next.has(name)) {
-      next.delete(name);
-      setCapNotice(false);
-    } else {
-      if (next.size >= MAX_SELECTED_SIGNALS) {
-        setCapNotice(true);
-        return;
-      }
-      next.add(name);
-      setCapNotice(next.size >= MAX_SELECTED_SIGNALS);
-    }
+    if (next.has(name)) next.delete(name);
+    else next.add(name);
     setActiveSelected(next);
   }, [busy, activeEntry?.openable, selectedSet, setActiveSelected]);
 
   const handleToggleAllShown = useCallback(() => {
     if (busy || !activeEntry?.openable) return;
     setErrorText(null);
-    const { next, hitCap } = toggleSelectShownSignals(selectedSet, shownSignals);
-    setCapNotice(hitCap);
-    setActiveSelected(next);
+    setActiveSelected(toggleSelectShownSignals(selectedSet, shownSignals));
   }, [busy, activeEntry?.openable, selectedSet, shownSignals, setActiveSelected]);
 
   const handleClearSelection = useCallback(() => {
     if (busy || !activeEntry) return;
-    setCapNotice(false);
     setErrorText(null);
     setActiveSelected(new Set());
   }, [busy, activeEntry, setActiveSelected]);
@@ -194,7 +182,6 @@ export function SpectreResultsDialogView({
     setQuery("");
     setFocusedRowIdx(0);
     setErrorText(null);
-    setCapNotice(false);
   }, [busy]);
 
   const blocker = useMemo<string | null>(() => {
@@ -450,9 +437,9 @@ export function SpectreResultsDialogView({
                 </div>
 
                 {errorText && <MessageBar status="danger">{errorText}</MessageBar>}
-                {capNotice && (
-                  <MessageBar status="info">
-                    At most {MAX_SELECTED_SIGNALS} signals can be opened at once.
+                {summary.overLimit && (
+                  <MessageBar status="warning">
+                    More than {MAX_SELECTED_SIGNALS} signals selected: the app may get slow.
                   </MessageBar>
                 )}
 
@@ -476,7 +463,6 @@ export function SpectreResultsDialogView({
                   ) : (
                     shownSignals.map((sig, idx) => {
                       const checked = selectedSet.has(sig.name);
-                      const atCap = !checked && summary.atLimit;
                       const focused = idx === focusedRowIdx;
                       return (
                         <div
@@ -484,19 +470,19 @@ export function SpectreResultsDialogView({
                           id={`sp-sig-${idx}`}
                           role="option"
                           aria-selected={checked}
-                          aria-disabled={atCap || busy || undefined}
-                          className={`sp-signal-row${focused ? " is-focused" : ""}${atCap ? " is-disabled" : ""}`}
+                          aria-disabled={busy || undefined}
+                          className={`sp-signal-row${focused ? " is-focused" : ""}`}
                           data-testid={`spectre-signal-row-${sig.name}`}
-                          title={atCap ? `At most ${MAX_SELECTED_SIGNALS} signals can be opened at once` : sig.name}
+                          title={sig.name}
                           onClick={() => {
                             setFocusedRowIdx(idx);
-                            if (!atCap) toggleSignal(sig.name);
+                            toggleSignal(sig.name);
                           }}
                         >
                           <input
                             type="checkbox"
                             checked={checked}
-                            disabled={atCap || busy}
+                            disabled={busy}
                             tabIndex={-1}
                             aria-label={sig.name}
                             onChange={() => {}}
@@ -583,8 +569,14 @@ export function SpectreImportModal() {
       return { ok: false, error: "This analysis cannot be opened." };
     }
 
+    if (selectedNames.length > MAX_SELECTED_SIGNALS) {
+      const answer = await ask(warnManySignalsText(selectedNames.length, MAX_SELECTED_SIGNALS));
+      if (isCancelled() || answer !== "confirm") return { ok: false };
+    }
+
     if (entry.largeFileWarning) {
-      const answer = await ask(warnLargeFileText(entry.file.name, entry.file.size));
+      const warn = entry.file.size > REFUSE_BYTES ? warnHugeFileText : warnLargeFileText;
+      const answer = await ask(warn(entry.file.name, entry.file.size));
       if (isCancelled() || answer !== "confirm") {
         return { ok: false };
       }
@@ -598,7 +590,13 @@ export function SpectreImportModal() {
     }
     if (isCancelled()) return { ok: false };
 
-    const decoded = readSpectreSignals(buffer, entry.info, selectedNames);
+    let decoded: ReturnType<typeof readSpectreSignals>;
+    try {
+      decoded = readSpectreSignals(buffer, entry.info, selectedNames);
+    } catch {
+      // The browser's own ceiling: a text result past about 512 MB, or out of memory.
+      return { ok: false, error: "The browser could not hold this result. Select fewer signals, or save it as PSF binary." };
+    }
     if (isCancelled()) return { ok: false };
     if (!decoded.ok) {
       return { ok: false, error: decoded.error };
@@ -633,7 +631,7 @@ export function SpectreImportModal() {
 
     workspace.historyDispatch({
       type: "change",
-      toastMessage: `Opened ${entry.openFileName}`,
+      toastMessage: [`Opened ${entry.openFileName}`, built.parsed.meta["Import warning"]].filter((part) => typeof part === "string").join(". "),
       toastKind: "opened",
       command: {
         slice: "open-data",

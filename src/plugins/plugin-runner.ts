@@ -22,6 +22,8 @@ type Decode<T> = (value: unknown) => { readonly value: T };
 
 export interface PluginCallOptions {
   readonly signal?: AbortSignal;
+  /** Parse only: the user accepted an input over MAX_PARSER_INPUT_BYTES. */
+  readonly allowLargeInput?: boolean;
   /** Receives validated progress and undefined when the operation ends. */
   readonly onProgress?: (progress: PluginProgress | undefined) => void;
 }
@@ -88,7 +90,7 @@ function validBytes(bytes: unknown, max: number, label: string): void {
 function copyCall(request: RunRequest, transfer: Transferable[]): RunRequest {
   // Input budgets include bounded envelope overhead in addition to the supplied bytes.
   const budget = request.op === 'detect' ? MAX_PARSER_HEAD_BYTES + 4096
-    : request.op === 'parse' ? MAX_PARSER_INPUT_BYTES + 4096
+    : request.op === 'parse' ? Math.max(MAX_PARSER_INPUT_BYTES, request.input.bytes.byteLength) + 4096
       : 128 * 1024 * 1024;
   const copy = makeWireCopy(budget, undefined, INPUT_WIRE_NODES);
   return copy(request, false, (buffer) => transfer.push(buffer)) as RunRequest;
@@ -276,7 +278,7 @@ export function openPluginRunner(
     async parse(id, input, options) {
       const local = contributionId(id);
       parser(local, input.fileName);
-      validBytes(input.bytes, MAX_PARSER_INPUT_BYTES, 'Parser input');
+      validBytes(input.bytes, options?.allowLargeInput ? Number.MAX_SAFE_INTEGER : MAX_PARSER_INPUT_BYTES, 'Parser input');
       return execute({ op: 'parse', contributionId: local, input }, checkedReading, options);
     },
     async compute(id, input, params, options) {

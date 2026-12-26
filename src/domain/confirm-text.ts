@@ -37,6 +37,33 @@ export function warnHugeFileText(fileName: string, bytes: number): ConfirmText {
   };
 }
 
+const n = (value: number): string => value.toLocaleString('en-US');
+
+/** A folder with more files than the app lists comfortably. A dropped folder is counted only up to the limit. */
+export function warnManyFilesText(folderName: string, limit: number, total?: number): ConfirmText {
+  return {
+    title: 'Open large folder?',
+    message: `${folderName} has ${total === undefined ? `more than ${n(limit)}` : n(total)} files. Listing them can take a long time and freeze the tab, losing unsaved work. Open it anyway?`,
+    confirmLabel: 'Open anyway',
+  };
+}
+
+export function warnManySignalsText(selected: number, usual: number): ConfirmText {
+  return {
+    title: `Open ${n(selected)} signals?`,
+    message: `More than ${n(usual)} signals at once can make the app slow or close the tab, losing unsaved work. Open them anyway?`,
+    confirmLabel: 'Open anyway',
+  };
+}
+
+export function warnPluginLargeFileText(fileName: string, bytes: number, pluginName: string): ConfirmText {
+  return {
+    title: 'Read a very large file with a plugin?',
+    message: `${fileName} is ${formatFileSize(bytes)}. ${pluginName} is meant for files up to 100 MiB: it may run out of memory or time out, and the tab may close, losing unsaved work. Read it anyway?`,
+    confirmLabel: 'Open anyway',
+  };
+}
+
 /** Opening a saved workspace over open work. */
 export function replaceWorkspaceText(counts: WorkspaceCounts, workspaceName?: string): ConfirmText {
   const lost = list([

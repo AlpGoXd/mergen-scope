@@ -457,8 +457,7 @@ describe('Siglent SDS .bin: hostile input', () => {
     ['version 3', () => mutate(good(), v => v.setUint32(0, 3, true)), /version 3/i],
     ['data offset past the end of the file', () => mutate(good(), v => v.setUint32(4, 0x100000, true)), /data offset/i],
     ['data offset inside the header', () => mutate(good(), v => v.setUint32(4, 0x800, true)), /data offset/i],
-    ['samples cut off', () => good().slice(0, 0x1000 + 6), /does not fit/i],
-    ['absurd wave length', () => mutate(good(), v => v.setUint32(0x1ec, 0xffffffff, true)), /does not fit/i],
+    ['all samples cut off', () => good().slice(0, 0x1000 + 1), /does not fit/i],
     ['wave length 1', () => mutate(good(), v => v.setUint32(0x1ec, 1, true)), /fewer than two/i],
     ['wave length 0', () => mutate(good(), v => v.setUint32(0x1ec, 0, true)), /fewer than two/i],
     ['no channel enabled', () => mutate(good(), v => v.setInt32(0x008, 0, true)), /no enabled/i],
@@ -479,8 +478,6 @@ describe('Siglent SDS .bin: hostile input', () => {
     ['byte order 2', () => mutate(good(), v => v.setUint8(0x265, 2)), /byte order/i],
     ['channel flag 7', () => mutate(good(), v => v.setInt32(0x00c, 7, true)), /enable flag/i],
     ['math enabled with codes per div 0', () => mutate(buildSiglent({ channels: [{ index: 0, codes: RAMP }], math: [{ index: 0, codes: RAMP }] }), v => v.setInt32(0x400, 0, true)), /math codes/i],
-    ['math block missing', () => buildSiglent({ channels: [{ index: 0, codes: RAMP }], math: [{ index: 0, codes: RAMP }] }).slice(0, 0x1000 + 14), /does not fit/i],
-    ['math store length too large', () => mutate(buildSiglent({ channels: [{ index: 0, codes: RAMP }], math: [{ index: 0, codes: RAMP }] }), v => v.setUint32(0x3d0, 0x7fffffff, true)), /does not fit/i],
   ];
 
   it.each(cases)('%s: no throw, ok=false with a readable message', (_name, make, message) => {
@@ -525,7 +522,7 @@ describe('Siglent SDS .bin: hostile input', () => {
         expect(() => classifyReadBinary('fuzz.bin', input, 'fuzz')).not.toThrow();
       }
     }
-  });
+  }, 30_000); // Cut-off copies now parse instead of being refused, so there is more to decode.
 });
 
 // ---------------------------------------------------------------------------
@@ -615,12 +612,15 @@ describe('Siglent SDS .bin: detection', () => {
     expect(read.input.rawBinary).toBe(ab);
   });
 
-  it('routes a truncated-sample file to the wizard with the does-not-fit warning', () => {
-    const ab = fixture('4v5-dc').slice(0, 0x1000 + 1000);
-    const read = classifyReadBinary('cut.bin', ab, 'cut');
-    if (read.kind !== 'data') throw new Error('expected data');
-    expect(read.input.parsed?.format).toBe('needs-binary-wizard');
-    expect(read.input.binaryWarning).toMatch(/does not fit/i);
+  it('opens the whole samples of a cut-off file, on the same time axis, with a warning', () => {
+    const full = traceOf(mustParse(fixture('4v5-dc')), 0);
+    const read = classifyReadBinary('cut.bin', fixture('4v5-dc').slice(0, 0x1000 + 1000), 'cut');
+    if (read.kind !== 'data' || !read.input.parsed) throw new Error('expected data');
+    expect(read.input.parsed.format).toBe('siglent-bin');
+    const xs = read.input.parsed.traces[0]?.data.map(p => p.freq) ?? [];
+    expect(xs.length).toBeGreaterThan(1);
+    expect(xs).toEqual(full.xs.slice(0, xs.length));
+    expect(read.input.parsed.meta['Import warning']).toMatch(/cut off/);
   });
 });
 

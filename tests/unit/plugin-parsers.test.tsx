@@ -220,7 +220,7 @@ describe('plugin file parsers in the open flow', () => {
     expect(result.current.traces.allKnownTraces).toHaveLength(1);
   });
 
-  it('refuses files over 100 MiB without calling plugins and tells the user why', async () => {
+  it('asks before a plugin reads a file over 100 MiB, and says why when declined', async () => {
     const parseSpy = vi.fn();
     const reader = makeParserPlugin('big', 'Big Reader', {
       extensions: ['.benchlog'],
@@ -242,8 +242,11 @@ describe('plugin file parsers in the open flow', () => {
     act(() => { opening = result.current.open([bigFile]); });
     // Confirm the >50 MB warning first.
     const openBtn = await screen.findByRole('button', { name: 'Open anyway' });
+    fireEvent.click(openBtn);
+    // Then the plugin size question; saying no keeps the plugin away from the file.
+    await screen.findByRole('dialog', { name: 'Read a very large file with a plugin?' });
     await act(async () => {
-      fireEvent.click(openBtn);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await opening;
     });
 
@@ -255,6 +258,33 @@ describe('plugin file parsers in the open flow', () => {
       }),
     );
     expect(result.current.files.importErrors[0]?.wizardFallback).toBeDefined();
+  });
+
+  it('hands a file over 100 MiB to the plugin once both questions are accepted', async () => {
+    const parseSpy = vi.fn(() => ({ kind: 'traces', name: 'x', traces: [{ name: 'a', x: [0, 1], y: [1, 2], xUnit: 's', yUnit: 'V' }] }));
+    const reader = makeParserPlugin('big', 'Big Reader', { extensions: ['.benchlog'], parse: parseSpy as never });
+    const { result } = renderHook(useHarness, { wrapper: makeWrapper([reader]) });
+    act(() => result.current.plugins.setEnabled('big', true));
+
+    const payload = 'Time,CH1\n0,1\n1,2\n';
+    const bigFile = {
+      name: 'huge.benchlog',
+      size: MAX_PARSER_INPUT_BYTES + 1024,
+      slice: () => ({ arrayBuffer: async () => new TextEncoder().encode(payload).buffer }),
+      arrayBuffer: async () => new TextEncoder().encode(payload).buffer,
+      text: async () => payload,
+    } as unknown as File;
+
+    let opening!: Promise<void>;
+    act(() => { opening = result.current.open([bigFile]); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Open anyway' }));
+    await screen.findByRole('dialog', { name: 'Read a very large file with a plugin?' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }));
+      await opening;
+    });
+
+    expect(parseSpy).toHaveBeenCalled();
   });
 
   it('shows progress with plugin and file name while parsing and cancels cleanly', async () => {

@@ -18,7 +18,7 @@ import type { ColumnIdentity, FileMetadata, MetadataEntry, ParsedFile } from "..
 import { makeTrace } from "../trace-model.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../dataset-builders.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
-import { normalizeTraceData } from "./helpers.ts";
+import { normalizeTraceData, cutOffWarning } from "./helpers.ts";
 import { reduceBinarySeries } from "./binary-reduce.ts";
 import type { BinaryParseOptions, ScopeProbeResult } from "./binary-reduce.ts";
 import type { BinaryParseResult } from "./lecroy-trc.ts";
@@ -84,6 +84,8 @@ interface TekWfmInfo {
   readonly dataOffset: number;
   /** User-visible points in frame 1. */
   readonly pointCount: number;
+  /** Points the curve object declares; more than pointCount when the file is cut off. */
+  readonly declaredCount: number;
   /** Total FastFrame frames in the file (1 for a single waveform). */
   readonly frameCount: number;
   readonly yScale: number;
@@ -291,11 +293,14 @@ function inspectTekWfm(buffer: ArrayBuffer): InspectResult {
   if (dataStart % format.bytes !== 0 || postStart % format.bytes !== 0) {
     return fail(`Tektronix .wfm curve data is not aligned to ${format.bytes}-byte points.`);
   }
-  if (curveOffset + postStart > buffer.byteLength) {
+  // A cut-off curve keeps its whole points.
+  const presentEnd = Math.min(postStart, buffer.byteLength - curveOffset);
+  if (presentEnd <= dataStart) {
     return fail("Tektronix .wfm curve data extends past the end of the file.");
   }
   // Only the user-visible span counts; pre/postcharge points are interpolation padding.
-  const pointCount = (postStart - dataStart) / format.bytes;
+  const declaredCount = (postStart - dataStart) / format.bytes;
+  const pointCount = Math.floor((presentEnd - dataStart) / format.bytes);
   if (pointCount < 2) {
     return fail("Tektronix .wfm file has fewer than two sample points.");
   }
@@ -316,6 +321,7 @@ function inspectTekWfm(buffer: ArrayBuffer): InspectResult {
       format,
       dataOffset: curveOffset + dataStart,
       pointCount,
+      declaredCount,
       frameCount,
       yScale,
       yOffset,
@@ -372,6 +378,10 @@ export function parseTekWfm(
   }
 
   const view = new DataView(buffer);
+  const declaredSlice = rawCount !== undefined && Number.isFinite(rawCount) && rawCount > 0
+    ? Math.min(Math.floor(rawCount), info.declaredCount - sliceStart)
+    : info.declaredCount - sliceStart;
+  const replacedX = options.xAt;
   const { kind, bytes } = info.format;
   const gapMarkers = info.gapMarkers;
 
@@ -388,7 +398,7 @@ export function parseTekWfm(
     dt: info.xScale,
     readY: (i) => readSample(sliceStart + i),
     reduction: options.reduction,
-    xAt: options.xAt,
+    xAt: replacedX ? (i) => replacedX(i, declaredSlice) : undefined,
   });
 
   const normalized = normalizeTraceData(reduced.points);
@@ -435,6 +445,8 @@ export function parseTekWfm(
   else if (info.summaryFrame === 2) meta["Summary Frame"] = "Envelope";
   if (!isFrequency) meta["Sample Rate"] = { value: 1 / info.xScale, unit: "Hz" };
   if (reduced.decimationNote) meta["Decimation"] = reduced.decimationNote;
+  const warning = info.pointCount < info.declaredCount ? cutOffWarning(info.pointCount, info.declaredCount, "points") : null;
+  if (warning) meta["Import warning"] = warning;
 
   const dataset = buildSeriesDatasetFromTrace(trace, family);
   const firstSeries = dataset.series[0];
@@ -451,6 +463,7 @@ export function parseTekWfm(
   if (isFastFrame) {
     summaryLines.push(`FastFrame: imported ${frameNote}; the other ${info.frameCount - 1} frames are not imported yet.`);
   }
+  if (warning) summaryLines.push(`Warning: ${warning}`);
   const summaryText = summaryLines.join("\n");
 
   const parsed: ParsedFile = {

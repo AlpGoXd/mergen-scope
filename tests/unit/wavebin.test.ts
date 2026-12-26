@@ -347,7 +347,8 @@ describe('wavebin parser (Keysight AG & Rigol RG .bin)', () => {
     // Crafted file whose bufferSize overflows ArrayBuffer
     const valid = buildWavebin({ cookie: 'AG', waveforms: [{ label: 'CH1', buffers: [{ samples: [1, 2, 3] }] }] });
     new DataView(valid).setUint32(12 + 140 + 8, 2_000_000_000, true);
-    expect(parseWavebin(valid, 'overflow.bin').ok).toBe(false);
+    const overflow = parseWavebin(valid, 'overflow.bin');
+    expect(overflow.ok && overflow.parsed.traces[0]?.data).toHaveLength(3);
 
     // Logic-only file reports a clear message
     const logicOnly = buildWavebin({

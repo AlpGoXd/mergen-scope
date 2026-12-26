@@ -8,7 +8,7 @@ import { useOptionalWorkGuard } from '../stores/work-guard-store';
 import type { OpenDataCommand } from '../stores/aggregate-workspace-store';
 import type { WizardEntry } from '../stores/file-store';
 import { useAsk } from '../stores/dialog-store';
-import { replaceWorkspaceText, sameNameText, warnHugeFileText, warnLargeFileText } from '../domain/confirm-text';
+import { replaceWorkspaceText, sameNameText, warnHugeFileText, warnLargeFileText, warnPluginLargeFileText } from '../domain/confirm-text';
 import { classifyReadBinary, classifyReadFile, maxTraceSerial, workspaceCounts } from '../domain/open-file-read';
 import type { ReadFileResult } from '../domain/open-file-read';
 import { BINARY_SNIFF_BYTES, BINARY_TEXT_SNIFF_BYTES, detectBinarySignature } from '../domain/parsers/binary-detect';
@@ -286,6 +286,8 @@ export function useFileImport() {
       }
 
       const firstParser = currentParsers[0];
+      const allowLarge = item.file.size > MAX_PARSER_INPUT_BYTES
+        && await ask(warnPluginLargeFileText(item.file.name, item.file.size, firstParser?.pluginName ?? 'The plugin')) === 'confirm';
       const job = parseRuntime?.beginJob(item.file.name, firstParser?.plugin.id, firstParser?.pluginName);
       let outcome;
       try {
@@ -299,6 +301,7 @@ export function useFileImport() {
             }
             return new TextEncoder().encode(await item.file.text());
           },
+          allowLarge,
           parsers: currentParsers,
           openRunner: (plugin) => openPluginRunner(plugin),
           signal: job?.signal,

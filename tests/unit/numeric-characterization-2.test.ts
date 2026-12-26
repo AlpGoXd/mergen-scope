@@ -490,8 +490,10 @@ describe("Touchstone parser", () => {
     expect(() => parseTouchstoneFile("# Hz S RI R", "bad.s1p")).toThrow("missing a reference value after R.");
     expect(() => parseTouchstoneFile("# Hz S RI R Infinity", "bad.s1p")).toThrow("reference resistance must be a real positive number.");
     expect(() => parseTouchstoneFile("# Hz S RI\n1 NaN 0", "bad.s1p")).toThrow("Touchstone line 2 has an unreadable number 'NaN'.");
-    expect(() => parseTouchstoneFile("# Hz S RI\n1 0 0\n2 0", "bad.s1p")).toThrow("Incomplete Touchstone network data at frequency sample 2.");
-    expect(() => parseTouchstoneFile("[Number of Frequencies] 2\n# Hz S RI\n1 0 0", "bad.s1p")).toThrow("does not match the parsed sample count.");
+    // A file that only stops early opens with a warning; one with [End] and a short count is still refused.
+    expect(parseTouchstoneFile("# Hz S RI\n1 0 0\n2 0", "cut.s1p").meta["Import warning"]).toContain("cut off");
+    expect(parseTouchstoneFile("[Number of Frequencies] 2\n# Hz S RI\n1 0 0", "cut.s1p").meta["Import warning"]).toContain("1 of the 2 frequency points");
+    expect(() => parseTouchstoneFile("[Number of Frequencies] 2\n# Hz S RI\n1 0 0\n[End]", "bad.s1p")).toThrow("does not match the parsed sample count.");
   });
 });
 

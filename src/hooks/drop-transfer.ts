@@ -170,11 +170,14 @@ function readFileEntry(entry: WebkitFileEntry): Promise<File> {
 export async function readDroppedDirectory(
   root: WebkitDirectoryEntry,
   isCancelled?: () => boolean,
+  /** Asked once past MAX_FOLDER_FILES. Without it, or on "no", the folder is not read further. */
+  confirmManyFiles?: () => Promise<boolean>,
 ): Promise<
   | { readonly ok: true; readonly folderName: string; readonly files: readonly SpectreFolderFile[] }
   | { readonly ok: false; readonly error: string; readonly cancelled?: boolean }
 > {
   const collected: SpectreFolderFile[] = [];
+  let manyAccepted = false;
 
   const walk = async (dir: WebkitDirectoryEntry, prefix: string, depth: number): Promise<string | null> => {
     if (isCancelled?.()) return '__cancelled__';
@@ -188,8 +191,11 @@ export async function readDroppedDirectory(
         const err = await walk(entry as WebkitDirectoryEntry, nextPrefix, depth + 1);
         if (err) return err;
       } else if (entry.isFile) {
-        if (collected.length >= MAX_FOLDER_FILES) {
-          return `Too many files in "${root.name}". At most ${MAX_FOLDER_FILES.toLocaleString('en-US')} files can be inspected at once.`;
+        if (collected.length >= MAX_FOLDER_FILES && !manyAccepted) {
+          if (confirmManyFiles) {
+            if (!await confirmManyFiles()) return '__cancelled__';
+            manyAccepted = true;
+          } else return `Too many files in "${root.name}". At most ${MAX_FOLDER_FILES.toLocaleString('en-US')} files can be inspected at once.`;
         }
         const file = await readFileEntry(entry as WebkitFileEntry);
         if (isCancelled?.()) return '__cancelled__';

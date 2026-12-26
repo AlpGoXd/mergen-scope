@@ -880,6 +880,22 @@ function readWindowedValues(
     if (pos + windowBytes > valEnd) {
       truncated = true;
       warnings.push("File appears truncated mid-window; kept all complete points decoded before the cut.");
+      // The points of the last window that every selected signal still has.
+      let complete = Math.min(n, Math.floor((valEnd - (pos + 8)) / sweep.byteSize));
+      let rel = windowSize;
+      const wanted = new Set(selected.map((s) => s.trace.flatIndex));
+      for (const tr of flatTraces) {
+        const block = computeBlockSize(cap, tr.byteSize);
+        if (wanted.has(tr.flatIndex)) {
+          const lead = cap * tr.byteSize <= block ? block - cap * tr.byteSize : 8;
+          complete = Math.min(complete, Math.floor((valEnd - (pos + rel + lead)) / tr.byteSize));
+        }
+        rel += block;
+      }
+      if (complete > 0) {
+        windows.push({ start: pos, count: complete, cap, totalBytes: windowBytes });
+        totalPoints += complete;
+      }
       break;
     }
 

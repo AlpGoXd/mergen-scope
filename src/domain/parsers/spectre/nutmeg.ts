@@ -1265,6 +1265,12 @@ export function readNutmegSignals(
     }
   }
 
+  // Without a final newline the last number of a short file may be half written.
+  if (currentVar === 0 && xArr.length > 0 && xArr.length < plot.numPoints && pos >= bytes.length && (bytes[bytes.length - 1] ?? 0) > 32) {
+    xArr.pop();
+    for (const cols of [realCols, reCols, imCols]) cols?.forEach((col) => col.pop());
+  }
+
   if (currentVar > 0 || xArr.length < plot.numPoints) {
     truncated = true;
     warnings.push(`Nutmeg ASCII plot is truncated: expected ${plot.numPoints} points, decoded ${xArr.length}.`);

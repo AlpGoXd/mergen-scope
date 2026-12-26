@@ -12,7 +12,7 @@ import type { ScalarDisplayTrace } from "../../types/display.ts";
 import { makeTrace } from "../trace-model.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../dataset-builders.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
-import { normalizeTraceData } from "./helpers.ts";
+import { normalizeTraceData, cutOffWarning } from "./helpers.ts";
 import { reduceBinarySeries } from "./binary-reduce.ts";
 import type { BinaryParseOptions, ScopeProbeResult } from "./binary-reduce.ts";
 import type { BinaryParseResult } from "./lecroy-trc.ts";
@@ -47,6 +47,7 @@ interface OwonChannelBlock {
   readonly bytesPerPoint: 1 | 2;
   readonly dataOffset: number;
   readonly sampleCount: number;
+  readonly declaredCount: number;
 }
 
 interface OwonInspectedHeader {
@@ -57,6 +58,7 @@ interface OwonInspectedHeader {
   readonly timebaseScale: number;
   readonly hOffset: number;
   readonly channels: readonly OwonChannelBlock[];
+  readonly cuts: readonly string[];
 }
 
 function inspectOwonBin(buffer: ArrayBuffer): { readonly ok: true; readonly info: OwonInspectedHeader } | { readonly ok: false; readonly error: string } {
@@ -103,6 +105,7 @@ function inspectOwonBin(buffer: ArrayBuffer): { readonly ok: true; readonly info
   const hOffset = Number(timebaseObj["HOFFSET"] ?? 0);
 
   let cursor = 10 + jsonLen;
+  const cuts: string[] = [];
   const channels: OwonChannelBlock[] = [];
 
   for (const [chIdx, ch] of enabledChannels.entries()) {
@@ -116,28 +119,36 @@ function inspectOwonBin(buffer: ArrayBuffer): { readonly ok: true; readonly info
     // When DATALEN is known, consume a matching 4-byte prefix unconditionally before bounds checking
     // so a 1-3 byte EOF truncation cannot skip the prefix and decode it as waveform samples.
     let payloadBytes = chLen > 0 ? chLen * bytesPerPoint : 0;
+    // Fewer than four bytes left of a longer block is a cut-off length prefix, never samples.
+    const onlyPrefixLeft = cursor + 4 > buffer.byteLength && buffer.byteLength - cursor < payloadBytes;
     if (cursor + 4 <= buffer.byteLength) {
       const prefixedLen = view.getUint32(cursor, true);
       if (payloadBytes > 0) {
         if (prefixedLen === payloadBytes) {
           cursor += 4;
         }
-      } else if (prefixedLen > 0 && cursor + 4 + prefixedLen <= buffer.byteLength) {
+      } else if (prefixedLen > 0) {
         payloadBytes = prefixedLen;
         cursor += 4;
       }
     }
-    if (!Number.isFinite(payloadBytes) || payloadBytes <= 0 || cursor + payloadBytes > buffer.byteLength) {
-      if (channels.length > 0) break;
+    // A cut-off file keeps the whole samples of the channel it ends in.
+    const presentBytes = onlyPrefixLeft ? 0 : Math.min(payloadBytes, Math.max(0, buffer.byteLength - cursor));
+    const declaredCount = Math.floor(payloadBytes / bytesPerPoint);
+    const sampleCount = Math.floor(presentBytes / bytesPerPoint);
+    if (!Number.isFinite(payloadBytes) || payloadBytes <= 0 || sampleCount < declaredCount) {
+      cuts.push(`${label}: ${cutOffWarning(Math.max(0, sampleCount), Math.max(0, declaredCount))}`);
+    }
+    if (!Number.isFinite(payloadBytes) || payloadBytes <= 0 || sampleCount < 1) {
+      if (channels.length > 0) continue;
       return { ok: false, error: `OWON channel ${label} sample buffer exceeds file bounds.` };
     }
 
-    const sampleCount = Math.floor(payloadBytes / bytesPerPoint);
     const dataOffset = cursor;
     cursor += payloadBytes;
     if (sampleCount < 2) continue;
 
-    channels.push({ ch, label, bytesPerPoint, dataOffset, sampleCount });
+    channels.push({ ch, label, bytesPerPoint, dataOffset, sampleCount, declaredCount });
   }
 
   if (channels.length === 0) {
@@ -154,6 +165,7 @@ function inspectOwonBin(buffer: ArrayBuffer): { readonly ok: true; readonly info
       timebaseScale,
       hOffset,
       channels,
+      cuts,
     },
   };
 }
@@ -184,7 +196,7 @@ export function parseOwonBin(
   let decimatedNote: string | null = null;
 
   for (const block of info.channels) {
-    const { ch, label, bytesPerPoint, dataOffset, sampleCount } = block;
+    const { ch, label, bytesPerPoint, dataOffset, sampleCount, declaredCount } = block;
     if (sampleCount > maxRawPoints) maxRawPoints = sampleCount;
 
     const voltsPerDiv = parseScaledString(ch["SCALE"]);
@@ -198,7 +210,7 @@ export function parseOwonBin(
     const rawSampleRate = Number.isFinite(info.sampleRateFromHeader) && info.sampleRateFromHeader > 0
       ? info.sampleRateFromHeader
       : Number.isFinite(info.timebaseScale) && info.timebaseScale > 0
-        ? sampleCount / (10 * info.timebaseScale)
+        ? declaredCount / (10 * info.timebaseScale)
         : 1;
     const sampleRate = Number.isFinite(rawSampleRate) && rawSampleRate > 0 ? rawSampleRate : 1;
     const rawDt = 1 / sampleRate;
@@ -222,13 +234,17 @@ export function parseOwonBin(
       : sampleCount - sliceStart;
     if (sliceCount < 2) continue;
 
+    const declaredSlice = rawCount !== undefined && Number.isFinite(rawCount) && rawCount > 0
+      ? Math.min(Math.floor(rawCount), declaredCount - sliceStart)
+      : declaredCount - sliceStart;
+    const replacedX = options.xAt;
     const reduced = reduceBinarySeries({
       count: sliceCount,
       xStart: xOrigin + sliceStart * dt,
       dt,
       readY: (i) => readSample(sliceStart + i),
       reduction: options.reduction,
-      xAt: options.xAt,
+      xAt: replacedX ? (i) => replacedX(i, declaredSlice) : undefined,
     });
     if (reduced.decimationNote) {
       decimatedNote = `${reduced.decimationNote} (per ch)`;
@@ -264,6 +280,7 @@ export function parseOwonBin(
     meta["Sample Rate"] = { value: info.sampleRateFromHeader, unit: "Hz" };
   }
   if (decimatedNote) meta["Decimation"] = decimatedNote;
+  if (info.cuts.length > 0) meta["Import warning"] = info.cuts.join(" ");
 
   const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, "waveform"));
   const displayTraces: ScalarDisplayTrace[] = [];
