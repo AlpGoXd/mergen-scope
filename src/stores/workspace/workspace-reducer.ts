@@ -992,13 +992,14 @@ function finishChange(state: WorkspaceState, next: WorkspaceState, command: Work
       lines: refLineReducer(next.lines, { type: 'CLEANUP_ORPHANED_LINES', payload: { paneIds: panes.map(p => p.id) } }),
     };
   }
-  if (liveFileId !== null && next.markers.markers.length > 0) {
+  // A marker's Y comes from its trace, so it is read again whenever the trace's samples change.
+  if (next.markers.markers.length > 0 && (next.files !== state.files || next.traces !== state.traces)) {
     const prevById = new Map(traceView(state.files, state.traces).allKnownTraces.map(trace => [trace.id, trace]));
     const updatedByName = new Map(
       traceView(next.files, next.traces).allKnownTraces
         .filter(trace => trace.data.length > 0 && (
-          (trace.kind === 'raw' && String(trace.fileId) === liveFileId)
-          || (trace.kind === 'derived' && prevById.get(trace.id)?.data !== trace.data)
+          (trace.kind === 'raw' && liveFileId !== null && String(trace.fileId) === liveFileId)
+          || (prevById.has(trace.id) && prevById.get(trace.id)?.data !== trace.data)
         ))
         .map(trace => [trace.name, trace])
     );

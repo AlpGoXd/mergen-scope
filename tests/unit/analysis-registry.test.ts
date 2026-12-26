@@ -22,7 +22,9 @@ describe('analysis registry', () => {
     expect(items.find(item => item.id === 'ripple')?.open).toBe(true);
     expect(items.find(item => item.id === 'occupied-bandwidth')?.disabledReason).toBe('Select a trace with power units (dBm or dBW).');
     // IP3 can be added without role markers: its card explains the missing markers and offers Auto-place markers.
-    expect(items.find(item => item.id === 'ip3')?.disabledReason).toBeUndefined();
+    expect(items.find(item => item.id === 'ip3')?.disabledReason).toBe('IP3 needs levels in dB units, such as dBm.');
+    const levels = makeTestTrace({ units: { x: 'Hz', y: 'dBm' } });
+    expect(listAddableTools({ trace: levels, inputs: { traces: [levels] }, analyses: [] }).find(item => item.id === 'ip3')?.disabledReason).toBeUndefined();
     expect(items.find(item => item.id === 'trace-math')?.disabledReason).toBeUndefined();
   });
   it('allows defining a Math card before a source is available', () => {

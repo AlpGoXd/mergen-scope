@@ -125,11 +125,12 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       ], summary: `avg ${density(v['avg'] ?? NaN)}` };
     }
     case 'ip3': {
-      const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, 'dBm', significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
+      const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, units.y, significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
+      const level = (key: string) => formatCrossingValue(v[key] ?? NaN, units.y, 0.01);
       return { result: { ...splitUnit(oip3), note: 'OIP3, average of the two IM3 products' }, rows: [
-        { label: 'OIP3 lower', value: formatCrossingValue(v['oip3_l'] ?? NaN, 'dBm', 0.01) }, { label: 'OIP3 upper', value: formatCrossingValue(v['oip3_u'] ?? NaN, 'dBm', 0.01) },
+        { label: 'OIP3 lower', value: level('oip3_l') }, { label: 'OIP3 upper', value: level('oip3_u') },
         { label: 'Delta lower', value: formatCrossingValue(v['deltaL'] ?? NaN, 'dB', 0.01) }, { label: 'Delta upper', value: formatCrossingValue(v['deltaU'] ?? NaN, 'dB', 0.01) },
-        ...(v['iip3'] !== undefined ? [{ label: 'IIP3', value: formatCrossingValue(v['iip3'], 'dBm', 0.01) }] : []),
+        ...(v['iip3'] !== undefined ? [{ label: 'IIP3', value: level('iip3') }] : []),
       ], summary: oip3 };
     }
     case 'occupied-bandwidth': {
@@ -166,7 +167,8 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
         { label: 'Mean', value: level('mean') }, { label: 'RMS', value: level('rms') },
         { label: 'Rise time', value: time('riseTime') }, { label: 'Fall time', value: time('fallTime') },
         { label: 'Overshoot', value: percent('overshoot') }, { label: 'Duty cycle', value: percent('dutyCycle') },
-      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp` };
+      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp`,
+        ...(v['noisy'] ? { facts: v['noisy'] === 3 ? 'Too noisy for frequency, duty cycle, edge times and overshoot. Smooth the trace first.' : v['noisy'] === 2 ? 'Too noisy for rise time, fall time and overshoot. Smooth the trace first.' : 'Too noisy for overshoot: noise peaks would read as overshoot.' } : {}) };
     }
     case 'fft': {
       // FFT levels are in the card's Scale (a density reads tones in its power unit), not the source trace's unit.
@@ -205,6 +207,8 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       return {
         result: { ...splitUnit(thd), note: `THD ${db('thdDb')} · H2–H${count + 1}${count > shown ? ` (first ${shown} listed)` : ''}` },
         rows, summary: `THD ${thd}`,
+        ...(v['unseparable'] ? { facts: `No THD, SINAD or SFDR: H${v['unseparable']} lands on the fundamental or DC and cannot be separated from it. Use a longer record or another sample rate.` }
+          : v['skipped'] ? { facts: `THD leaves out ${v['skipped']} harmonic${v['skipped'] === 1 ? '' : 's'} above H10 that land on the fundamental or DC.` } : {}),
       };
     }
     default:

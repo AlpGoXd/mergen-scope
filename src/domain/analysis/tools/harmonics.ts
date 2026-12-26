@@ -58,6 +58,7 @@ export const harmonicsTool: AnalysisTool<typeof params> = {
     if (!r) return [];
     const values: Record<string, number> = {
       f0: r.fundamental.freq, f0Level: fromPower(unit.kind, r.fundamental.power), count: r.harmonics.length,
+      unseparable: r.unseparable ?? 0, skipped: r.skipped,
       thd: r.thd, thdDb: r.thdDb, thdn: r.thdn ?? NaN, snr: r.snr ?? NaN, sinad: r.sinad ?? NaN, enob: r.enob ?? NaN,
       sfdr: r.sfdr, spurHz: r.spur?.freq ?? NaN,
       // The noise floor stays in the trace's own unit: per bin, or per Hz for a density.

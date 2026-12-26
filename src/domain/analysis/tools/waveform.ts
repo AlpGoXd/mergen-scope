@@ -26,6 +26,7 @@ export const waveformTool: AnalysisTool<typeof params> = {
       { type: 'numbers', values: {
         frequency: value(r.frequency), period: value(r.period), vpp: r.vpp, max: r.max, min: r.min, mean: r.mean, rms: r.rms,
         riseTime: value(r.riseTime), fallTime: value(r.fallTime), overshoot: value(r.overshoot), dutyCycle: value(r.dutyCycle), count: r.count,
+        noisy: r.noisy === 'timing' ? 3 : r.noisy === 'levels' ? 2 : r.noisy ? 1 : 0,
       } },
       ...(shapes.length ? [{ type: 'shapes' as const, shapes }] : []),
     ];

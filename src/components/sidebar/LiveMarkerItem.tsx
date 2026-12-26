@@ -38,7 +38,7 @@ export function MarkerItem(props: {
       ]} /></span>
     : undefined;
   return <div data-testid={`marker-row-${index + 1}`} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)} style={{ opacity: isVisible ? 1 : .45 }}>
-    <KitMarker key={`${marker.id}:${x}`} label={marker.label ?? `${marker.type === 'delta' ? 'D' : 'M'}${index + 1}`} hue={270} color={traceColor} x={x} y={formatTraceYValue(marker.amp, trace)} traceName={trace?.dn ?? marker.trace}
+    <KitMarker key={`${marker.id}:${x}`} label={marker.label ?? `${marker.type === 'delta' ? 'D' : 'M'}${index + 1}`} hue={270} color={traceColor} x={x} y={trace && trace.data.length === 0 ? '\u2014' : formatTraceYValue(marker.amp, trace)} traceName={trace?.dn ?? marker.trace}
       panes={(paneNumbers?.length ? paneNumbers : [paneNumber]).map(n => `P${n}`)} mode={marker.interpolated ? 'interp' : 'snap'} selected={isSelected} related={isRelated} referenceControl={referenceControl} {...(roleControl ? { roleControl } : {})}
       delta={marker.type === 'delta' ? { from: refMarker?.label ?? 'M', fromHue: 270, at: refMarker ? formatTraceXValue(refMarker.freq, trace, xSpan, props.uiPsFactor) : '\u2014', onChangeRef: () => {} } : undefined}
       onX={text => { const parsed = parseEngineeringInput(text, trace, props.uiPsFactor); if (parsed == null) return `Not a value. Try ${x}`; onUpdateFreq(deltaOffset != null && refMarker ? refMarker.freq + parsed : parsed); return null; }} onSelect={onSelect} onRemove={onRemove} />

@@ -24,6 +24,11 @@ Line crossings is added from a line, not from the menu. VSWR, return loss and gr
 
 - A value that cannot be measured is shown as "—" with the reason, never estimated silently.
 - Tools that integrate power need density units; others say what they need.
+- Harmonics: if one of H2–H10 shares bins with the fundamental or DC (short record, or aliasing), there is no THD, SINAD, ENOB, THD+N or SFDR.
+- Waveform: noise removes what it decides, in this order: overshoot; then rise and fall time; then, on a signal without clear levels, frequency and duty cycle.
+- Bandwidth: the dB drop is a ratio on V, A and W data; a Y unit that does not say dB or linear is refused. IP3 needs dB levels and reports in the trace's unit.
+- Channel power integrates exactly the band asked for (edges between samples are interpolated) and refuses a band wider than the trace.
+- A peak is a sample or flat run with lower values on both sides, listed once.
 - Noise PSD takes a spectrum in dBm and gives dBm/Hz. Its RBW is the one typed on the card, else the one in the file header (R&S `.dat`); it is never guessed from the point spacing.
 - Min/max envelope data (decimated captures) is refused by tools that would give wrong answers on it.
 
