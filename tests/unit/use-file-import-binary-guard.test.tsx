@@ -147,3 +147,15 @@ describe('useFileImport binary file-size guard (R6)', () => {
     expect(result.current.files.wizardQueue[0]?.fileName).toBe('valid.cf32');
   });
 });
+
+describe('useFileImport text encodings', () => {
+  it('opens Windows-1252 and Ctrl-Z padded tables in the text wizard with their real unit', async () => {
+    const { result } = renderHook(harness, { wrapper });
+    const bytes = Uint8Array.from('Time (µs),CH1 (V)\n0,1\n1,2\n2,3\n\x1a', (char) => char.charCodeAt(0));
+    await act(async () => {
+      await result.current.open([makeMockBinaryFile('scope.csv', bytes.length, bytes.buffer).file]);
+    });
+    expect(result.current.files.wizardQueue[0]?.rawBinary).toBeUndefined();
+    expect(result.current.files.wizardQueue[0]?.suggestedConfig).toMatchObject({ xUnit: 'µs', xMult: 1e-6, yUnit: 'V' });
+  });
+});

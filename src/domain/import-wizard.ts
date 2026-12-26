@@ -10,7 +10,7 @@ import type { TraceDomain, DataPoint } from "../types/trace.ts";
 import { baseXUnit, detectXUnit, detectYUnit, findXUnit, findYUnit, storedXUnit, storedYUnit } from "./import-units.ts";
 import { formatAdaptiveXAxisValue, formatCount, formatScalarWithUnit } from "./format.ts";
 export { formatCount } from "./format.ts";
-import { columnDecimalLayout, columnHeaders, contentLines, numericColumns, parseTabularNumber, splitCells, splitHeader } from "./parsers/tabular-detect.ts";
+import { columnDecimalLayout, columnHeaders, contentLines, headerCells, numericColumns, parseTabularNumber, splitCells } from "./parsers/tabular-detect.ts";
 import { normalizeTraceData } from "./parsers/helpers.ts";
 import { decimateMinMax } from "./trace-math.ts";
 import { touchstonePairToComplex } from "./touchstone-math.ts";
@@ -68,8 +68,7 @@ export interface WizardLayout {
   readonly numeric: readonly number[];
 }
 
-export function wizardLayout(text: string, config: Pick<WizardConfig, "delimiter" | "valueDelimiter" | "skipRows">): WizardLayout {
-  const lines = contentLines(text);
+export function wizardLayout(text: string, config: Pick<WizardConfig, "delimiter" | "valueDelimiter" | "skipRows">, lines: readonly string[] = contentLines(text)): WizardLayout {
   const headers = columnHeaders(lines, config, config.skipRows);
   return { lines, headers, numeric: numericColumns(lines, config, config.skipRows, headers.length) };
 }
@@ -192,8 +191,8 @@ export function readNumericTable(lines: readonly string[], delimiter: string | P
   const stride = Math.max(1, Math.ceil(total / Math.max(1, maxRows)));
   const count = Math.ceil(total / stride);
   const columns = Array.from({ length: Math.max(0, width) }, () => new Float64Array(count).fill(Number.NaN));
-  const headerCells = start > 0 ? splitHeader(lines[start - 1] ?? "", delimiter, width) : undefined;
-  const colLayouts = columns.map((_, col) => columnDecimalLayout(delimiter, headerCells?.[col]));
+  const names = start > 0 ? headerCells(lines, delimiter, start, width) : undefined;
+  const colLayouts = columns.map((_, col) => columnDecimalLayout(delimiter, names?.[col]));
   for (let row = 0; row < count; row++) {
     const line = lines[start + row * stride];
     if (line === undefined) continue;

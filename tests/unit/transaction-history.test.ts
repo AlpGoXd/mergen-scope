@@ -244,4 +244,46 @@ describe('bounded transaction history', () => {
     const freshExact = estimateRetainedHistoryBytes(history.past, history.future, current);
     expect(lastBytes).toBe(freshExact);
   });
+
+  it('charges sample arrays exactly as walking every object would', () => {
+    // Plain reference: visit each object once, skip what the live state still holds.
+    const walk = (roots: readonly unknown[], skip: ReadonlySet<object>) => {
+      const seen = new Set<object>();
+      let bytes = 0;
+      const visit = (value: unknown): void => {
+        if (typeof value === 'number') bytes += 8;
+        else if (typeof value === 'object' && value !== null && !skip.has(value) && !seen.has(value)) {
+          seen.add(value);
+          const children = Object.values(value);
+          bytes += 64 + children.length * 16;
+          children.forEach(visit);
+        }
+      };
+      roots.forEach(visit);
+      return { bytes, seen };
+    };
+    const samples = (length: number, scale: number) => Array.from({ length }, (_, k) => ({ freq: k, amp: k * scale }));
+    const a = samples(1_200, 1);
+    const b = samples(1_500, 2);
+    const xy = Array.from({ length: 1_100 }, (_, k) => ({ x: k, y: 1 }));
+    const pool = [a, b, xy, a.slice(0, 1_050), [...b, a[3]], b.concat(b.slice(0, 9)), a.slice(5, 30)];
+    let seed = 3;
+    const pick = <T,>(items: readonly T[]) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return items[seed % items.length]; };
+    for (let run = 0; run < 60; run++) {
+      const states = Array.from({ length: 5 }, () => ({ one: pick(pool), two: { three: pick(pool), lone: { freq: 1, amp: 2 } }, point: pick(pool)?.[4] }));
+      let history = createTransactionHistory<(typeof states)[number]>({ maxBytes: 1e8 });
+      const cost = (live: unknown) => {
+        const entries = [...history.past, ...history.future];
+        return entries.length * 96 + walk(entries.flatMap((entry) => [entry.before, entry.after]), walk([live], new Set()).seen).bytes;
+      };
+      for (let k = 1; k < states.length; k++) {
+        const result = recordTransaction(history, states[k - 1]!, states[k]!, () => false);
+        history = result.history;
+        expect(result.retainedBytes).toBe(cost(states[k]));
+      }
+      const undone = undoTransaction(history, states[4]!);
+      history = undone.history;
+      expect(undone.retainedBytes).toBe(cost(undone.state));
+    }
+  });
 });

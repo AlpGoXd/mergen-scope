@@ -198,7 +198,11 @@ export function WizardSettings({ config, maxSkipRows, detected, headers, numeric
   const xExtraGroup = !xCustom && !xIsPrimary ? extraXGroupFor(config.xUnit) : undefined;
   const xMoreFace = xCustom ? '×N' : xExtraGroup ? xExtraGroup.face : !xIsPrimary ? shortUnitFace(config.xUnit) : 'More';
   const xScaleKey = xIsPrimary ? xCategory : xExtraGroup?.id;
-  const xScaleRow = !xCustom && xScaleKey ? X_SCALE_ROWS[xScaleKey] : undefined;
+  const xScaleBase = !xCustom && xScaleKey ? X_SCALE_ROWS[xScaleKey] : undefined;
+  // A detected unit outside the usual scales (mHz, min, h) is shown as picked instead of leaving none selected.
+  const xScaleRow = xScaleBase && xUnitObj && !xScaleBase.some(item => item.value === xUnitObj.id)
+    ? [...xScaleBase, { value: xUnitObj.id, label: xUnitObj.id, ariaLabel: `${xUnitObj.name} (${xUnitObj.id})` }]
+    : xScaleBase;
 
   const yCustom = hasCustomMultiplier(config, 'y') || yCustomPicked;
   const yQuickValue = yCustom ? null : config.yUnit === undefined ? '__header' : Y_QUICK_OPTIONS.some(o => o.value === config.yUnit) ? config.yUnit : null;
