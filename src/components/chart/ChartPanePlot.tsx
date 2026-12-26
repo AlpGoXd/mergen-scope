@@ -28,6 +28,7 @@ import { GhostCrosshair } from './GhostCrosshair';
 import { CrossingsLayer, LinesLayer, LogGrid, TraceReferenceLayer } from './LinesLayer';
 import type { LinesLayerProps, PlotView } from './LinesLayer';
 import { PaneOverlaysLayer } from './PaneOverlaysLayer';
+import { differenceUnit } from '../../domain/trace-math-units';
 import { EYE_BIT_TAG_ROW_HEIGHT, EyeBitLinesLayer } from './EyeBitLinesLayer';
 import type { EyeBitDrag } from '../../domain/analysis/eye/bit-lines';
 import { MeasuredSampleDot, SymbolsLayer } from './SymbolsLayer';
@@ -162,6 +163,8 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
       {settings.showMarkers && paneMarkers.map(({ marker, index }) => {
         const trace = axisSettings.phase === 'unwrapped' ? displayTraces.find(trace => trace.name === marker.trace) : undefined;
         const amplitude = trace ? placeMarker(trace, marker.freq).amp : marker.amp;
+        // A trace emptied by a failed recompute has nothing to put a dot on.
+        if (displayTraces.find(item => item.name === marker.trace)?.data.length === 0) return null;
         if (!Number.isFinite(amplitude) || (logY && !(amplitude > 0)) || (logX && !(marker.freq > 0))) return null;
         const color = resolveTraceColor(marker.trace || '');
         const isSelected = !isExport && index === selectedMkrIdx;
@@ -300,7 +303,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
         const lo = Math.min(a.value, b.value);
         const hi = Math.max(a.value, b.value);
         const delta = hi - lo;
-        const deltaText = `ΔY = ${formatScalarWithUnit(delta, axisInfo.yUnit, { digits: 3 })}`;
+        const deltaText = `ΔY = ${formatScalarWithUnit(delta, differenceUnit(axisInfo.yUnit), { digits: 3 })}`;
         const dColor = colors?.refH ?? '#2b9ab7';
         return (
           <ReferenceArea key={`hd-${a.id}-${b.id}`} y1={lo} y2={hi} fill={dColor} fillOpacity={0.06} strokeOpacity={0}

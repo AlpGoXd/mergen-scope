@@ -72,6 +72,8 @@ export interface EqualizerParams {
   readonly dfeTapCount?: number;
   readonly dfeTapsText?: string;
   readonly dfeUsbAutoD1?: boolean;
+  /** Volts in one unit of the trace's amplitude (default 1); null when the trace is not a voltage. */
+  readonly voltsPerUnit?: number | null;
 }
 
 const RESPONSE_POINT_COUNT = 120;
@@ -424,6 +426,7 @@ export function computeEqualizer(
   let lowSampleRateWarning = false;
   let ctleTracePhaseUsed: 'complex' | 'minimum-phase' | 'zero-phase' | undefined;
   let ctleTraceExtrapolated: boolean | undefined;
+  const warnings: string[] = [];
   if (ctleResolved.tf) {
     lowSampleRateWarning = hasHighRootWarning(ctleResolved.tf, sampleRateHz);
     const { sections, gain } = ctleToBiquads(ctleResolved.tf, sampleRateHz);
@@ -435,6 +438,7 @@ export function computeEqualizer(
     const traceRes = applyTraceCtle(signal, sampleRateHz, ctleResolved.measured, {
       phaseMode: params.ctleTracePhaseMode ?? 'auto',
     });
+    warnings.push(...traceRes.warnings ?? []);
     signal = traceRes.output;
     settlingSamples = traceRes.settlingSamples;
     ctleTracePhaseUsed = traceRes.phaseUsed;
@@ -475,6 +479,10 @@ export function computeEqualizer(
   let dfeTapSource: 'manual' | 'auto-pulse' | 'auto-ls' | 'usb-gen2-ref' | 'usb-gen2-ref-auto' | undefined;
   let dfeSettlingUi = 0;
   if (dfeEnabled) {
+    if (params.voltsPerUnit === null) {
+      warnings.push('This trace is not a voltage. DFE takes one trace unit as 1 V (100 mV = 0.1); set the tap weights to suit.');
+    }
+    const voltsPerUnit = params.voltsPerUnit ?? 1;
     const dfeTime = timeArr.subarray(offsetIndex, offsetIndex + signal.length);
     const tapsMv = parseDfeTapsMv(params.dfeTapsText ?? '20', dfeTapCount);
     const dfeRes = applyDfe(dfeTime, signal, bitRateHz, {
@@ -482,6 +490,7 @@ export function computeEqualizer(
       tapCount: dfeTapCount,
       tapsMv,
       usbAutoD1: params.dfeUsbAutoD1 === true,
+      voltsPerUnit,
     });
     if (!dfeRes.ok) {
       return {
@@ -538,5 +547,6 @@ export function computeEqualizer(
     ...(dfeTapSource ? { dfeTapSource } : {}),
     ...(ctleTracePhaseUsed ? { ctleTracePhaseUsed } : {}),
     ...(ctleTraceExtrapolated !== undefined ? { ctleTraceExtrapolated } : {}),
+    ...(warnings.length ? { warnings } : {}),
   };
 }

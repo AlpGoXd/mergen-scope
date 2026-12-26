@@ -219,11 +219,13 @@ describe("Touchstone parser deep-dive contracts", () => {
     expect(() => parseTouchstone("1000 0.1 0\n# Hz S RI R 50\n", "data-before-option.s1p")).toThrow(/before the option line/i);
   });
 
-  it("throws when extension port count and v2 port count disagree", () => {
-    expect(() => parseTouchstone(
-      "[Version] 2.0\n[Number of Ports] 3\n# Hz S RI R 50\n",
+  it("follows [Number of Ports] over the extension, with a warning", () => {
+    const parsed = parseTouchstone(
+      "[Version] 2.0\n[Number of Ports] 1\n# Hz S RI R 50\n[Network Data]\n1 0.1 0\n2 0.2 0\n",
       "mismatch.s2p",
-    )).toThrow(/port count does not match/i);
+    );
+    expect(parsed.touchstoneNetwork?.portCount).toBe(1);
+    expect(parsed.meta["Import warning"]).toMatch(/file name says 2/);
   });
 
   it("reads decimal-comma numbers from a localized NanoVNA-App export", () => {

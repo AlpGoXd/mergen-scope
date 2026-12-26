@@ -2,12 +2,12 @@
 
 ## Markers
 
-- A marker **belongs to a trace** and shows in every pane that trace is in. It stores an X value; its Y comes from the trace, through the trace's interpolation. An interpolated value is marked as such.
+- A marker **belongs to a trace** and shows in every pane that trace is in. It stores an X value; its Y comes from the trace, through the trace's interpolation. An interpolated value is marked as such. Y follows the trace when its samples change; on a trace emptied by a failed recompute it shows "—".
 - Normal or **delta** (from a named reference marker). If the reference is deleted, the delta keeps its position and becomes normal.
 - Placing: N or "+ Marker", then click. The marker goes on the curve nearest to the click, among the traces of that pane, unless the toolbar names a trace. A click without an armed tool never adds a marker.
 - A press on a marker's glyph or tag selects it, and a drag moves it along its own trace. Being at the same X is not enough; of two close markers the nearest one is taken.
 - Shift+N: a delta from the selected marker. Arrow keys move the selected one by one sample. Delete removes it.
-- Search tools move the selected marker, or place one if none is selected.
+- Search tools search the "Trace:" choice, or on Auto the selected marker's trace. They move the selected marker if it is on that trace, else place a new one; a marker never takes another trace's values.
 - Some analyses read **role** markers (IP3 tones and products).
 
 ## Lines

@@ -39,6 +39,8 @@ export interface ResultsPaneView {
   readonly message?: string;
   readonly facts?: string;
   readonly capNote?: string;
+  /** What was assumed, or why the values may be wrong. */
+  readonly warnings?: readonly string[];
   /** Underlying card view for identical "Copy results" text. */
   readonly cardNumbers: CardNumbersView | null;
   readonly crossings: readonly CrossingGroupView[] | null;
@@ -63,7 +65,7 @@ const FIXED_PLACEHOLDER_LABELS: Readonly<Record<string, readonly string[]>> = {
   ip3: ['OIP3', 'OIP3 lower', 'OIP3 upper', 'Delta lower', 'Delta upper'],
   'occupied-bandwidth': ['Occupied bandwidth'],
   'channel-power': ['Channel power'],
-  'reciprocity-isolation': ['Worst reciprocity error', 'Average reciprocity error', 'Worst isolation', 'Samples'],
+  'reciprocity-isolation': ['Worst reciprocity error', 'Average reciprocity error', 'Min reverse isolation (S12)', 'Samples'],
   stability: ['Min K', 'Min μ1', 'Min μ2', '|Δ| min → max', 'Unstable points'],
   waveform: ['Frequency', 'Period', 'Vpp', 'Max', 'Min', 'Mean', 'RMS', 'Rise time', 'Fall time', 'Overshoot', 'Duty cycle'],
   'antenna-far-field': [
@@ -229,6 +231,7 @@ export function buildResultsPaneView(
     rows,
     table,
     ...(described.numbers?.facts ? { facts: described.numbers.facts } : {}),
+    ...(described.numbers?.warnings ? { warnings: described.numbers.warnings } : {}),
     ...(described.crossings?.capNote ? { capNote: described.crossings.capNote } : {}),
     cardNumbers: described.numbers,
     crossings: described.crossings?.groups ?? null,
@@ -288,6 +291,7 @@ export function formatResultsTsv(view: ResultsPaneView): string {
       lines.push(row.join('\t'));
     }
   }
+  for (const text of view.warnings ?? []) lines.push(`Warning\t${text}`);
   return lines.join('\n');
 }
 
@@ -307,6 +311,7 @@ export function formatResultsCsv(view: ResultsPaneView): string {
       lines.push(row.map(escapeCsvCell).join(','));
     }
   }
+  for (const text of view.warnings ?? []) lines.push(`Warning,${escapeCsvCell(text)}`);
   return lines.join('\n');
 }
 

@@ -5,19 +5,20 @@ import type { AnalysisInstance } from '../../types/analysis-instance';
 import type { InstanceResult } from './instances';
 import type { Trace } from '../../types/trace';
 import type { TraceMathOp } from '../trace-math-units';
-import { traceMathUnit } from '../trace-math-units';
+import { differenceUnit, traceMathUnit } from '../trace-math-units';
 import { formatCrossingValue, significantStep } from './crossing-rows';
 import { FFT_SCALE_UNITS, FFT_TONE_SCALE } from './fft';
 import type { FftScale } from './fft';
 import { spectrumUnit } from './tools/harmonics';
 import { antennaBearing } from './antenna-far-field';
+import { isLogUnit } from '../units';
 
 const FFT_SCALES: readonly FftScale[] = ['dbv', 'v', 'dbm', 'dbmv', 'dbuv', 'dbvhz', 'vrthz', 'dbmhz'];
 
 export interface CardUnits { x: string | null | undefined; y: string | null | undefined }
 export interface CardRow { label: string; value: string; title?: string }
 export interface CardResult { value: string; unit?: string; note?: string }
-export interface CardNumbersView { result?: CardResult; rows: CardRow[]; summary: string; /** A muted line under the settings (FFT window facts). */ facts?: string }
+export interface CardNumbersView { result?: CardResult; rows: CardRow[]; summary: string; /** A muted line under the settings (FFT window facts). */ facts?: string; /** What was assumed, or why the values may be wrong. */ warnings?: readonly string[] }
 
 export function traceMathAdvice(operation: TraceMathOp, a: Trace, b: Trace): string | undefined {
   return traceMathUnit(a.units.y, b.units.y, operation).warning;
@@ -45,7 +46,16 @@ function numbersOf(outputs: readonly AnalysisOutput[]): Readonly<Record<string, 
 
 /** Rows, headline and collapsed summary for the numeric (Measure) tools. */
 export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput[], units: CardUnits, params: Readonly<Record<string, ParameterValue>> = {}): CardNumbersView | null {
+  const view = describeValues(toolId, outputs, units, params);
+  const warnings = outputs.flatMap(output => output.type === 'warning' ? [output.text] : []);
+  return view && warnings.length ? { ...view, warnings } : view;
+}
+
+function describeValues(toolId: string, outputs: readonly AnalysisOutput[], units: CardUnits, params: Readonly<Record<string, ParameterValue>>): CardNumbersView | null {
   const v = numbersOf(outputs);
+  const stated = outputs.find(output => output.type === 'numbers');
+  const statedUnit = stated?.type === 'numbers' ? stated.unit : undefined;
+  const averageLabel = isLogUnit(statedUnit ?? units.y) ? params['average'] === 'power' ? 'Power average' : 'Average of dB values' : 'Average';
   const table = outputs.find(output => output.type === 'table');
   if (toolId === 'peak-table' && table && table.type === 'table') {
     const rows = table.rows.map(row => ({ label: `#${String(row[0])} · ${fmtX(Number(row[1]), units)}`, value: fmtY(Number(row[2]), units) }));
@@ -108,28 +118,30 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
     case 'range-stats':
       return { rows: [
         { label: 'Maximum', value: at(v['max'] ?? NaN, v['maxX'] ?? NaN) }, { label: 'Minimum', value: at(v['min'] ?? NaN, v['minX'] ?? NaN) },
-        { label: 'Average', value: fmtY(v['average'] ?? NaN, units) }, { label: 'Span', value: fmtX(v['span'] ?? NaN, units) },
+        { label: averageLabel, value: fmtY(v['average'] ?? NaN, units) }, { label: 'Span', value: fmtX(v['span'] ?? NaN, units) },
         { label: 'Samples', value: String(v['count'] ?? 0) },
       ], summary: `max ${fmtY(v['max'] ?? NaN, units)}` };
     case 'ripple': {
-      const ripple = fmtY(v['ripple'] ?? NaN, units);
+      // Max − min of two levels: dB, not dBm.
+      const ripple = fmtY(v['ripple'] ?? NaN, { ...units, y: units.y && differenceUnit(units.y) });
       return { result: splitUnit(ripple), rows: [
         { label: 'Maximum', value: fmtY(v['max'] ?? NaN, units) }, { label: 'Minimum', value: fmtY(v['min'] ?? NaN, units) }, { label: 'Span', value: fmtX(v['span'] ?? NaN, units) },
       ], summary: ripple };
     }
     case 'noise-psd': {
-      const density = (value: number) => fmtY(value, { ...units, y: 'dBm/Hz' });
+      const density = (value: number) => fmtY(value, { ...units, y: statedUnit ?? 'dBm/Hz' });
       return { rows: [
-        { label: 'Peak density', value: density(v['peak'] ?? NaN) }, { label: 'Average', value: density(v['avg'] ?? NaN) },
+        { label: 'Peak density', value: density(v['peak'] ?? NaN) }, { label: averageLabel, value: density(v['avg'] ?? NaN) },
         { label: 'Minimum', value: density(v['min'] ?? NaN) }, { label: 'RBW', value: fmtX(v['rbw'] ?? NaN, { ...units, x: 'Hz' }) },
       ], summary: `avg ${density(v['avg'] ?? NaN)}` };
     }
     case 'ip3': {
-      const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, 'dBm', significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
+      const level = statedUnit ?? 'dBm';
+      const oip3 = formatCrossingValue(v['oip3_avg'] ?? NaN, level, significantStep(v['oip3_avg'] ?? 0, Y_DIGITS));
       return { result: { ...splitUnit(oip3), note: 'OIP3, average of the two IM3 products' }, rows: [
-        { label: 'OIP3 lower', value: formatCrossingValue(v['oip3_l'] ?? NaN, 'dBm', 0.01) }, { label: 'OIP3 upper', value: formatCrossingValue(v['oip3_u'] ?? NaN, 'dBm', 0.01) },
+        { label: 'OIP3 lower', value: formatCrossingValue(v['oip3_l'] ?? NaN, level, 0.01) }, { label: 'OIP3 upper', value: formatCrossingValue(v['oip3_u'] ?? NaN, level, 0.01) },
         { label: 'Delta lower', value: formatCrossingValue(v['deltaL'] ?? NaN, 'dB', 0.01) }, { label: 'Delta upper', value: formatCrossingValue(v['deltaU'] ?? NaN, 'dB', 0.01) },
-        ...(v['iip3'] !== undefined ? [{ label: 'IIP3', value: formatCrossingValue(v['iip3'], 'dBm', 0.01) }] : []),
+        ...(v['iip3'] !== undefined ? [{ label: 'IIP3', value: formatCrossingValue(v['iip3'], level, 0.01) }] : []),
       ], summary: oip3 };
     }
     case 'occupied-bandwidth': {
@@ -137,16 +149,16 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       return { result: { ...splitUnit(bandwidth), note: `${fmtPlain(v['percent'] ?? NaN, 4)} % · ${fmtX(v['lower'] ?? NaN, units)} → ${fmtX(v['upper'] ?? NaN, units)}` }, rows: [], summary: bandwidth };
     }
     case 'channel-power': {
-      const power = formatCrossingValue(v['powerDbm'] ?? NaN, 'dBm', 0.001);
-      return { result: { ...splitUnit(power), note: `${formatCrossingValue(v['powerDbw'] ?? NaN, 'dBW', 0.001)}` }, rows: [], summary: power };
+      const power = formatCrossingValue(v['powerDbm'] ?? NaN, statedUnit ?? 'dBm', 0.001);
+      return { result: { ...splitUnit(power), ...(Number.isFinite(v['powerDbw']) ? { note: formatCrossingValue(v['powerDbw'] ?? NaN, 'dBW', 0.001) } : {}) }, rows: [], summary: power };
     }
     case 'reciprocity-isolation':
       return { rows: [
         { label: 'Worst reciprocity error', value: formatCrossingValue(v['reciprocityError'] ?? NaN, 'dB', 0.001) },
         { label: 'Average reciprocity error', value: formatCrossingValue(v['averageReciprocityErrorDb'] ?? NaN, 'dB', 0.001) },
-        { label: 'Worst isolation', value: formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.001) },
+        { label: 'Min reverse isolation (S12)', value: formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.001) },
         { label: 'Samples', value: String(v['count'] ?? 0) },
-      ], summary: `${formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.01)} isolation` };
+      ], summary: `${formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.01)} reverse isolation` };
     case 'stability':
       return { rows: [
         { label: 'Min K', value: fmtPlain(v['minK'] ?? NaN, 4) }, { label: 'Min μ1', value: fmtPlain(v['minMu1'] ?? NaN, 4) }, { label: 'Min μ2', value: fmtPlain(v['minMu2'] ?? NaN, 4) },
@@ -166,7 +178,7 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
         { label: 'Mean', value: level('mean') }, { label: 'RMS', value: level('rms') },
         { label: 'Rise time', value: time('riseTime') }, { label: 'Fall time', value: time('fallTime') },
         { label: 'Overshoot', value: percent('overshoot') }, { label: 'Duty cycle', value: percent('dutyCycle') },
-      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp` };
+      ], summary: Number.isFinite(v['frequency']) ? frequency : `${level('vpp')} pp`};
     }
     case 'fft': {
       // FFT levels are in the card's Scale (a density reads tones in its power unit), not the source trace's unit.
@@ -260,6 +272,6 @@ export function crossingsCsv(groups: readonly CrossingGroupView[], paneLabel: (p
 /** Plain-text "Copy results" for a card. */
 export function resultsText(title: string, view: CardNumbersView | null): string {
   if (!view) return title;
-  return [title, ...(view.result ? [`${view.result.value}${view.result.unit ? ` ${view.result.unit}` : ''}${view.result.note ? ` (${view.result.note})` : ''}`] : []), ...view.rows.map(row => `${row.label}: ${row.value}`)].join('\n');
+  return [title, ...(view.result ? [`${view.result.value}${view.result.unit ? ` ${view.result.unit}` : ''}${view.result.note ? ` (${view.result.note})` : ''}`] : []), ...view.rows.map(row => `${row.label}: ${row.value}`), ...(view.warnings ?? []).map(text => `Warning: ${text}`)].join('\n');
 }
 import { eyeDiagramTool } from './tools/eye-diagram';

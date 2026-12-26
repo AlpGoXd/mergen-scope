@@ -88,7 +88,8 @@ export function useDocumentExport(renderPane: RenderExportPane) {
         const type = paneTypeOfMode(pane.renderMode);
         const eyeSource = type === 'eye' ? eyeSources.get(pane.id) : undefined;
         const traces = allTraces.filter(trace => (tracePaneMap[trace.name] ?? []).includes(pane.id) && (format === 'csv' && options.csvTraces === 'all' || vis[trace.name] !== false));
-        const traceNames = new Set(traces.map(trace => trace.name));
+        // A trace emptied by a failed recompute has no value at its markers.
+        const traceNames = new Set(traces.flatMap(trace => trace.data.length ? [trace.name] : []));
         const selectedMarkers = markers.flatMap((marker, index) => traceNames.has(marker.trace)
           ? [{ trace: marker.trace, x: marker.freq, y: marker.amp, name: `${marker.type === 'delta' ? 'DM' : 'M'}${index + 1}` }] : []);
         const resultsInstance = type === 'results' && pane.resultsSource
@@ -168,7 +169,7 @@ export function useDocumentExport(renderPane: RenderExportPane) {
       const date = options.include.date ? new Intl.DateTimeFormat('sv-SE').format(now) : '';
       const markerRows = options.include.markerTable ? entries.flatMap(entry => entry.selectedMarkers.map(marker => {
         const trace = entry.traces.find(item => item.name === marker.trace);
-        return `${marker.name}   ${Number(marker.x.toPrecision(6))} ${trace?.units.x ?? ''}   ${Number(marker.y.toPrecision(6))} ${trace?.units.y ?? ''}   ${trace ? exportTraceName(trace) : ''}`;
+        return `${marker.name}   ${Number(marker.x.toPrecision(10))} ${trace?.units.x ?? ''}   ${Number(marker.y.toPrecision(10))} ${trace?.units.y ?? ''}   ${trace ? exportTraceName(trace) : ''}`;
       })) : [];
       const layout = sheetLayout(appearance, geometry, markerRows, title, date);
       const drawings = [];

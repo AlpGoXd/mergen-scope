@@ -7,6 +7,28 @@ import { DEFAULT_EYE_BER, eyeBerLabel, TOO_FEW_TAIL_CROSSINGS } from './statisti
 import type { EyeMessage, EyeResult, EyeTiming } from './types';
 
 const DASH = '—';
+const CLOSED_TJ = '≥ 1 UI';
+const UNFINISHED = {
+  note: 'may read low: some edges turn back',
+  title: 'Some edges turn back before the far threshold. This is the mean of the others; the slow ones are missing.',
+};
+const NEVER_FINISHED = { note: 'no edge reaches the far level', title: 'No edge could be timed between the thresholds.' };
+const UNSETTLED_LEVELS = {
+  note: 'no long runs: may be off',
+  title: 'The capture has few runs of 4 or more equal symbols, so the settled levels are estimated from shorter runs.',
+};
+const SETTLING_PARTLY = {
+  note: 'may read low: some edges unsettled',
+  title: 'Some edges are not settled before the next edge. This is the mean of the others.',
+};
+const SETTLING_FLOOR = {
+  note: 'at least: no edge settles',
+  title: 'No edge settled before the next one. This is the longest time an edge was followed.',
+};
+const FEW_EDGES = {
+  note: 'under 20 edges: noise may add',
+  title: 'Fewer than 20 edges are averaged, so noise can read as overshoot.',
+};
 const PS_PER_SECOND = 1e12;
 const HEIGHT_3_SIGMA_NOTE = 'Assumes Gaussian noise. Smaller than the opening when ISI dominates.';
 
@@ -30,8 +52,9 @@ export interface EyeCardGroup {
 
 function scalar(value: number | null | undefined, unit = '', digits = 2): string {
   if (value == null || !Number.isFinite(value)) return DASH;
-  const rounded = Number(value.toFixed(digits));
-  return formatScalarWithUnit(rounded, unit, { digits, disableEngineering: true }).replace('-', '−');
+  // Times and ratios round first, so float noise reads 0. Amplitudes keep small values.
+  const shown = /^(UI|ps|%|dB|MHz|Gb\/s)$/.test(unit) ? Number(value.toFixed(digits)) : value;
+  return formatScalarWithUnit(shown, unit, { digits, disableEngineering: true }).replace('-', '−');
 }
 
 function voltageList(values: readonly (number | null)[], unit: string): string {
@@ -43,6 +66,25 @@ function timeRow(label: string, seconds: number | null | undefined, period: numb
   if (seconds == null || !Number.isFinite(seconds)) return { label, value: DASH };
   const ps = scalar(seconds * PS_PER_SECOND, 'ps');
   return period ? { label, value: scalar(ui ?? seconds / period, 'UI'), detail: ps } : { label, value: ps };
+}
+
+/** The row with a warning beside its value, when there is one. */
+function caution(row: EyeCardRow, warning: { note: string; title: string } | false | undefined): EyeCardRow {
+  if (!warning) return row;
+  return { ...row, tone: 'warning', title: warning.title, detail: [row.detail, warning.note].filter(Boolean).join(' · ') };
+}
+
+function missingEyes(found: number, count: number): { warning: string } | undefined {
+  return found < count - 1 ? { warning: `Worst of ${found} of ${count - 1} eyes: the others could not be measured.` } : undefined;
+}
+
+/** TJ of the worst eye that has an estimate, with a warning when some eye has none. */
+function worstTj(result: EyeResult | undefined, count: number): { value: string; warning?: string } {
+  const eyes = result?.statistics?.eyes ?? [];
+  const present = eyes.flatMap(eye => eye ? [eye] : []);
+  if (present.some(eye => eye.closed)) return { value: CLOSED_TJ };
+  if (!present.length) return { value: DASH };
+  return { value: scalar(Math.max(...present.map(eye => eye.tjS)) * PS_PER_SECOND, 'ps'), ...missingEyes(present.length, count) };
 }
 
 function compact(...values: (string | false)[]): string {
@@ -130,6 +172,8 @@ function knownLevelCount(result: EyeResult | undefined, levels: string, customLe
 export interface EyeKeyNumber {
   label: string;
   value: string;
+  /** Why the value may be wrong. */
+  warning?: string;
 }
 
 /** The four numbers the Eye card keeps in view: NRZ shows the one eye, PAM the worst of its eyes. */
@@ -141,15 +185,12 @@ export function eyeKeyNumbers(
   const period = result?.timing?.bitLengthS;
   const closed = result?.messages.some(message => message.code === 'closed-eye') ?? false;
   const ber = eyeBerLabel(result?.statistics?.ber ?? Number(targetBer));
-  const tjValues = (result?.statistics?.eyes ?? []).flatMap(eye => eye ? [eye.tjS] : []);
-  const worstTj = Math.max(...tjValues);
-  const tj: EyeKeyNumber = {
-    label: `TJ@${ber}`, value: Number.isFinite(worstTj) ? scalar(worstTj * PS_PER_SECOND, 'ps') : DASH,
-  };
+  const tj: EyeKeyNumber = { label: `TJ@${ber}`, ...worstTj(result, count) };
   if (count <= 2) {
     return [
-      { label: 'Height', value: closed ? DASH : scalar(measured?.amplitude?.eyeHeightV, unit) },
-      { label: 'Width', value: timeRow('', closed ? null : measured?.timing?.eyeWidthS, period, measured?.timing?.eyeWidthUI).value },
+      { label: 'Height', value: measured?.eyes[0]?.overlapping ? 'closed' : closed ? DASH : scalar(measured?.amplitude?.eyeHeightV, unit) },
+      { label: 'Width', value: measured?.eyes[0]?.overlapping ? 'closed'
+        : timeRow('', closed ? null : measured?.timing?.eyeWidthS, period, measured?.timing?.eyeWidthUI).value },
       { label: 'Q', value: scalar(measured?.amplitude?.qFactor, '', 1) },
       tj,
     ];
@@ -158,9 +199,11 @@ export function eyeKeyNumbers(
   const closedEye = closed && eyes.some(eye => eye && eye.heightV === null && eye.widthUI === null);
   const heights = eyes.flatMap(eye => eye?.heightV != null ? [eye.heightV] : []);
   const widths = eyes.flatMap(eye => eye?.widthUI != null ? [eye.widthUI] : []);
+  const worst = (values: number[], suffix: string) => closedEye ? { value: 'closed' }
+    : values.length ? { value: scalar(Math.min(...values), suffix), ...missingEyes(values.length, count) } : { value: DASH };
   return [
-    { label: 'Worst H', value: closedEye ? 'closed' : heights.length ? scalar(Math.min(...heights), unit) : DASH },
-    { label: 'Worst W', value: widths.length ? scalar(Math.min(...widths), 'UI') : DASH },
+    { label: 'Worst H', ...worst(heights, unit) },
+    { label: 'Worst W', ...worst(widths, 'UI') },
     { label: 'Eyes', value: String(count - 1) },
     tj,
   ];
@@ -257,9 +300,12 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
           { label: 'Crossing', value: scalar(amplitude?.crossingPercent, '%', 1) },
         ] : []),
         { label: 'Rail noise (RMS)', value: voltageList(multiLevel ? amplitude?.railNoiseRmsV ?? [] : [...(amplitude?.railNoiseRmsV ?? [])].reverse(), unit) },
-        { label: 'Overshoot', value: scalar(amplitude?.overshootPercent, '%', 1) },
-        { label: 'Undershoot', value: scalar(amplitude?.undershootPercent, '%', 1) },
-        timeRow('Settling time', amplitude?.settlingTimeS, period),
+        caution({ label: 'Overshoot', value: scalar(amplitude?.overshootPercent, '%', 1) },
+          amplitude?.overshootPercent != null && (amplitude.overshootFewEdges ? FEW_EDGES : timing?.levelsUnsettled && UNSETTLED_LEVELS)),
+        caution({ label: 'Undershoot', value: scalar(amplitude?.undershootPercent, '%', 1) },
+          amplitude?.undershootPercent != null && (amplitude.undershootFewEdges ? FEW_EDGES : timing?.levelsUnsettled && UNSETTLED_LEVELS)),
+        caution(timeRow('Settling time', amplitude?.settlingTimeS, period), amplitude?.settlingAtLeast ? SETTLING_FLOOR
+          : amplitude?.settlingIncomplete ? SETTLING_PARTLY : amplitude?.settlingTimeS != null && timing?.levelsUnsettled && UNSETTLED_LEVELS),
       ],
     },
     {
@@ -269,9 +315,12 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
         timeRow('RMS jitter', timing?.jitterRmsS, period),
         timeRow('Peak-to-peak jitter', timing?.jitterPeakToPeakS, period),
         timeRow('Duty-cycle distortion', timing?.dcdS, period),
-        timeRow('Rise time', timing?.riseTimeS, period),
-        timeRow('Fall time', timing?.fallTimeS, period),
-        { label: 'Slew rate', value: scalar(timing?.slewRateVPerS == null ? null : timing.slewRateVPerS / 1e9, unit ? `${unit}/ns` : '/ns') },
+        caution(timeRow('Rise time', timing?.riseTimeS, period), timing?.riseIncomplete ? timing.riseTimeS === null ? NEVER_FINISHED : UNFINISHED
+          : timing?.riseTimeS != null && timing.levelsUnsettled && UNSETTLED_LEVELS),
+        caution(timeRow('Fall time', timing?.fallTimeS, period), timing?.fallIncomplete ? timing.fallTimeS === null ? NEVER_FINISHED : UNFINISHED
+          : timing?.fallTimeS != null && timing.levelsUnsettled && UNSETTLED_LEVELS),
+        caution({ label: 'Slew rate', value: scalar(timing?.slewRateVPerS == null ? null : timing.slewRateVPerS / 1e9, unit ? `${unit}/ns` : '/ns') },
+          timing?.slewRateVPerS != null && (timing.riseIncomplete || timing.fallIncomplete ? UNFINISHED : timing.levelsUnsettled && UNSETTLED_LEVELS)),
       ],
     },
     {
@@ -338,19 +387,20 @@ export function describeEyeCard(result: EyeResult | undefined, unit = 'V', level
   });
   const ber = eyeBerLabel(result?.statistics?.ber ?? Number(DEFAULT_EYE_BER));
   const estimates = result?.statistics?.eyes ?? [];
-  const worstTj = Math.max(...estimates.flatMap(eye => eye ? [eye.tjS] : []));
+  const tj = worstTj(result, count);
   const missing = estimates.filter(Boolean).length < count - 1;
   groups.push({
     id: 'statistics', label: 'Statistics', badge: 'estimated',
-    summary: Number.isFinite(worstTj) ? `TJ ${scalar(worstTj * PS_PER_SECOND, 'ps')}` : DASH,
+    summary: tj.value === DASH ? DASH : `TJ ${tj.value}${tj.warning ? ` (${estimates.filter(Boolean).length} of ${count - 1} eyes)` : ''}`,
     rows: Array.from({ length: count - 1 }, (_, index) => {
       const eye = estimates[index];
       const prefix = multiLevel ? `Eye ${index + 1} · ` : '';
       return [
         timeRow(`${prefix}RJ rms`, eye?.rjS, period),
         timeRow(`${prefix}DJ δδ`, eye?.djS, period),
-        timeRow(`${prefix}TJ @ ${ber}`, eye?.tjS, period),
-        timeRow(`${prefix}Eye width @ ${ber}`, eye?.widthS, period, eye?.widthUI),
+        eye?.closed ? { label: `${prefix}TJ @ ${ber}`, value: CLOSED_TJ } : timeRow(`${prefix}TJ @ ${ber}`, eye?.tjS, period),
+        eye?.closed ? { label: `${prefix}Eye width @ ${ber}`, value: 'closed', tone: 'danger' as const }
+          : timeRow(`${prefix}Eye width @ ${ber}`, eye?.widthS, period, eye?.widthUI),
       ];
     }).flat(),
     ...(missing ? { note: result?.timing ? TOO_FEW_TAIL_CROSSINGS : 'Bit timing is unavailable.' } : {}),

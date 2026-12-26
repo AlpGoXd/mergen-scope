@@ -31,8 +31,10 @@ function parsedTrace(rbwLine: string): Trace {
 }
 
 describe('Noise PSD resolution bandwidth', () => {
-  it('asks for the RBW instead of using the point spacing', () => {
-    expect(run(makeTestTrace({ data })).reason).toBe('Enter the RBW this trace was measured with.');
+  it('assumes span / 100 and says so, never the point spacing silently', () => {
+    const result = run(makeTestTrace({ data }));
+    expect(values(result)['rbw']).toBe(20);
+    expect(result.outputs?.some(output => output.type === 'warning' && output.text.startsWith('RBW not given'))).toBe(true);
   });
   it('uses the typed RBW', () => {
     expect(values(run(makeTestTrace({ data }), { filter: 'flattop', rbwHz: 100_000 }))).toMatchObject({ avg: -110, rbw: 100_000 });
@@ -42,14 +44,15 @@ describe('Noise PSD resolution bandwidth', () => {
     expect(values(run(trace))['rbw']).toBe(3000);
     expect(values(run(trace))['avg']).toBeCloseTo(-60 - 10 * Math.log10(3000));
     expect(values(run(trace, { filter: 'flattop', rbwHz: 100 }))['rbw']).toBe(100);
-    expect(run(parsedTrace('VBW;1000;Hz')).reason).toContain('RBW');
+    expect(values(run(parsedTrace('VBW;1000;Hz')))['rbw']).toBe(10);
   });
   it('ignores header values that are not a positive frequency', () => {
     for (const entry of [{ value: 0, unit: 'Hz' }, { value: 3, unit: '' }, { value: 3, unit: 's' }]) expect(rbwFromMeta({ RBW: entry })).toBeUndefined();
   });
-  it('accepts only dBm power levels', () => {
-    for (const [y, reason] of [['dBm/Hz', 'already a density'], ['dB', 'in dBm'], ['V', 'in dBm'], [null, 'in dBm']] as const) {
-      expect(run(makeTestTrace({ data, units: { x: 'Hz', y }, rbwHz: 1000 })).reason).toContain(reason);
+  it('warns for input that is not dBm power levels', () => {
+    for (const [y, warning] of [['dBm/Hz', 'already a density'], ['dB', 'relative'], ['V', 'converted to dBm'], [null, 'Y has no unit']] as const) {
+      const outputs = run(makeTestTrace({ data, units: { x: 'Hz', y }, rbwHz: 1000 })).outputs ?? [];
+      expect(outputs.map(output => output.type === 'warning' ? output.text : '').join(' '), String(y)).toContain(warning);
     }
   });
   it('labels the levels as dBm/Hz', () => {

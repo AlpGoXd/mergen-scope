@@ -52,15 +52,15 @@ test('+ Add analysis: task groups that follow the trace, a closed "Not for this 
   // IP3 is addable without role markers: its card offers Auto-place markers.
   await expect(options.getByRole('option', { name: /^IP3/ })).not.toHaveAttribute('aria-disabled', 'true');
   // Tools that cannot run leave the groups and wait in the closed fold; reasons replace the note and grey the item.
-  await expect(options.getByRole('option', { name: /^Channel power/ })).toHaveCount(0);
+  await expect(options.getByRole('option', { name: /^Waveform/ })).toHaveCount(0);
   const fold = menu.getByRole('button', { name: /^Not for this trace \(\d+\)$/ });
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await expect(menu.getByRole('listbox', { name: 'Not for this trace' })).toHaveCount(0);
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   const folded = menu.getByRole('listbox', { name: 'Not for this trace' });
-  await expect(folded.getByRole('option', { name: /^Channel power/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(folded.getByRole('option', { name: /^Channel power/ })).toContainText('spectral density units');
+  await expect(folded.getByRole('option', { name: /^Waveform/ })).toHaveAttribute('aria-disabled', 'true');
+  await expect(folded.getByRole('option', { name: /^Waveform/ })).toContainText('Select a time trace.');
   await fold.click();
   await expect(folded).toHaveCount(0);
   // Arrow keys walk the enabled tools in the order shown.
@@ -70,9 +70,9 @@ test('+ Add analysis: task groups that follow the trace, a closed "Not for this 
   await search.press('ArrowDown');
   await expect(options.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true');
   // Search is one flat list that still shows greyed tools with their reason, with no groups and no fold.
-  await search.fill('channel power');
-  await expect(menu.getByText('Matching “channel power”')).toBeVisible();
-  await expect(options.getByRole('option', { name: /^Channel power/ })).toHaveAttribute('aria-disabled', 'true');
+  await search.fill('waveform');
+  await expect(menu.getByText('Matching “waveform”')).toBeVisible();
+  await expect(options.getByRole('option', { name: /^Waveform/ })).toHaveAttribute('aria-disabled', 'true');
   await expect(fold).toHaveCount(0);
   await expect(menu.locator('.an-menu__heading')).toHaveCount(1);
   await search.fill('rank');

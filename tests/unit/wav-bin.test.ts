@@ -450,7 +450,9 @@ describe("RIFF/WAVE (.wav) binary waveform parser", () => {
       { id: "fmt ", payload: buildFmtPayload({ audioFormat: 1, numChannels: 1, sampleRate: 48000, bitsPerSample: 12, blockAlign: 2 }) },
       { id: "data", payload: new Uint8Array(16) },
     ]);
-    expect(parseWavBin(badBits, "12bit.wav").ok).toBe(false);
+    // An odd bit depth opens as left-aligned, with the assumption stated.
+    const odd = parseWavBin(badBits, "12bit.wav");
+    expect(odd.ok && odd.parsed.meta["Import warning"]).toMatch(/12-bit samples/);
 
     const badBlockAlign = buildRiffWave([
       { id: "fmt ", payload: buildFmtPayload({ audioFormat: 1, numChannels: 2, sampleRate: 48000, bitsPerSample: 16, blockAlign: 2 }) },

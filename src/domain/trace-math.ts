@@ -321,7 +321,7 @@ export function makeNiceTicks(
   const start = Math.floor(domain.min / step) * step;
   const end = Math.ceil(domain.max / step) * step;
   const ticks: number[] = [];
-  const decimals = precisionFromStep(step, 12);
+  const decimals = precisionFromStep(step, 100);
 
   for (let v = start; v <= end + step * 0.5; v += step) {
     const rounded = Number(v.toFixed(decimals));
@@ -332,7 +332,7 @@ export function makeNiceTicks(
   }
 
   if (ticks.length < 2) {
-    const fbDigits = precisionFromStep(span / (tickCount - 1), 12);
+    const fbDigits = precisionFromStep(span / (tickCount - 1), 100);
     return [Number(domain.min.toFixed(fbDigits)), Number(domain.max.toFixed(fbDigits))];
   }
 
@@ -408,12 +408,10 @@ export function findHorizontalCrossings(
 
   const out: number[] = [];
 
+  // Each sample index gives at most one crossing, so close crossings are all kept: 1 ns apart is normal in a
+  // time trace. Only a repeated X (two rows at one position) is listed once.
   function pushFreq(freq: number): void {
-    if (!Number.isFinite(freq)) return;
-    for (const existing of out) {
-      if (Math.abs(existing - freq) <= 1e-9) return;
-    }
-    out.push(freq);
+    if (Number.isFinite(freq) && out[out.length - 1] !== freq) out.push(freq);
   }
 
   for (let i = 0; i < data.length; i++) {

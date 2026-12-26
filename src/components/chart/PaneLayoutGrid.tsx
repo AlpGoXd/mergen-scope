@@ -18,6 +18,7 @@ import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useLayoutModeView } from '../../stores/layout-mode-store';
 import { usePaneLimit } from '../../stores/pane-store';
 import { MessageBar } from '../shared/Controls';
+import { PartBoundary } from '../shared/ErrorBoundary';
 import { ChartPane } from './ChartPane';
 import type { ChartPaneProps } from './ChartPane';
 import { LayoutDivider } from './LayoutDivider';
@@ -44,7 +45,9 @@ const PaneContent = memo(function PaneContent({ id, hideXTicks, editing, onHeade
   id: string; hideXTicks: boolean; editing: boolean; onHeaderClose: NonNullable<ChartPaneProps['onHeaderClose']>;
 }) {
   return <div className="pane-layout-content" inert={editing}>
-    <VisibleRefLinesProvider><ChartPane paneId={id} hideXTicks={hideXTicks} onHeaderClose={onHeaderClose} /></VisibleRefLinesProvider>
+    <PartBoundary what="This pane" style={{ flex: 1 }}>
+      <VisibleRefLinesProvider><ChartPane paneId={id} hideXTicks={hideXTicks} onHeaderClose={onHeaderClose} /></VisibleRefLinesProvider>
+    </PartBoundary>
   </div>;
 });
 

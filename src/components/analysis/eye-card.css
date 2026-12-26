@@ -3,6 +3,7 @@
 .an-eye-keys__cell {
   min-width: 0; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--panel);
 }
+.an-eye-keys__cell[data-warning] { border-color: var(--warning-line); }
 .an-eye-keys__cell dt { color: var(--text-muted); font-size: var(--font-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .an-eye-keys__cell dd {
   margin: 0; font-family: var(--font-mono); font-size: var(--font-body); font-variant-numeric: tabular-nums;

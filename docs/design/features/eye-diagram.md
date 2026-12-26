@@ -19,9 +19,14 @@ An eye needs at least 100 UI and is called rough below 10 000.
 - **Eye height:** inner opening midway between crossings, from the upper rail's 0.1st and the lower rail's 99.9th percentile (inner extrema below 1000 samples). A 3σ height is reported too.
 - **Eye width:** horizontal opening at the crossing level.
 - **Q:** (μ1 − μ0) / (σ1 + σ0).
+- **Warn, never blank:** a value the data only partly supports is shown as the best estimate, marked, with the reason beside it (also in Copy results).
+- **Rise, fall and settling time:** thresholds sit between settled levels, read from symbols 3 or 4 into a run of equal symbols (a run's last symbol is left out). Without such runs the values are marked "may be off". Each edge is followed past the symbol centre (settling: into a band of 5 % of the swing or 3σ, whichever is larger). If more than 2 % of the edges turn back first, the value is the mean of the others, marked "may read low". If no edge settles, settling shows the longest time followed, marked "at least".
+- **Overshoot and undershoot:** the peak past the new settled level of the average of all rising (falling) edges, aligned on their 50 % crossings, in percent of the swing. Averaging keeps noise from counting. Fewer than 20 edges are marked.
+- **Closed eye:** rails are cut at the slicing threshold, so they cannot overlap. An eye is closed when samples run right up to both sides of the cut (gap under 10 % of the level spacing and no wider than the sample spacing explains). It reads "closed" with TJ "≥ 1 UI".
 - **Equalization check:** level right after a transition against level inside a run, in dB: below −0.4 Under, above +0.4 Over, else Balanced.
-- **Statistics (always tagged estimated):** random and deterministic jitter from a dual-Dirac fit of the crossing tails; width and total jitter at the target BER from the fitted bathtub.
-- **Masks:** hits and margin (how far the mask can grow before the first hit).
+- **Statistics (always tagged estimated):** random and deterministic jitter from a dual-Dirac fit of the crossing tails; width and total jitter at the target BER from the fitted bathtub. A closed bathtub reads "≥ 1 UI" and width "closed".
+- **Worst values (PAM):** a closed eye reads "closed"; if an eye could not be measured, the worst of the others is shown with a warning that says how many.
+- **Masks:** hits and margin (how far the mask can grow before the first hit). The straight line between two samples counts too, as drawn; a line that crosses the mask between clean samples counts as one hit.
 
 ## Masks
 

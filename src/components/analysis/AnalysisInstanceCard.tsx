@@ -17,6 +17,8 @@ import { EyePaneChoice, useEyePanePlacement } from './EyePaneChoice';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
 import { CaretDownIcon, CheckIcon, CloseIcon } from '../shared/Icons';
+import { isDensityUnit, knownKind } from '../../domain/analysis/assumed-units';
+import { isLogUnit } from '../../domain/units';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { eyeResultOf, useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { useTraceActions } from '../../hooks/use-trace-actions';
@@ -74,6 +76,7 @@ const LABELS: Record<string, string> = {
   dbmv: 'dBmV', dbuv: 'dBµV', dbvhz: 'dBV/Hz', vrthz: 'V/√Hz', dbmhz: 'dBm/Hz',
   off: 'Off', dc: 'DC', avg4: '4', avg16: '16', avg64: '64', max: 'Max hold',
   h5: 'H2–H5', h10: 'H2–H10', near: 'Near',
+  db: 'dB', volts: 'V or A', watts: 'W', shown: 'dB values', power: 'Power',
 };
 
 const labelOf = (value: string): string => ({
@@ -277,6 +280,12 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
       continue;
     }
     if (instance.toolId === 'smooth' && ((key === 'window' && instance.params['method'] === 'none') || (key === 'sgOrder' && instance.params['method'] !== 'savitzky-golay'))) continue;
+    // "Y is" only when the unit does not say; the dB average choice only on a dB trace.
+    if ((key === 'scale' && instance.toolId === 'bandwidth') || key === 'levels') {
+      if ((instance.params[key] ?? 'auto') === 'auto' && knownKind(source?.units.y) !== null) continue;
+    }
+    if (key === 'average' && !isLogUnit(source?.units.y)) continue;
+    if (key === 'rbwHz' && instance.toolId === 'channel-power' && isDensityUnit(source?.units.y)) continue;
     const current = instance.params[key];
     if (field.kind === 'number') {
       const unit = unitFor(key);
@@ -290,7 +299,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
             // Noise PSD: an empty RBW means "the one in the file header".
             ...(key === 'rbwHz' ? {
               ...(current ? {} : { value: '' }),
-              placeholder: source?.rbwHz !== undefined ? `${formatCrossingValue(source.rbwHz, 'Hz', significantStep(source.rbwHz, 4))} (file)` : 'Required',
+              placeholder: source?.rbwHz !== undefined ? `${formatCrossingValue(source.rbwHz, 'Hz', significantStep(source.rbwHz, 4))} (file)` : 'Assumed',
               title: 'Resolution bandwidth used for the measurement. Leave empty to use the file header.',
             } : {}),
             ...(unit ? { unit } : {}),
@@ -429,7 +438,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     : isEqualizer
       ? { name: source ? autoOutputName(instance, ctx.allKnownTraces) : 'EQ', note: 'Creates the equalized trace.' }
       : undefined;
-  const summary = (isEye ? eyeKeySummary(eyeNumbers) : undefined) ?? numbers?.summary ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
+  const summary = (isEye ? eyeKeySummary(eyeNumbers) : undefined) ?? (numbers?.warnings && numbers.summary ? `⚠ ${numbers.summary}` : numbers?.summary) ?? (crossings ? `${crossings.total} crossing${crossings.total === 1 ? '' : 's'}` : output ? `→ ${traceLabel(output)}` : undefined);
 
   const peakTable = instance.toolId === 'peak-table' ? result.outputs?.find(item => item.type === 'table') : undefined;
   const peakRows = peakTable?.type === 'table'
@@ -613,6 +622,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           </div>
         </>}
         <Results>
+        {!result.reason && numbers?.warnings?.map(text => <CardMsg key={text} tone="warning" text={text} />)}
         {numbers?.facts ? <div className="an-result__note" data-testid="analysis-facts">{numbers.facts}</div> : null}
         {instance.toolId === 'fft' && result.reason === UNEVEN_SAMPLES && source
           ? <CardMsg

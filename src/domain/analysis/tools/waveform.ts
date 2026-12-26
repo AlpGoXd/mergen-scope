@@ -1,6 +1,7 @@
 import type { AnalysisTool, OverlayShape } from '../../../types/registry-contract';
 import { measureWaveform } from '../waveform';
 import { sliceTraceToRange } from '../range-stats';
+import { warn } from '../assumed-units';
 import { sourceVisibleRange, timeTraceOnly } from './shared';
 
 const params = { range: { kind: 'choice', title: 'Range', defaultValue: 'visible', options: ['visible', 'all'] } } as const;
@@ -28,6 +29,9 @@ export const waveformTool: AnalysisTool<typeof params> = {
         riseTime: value(r.riseTime), fallTime: value(r.fallTime), overshoot: value(r.overshoot), dutyCycle: value(r.dutyCycle), count: r.count,
       } },
       ...(shapes.length ? [{ type: 'shapes' as const, shapes }] : []),
+      ...(r.noisy ? [warn(r.noisy === 'timing' ? 'Noisy signal: frequency, duty cycle and edge times are read from a smoothed copy, and overshoot includes noise. Check them on a smoothed trace.'
+        : r.noisy === 'levels' ? 'Noisy signal: rise and fall time may read short, and overshoot includes noise peaks.'
+          : 'Noisy signal: overshoot includes noise peaks.')] : []),
     ];
   },
 };

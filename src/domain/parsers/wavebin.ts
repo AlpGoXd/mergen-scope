@@ -401,6 +401,7 @@ export function parseWavebin(
         readY: (i) => view.getFloat32(dataOffset + (sliceStart + i) * 4, true),
         isUsable: isUsableSample,
         reduction: options.reduction,
+        xAt: options.xAt,
       });
       if (reduced.decimationNote) {
         decimatedNote = `${reduced.decimationNote} (per ch)`;

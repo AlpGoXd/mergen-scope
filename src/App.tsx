@@ -23,6 +23,8 @@ import { DemoChooser, type DemoLoadError } from './components/demo/DemoChooser';
 import { ExportImageProvider } from './components/chart/export/ExportImageProvider';
 import { useShortcut } from './stores/shortcut-store';
 import { useWorkspace } from './hooks/use-workspace';
+import { useOptionalWorkGuard } from './stores/work-guard-store';
+import { DialogBoundary, PartBoundary } from './components/shared/ErrorBoundary';
 
 
 function clampLeftPanelWidth(width: number, viewportWidth: number) {
@@ -53,6 +55,7 @@ export function App() {
   const analysisDispatch = useAnalysisDispatch();
   const { analyses } = useAnalysisState();
   const importFiles = useFileImport();
+  const guard = useOptionalWorkGuard();
   const spectreActions = useOptionalSpectreImportActions();
   const { state: workspaceState, dispatch: workspaceDispatch } = useAggregateWorkspace();
   const workspaceStateRef = useRef(workspaceState);
@@ -77,7 +80,9 @@ export function App() {
     const beforeRevision = workspaceStateRef.current.revision;
     try {
       const text = await loadDemoRecipeJson(id);
-      await importFiles([new File([text], `${id}-demo.json`, { type: 'application/json' })], undefined, true);
+      const demo = new File([text], `${id}-demo.json`, { type: 'application/json' });
+      guard?.expectDemo(demo);
+      await importFiles([demo], undefined, true);
       if (workspaceStateRef.current.revision !== beforeRevision) {
         setShowDemoChooser(false);
         const recipe = getDemoRecipe(id);
@@ -102,7 +107,7 @@ export function App() {
     } finally {
       setLoadingDemoId(null);
     }
-  }, [importFiles, uiDispatch, workspaceDispatch]);
+  }, [guard, importFiles, uiDispatch, workspaceDispatch]);
   // ?embed=1: the landing page frames the app. Read once; it hides the side panels, toasts and Help.
   const [embed] = useState(() => typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('embed') === '1');
   useEffect(() => {
@@ -312,17 +317,24 @@ export function App() {
       )}
 
       <ExportImageProvider shortcutsOff={embed}>
-      <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()} />
+      <PartBoundary what="The toolbar" style={{ flexShrink: 0 }}>
+        <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()} />
+      </PartBoundary>
 
       <LineCrossingsContext.Provider value={{ listCrossings }}>
       <div ref={workspaceRef} style={{ position: 'relative', flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
         {/* Always mounted (renders nothing when hidden): it owns the Touchstone trace reconciliation. */}
         <OpenFileInput inputRef={sidebarFileInput} onFiles={files => void importFiles(files)} />
         <input data-testid="app-open-folder-input" ref={setFolderInputRef} type="file" multiple hidden onChange={event => { if (event.target.files?.length && spectreActions) void spectreActions.openSpectreFolderInput(event.target.files); event.target.value = ''; }} />
+        <PartBoundary what="The left panel" hidden={embed || !showSidebar} style={{ width: leftPanelWidth, flexShrink: 0 }}>
         <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => { setDemoLoadError(null); setShowDemoChooser(true); }} onOpenFiles={() => sidebarFileInput.current?.click()} onOpenFolder={() => folderFileInput.current?.click()} onThresholdCrossings={listCrossings} />
+        </PartBoundary>
         {showSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
         <div style={{ position: 'relative', flex: 1, display: 'flex', minWidth: 0, overflow: 'hidden' }}>
-          <ChartWorkspace />
+          <PartBoundary what="The chart area" style={{ flex: 1 }}>
+            <ChartWorkspace />
+          </PartBoundary>
+          <DialogBoundary what="The demo chooser" onClose={() => setShowDemoChooser(false)}>
           {showDemoChooser && !embed && (
             <DemoChooser
               recipes={DEMO_RECIPES}
@@ -340,17 +352,29 @@ export function App() {
               }}
             />
           )}
+          </DialogBoundary>
         </div>
         {showRightPanel && !embed && <PanelResizeHandle side="right" onMouseDown={startResize('right')} />}
-        {!embed && <RightPanelStack width={rightPanelWidth} />}
+        <PartBoundary what="The Analysis panel" hidden={embed || !showRightPanel} style={{ width: rightPanelWidth, flexShrink: 0 }}>
+          {!embed && <RightPanelStack width={rightPanelWidth} />}
+        </PartBoundary>
       </div>
       </LineCrossingsContext.Provider>
 
-      <FooterBar workspaceRef={workspaceRef} />
+      <PartBoundary what="The footer" style={{ flexShrink: 0 }}>
+        <FooterBar workspaceRef={workspaceRef} />
+      </PartBoundary>
       </ExportImageProvider>
 
-      <ImportWizardModal />
-      <SpectreImportModal />
+      <DialogBoundary what="The import wizard" onClose={() => {
+        const entry = workspaceStateRef.current.files.wizardQueue[0];
+        if (entry) workspaceDispatch({ slice: 'files', action: { type: 'SKIP_WIZARD', payload: { id: entry.id } } });
+      }}>
+        <ImportWizardModal />
+      </DialogBoundary>
+      <DialogBoundary what="The Spectre import dialog" onClose={() => spectreActions?.closeSession()}>
+        <SpectreImportModal />
+      </DialogBoundary>
     </div>
   );
 }

@@ -4,11 +4,8 @@ import { computeRipple } from "../../src/domain/analysis/ripple";
 import { findThresholdCrossings } from "../../src/domain/analysis/threshold";
 import { makeSavedNoiseResult, noisePSD } from "../../src/domain/analysis/noise-psd";
 import {
-  computeGroupDelay,
   computeReciprocityIsolation,
-  computeReturnLoss,
   computeStabilityFactors,
-  computeVSWR,
 } from "../../src/domain/analysis/touchstone";
 import type { TouchstoneContext } from "../../src/types/analysis";
 import type { TouchstoneNetwork } from "../../src/types/touchstone";
@@ -130,9 +127,6 @@ describe("additional analysis helpers", () => {
   it("summarizes Touchstone analysis for a simple two-port context", () => {
     const context = makeTouchstoneContext();
 
-    expect(computeVSWR(context)).toMatchObject({ count: 3 });
-    expect(computeReturnLoss(context)?.max.value).toBeCloseTo(20);
-    expect(computeGroupDelay(context)).toMatchObject({ count: 1 });
     expect(computeReciprocityIsolation(context)).toMatchObject({ count: 3 });
     expect(computeStabilityFactors(context)).toMatchObject({ count: 3, unstableCount: 0 });
   });

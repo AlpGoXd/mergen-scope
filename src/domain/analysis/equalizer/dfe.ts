@@ -22,6 +22,8 @@ export interface DfeParams {
   readonly tapsMv: readonly number[];
   /** In `usb-gen2-ref` mode, estimate d1 from the capture and clamp it to 0–50 mV. */
   readonly usbAutoD1?: boolean;
+  /** Volts in one unit of `value` (default 1). `tapsMv` and `appliedTapsVolts` are true volts. */
+  readonly voltsPerUnit?: number;
 }
 
 export interface DfePulseEstimateOk {
@@ -541,34 +543,38 @@ export function applyDfe(
   const centres = sampleCentres(capture, t0, period);
   if (centres.length < 1) return { ok: false, reason: 'The capture holds no complete UI.' };
 
-  let appliedTapsVolts: number[];
+  // The capture stays in its own units, so the taps are worked in those units too.
+  const unit = params.voltsPerUnit ?? 1;
+  if (!(unit > 0) || !Number.isFinite(unit)) return { ok: false, reason: 'The trace unit is not a voltage.' };
+  const usbTap = (volts: number) => clampVolts(volts, USB_GEN2_DFE_MIN_MV, USB_GEN2_DFE_MAX_MV) / unit;
+  let taps: number[];
   let tapSource: DfeApplyOk['tapSource'];
   if (params.mode === 'manual') {
-    appliedTapsVolts = [];
+    taps = [];
     for (let k = 0; k < tapCount; k++) {
       const mv = params.tapsMv[k] ?? 0;
       if (!Number.isFinite(mv)) return { ok: false, reason: 'Tap weights must be finite numbers.' };
-      appliedTapsVolts.push(mv * 1e-3);
+      taps.push(mv * 1e-3 / unit);
     }
     tapSource = 'manual';
   } else if (params.mode === 'auto') {
     const estimate = estimateFromCentres(centres, levels, tapCount, 'auto');
     if (!estimate.ok) return { ok: false, reason: estimate.reason };
-    appliedTapsVolts = [...estimate.tapsVolts];
+    taps = [...estimate.tapsVolts];
     tapSource = estimate.source === 'pulse' ? 'auto-pulse' : 'auto-ls';
   } else if (params.usbAutoD1 === true) {
     const estimate = estimateFromCentres(centres, levels, 1, 'auto');
     if (!estimate.ok) return { ok: false, reason: estimate.reason };
-    appliedTapsVolts = [clampVolts(estimate.tapsVolts[0] ?? 0, USB_GEN2_DFE_MIN_MV, USB_GEN2_DFE_MAX_MV)];
+    taps = [usbTap((estimate.tapsVolts[0] ?? 0) * unit)];
     tapSource = 'usb-gen2-ref-auto';
   } else {
     const mv = params.tapsMv[0] ?? 0;
     if (!Number.isFinite(mv)) return { ok: false, reason: 'The d1 weight must be a finite number.' };
-    appliedTapsVolts = [clampVolts(mv * 1e-3, USB_GEN2_DFE_MIN_MV, USB_GEN2_DFE_MAX_MV)];
+    taps = [usbTap(mv * 1e-3)];
     tapSource = 'usb-gen2-ref';
   }
 
-  const decisions = decideSymbols(centres, levels, appliedTapsVolts);
+  const decisions = decideSymbols(centres, levels, taps);
   const output = new Float64Array(value);
   let cachedUi = Number.NaN;
   let cachedFeedback = 0;
@@ -577,7 +583,7 @@ export function applyDfe(
     if (ui < 0) continue;
     if (ui !== cachedUi) {
       cachedUi = ui;
-      cachedFeedback = feedbackAt(decisions, appliedTapsVolts, ui);
+      cachedFeedback = feedbackAt(decisions, taps, ui);
     }
     output[i] = (value[i] ?? 0) - cachedFeedback;
   }
@@ -585,10 +591,10 @@ export function applyDfe(
   return {
     ok: true,
     output,
-    appliedTapsVolts,
+    appliedTapsVolts: taps.map(tap => tap * unit),
     tapSource,
     uiCount: centres.length,
-    settlingUi: appliedTapsVolts.every(tap => tap === 0) ? 0 : appliedTapsVolts.length,
+    settlingUi: taps.every(tap => tap === 0) ? 0 : taps.length,
     levelCount: levels.length,
   };
 }

@@ -11,6 +11,7 @@ import type { Trace } from '../../types/trace';
 import type { PaneView, RefLineAction } from '../../stores/ref-line-store';
 import type { ToastKind } from '../../stores/toast-store';
 import { formatRefLineValue, formatWithUnit, parseEngineeringInput } from './live-row-helpers';
+import { formatAdaptiveXAxisValue } from '../../domain/format';
 import { LineRow, lineShowInEntries } from '../lines/Lines';
 import { Menu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
@@ -25,7 +26,7 @@ export function LiveLineRow({ refLine, panes, entries, intersections, paneViews,
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const label = refLine.label ?? (refLine.type === 'v' ? 'V' : 'H');
   const savedUnit = refLine.paneIds.length === 0 && refLine.axisUnit ? (refLine.type === 'v' ? decodeXAxisUnit(refLine.axisUnit)[1] : refLine.axisUnit) : null;
-  const value = savedUnit ? formatWithUnit(refLine.value, savedUnit) : formatRefLineValue(refLine, selectedTrace, xSpan);
+  const value = savedUnit ? (refLine.type === 'v' ? formatAdaptiveXAxisValue(refLine.value, 0, { unit: savedUnit }) : formatWithUnit(refLine.value, savedUnit)) : formatRefLineValue(refLine, selectedTrace, xSpan);
   const view = lineView(refLine, panes, paneViews, intersections, value);
   const choices = lineShowInChoices(refLine, panes, entries);
   const toggle = (paneId: string) => {

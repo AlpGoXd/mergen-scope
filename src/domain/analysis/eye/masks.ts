@@ -398,11 +398,12 @@ function polygonGauge(points: MaskPolygon, centreY: number) {
     if (d * orientation <= 0 || corner * orientation < 0) return null;
     planes.push([dy / d, -dx / d]);
   }
-  return (x: number, y: number) => {
+  const gauge = (x: number, y: number) => {
     let scale = 0;
     for (const [a, b] of planes) scale = Math.max(scale, a * (x - 0.5) + b * (y - centreY));
     return scale;
   };
+  return { planes, gauge };
 }
 
 /** Signed distance supports arbitrary polygon shapes, including concave ones. */
@@ -466,6 +467,83 @@ function marginScale(counts: Uint32Array, minima: Float64Array, allowed: number,
   return scales.subarray(0, selected).sort()[rank] ?? Infinity;
 }
 
+type Gauge = (x: number, y: number, best: number) => number;
+/** Smallest gauge on a line segment within one UI: the scale and where along the segment. */
+type SegmentGauge = (x0: number, y0: number, x1: number, y1: number, below: number) => { scale: number; t: number } | null;
+
+function searchMinimum(at: (t: number) => number, from: number, to: number) {
+  let lo = from, hi = to;
+  for (let i = 0; i < 48; i++) {
+    const a = lo + (hi - lo) / 3;
+    const b = hi - (hi - lo) / 3;
+    if (at(a) <= at(b)) hi = b;
+    else lo = a;
+  }
+  const t = (lo + hi) / 2;
+  return { scale: at(t), t };
+}
+
+/** The convex gauge is the largest of a few linear functions, so it is convex along a segment.
+ * The smaller end of each function bounds it from below and skips most segments. */
+function convexSegment(planes: readonly (readonly [number, number])[], centreY: number, gauge: Gauge): SegmentGauge {
+  return (x0, y0, x1, y1, below) => {
+    let bound = 0;
+    for (const [a, b] of planes) {
+      bound = Math.max(bound, Math.min(a * (x0 - 0.5) + b * (y0 - centreY), a * (x1 - 0.5) + b * (y1 - centreY)));
+    }
+    if (!(bound < below)) return null;
+    return searchMinimum(t => gauge(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, Infinity), 0, 1);
+  };
+}
+
+/** Any polygon: the signed distance can only turn where the segment crosses an edge or passes a
+ * vertex, so test those points and search each piece between two of them that lies inside. */
+function distanceSegment(points: MaskPolygon, yScale: number, gauge: Gauge): SegmentGauge {
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y * yScale);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const radius = Math.min(maxX - minX, maxY - minY) / 2;
+  return (x0, y0, x1, y1, below) => {
+    const sy0 = y0 * yScale, sy1 = y1 * yScale;
+    const gap = Math.max(minX - Math.max(x0, x1), Math.min(x0, x1) - maxX,
+      minY - Math.max(sy0, sy1), Math.min(sy0, sy1) - maxY);
+    if (gap > 0 && 1 + gap / radius >= below) return null;
+    const dx = x1 - x0, dy = sy1 - sy0;
+    const lengthSquared = dx * dx + dy * dy;
+    if (!(lengthSquared > 0)) return null;
+    const stops = [0, 1];
+    for (const [i, [px, rawY]] of points.entries()) {
+      const py = rawY * yScale;
+      const [nextX, nextY] = points[(i + 1) % points.length] ?? [px, rawY];
+      const ex = nextX - px, ey = nextY * yScale - py;
+      const along = ((px - x0) * dx + (py - sy0) * dy) / lengthSquared;
+      if (along > 0 && along < 1) stops.push(along);
+      const cross = dx * ey - dy * ex;
+      if (cross === 0) continue;
+      const t = ((px - x0) * ey - (py - sy0) * ex) / cross;
+      const u = ((px - x0) * dy - (py - sy0) * dx) / cross;
+      if (t > 0 && t < 1 && u >= 0 && u <= 1) stops.push(t);
+    }
+    stops.sort((a, b) => a - b);
+    const at = (t: number) => gauge(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, Infinity);
+    let best = { scale: Infinity, t: 0 };
+    let previous = 0;
+    for (const stop of stops) {
+      const scale = at(stop);
+      if (scale < best.scale) best = { scale, t: stop };
+      const middle = (previous + stop) / 2;
+      if (stop > previous && at(middle) < 1) {
+        const inner = searchMinimum(at, previous, stop);
+        if (inner.scale < best.scale) best = inner;
+        const scaleMiddle = at(middle);
+        if (scaleMiddle < best.scale) best = { scale: scaleMiddle, t: middle };
+      }
+      previous = stop;
+    }
+    return best;
+  };
+}
+
 /** At scale 1 use the nominal mask. Convex polygons containing the eye centre
  * grow uniformly about it. Bar offsets from their rails are divided by scale,
  * so growing a mask brings the bars inward and shrinking it moves them outward.
@@ -487,9 +565,14 @@ export function measureEyeMask(fold: EyeFold, mask: EyeMask, crossingUI: number,
   const [minV, maxV] = fold.ySpanV;
   const hitBins = new Uint8Array(512 * 128);
   const marks: MaskPoint[] = [];
-  const gauges = mask.test.regions.flatMap(region => region.kind !== 'polygon' ? [] : [
-    polygonGauge(region.points, mask.amplitude === 'normalized' ? 0.5 : 0) ?? polygonDistance(region.points, distanceYScale),
-  ]);
+  const centreY = mask.amplitude === 'normalized' ? 0.5 : 0;
+  const shapes = mask.test.regions.flatMap(region => {
+    if (region.kind !== 'polygon') return [];
+    const convex = polygonGauge(region.points, centreY);
+    if (convex) return [{ gauge: convex.gauge, segment: convexSegment(convex.planes, centreY, convex.gauge) }];
+    const gauge = polygonDistance(region.points, distanceYScale);
+    return [{ gauge, segment: distanceSegment(region.points, distanceYScale, gauge) }];
+  });
   const bars = mask.test.regions.filter(region => region.kind !== 'polygon');
   const counts = new Uint32Array(GROWTH_BINS + 1);
   const minima = new Float64Array(counts.length).fill(Infinity);
@@ -499,20 +582,40 @@ export function measureEyeMask(fold: EyeFold, mask: EyeMask, crossingUI: number,
   const scales = ratio > 0 ? new Float64Array(size) : undefined;
   let hits = 0;
   let samples = 0;
+  // Presets with inclusive minimum openings allow contact within rounding error.
+  const isHit = (scale: number) => allowPolygonBoundary ? scale < 1 - 8 * Number.EPSILON : scale <= 1;
+  // The end of the line drawn so far, and the smallest scale anywhere on the trace.
+  let previousTime = NaN;
+  let previousY = NaN;
+  let previousScale = Infinity;
+  let previousHit = false;
+  let deepest = Infinity;
+  const addMark = (ui: number, volts: number) => {
+    const shownX = ui - Math.floor((ui - minX) / wrap) * wrap;
+    const bx = Math.min(511, Math.max(0, Math.floor(512 * (shownX - minX) / wrap)));
+    const by = Math.min(127, Math.max(0, Math.floor(128 * ((volts - minV) / (maxV - minV) || 0))));
+    const markBin = by * 512 + bx;
+    if (!hitBins[markBin]) {
+      hitBins[markBin] = 1;
+      marks.push([shownX, volts]);
+    }
+  };
   for (let i = 0; i < size; i++) {
     const ui = fold.phaseUI[i] ?? NaN;
     const volts = fold.value[i] ?? NaN;
-    if (!Number.isFinite(ui) || !Number.isFinite(volts)) continue;
+    if (!Number.isFinite(ui) || !Number.isFinite(volts)) {
+      previousTime = NaN;
+      continue;
+    }
     const time = ui - phaseUI;
     const x = time - Math.floor(time);
     const y = (volts - origin) / step;
     if (Number.isNaN(y)) continue;
     let scale = Infinity;
     if (Number.isFinite(y)) {
-      for (const gauge of gauges) scale = Math.min(scale, gauge(x, y, scale));
+      for (const shape of shapes) scale = Math.min(scale, shape.gauge(x, y, scale));
     }
-    // Presets with inclusive minimum openings allow contact within rounding error.
-    let hit = allowPolygonBoundary ? scale < 1 - 8 * Number.EPSILON : scale <= 1;
+    let hit = isHit(scale);
     for (const bar of bars) {
       const distance = bar.kind === 'upper' ? y - bar.rail : bar.rail - y;
       if (distance > 0) {
@@ -522,6 +625,51 @@ export function measureEyeMask(fold: EyeFold, mask: EyeMask, crossingUI: number,
         if (threshold < 1) hit = true;
       }
     }
+    // The plot joins neighbouring samples, so the line into this sample is tested too. Bars need
+    // no such test: a straight line is furthest from its rail at an end.
+    const pointScale = scale;
+    const span = time - previousTime;
+    let crossed: { scale: number; ui: number; volts: number } | undefined;
+    if (span >= 0 && span <= 1 && Number.isFinite(y) && Number.isFinite(previousY)) {
+      const seam = Math.floor(previousTime) + 1;
+      const split = time > seam ? (seam - previousTime) / span : 1;
+      for (let part = 0; part < (split < 1 ? 2 : 1); part++) {
+        const from = part ? split : 0;
+        const to = part ? 1 : split;
+        const cycle = Math.floor(previousTime) + part;
+        const x0 = previousTime + span * from - cycle;
+        const x1 = previousTime + span * to - cycle;
+        const y0 = previousY + (y - previousY) * from;
+        const y1 = previousY + (y - previousY) * to;
+        const ends = Math.min(previousScale, pointScale, crossed?.scale ?? Infinity);
+        for (const shape of shapes) {
+          const found = shape.segment(x0, y0, x1, y1, ends);
+          if (!found || !(found.scale < (crossed?.scale ?? ends))) continue;
+          const fraction = from + (to - from) * found.t;
+          crossed = {
+            scale: found.scale,
+            ui: ui - span * (1 - fraction),
+            volts: origin + (previousY + (y - previousY) * fraction) * step,
+          };
+        }
+      }
+    }
+    if (crossed) {
+      deepest = Math.min(deepest, crossed.scale);
+      // A line from a sample already inside the mask is counted by that sample.
+      if (!previousHit) {
+        scale = Math.min(scale, crossed.scale);
+        if (isHit(crossed.scale)) {
+          if (!hit) addMark(crossed.ui, crossed.volts);
+          hit = true;
+        }
+      }
+    }
+    previousTime = time;
+    previousY = y;
+    previousScale = pointScale;
+    previousHit = isHit(pointScale);
+    deepest = Math.min(deepest, scale);
     const bin = growthBin(scale);
     counts[bin] = (counts[bin] ?? 0) + 1;
     minima[bin] = Math.min(minima[bin] ?? Infinity, scale);
@@ -529,14 +677,7 @@ export function measureEyeMask(fold: EyeFold, mask: EyeMask, crossingUI: number,
     samples++;
     if (!hit) continue;
     hits++;
-    const shownX = ui - Math.floor((ui - minX) / wrap) * wrap;
-    const bx = Math.min(511, Math.max(0, Math.floor(512 * (shownX - minX) / wrap)));
-    const by = Math.min(127, Math.max(0, Math.floor(128 * ((volts - minV) / (maxV - minV) || 0))));
-    const markBin = by * 512 + bx;
-    if (!hitBins[markBin]) {
-      hitBins[markBin] = 1;
-      marks.push([shownX, volts]);
-    }
+    if (isHit(pointScale) || !crossed) addMark(ui, volts);
   }
   if (!samples) return null;
   const regions = mask.test.regions.map(region => region.kind === 'polygon'
@@ -549,7 +690,8 @@ export function measureEyeMask(fold: EyeFold, mask: EyeMask, crossingUI: number,
   let allowed = Math.floor(ratio * samples);
   if ((allowed + 1) / samples <= ratio) allowed++;
   if (allowed / samples > ratio) allowed--;
-  const marginPercent = (marginScale(counts, minima, allowed, scales?.subarray(0, samples)) - 1) * 100;
+  const limit = allowed === 0 ? deepest : marginScale(counts, minima, allowed, scales?.subarray(0, samples));
+  const marginPercent = (limit - 1) * 100;
   return {
     name: mask.name, hits, hitRatio, passes,
     marginPercent: passes ? Math.max(0, marginPercent) : Math.min(-0, marginPercent),

@@ -1,6 +1,6 @@
 // Wording of the app's confirmation dialogs (stores/dialog-store.tsx). Pure: each says what will be lost.
 
-import { formatFileSize } from './file-size-policy';
+import { formatFileSize, REFUSE_BYTES } from './file-size-policy';
 
 export interface ConfirmText {
   readonly title: string;
@@ -24,6 +24,15 @@ export function warnLargeFileText(fileName: string, bytes: number): ConfirmText 
   return {
     title: 'Open large file?',
     message: `${fileName} is ${formatFileSize(bytes)}. Large files can make the app slow. Open it anyway?`,
+    confirmLabel: 'Open anyway',
+  };
+}
+
+/** Past the size the browser can be expected to hold: the user may still try. */
+export function warnHugeFileText(fileName: string, bytes: number): ConfirmText {
+  return {
+    title: 'Open very large file?',
+    message: `${fileName} is ${formatFileSize(bytes)}, over ${formatFileSize(REFUSE_BYTES)}. The browser may run out of memory and close the tab, losing unsaved work. Open it anyway?`,
     confirmLabel: 'Open anyway',
   };
 }

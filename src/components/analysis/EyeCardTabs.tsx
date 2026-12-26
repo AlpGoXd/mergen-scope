@@ -2,16 +2,21 @@ import { useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import './eye-card.css';
 import type { EyeKeyNumber } from '../../domain/analysis/eye/card-view';
+import { CardMsg } from './kit/Analysis';
 
 export type EyeCardTab = 'setup' | 'results' | 'plots';
 
 export function EyeKeyStrip({ numbers }: { numbers: readonly EyeKeyNumber[] }) {
-  return <dl className="an-eye-keys" aria-label="Key numbers">
-    {numbers.map(({ label, value }) => <div className="an-eye-keys__cell" key={label}>
-      <dt>{label}</dt>
-      <dd title={value}>{value}</dd>
+  // The same reason can apply to several numbers: say it once.
+  const warnings = [...new Set(numbers.flatMap(number => number.warning ?? []))];
+  return <><dl className="an-eye-keys" aria-label="Key numbers">
+    {numbers.map(({ label, value, warning }) => <div className="an-eye-keys__cell" key={label} data-warning={warning ? '' : undefined}>
+      <dt title={warning}>{warning && <span aria-hidden="true">⚠ </span>}{label}</dt>
+      <dd title={warning ?? value}>{value}</dd>
     </div>)}
-  </dl>;
+  </dl>
+  {warnings.map(text => <CardMsg key={text} tone="warning" text={text} />)}
+  </>;
 }
 
 /** Setup, Results and Plots of one Eye card. Only the selected panel renders its content. */

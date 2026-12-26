@@ -573,9 +573,10 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
     throw new Error("Unable to determine the Touchstone port count.");
   }
   const filePortCount = getTouchstonePortCountFromFileName(fileNameStr);
-  if (filePortCount && filePortCount !== portCount) {
-    throw new Error("Touchstone port count does not match the file extension.");
-  }
+  // The file's own [Number of Ports] wins over its name; the data must still fit it.
+  const importWarning = filePortCount && filePortCount !== portCount
+    ? `The file name says ${filePortCount} port(s) but [Number of Ports] says ${portCount}. Opened as ${portCount}-port.`
+    : null;
 
   if (state.twoPortDataOrder !== null && portCount !== 2) {
     throw new Error(`Touchstone [Two-Port Data Order] is only valid for 2-port files (got ${portCount} ports).`);
@@ -755,6 +756,7 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
     if (noiseCount > 0 || state.sawNoiseData) {
       meta["Noise Data"] = `${noiseCount} points (not displayed)`;
     }
+    if (importWarning) meta["Import warning"] = importWarning;
     return meta;
   };
 

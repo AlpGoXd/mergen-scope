@@ -127,7 +127,9 @@ export type OverlayShape =
   | { readonly kind: 'level'; readonly x1: number; readonly x2: number; readonly y: number };
 
 export type AnalysisOutput =
-  | { readonly type: 'numbers'; readonly values: Readonly<Record<string, number>> }
+  | { readonly type: 'numbers'; readonly values: Readonly<Record<string, number>>; /** The level unit of the values, where it is not the source trace's. */ readonly unit?: string }
+  /** Warn, never block: what was assumed, or why a value may be wrong. Stays with the result. */
+  | { readonly type: 'warning'; readonly text: string }
   | { readonly type: 'eye'; readonly result: EyeResult }
   | {
       readonly type: 'table';
@@ -151,7 +153,7 @@ export type AnalysisOutputDeclaration =
 
 /** Pure, typed contract for one analysis module; computation has no UI/store dependency. */
 type OutputForDeclarations<Declarations extends readonly AnalysisOutputDeclaration[]> =
-  Extract<AnalysisOutput, { readonly type: Declarations[number]['type'] }>;
+  Extract<AnalysisOutput, { readonly type: Declarations[number]['type'] | 'warning' }>;
 
 export interface AnalysisTool<
   Schema extends ParameterSchema,

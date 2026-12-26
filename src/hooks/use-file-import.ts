@@ -4,10 +4,11 @@ import type { WorkspaceSnapshotV5 } from '../types/workspace-v5';
 import { syncParserFileCounter } from '../domain/parsers/rs-dat';
 import { syncTraceIdCounter } from '../domain/trace-model';
 import { useAggregateWorkspace } from '../stores/aggregate-workspace-store';
+import { useOptionalWorkGuard } from '../stores/work-guard-store';
 import type { OpenDataCommand } from '../stores/aggregate-workspace-store';
 import type { WizardEntry } from '../stores/file-store';
 import { useAsk } from '../stores/dialog-store';
-import { replaceWorkspaceText, sameNameText, warnLargeFileText } from '../domain/confirm-text';
+import { replaceWorkspaceText, sameNameText, warnHugeFileText, warnLargeFileText } from '../domain/confirm-text';
 import { classifyReadBinary, classifyReadFile, maxTraceSerial, workspaceCounts } from '../domain/open-file-read';
 import type { ReadFileResult } from '../domain/open-file-read';
 import { BINARY_SNIFF_BYTES, BINARY_TEXT_SNIFF_BYTES, detectBinarySignature } from '../domain/parsers/binary-detect';
@@ -15,7 +16,7 @@ import { detectSpectreFormat, LTSPICE_UNSUPPORTED_REASON, SPECTRE_SNIFF_BYTES } 
 import { isStrictRawBinaryExtension } from '../domain/parsers/raw-binary';
 import { decodeMeasurementText } from '../domain/text-decoding';
 import { copyName } from '../domain/open-files-plan';
-import { classifyFileSize, refuseLargeFileMessage } from '../domain/file-size-policy';
+import { classifyFileSize } from '../domain/file-size-policy';
 import { MAX_PARSER_INPUT_BYTES } from '../domain/plugin-api';
 import {
   buildDataFileAccept,
@@ -113,6 +114,7 @@ export function useFileImport() {
   const workspace = useAggregateWorkspace();
   const ask = useAsk();
   const toast = useOptionalToast();
+  const guard = useOptionalWorkGuard();
   const spectreActions = useOptionalSpectreImportActions();
   const parseRuntime = useOptionalPluginParseRuntime();
   const stateRef = useRef(workspace.state);
@@ -145,14 +147,10 @@ export function useFileImport() {
     for (const file of batch) {
       const bytes = file.size;
       const classification = classifyFileSize(bytes);
-      if (classification === 'refuse') {
-        workspace.dispatch({ slice: 'files', action: { type: 'REPORT_IMPORT_ERROR', payload: {
-          fileName: file.name,
-          message: refuseLargeFileMessage(bytes),
-        } } });
-        continue;
+      if (classification !== 'ok') {
+        const question = classification === 'warn' ? warnLargeFileText(file.name, bytes) : warnHugeFileText(file.name, bytes);
+        if (await ask(question) !== 'confirm') continue;
       }
-      if (classification === 'warn' && await ask(warnLargeFileText(file.name, bytes)) !== 'confirm') continue;
       accepted.push(file);
       if (isStaleWorkspace()) {
         reportStaleDrop(accepted.map((item) => item.name), droppedDirs.map((dir) => dir.name));
@@ -443,9 +441,13 @@ export function useFileImport() {
       reportStaleDrop(remainingNonSpectreNames());
       return;
     }
+    if (workspaceInput) guard?.openingWorkspace(accepted, chosen.length);
     workspace.historyDispatch({
       type: 'change',
-      toastMessage: `Opened ${chosen.length} file${chosen.length === 1 ? '' : 's'}`,
+      toastMessage: [`Opened ${chosen.length} file${chosen.length === 1 ? '' : 's'}`, ...chosen.flatMap(input => {
+        const warning = input.parsed?.meta['Import warning'];
+        return typeof warning === 'string' ? [`${input.name}: ${warning}`] : [];
+      })].join('. '),
       toastKind: 'opened',
       command: { slice: 'open-data', inputs: chosen, targetPaneId, drop, maxGrid: maxGridRef.current, workspace: workspaceInput },
     });

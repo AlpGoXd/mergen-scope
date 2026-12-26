@@ -6,7 +6,7 @@ import { usePaneState, usePaneDispatch } from '../../stores/pane-store';
 import { useTraceState } from '../../stores/trace-store';
 import { useRefLineState, useRefLineDispatch } from '../../stores/ref-line-store';
 import { findAbsoluteMax, findAbsoluteMin, findNextLocalExtremum } from '../../domain/markers';
-import { defaultTraceForPane } from '../../domain/default-trace';
+import { defaultTraceForPane, searchTarget } from '../../domain/default-trace';
 import { useInteractionMode } from '../../hooks/use-interaction-mode';
 import { Btn } from '../shared/Btn';
 import { EditLayoutIcon } from '../shared/Icons';
@@ -119,15 +119,16 @@ export function ToolGroups() {
 
   // --- Active trace resolution ---
   const activeTraceName = defaultTraceForPane(allTraces, selectedTraceName, activePaneId, tracePaneMap, vis)?.name ?? null;
-  const activeTr = allTraces.find(t => t.name === activeTraceName) ?? null;
+  const { trace: activeTr, markerIdx } = searchTarget(allTraces, markers, selectedMkrIdx, markerTrace, visiblePaneTraces,
+    allTraces.find(t => t.name === activeTraceName) ?? null);
 
   // --- Peak/Min search handlers ---
   const moveOrPlace = (freq: number, amp: number) => {
     if (!activeTr) return;
     finishPaneSession();
     refDispatch({ type: 'SET_SELECTED', payload: null });
-    if (selectedMkrIdx >= 0) {
-      markerDispatch({ type: 'UPDATE_MARKER', payload: { idx: selectedMkrIdx, updates: { requestedFreq: freq, freq, amp, interpolated: false } } });
+    if (markerIdx >= 0) {
+      markerDispatch({ type: 'UPDATE_MARKER', payload: { idx: markerIdx, updates: { requestedFreq: freq, freq, amp, interpolated: false } } });
     } else {
       markerDispatch({ type: 'PLACE_MARKER', payload: { trace: activeTr, targetFreq: freq } });
     }
@@ -149,7 +150,7 @@ export function ToolGroups() {
 
   const handleNextPeak = () => {
     if (!activeTr || activeTr.data.length === 0) return;
-    const fromFreq = selectedMkrIdx >= 0 ? (markers[selectedMkrIdx]?.freq ?? null) : null;
+    const fromFreq = markerIdx >= 0 ? (markers[markerIdx]?.freq ?? null) : null;
     const best = findNextLocalExtremum(activeTr.data, fromFreq, searchDirection, 'max');
     if (!best) return;
     moveOrPlace(best.freq, best.amp);
@@ -157,7 +158,7 @@ export function ToolGroups() {
 
   const handleNextMin = () => {
     if (!activeTr || activeTr.data.length === 0) return;
-    const fromFreq = selectedMkrIdx >= 0 ? (markers[selectedMkrIdx]?.freq ?? null) : null;
+    const fromFreq = markerIdx >= 0 ? (markers[markerIdx]?.freq ?? null) : null;
     const best = findNextLocalExtremum(activeTr.data, fromFreq, searchDirection, 'min');
     if (!best) return;
     moveOrPlace(best.freq, best.amp);

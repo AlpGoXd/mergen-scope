@@ -66,6 +66,16 @@ export function ExportResultsSvg({ paneId, view, fontPx }: { paneId: string; vie
 
   const rows: ExportRow[] = [{ kind: 'banner', text: title }];
   if (resultsView) {
+    // Above the values, so a short pane never cuts a warning off; wrapped to the pane width.
+    const perLine = Math.max(20, Math.floor((width - 16) / (fontPx * 0.52)));
+    for (const warning of resultsView.warnings ?? []) {
+      let text = '⚠';
+      for (const word of warning.split(' ')) {
+        if (text.length + word.length >= perLine) { rows.push({ kind: 'note', text }); text = word; }
+        else text += ` ${word}`;
+      }
+      rows.push({ kind: 'note', text });
+    }
     for (const row of resultsView.rows) {
       rows.push({ kind: 'kv', left: row.label, right: row.value });
       if (row.note) rows.push({ kind: 'note', text: row.note });

@@ -395,20 +395,23 @@ export function parseFrequencyToken(raw: string): number {
 // Logarithmic unit classification
 // ---------------------------------------------------------------------------
 
-/** Whether the unit is a pure dB ratio (no reference). */
+/** Whether the unit is a pure dB ratio (no reference). "dB (S)" is an S-parameter magnitude. */
 export function isDbRatioUnit(unit: string | null | undefined): boolean {
-  return normalizeUnitName(unit) === "db";
-}
-
-/** Whether the unit is a logarithmic level (dB with a reference). */
-export function isLogLevelUnit(unit: string | null | undefined): boolean {
   const u = normalizeUnitName(unit);
-  return ["dbm", "dbw", "dbv", "dbuv", "db\u00b5v", "db\u03bcv", "dbmv"].includes(u);
+  return u === "db" || u === "db(s)";
 }
 
-/** Whether the unit uses a logarithmic scale (dB-based). */
+/** Whether the unit is a logarithmic level or density (dB with a reference: dBm, dBc, dBm/Hz, dBi …). */
+export function isLogLevelUnit(unit: string | null | undefined): boolean {
+  return isLogUnit(unit) && !isDbRatioUnit(unit);
+}
+
+/**
+ * Whether the unit uses a logarithmic scale. Every unit written "dB…" does, so a unit not listed
+ * anywhere is still never treated as linear.
+ */
 export function isLogUnit(unit: string | null | undefined): boolean {
-  return isDbRatioUnit(unit) || isLogLevelUnit(unit);
+  return normalizeUnitName(unit).startsWith("db");
 }
 
 /** Antenna pattern gain reported as a decibel ratio or referenced antenna gain. */

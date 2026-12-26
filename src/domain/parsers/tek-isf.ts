@@ -95,7 +95,11 @@ interface TekIsfHeaderInfo {
   readonly yMult: number;
   readonly yOff: number;
   readonly yZero: number;
+  /** Samples per trace; min/max pairs for an envelope record. */
   readonly sampleCount: number;
+  readonly isEnvelope: boolean;
+  /** XINCR steps between consecutive drawn points. */
+  readonly xStepsPerSample: 1 | 2;
 }
 
 function inspectTekIsf(buffer: ArrayBuffer): { readonly ok: true; readonly info: TekIsfHeaderInfo } | { readonly ok: false; readonly error: string } {
@@ -132,7 +136,7 @@ function inspectTekIsf(buffer: ArrayBuffer): { readonly ok: true; readonly info:
     return { ok: false, error: `Unsupported Tektronix .isf byte width (BYT_NR=${bytNr}).` };
   }
   const bnFmt = (lookup(map, ["BN_FMT", "BN_F"]) ?? "RI").toUpperCase();
-  const byOr = (lookup(map, ["BY_OR", "BY_O"]) ?? "MSB").toUpperCase();
+  const byOr = (lookup(map, ["BYT_OR", "BYT_O", "BY_OR", "BY_O"]) ?? "MSB").toUpperCase();
   const littleEndian = byOr.startsWith("LS");
 
   const xIncr = lookupNum(map, ["XINCR", "XIN"], Number.NaN);
@@ -148,7 +152,14 @@ function inspectTekIsf(buffer: ArrayBuffer): { readonly ok: true; readonly info:
   }
 
   const maxAvailable = Math.floor(payloadBytes / bytNr);
-  const sampleCount = nrPt > 0 ? Math.min(Math.floor(nrPt), maxAvailable) : maxAvailable;
+  // Envelope records hold min/max pairs. The programmer manual defines NR_PT as the number of pairs and
+  // XINCR per pair; a file whose NR_PT counts every value instead has XINCR per value. The byte count tells
+  // which: payload = 2 * NR_PT values, or NR_PT values.
+  const isEnvelope = (lookup(map, ["PT_FMT", "PT_F"]) ?? "Y").toUpperCase().startsWith("ENV");
+  const xStepsPerSample = isEnvelope && nrPt > 0 && maxAvailable < nrPt * 2 ? 2 : 1;
+  const stored = isEnvelope ? Math.floor(maxAvailable / 2) : maxAvailable;
+  const declared = xStepsPerSample === 2 ? Math.floor(nrPt / 2) : Math.floor(nrPt);
+  const sampleCount = nrPt > 0 ? Math.min(declared, stored) : stored;
   if (sampleCount < 2) {
     return { ok: false, error: "Tektronix .isf file has fewer than two sample points." };
   }
@@ -171,6 +182,8 @@ function inspectTekIsf(buffer: ArrayBuffer): { readonly ok: true; readonly info:
       yOff,
       yZero,
       sampleCount,
+      isEnvelope,
+      xStepsPerSample,
     },
   };
 }
@@ -179,7 +192,8 @@ function inspectTekIsf(buffer: ArrayBuffer): { readonly ok: true; readonly info:
 export function probeTekIsfPoints(buffer: ArrayBuffer): ScopeProbeResult {
   const inspected = inspectTekIsf(buffer);
   if (!inspected.ok) return { ok: false, error: inspected.error };
-  return { ok: true, totalPoints: inspected.info.sampleCount };
+  const { sampleCount, isEnvelope } = inspected.info;
+  return { ok: true, totalPoints: isEnvelope ? sampleCount * 2 : sampleCount };
 }
 
 /** Parse a Tektronix .isf (Internal Save Format) waveform file. */
@@ -216,19 +230,6 @@ export function parseTekIsf(
     return (raw - info.yOff) * info.yMult + info.yZero;
   };
 
-  const reduced = reduceBinarySeries({
-    count: sliceCount,
-    xStart: info.xZero + (sliceStart - info.ptOff) * info.xIncr,
-    dt: info.xIncr,
-    readY: (i) => readSample(sliceStart + i),
-    reduction: options.reduction,
-  });
-
-  const normalized = normalizeTraceData(reduced.points);
-  if (normalized.length < 2) {
-    return { ok: false, error: "Tektronix .isf file has no finite waveform data." };
-  }
-
   const wfid = lookup(info.map, ["WFID"]) ?? "";
   const label = wfid.split(",")[0]?.trim() || "CH1";
   const xUnit = normalizeUnit(lookup(info.map, ["XUNIT", "XUN"]), "s") ?? "s";
@@ -239,16 +240,51 @@ export function parseTekIsf(
   const fileSerial = incrementFileCounter();
   const prefix = `${fileName.replace(/\.[^.]+$/, "")} `;
 
-  const trace: RawTrace = {
-    ...makeTrace(prefix, fileName, label, fileSerial),
-    domain,
-    family,
-    isUniform: reduced.isUniform,
-    ...(reduced.envelopeOf !== undefined ? { envelopeOf: reduced.envelopeOf } : {}),
-    dn: `${fileName} ${label}`,
-    units: { x: xUnit, y: yUnit },
-    data: normalized,
-  };
+  // Min and max of a pair are taken by value, so the order inside the pair does not matter.
+  const channels = info.isEnvelope
+    ? [Math.min, Math.max].map((pick, i) => ({
+      label: `${label} ${i === 0 ? "min" : "max"}`,
+      read: (index: number) => pick(readSample(index * 2), readSample(index * 2 + 1)),
+    }))
+    : [{ label, read: readSample }];
+  const step = info.xIncr * info.xStepsPerSample;
+
+  const traces: RawTrace[] = [];
+  const columnIdentities: ColumnIdentity[] = [];
+  let decimationNote: string | null = null;
+  for (const channel of channels) {
+    const reduced = reduceBinarySeries({
+      count: sliceCount,
+      xStart: info.xZero + sliceStart * step - info.ptOff * info.xIncr,
+      dt: step,
+      readY: (i) => channel.read(sliceStart + i),
+      reduction: options.reduction,
+      xAt: options.xAt,
+    });
+    const normalized = normalizeTraceData(reduced.points);
+    if (normalized.length < 2) continue;
+    decimationNote = reduced.decimationNote ?? decimationNote;
+    traces.push({
+      ...makeTrace(prefix, fileName, channel.label, fileSerial),
+      domain,
+      family,
+      isUniform: reduced.isUniform,
+      ...(reduced.envelopeOf !== undefined ? { envelopeOf: reduced.envelopeOf } : {}),
+      dn: `${fileName} ${channel.label}`,
+      units: { x: xUnit, y: yUnit },
+      data: normalized,
+    });
+    columnIdentities.push({ index: columnIdentities.length, header: channel.label });
+  }
+  if (traces.length === 0) {
+    return { ok: false, error: "Tektronix .isf file has no finite waveform data." };
+  }
+
+  const warning = info.isEnvelope
+    ? `Tektronix envelope record: shown as separate min and max traces, one point per min/max pair. ${info.xStepsPerSample === 2
+      ? "NR_PT counts every value here, so XINCR is read as the time between values."
+      : "XINCR is read as the time between pairs, as the programmer manual describes."} Check the time axis against the scope.`
+    : null;
 
   const meta: Record<string, MetadataEntry> = {
     Format: "Tektronix ISF (Internal Save Format)",
@@ -257,22 +293,23 @@ export function parseTekIsf(
     Encoding: `${info.isFloat ? "Float" : info.isUnsigned ? "Uint" : "Int"}${info.bytNr * 8} (${info.littleEndian ? "LE" : "BE"})`,
   };
   if (wfid) meta["WFID"] = wfid;
-  if (!isFrequency && info.xIncr > 0) meta["Sample Rate"] = { value: 1 / info.xIncr, unit: "Hz" };
-  if (reduced.decimationNote) {
-    meta["Decimation"] = reduced.decimationNote;
-  }
+  if (!isFrequency && step > 0) meta["Sample Rate"] = { value: 1 / step, unit: "Hz" };
+  if (decimationNote) meta["Decimation"] = decimationNote;
+  if (warning) meta["Import warning"] = warning;
 
-  const dataset = buildSeriesDatasetFromTrace(trace, family);
-  const firstSeries = dataset.series[0];
-  const displayTraces = firstSeries ? [buildScalarDisplayTraceFromSeriesDataset(dataset, firstSeries, trace)] : [];
-  const columnIdentities: ColumnIdentity[] = [{ index: 0, header: label }];
+  const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, family));
+  const displayTraces = datasets.flatMap((dataset, index) => {
+    const series = dataset.series[0];
+    const trace = traces[index];
+    return series && trace ? [buildScalarDisplayTraceFromSeriesDataset(dataset, series, trace)] : [];
+  });
 
-  const summaryText = `${info.headerText.trim()}\n# Binary payload: ${info.payloadBytes} bytes (${info.sampleCount} samples)`;
+  const summaryText = `${info.headerText.trim()}\n# Binary payload: ${info.payloadBytes} bytes (${info.sampleCount} ${info.isEnvelope ? "min/max pairs" : "samples"})${warning ? `\n# Warning: ${warning}` : ""}`;
   const parsed: ParsedFile = {
     format: "tek-isf",
     meta: meta as FileMetadata,
-    traces: [trace],
-    datasets: [dataset],
+    traces,
+    datasets,
     displayTraces,
     columnIdentities,
     rawText: summaryText,

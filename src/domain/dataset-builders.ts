@@ -455,7 +455,8 @@ export function buildNetworkDerivedScalarTrace(
       if (!Number.isFinite(dOmega) || dOmega === 0) {
         continue;
       }
-      points.push({ x: right.x, y: -(right.phase - left.phase) / dOmega });
+      // A first difference is the delay halfway between its two samples.
+      points.push({ x: (left.x + right.x) / 2, y: -(right.phase - left.phase) / dOmega });
     }
   } else {
     points = dataset.samples.flatMap((sample) => {

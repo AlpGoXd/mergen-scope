@@ -76,5 +76,7 @@ test('dragging a marker keeps it on its own trace', async ({ page }) => {
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText('S21');
   await expect(rows(page).first()).toContainText('-30.000 dB');
-  await expect(rows(page).first()).toContainText(/1\.(0999|1)/);
+  // A pixel is about 0.5 MHz here, so allow a couple of them.
+  const ghz = parseFloat(await rows(page).first().getByRole("button", { name: "M1 position" }).innerText());
+  expect(Math.abs(ghz - 1.1)).toBeLessThan(0.001);
 });

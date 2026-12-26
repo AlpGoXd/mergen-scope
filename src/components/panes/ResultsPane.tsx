@@ -258,6 +258,7 @@ export function ResultsPane({
         )}
 
         {view.message && <div className="rp-message" role="status">{view.message}</div>}
+        {view.warnings?.map(text => <div key={text} className="rp-warning" role="status">{text}</div>)}
         {view.facts && <div className="rp-facts">{view.facts}</div>}
         {view.capNote && <div className="rp-facts">{view.capNote}</div>}
       </div>

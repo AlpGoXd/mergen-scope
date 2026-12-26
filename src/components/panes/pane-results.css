@@ -140,6 +140,14 @@
   color: var(--text-muted, var(--dim));
 }
 
+.rp-warning {
+  padding: 4px 8px;
+  border-left: 2px solid var(--warning-line);
+  color: var(--warning-ink);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
 .rp-caption {
   flex: none;
   padding: 6px 14px 8px;

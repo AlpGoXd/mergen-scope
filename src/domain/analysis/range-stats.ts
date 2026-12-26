@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { DataPoint } from "../../types/trace.ts";
+import { plateauExtrema } from "../markers.ts";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -103,15 +104,7 @@ export function buildPeakSpurTable(
   if (points.length < 3) {
     peaks = points.slice();
   } else {
-    for (let i = 1; i < points.length - 1; i++) {
-      const prev = points[i - 1];
-      const cur = points[i];
-      const next = points[i + 1];
-      if (!prev || !cur || !next) continue;
-      if (cur.amp >= prev.amp && cur.amp >= next.amp && (cur.amp > prev.amp || cur.amp > next.amp)) {
-        peaks.push(cur);
-      }
-    }
+    peaks = plateauExtrema(points, "max");
   }
 
   if (!peaks.length) {

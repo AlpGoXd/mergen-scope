@@ -664,6 +664,34 @@ export function BinaryWizardDialog({ entry, buffer, position, total, others = []
 
   const mainLabel = editing ? 'Apply' : `Add ${preview.channels.length} trace${preview.channels.length === 1 ? '' : 's'}`;
 
+  const rateField = (
+    <div className="iw-field">
+      <label className="t-caption" htmlFor={rateId} title="Sample rate in Hz for the time axis (supports k, M, G suffixes; 0 switches to Index)">Rate (Hz)</label>
+      <input
+        id={rateId}
+        className="iw-input t-label"
+        type="text"
+        inputMode="decimal"
+        placeholder="e.g. 1M or 0"
+        title="Sample rate in Hz (e.g. 100k, 2.4M, 1G; enter 0 to plot against sample index)"
+        value={rateDraft}
+        onChange={event => {
+          const raw = event.target.value;
+          setRateDraft(raw);
+          const parsed = parseEngInput(raw, { baseUnit: 'Hz' });
+          if (parsed.ok && parsed.value >= 0) {
+            setConfig(prev => ({
+              ...prev,
+              xDomain: parsed.value > 0 ? 'time' : 'index',
+              sampleRateHz: parsed.value,
+            }));
+          }
+        }}
+        onBlur={() => setRateDraft(String(config.sampleRateHz))}
+      />
+    </div>
+  );
+
   return (
     <div className="ui-dialog-backdrop">
       <div ref={dialogRef} className="ui-dialog iw-dialog iw-dialog--binary" role="dialog" aria-modal="true" aria-labelledby="binary-wizard-title" data-testid="binary-wizard" tabIndex={-1}>
@@ -1111,31 +1139,7 @@ export function BinaryWizardDialog({ entry, buffer, position, total, others = []
 
               {!scopeUsesHeaderX && activeXDomain === 'time' && config.mode === 'raw' && (
                 <div className="iw-pair-grid">
-                  <div className="iw-field">
-                    <label className="t-caption" htmlFor={rateId} title="Sample rate in Hz for the time axis (supports k, M, G suffixes; 0 switches to Index)">Rate (Hz)</label>
-                    <input
-                      id={rateId}
-                      className="iw-input t-label"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="e.g. 1M or 0"
-                      title="Sample rate in Hz (e.g. 100k, 2.4M, 1G; enter 0 to plot against sample index)"
-                      value={rateDraft}
-                      onChange={event => {
-                        const raw = event.target.value;
-                        setRateDraft(raw);
-                        const parsed = parseEngInput(raw, { baseUnit: 'Hz' });
-                        if (parsed.ok && parsed.value >= 0) {
-                          setConfig(prev => ({
-                            ...prev,
-                            xDomain: parsed.value > 0 ? 'time' : 'index',
-                            sampleRateHz: parsed.value,
-                          }));
-                        }
-                      }}
-                      onBlur={() => setRateDraft(String(config.sampleRateHz))}
-                    />
-                  </div>
+                  {rateField}
                   <div className="iw-field">
                     <label className="t-caption" htmlFor={xOffId} title="Shift the horizontal origin t₀ (e.g. -50u to centre a trigger)">X offset (t₀)</label>
                     <input
@@ -1251,6 +1255,8 @@ export function BinaryWizardDialog({ entry, buffer, position, total, others = []
 
               {(scopeUsesHeaderX || activeXDomain === 'index' || (config.mode === 'auto-scope' && activeXDomain === 'time')) && (
                 <div className="iw-pair-grid">
+                  {/* NumPy headers carry no time base, so Time needs a rate here too. */}
+                  {!scopeUsesHeaderX && activeXDomain === 'time' && effectiveScope === 'npy' && rateField}
                   <div className="iw-field">
                     <label className="t-caption" htmlFor={xMultId} title="Multiply X axis coordinates by this factor (fixes wrong scope timebase)">X scale ×</label>
                     <input

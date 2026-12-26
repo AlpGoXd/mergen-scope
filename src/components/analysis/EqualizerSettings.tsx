@@ -55,6 +55,7 @@ import {
   equalizerParamsFromTool,
   equalizerTool,
 } from '../../domain/analysis/tools/equalizer';
+import { formatScalarWithUnit } from '../../domain/format';
 import type { EqualizerToolParams } from '../../domain/analysis/tools/equalizer';
 import { validateParameters } from '../../domain/analysis/tool-contract';
 import type { AnalysisInstance } from '../../types/analysis-instance';
@@ -106,6 +107,7 @@ const STAGE_HINTS = {
 function formatEyeMv(volts: number): string {
   if (!Number.isFinite(volts) || volts <= 0) return '0 mV';
   if (volts >= 1) return `${volts.toFixed(3).replace(/\.?0+$/, '')} V`;
+  if (volts < 1e-3) return formatScalarWithUnit(volts, 'V', { digits: 1 });
   return `${(volts * 1e3).toFixed(1).replace(/\.0$/, '')} mV`;
 }
 
@@ -263,7 +265,7 @@ export function EqualizerSettings({
     () => (p.ctleTraceId ? traces.find(t => t.id === p.ctleTraceId) : undefined),
     [traces, p.ctleTraceId],
   );
-  const eqParams = equalizerParamsFromTool(p, selectedCtleTrace);
+  const eqParams = equalizerParamsFromTool(p, selectedCtleTrace, source);
   const outcome: EqualizerOutcome | null = source ? cachedEqualizerOutcome(source, p, selectedCtleTrace) : null;
 
   const activeBitRateHz =
@@ -1262,6 +1264,7 @@ export function EqualizerSettings({
       </div>
 
       {/* Status messages */}
+      {outcome?.ok && outcome.warnings?.map(text => <CardMsg key={text} tone="warning" text={text} />)}
       {outcome?.ok && outcome.lowSampleRateWarning && (
         <CardMsg tone="warning" text="The sample rate is too low for this CTLE; results are approximate." />
       )}

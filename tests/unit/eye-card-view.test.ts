@@ -87,7 +87,7 @@ describe('Eye card results', () => {
   });
 
   it('reads TJ at the result BER and shows the worst eye for PAM', () => {
-    const statistics = { ber: 1e-9, contours: [], eyes: [null, { tjS: 12e-12 }, { tjS: 30e-12 }] } as unknown as EyeResult['statistics'];
+    const statistics = { ber: 1e-9, contours: [], eyes: [{ tjS: 5e-12 }, { tjS: 12e-12 }, { tjS: 30e-12 }] } as unknown as EyeResult['statistics'];
     const pam: EyeResult = {
       ...result, statistics,
       measurements: result.measurements && {
