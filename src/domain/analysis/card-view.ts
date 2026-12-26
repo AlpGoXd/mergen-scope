@@ -144,9 +144,9 @@ export function describeNumbers(toolId: string, outputs: readonly AnalysisOutput
       return { rows: [
         { label: 'Worst reciprocity error', value: formatCrossingValue(v['reciprocityError'] ?? NaN, 'dB', 0.001) },
         { label: 'Average reciprocity error', value: formatCrossingValue(v['averageReciprocityErrorDb'] ?? NaN, 'dB', 0.001) },
-        { label: 'Worst isolation', value: formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.001) },
+        { label: 'Min reverse isolation (S12)', value: formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.001) },
         { label: 'Samples', value: String(v['count'] ?? 0) },
-      ], summary: `${formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.01)} isolation` };
+      ], summary: `${formatCrossingValue(v['worstIsolationDb'] ?? NaN, 'dB', 0.01)} reverse isolation` };
     case 'stability':
       return { rows: [
         { label: 'Min K', value: fmtPlain(v['minK'] ?? NaN, 4) }, { label: 'Min μ1', value: fmtPlain(v['minMu1'] ?? NaN, 4) }, { label: 'Min μ2', value: fmtPlain(v['minMu2'] ?? NaN, 4) },

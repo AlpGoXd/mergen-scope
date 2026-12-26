@@ -54,11 +54,15 @@ export interface ENBWEntry {
   readonly label: string;
 }
 
-/** ENBW table for supported filter types. */
+/**
+ * Equivalent noise bandwidth / -3 dB bandwidth. 5-pole sync: Agilent AN 1303 "Spectrum Analyzer Measurements
+ * and Noise", table "NBW / -3 dB BW" (integrating |H|^2 gives 1.114). Gaussian: sqrt(pi / (4 ln 2)) = 1.0645.
+ * The often quoted 1.128 is the 4-pole sync filter, not the Gaussian.
+ */
 export const ENBW: Readonly<Record<string, ENBWEntry>> = {
-  gaussian: { k: 1.128, label: "Gaussian" },
+  gaussian: { k: 1.064, label: "Gaussian" },
   flattop: { k: 1.0, label: "Flat-top" },
-  fivepole: { k: 1.047, label: "5-pole Sync" },
+  fivepole: { k: 1.111, label: "5-pole Sync" },
 };
 
 /** The resolution bandwidth in Hz written in a file's header (R&S "RBW;3000;Hz"), if it has a usable one. */

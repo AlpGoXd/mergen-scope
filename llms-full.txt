@@ -77,7 +77,7 @@ One core engineering principle applies across all tools: **when a measurement ca
 - **Ripple:** Peak-to-peak flatness variation (max − min), max, min, span.
 - **Threshold crossings:** All X coordinates where a trace crosses a target level.
 - **Line crossings:** Automatic intersections between a reference line and traces in a pane.
-- **Noise PSD:** Subtracts `10·log10(k·RBW)` with Gaussian (k=1.128), Flat-top (k=1.0), or 5-pole Sync (k=1.047) filter correction; overlays density curve and reports peak/average/min density and RBW.
+- **Noise PSD:** Subtracts `10·log10(k·RBW)` with Gaussian (k=1.064), Flat-top (k=1.0), or 5-pole Sync (k=1.111) filter correction; overlays density curve and reports peak/average/min density and RBW.
 - **Channel power:** Requires density units (`dBm/Hz` or `dBW/Hz`); integrates linear power over full trace or centered window, reports dBm and dBW.
 - **Occupied bandwidth (OBW):** Requires power units (`dBm` or `dBW`); computes lower edge, upper edge, and bandwidth containing target percentage (default 99%).
 - **IP3 / TOI:** Uses four role markers (`F1`, `F2`, `IM3L`, `IM3U`) with one-click auto-place; computes lower, upper and average OIP3 plus IIP3 (given gain in dB).
@@ -94,7 +94,7 @@ One core engineering principle applies across all tools: **when a measurement ca
 
 ### Two-Port Networks (Touchstone)
 - **Stability:** Minimum Rollett stability factor K, minimum μ and μ′, min/max |Δ|, and count of frequency points that are not unconditionally stable.
-- **Reciprocity / Isolation:** Worst and average |S21 − S12| reciprocity error (dB), and worst-case isolation.
+- **Reciprocity / Isolation:** Worst and average |S21 − S12| reciprocity error (dB), and minimum reverse isolation (−20·log10|S12|).
 
 ### Antennas
 - **Antenna far-field:** Half-power beamwidth (HPBW), peak bearing, front-to-back ratio, and secondary lobe levels on polar gain cuts.
