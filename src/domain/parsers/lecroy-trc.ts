@@ -122,6 +122,13 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
     return { ok: false, error: "Invalid block lengths in LeCroy WAVEDESC header." };
   }
 
+  // Sequence mode: DATA_ARRAY_1 holds SUBARRAY_COUNT (@ +144) segments, each with its own trigger time
+  // in TRIGTIME (16 bytes each). Drawing them as one record would give wrong times after segment 1.
+  const segments = Math.max(view.getInt32(base + 144, littleEndian), Math.floor(trigTimeLen / 16));
+  if (segments > 1) {
+    return { ok: false, error: `LeCroy sequence-mode files (${segments} segments) are not supported: the segments are separate triggers, not one continuous record. Save a single segment from the scope, or export the segments as CSV.` };
+  }
+
   const dataOffset = base + waveDescriptorLen + userTextLen + trigTimeLen + risTimeLen;
   if (dataOffset < base || dataOffset + waveArray1Len > buffer.byteLength) {
     return { ok: false, error: "LeCroy waveform data array exceeds file bounds." };
@@ -217,6 +224,7 @@ export function parseLeCroyTrc(
     dt: info.horizInterval,
     readY: (i) => readSample(winStart + i),
     reduction: options.reduction,
+    xAt: options.xAt,
   });
 
   const normalized = normalizeTraceData(reduced.points);

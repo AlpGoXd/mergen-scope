@@ -24,6 +24,8 @@ export interface BinarySampleSlice {
 export interface BinaryParseOptions {
   readonly slice?: BinarySampleSlice;
   readonly reduction?: BinaryReduction;
+  /** Replaces the file's X axis: X of the slice-relative sample `index` out of `count`. */
+  readonly xAt?: (index: number, count: number) => number;
 }
 
 export type ScopeProbeResult =
@@ -43,6 +45,8 @@ export interface ReduceBinarySeriesInput {
   readonly isUsable?: (value: number) => boolean;
   /** Reduction mode (defaults to { mode: "full" }). */
   readonly reduction?: BinaryReduction;
+  /** X of sample `index`, replacing xStart + index * dt. */
+  readonly xAt?: (index: number, count: number) => number;
 }
 
 export interface ReduceBinarySeriesResult {
@@ -71,13 +75,13 @@ export function reduceBinarySeries(input: ReduceBinarySeriesInput): ReduceBinary
   }
 
   const isUsable = input.isUsable ?? Number.isFinite;
+  const xOf = (index: number): number => input.xAt ? input.xAt(index, count) : input.xStart + index * input.dt;
   const reduction = input.reduction ?? { mode: "full" };
 
   if (reduction.mode === "decimate") {
     const factor = Number.isFinite(reduction.factor) ? Math.max(1, Math.floor(reduction.factor)) : 1;
     if (factor >= 2) {
       const blocks = Math.ceil(count / factor);
-      const blockDt = input.dt * factor;
       const points: DataPoint[] = [];
       let skippedBlocks = 0;
 
@@ -97,7 +101,7 @@ export function reduceBinarySeries(input: ReduceBinarySeriesInput): ReduceBinary
           skippedBlocks += 1;
           continue;
         }
-        const x = input.xStart + b * blockDt;
+        const x = xOf(s);
         const avg = sum / usable;
         if (Number.isFinite(x) && Number.isFinite(avg)) {
           points.push({ freq: x, amp: avg });
@@ -139,7 +143,7 @@ export function reduceBinarySeries(input: ReduceBinarySeriesInput): ReduceBinary
         if (minIdx < 0 || maxIdx < 0) continue;
 
         const pushPoint = (idx: number, val: number) => {
-          const x = input.xStart + idx * input.dt;
+          const x = xOf(idx);
           if (Number.isFinite(x) && Number.isFinite(val)) {
             points.push({ freq: x, amp: val });
           }
@@ -173,7 +177,7 @@ export function reduceBinarySeries(input: ReduceBinarySeriesInput): ReduceBinary
       skipped += 1;
       continue;
     }
-    const x = input.xStart + i * input.dt;
+    const x = xOf(i);
     if (Number.isFinite(x)) {
       points.push({ freq: x, amp: y });
     } else {

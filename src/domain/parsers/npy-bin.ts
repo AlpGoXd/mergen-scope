@@ -610,6 +610,7 @@ export function parseNpyBin(
       dt: 1,
       readY: readSample,
       reduction: options.reduction,
+      xAt: options.xAt,
     });
     if (reduced.decimationNote) {
       decimatedNote = expectedOutputTraces > 1

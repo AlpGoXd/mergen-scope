@@ -388,6 +388,7 @@ export function parseTekWfm(
     dt: info.xScale,
     readY: (i) => readSample(sliceStart + i),
     reduction: options.reduction,
+    xAt: options.xAt,
   });
 
   const normalized = normalizeTraceData(reduced.points);

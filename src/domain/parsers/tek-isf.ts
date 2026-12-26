@@ -132,7 +132,7 @@ function inspectTekIsf(buffer: ArrayBuffer): { readonly ok: true; readonly info:
     return { ok: false, error: `Unsupported Tektronix .isf byte width (BYT_NR=${bytNr}).` };
   }
   const bnFmt = (lookup(map, ["BN_FMT", "BN_F"]) ?? "RI").toUpperCase();
-  const byOr = (lookup(map, ["BY_OR", "BY_O"]) ?? "MSB").toUpperCase();
+  const byOr = (lookup(map, ["BYT_OR", "BYT_O", "BY_OR", "BY_O"]) ?? "MSB").toUpperCase();
   const littleEndian = byOr.startsWith("LS");
 
   const xIncr = lookupNum(map, ["XINCR", "XIN"], Number.NaN);
@@ -142,6 +142,12 @@ function inspectTekIsf(buffer: ArrayBuffer): { readonly ok: true; readonly info:
   const yOff = lookupNum(map, ["YOFF", "YOF"], 0);
   const yZero = lookupNum(map, ["YZERO", "YZE"], 0);
   const nrPt = lookupNum(map, ["NR_PT", "NR_P"], 0);
+
+  // Envelope records hold min/max pairs. The manual leaves open whether XINCR and NR_PT count pairs or
+  // values, so drawing them as single samples could stretch the time axis: refuse instead.
+  if ((lookup(map, ["PT_FMT", "PT_F"]) ?? "Y").toUpperCase().startsWith("ENV")) {
+    return { ok: false, error: "Tektronix envelope (PT_FMT ENV) waveforms are not supported: the file holds min/max pairs, not single samples. Save the waveform in Sample mode, or export it as CSV." };
+  }
 
   if (!Number.isFinite(xIncr) || xIncr === 0 || !Number.isFinite(yMult)) {
     return { ok: false, error: "Tektronix .isf preamble is missing valid XINCR or YMULT scaling." };
@@ -222,6 +228,7 @@ export function parseTekIsf(
     dt: info.xIncr,
     readY: (i) => readSample(sliceStart + i),
     reduction: options.reduction,
+    xAt: options.xAt,
   });
 
   const normalized = normalizeTraceData(reduced.points);
