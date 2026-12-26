@@ -22,7 +22,10 @@ describe('analysis registry', () => {
     expect(items.find(item => item.id === 'ripple')?.open).toBe(true);
     expect(items.find(item => item.id === 'occupied-bandwidth')?.disabledReason).toBe('Select a trace with power units (dBm or dBW).');
     // IP3 can be added without role markers: its card explains the missing markers and offers Auto-place markers.
-    expect(items.find(item => item.id === 'ip3')?.disabledReason).toBeUndefined();
+    const dbm = makeTestTrace();
+    expect(listAddableTools({ trace: dbm, inputs: { traces: [dbm] }, analyses: [] }).find(item => item.id === 'ip3')?.disabledReason).toBeUndefined();
+    // Volts are not tone levels in dB, so OIP3 = P + ΔP / 2 does not hold.
+    expect(items.find(item => item.id === 'ip3')?.disabledReason).toContain('dBm');
     expect(items.find(item => item.id === 'trace-math')?.disabledReason).toBeUndefined();
   });
   it('allows defining a Math card before a source is available', () => {

@@ -7,9 +7,15 @@
 import type { Trace } from "../../types/trace.ts";
 import type { IP3Points, Marker } from "../../types/marker.ts";
 import { getTraceId } from "../trace-model.ts";
+import { normalizeUnitName } from "../units.ts";
 
 export const IP3_ROLE_KEYS = ["f1", "f2", "im3l", "im3u"] as const;
 export const IP3_ROLE_LABELS: Record<string, string> = { f1: "F1", f2: "F2", im3l: "IM3L", im3u: "IM3U" };
+
+/** OIP3 = P + ΔP / 2 holds only for tone levels in dB over a fixed reference. */
+export function isIp3LevelUnit(unit: string | null | undefined): boolean {
+  return /^db(m|w|v|mv|uv|µv|μv|fs)$/.test(normalizeUnitName(unit));
+}
 
 /** Check if a label is one of the IP3 role labels. */
 export function isIP3Label(label: string | null | undefined): boolean {

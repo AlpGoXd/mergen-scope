@@ -12,6 +12,7 @@ import { derived, sourceVisibleRange } from './tools/shared';
 import { eyeAnalysisOutputs, shouldDeferEye } from './tools/eye-diagram';
 import type { EyeResult } from './eye';
 import { traceMathUnit } from '../trace-math-units';
+import { normalizeUnitName } from '../units';
 
 export type InstanceResult = { readonly outputs: readonly AnalysisOutput[]; readonly reason?: never } | { readonly outputs?: never; readonly reason: string };
 
@@ -87,6 +88,8 @@ export function computeInstance(instance: AnalysisInstance, inputs: AnalysisInpu
       const capability = toolAppliesTo(tool, trace);
       if (!capability.allowed) return { reason: capability.reason };
     }
+    // With no source trace the card labels its results dBm, so every role trace must be in dBm.
+    if (inputs.traces.some(trace => roleTraceNames.has(trace.name) && normalizeUnitName(trace.units.y) !== 'dbm')) return { reason: 'Pick a source trace: these IP3 markers are not all on traces in dBm.' };
   }
   let selected: readonly Trace[];
   if (instance.toolId === 'line-crossings') {
