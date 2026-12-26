@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { warnLargeFileText } from '../../src/domain/confirm-text';
-import { classifyFileSize, formatFileSize, refuseLargeFileMessage, REFUSE_BYTES, WARN_BYTES } from '../../src/domain/file-size-policy';
+import { classifyFileSize, formatFileSize, REFUSE_BYTES, WARN_BYTES } from '../../src/domain/file-size-policy';
 
 it('uses binary megabytes for the warning and refusal thresholds', () => {
   expect(WARN_BYTES).toBe(52_428_800);
@@ -24,10 +24,6 @@ it('formats sizes and shows over-limit files as over the limit', () => {
   expect(formatFileSize(WARN_BYTES + 1)).toBe('50.1 MB');
   expect(formatFileSize(REFUSE_BYTES)).toBe('500 MB');
   expect(formatFileSize(REFUSE_BYTES + 1)).toBe('500.1 MB');
-});
-
-it('keeps the large-file refusal message verbatim', () => {
-  expect(refuseLargeFileMessage(REFUSE_BYTES + 1)).toBe("File size is 500.1 MB. Files over 500 MB can't be opened in the browser.");
 });
 
 it('keeps the large-file warning dialog text verbatim', () => {

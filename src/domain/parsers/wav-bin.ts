@@ -14,7 +14,7 @@ import type { ScalarDisplayTrace } from "../../types/display.ts";
 import { makeTrace } from "../trace-model.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../dataset-builders.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
-import { normalizeTraceData } from "./helpers.ts";
+import { normalizeTraceData, cutOffWarning } from "./helpers.ts";
 import { reduceBinarySeries } from "./binary-reduce.ts";
 import type { BinaryParseOptions, ScopeProbeResult } from "./binary-reduce.ts";
 import type { BinaryParseResult } from "./lecroy-trc.ts";
@@ -327,6 +327,12 @@ export function parseWavBin(
   const columnIdentities: ColumnIdentity[] = [];
   let decimatedNote: string | null = null;
 
+  const declaredTotal = info.dataChunkSize === 0xffffffff ? info.frameCount : Math.floor(info.dataChunkSize / info.blockAlign);
+  const declaredSlice = rawCount !== undefined && Number.isFinite(rawCount) && rawCount > 0
+    ? Math.min(Math.floor(rawCount), declaredTotal - sliceStart)
+    : declaredTotal - sliceStart;
+  const replacedX = options.xAt;
+
   for (let chIdx = 0; chIdx < info.numChannels; chIdx++) {
     const label = `CH${chIdx + 1}`;
     const channelByteOffset = chIdx * info.slotBytes + alignment.offset;
@@ -340,7 +346,7 @@ export function parseWavBin(
         return decodeWavSample(info.view, offset, info.encoding, info.bytesPerSample * 8) * alignment.gain;
       },
       reduction: options.reduction,
-      xAt: options.xAt,
+      xAt: replacedX ? (i) => replacedX(i, declaredSlice) : undefined,
     });
     if (reduced.decimationNote) {
       decimatedNote = info.numChannels > 1 ? `${reduced.decimationNote} (per ch)` : reduced.decimationNote;
@@ -380,7 +386,13 @@ export function parseWavBin(
   if (decimatedNote) {
     meta["Decimation"] = decimatedNote;
   }
-  if (alignment.warning) meta["Import warning"] = alignment.warning;
+  // 0xFFFFFFFF marks a length the writer never filled in, not a number of bytes to expect.
+  const declaredFrames = info.dataChunkSize === 0xffffffff ? 0 : Math.floor(info.dataChunkSize / info.blockAlign);
+  const warning = [
+    info.frameCount < declaredFrames ? cutOffWarning(info.frameCount, declaredFrames, "sample frames") : null,
+    alignment.warning,
+  ].filter(Boolean).join(" ");
+  if (warning) meta["Import warning"] = warning;
 
   const durationSec = info.frameCount / info.sampleRate;
   const summaryLines = [
@@ -394,7 +406,7 @@ export function parseWavBin(
   if (info.skippedChunks.length > 0) {
     summaryLines.push(`Skipped Chunks: ${info.skippedChunks.join(", ")}`);
   }
-  if (alignment.warning) summaryLines.push(`Warning: ${alignment.warning}`);
+  if (warning) summaryLines.push(`Warning: ${warning}`);
   const summaryText = summaryLines.join("\n");
 
   const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, "waveform"));

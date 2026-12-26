@@ -41,7 +41,8 @@ export interface SpectreSelectionSummary {
   readonly traceCount: number;
   readonly totalPoints: number | null;
   readonly budget: PointBudget | null;
-  readonly atLimit: boolean;
+  /** More signals than usual: opening them asks first. */
+  readonly overLimit: boolean;
 }
 
 /** Summarize selected signals, resulting trace count, and point budget for the dialog footer. */
@@ -65,33 +66,24 @@ export function summarizeSpectreSelection(
     traceCount,
     totalPoints,
     budget,
-    atLimit: selectedSignals >= MAX_SELECTED_SIGNALS,
+    overLimit: selectedSignals > MAX_SELECTED_SIGNALS,
   };
 }
 
 /**
  * Compute the next selected set when clicking "Select all shown" (or unselecting all shown
- * when every selectable shown signal is already selected). Enforces `MAX_SELECTED_SIGNALS`.
+ * when every selectable shown signal is already selected).
  */
 export function toggleSelectShownSignals(
   current: ReadonlySet<string>,
   shownSignals: readonly SpectreSignalInfo[],
-): { readonly next: Set<string>; readonly hitCap: boolean } {
+): Set<string> {
   const selectableShown = shownSignals.filter((s) => s.supported);
   const allSelected = selectableShown.length > 0 && selectableShown.every((s) => current.has(s.name));
   const next = new Set(current);
-  if (allSelected) {
-    for (const sig of selectableShown) next.delete(sig.name);
-    return { next, hitCap: false };
-  }
-  let hitCap = false;
   for (const sig of selectableShown) {
-    if (next.has(sig.name)) continue;
-    if (next.size >= MAX_SELECTED_SIGNALS) {
-      hitCap = true;
-      break;
-    }
-    next.add(sig.name);
+    if (allSelected) next.delete(sig.name);
+    else next.add(sig.name);
   }
-  return { next, hitCap };
+  return next;
 }

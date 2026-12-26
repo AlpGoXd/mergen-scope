@@ -775,10 +775,14 @@ export function readPsfAsciiSignals(
     if (scanner.error) {
       truncated = true;
       warnings.push(`Stopped reading early: ${scanner.error}`);
+      commitRow();
       break;
     }
     if (tok.kind === "eof") {
-      commitRow();
+      // No END: the file stops early. Without a final newline its last number may be half written.
+      truncated = true;
+      warnings.push("The file ends without its END marker.");
+      if (/[\s)]$/.test(text)) commitRow();
       break;
     }
     if (tok.kind === "word" && tok.value === "END") {

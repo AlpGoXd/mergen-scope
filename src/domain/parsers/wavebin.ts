@@ -14,7 +14,7 @@ import type { ScalarDisplayTrace } from "../../types/display.ts";
 import { makeTrace } from "../trace-model.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../dataset-builders.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
-import { normalizeTraceData } from "./helpers.ts";
+import { normalizeTraceData, cutOffWarning } from "./helpers.ts";
 import { reduceBinarySeries } from "./binary-reduce.ts";
 import type { BinaryParseOptions, ScopeProbeResult } from "./binary-reduce.ts";
 
@@ -68,6 +68,8 @@ interface DataHeaderInfo {
   readonly bufferType: number;
   readonly bytesPerPoint: number;
   readonly bufferSize: number;
+  /** What the header says; bufferSize is what the file holds. */
+  readonly declaredSize: number;
 }
 
 /** Read a little-endian uint64 safely into a JS number (returns NaN if beyond MAX_SAFE_INTEGER). */
@@ -189,10 +191,12 @@ function parseDataHeader(view: DataView, offset: number): DataHeaderInfo | { rea
   const bufferType = view.getInt16(offset + 4, true);
   const bytesPerPoint = view.getInt16(offset + 6, true);
   const bufferSize = headerSize >= 16 ? readUint64LE(view, offset + 8) : view.getUint32(offset + 8, true);
-  if (!Number.isFinite(bufferSize) || bufferSize < 0 || offset + headerSize + bufferSize > view.byteLength) {
+  const present = view.byteLength - offset - headerSize;
+  // A buffer the file ends inside keeps its whole samples; one that doesn't reach a sample is refused.
+  if (!Number.isFinite(bufferSize) || bufferSize < 0 || (bufferSize > present && present < 8)) {
     return { error: "Waveform sample buffer exceeds file bounds." };
   }
-  return { headerSize, bufferType, bytesPerPoint, bufferSize };
+  return { headerSize, bufferType, bytesPerPoint, bufferSize: Math.min(bufferSize, present), declaredSize: bufferSize };
 }
 
 function mapXAxis(xUnits: number): { readonly domain: TraceDomain; readonly unit: string; readonly family: "waveform" | "spectrum" } {
@@ -327,6 +331,8 @@ export function parseWavebin(
   let firstSampleRate: number | null = null;
   let maxRawPoints = 0;
   let decimatedNote: string | null = null;
+  const cuts: string[] = [];
+  let waveformsRead = 0;
 
   for (let w = 0; w < fileHeader.nWaveforms; w++) {
     const wfm = parseWaveformHeader(view, cursor);
@@ -335,6 +341,7 @@ export function parseWavebin(
       return { ok: false, error: wfm.error };
     }
     cursor += wfm.headerSize;
+    waveformsRead += 1;
 
     if (!instrument && wfm.frameString) instrument = wfm.frameString;
     if (!captureDate && wfm.date) captureDate = wfm.date;
@@ -384,6 +391,8 @@ export function parseWavebin(
 
       const bufferSuffix = dataHeader.bufferType === 2 ? " (max)" : dataHeader.bufferType === 3 ? " (min)" : "";
       const label = uniqueLabel(`${baseLabel}${bufferSuffix}`, wfm.segmentIndex, usedLabels);
+      const declaredCount = Math.min(Math.max(0, wfm.points), Math.floor(dataHeader.declaredSize / 4));
+      if (sampleCount < declaredCount) cuts.push(`${label}: ${cutOffWarning(sampleCount, declaredCount)}`);
       const rawStart = options.slice?.start;
       const rawCount = options.slice?.count;
       const sliceStart = rawStart !== undefined && Number.isFinite(rawStart)
@@ -394,6 +403,10 @@ export function parseWavebin(
         : sampleCount - sliceStart;
       if (sliceCount < 2) continue;
 
+      const declaredSlice = rawCount !== undefined && Number.isFinite(rawCount) && rawCount > 0
+        ? Math.min(Math.floor(rawCount), declaredCount - sliceStart)
+        : declaredCount - sliceStart;
+      const replacedX = options.xAt;
       const reduced = reduceBinarySeries({
         count: sliceCount,
         xStart: wfm.xOrigin + sliceStart * wfm.xIncrement,
@@ -401,7 +414,7 @@ export function parseWavebin(
         readY: (i) => view.getFloat32(dataOffset + (sliceStart + i) * 4, true),
         isUsable: isUsableSample,
         reduction: options.reduction,
-        xAt: options.xAt,
+        xAt: replacedX ? (i) => replacedX(i, declaredSlice) : undefined,
       });
       if (reduced.decimationNote) {
         decimatedNote = `${reduced.decimationNote} (per ch)`;
@@ -435,6 +448,7 @@ export function parseWavebin(
     return { ok: false, error: "No readable analog waveforms were found in this .bin file." };
   }
 
+  if (waveformsRead < fileHeader.nWaveforms) cuts.push(cutOffWarning(waveformsRead, fileHeader.nWaveforms, "waveforms"));
   const meta: Record<string, MetadataEntry> = {
     Format: `${fileHeader.vendor} Binary (${fileHeader.cookie} v${fileHeader.version})`,
     Channels: String(traces.length),
@@ -452,6 +466,11 @@ export function parseWavebin(
   }
   if (skippedUnsupportedBuffers > 0) {
     meta["Skipped Buffers"] = String(skippedUnsupportedBuffers);
+  }
+
+  if (cuts.length > 0) {
+    meta["Import warning"] = cuts.join(" ");
+    summaryLines.push(`Warning: ${cuts.join(" ")}`);
   }
 
   const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, trace.family === "spectrum" ? "spectrum" : "waveform"));

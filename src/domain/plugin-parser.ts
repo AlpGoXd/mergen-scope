@@ -19,7 +19,7 @@ import type { PluginProgress } from './plugin-results';
 
 export type PluginDisconnectReason = 'disabled' | 'removed' | 'replaced';
 
-export const PLUGIN_FILE_SIZE_LIMIT_MESSAGE = 'This file exceeds the 100 MiB limit for plugin parsers.';
+export const PLUGIN_FILE_SIZE_LIMIT_MESSAGE = 'This file is over 100 MiB, so plugin parsers were not run.';
 
 export function isJsonFileName(fileName: string): boolean {
   return /\.json$/i.test(fileName);
@@ -154,11 +154,13 @@ export interface RunPluginParsersOptions {
   readonly onProgress?: (progress: PluginProgress | undefined) => void;
   readonly getStopReason?: (pluginId: string) => PluginDisconnectReason | undefined;
   readonly isPluginEnabled?: (pluginId: string) => boolean;
+  /** The user accepted the risk of a file over MAX_PARSER_INPUT_BYTES. */
+  readonly allowLarge?: boolean;
 }
 
 /**
  * Ask matching enabled parsers in install order:
- * - Refuse files larger than 100 MiB without invoking any plugin.
+ * - Files larger than 100 MiB reach a plugin only with `allowLarge`.
  * - With `detect`: pass at most the first 64 KiB; `false`, throw, or timeout moves to the next parser.
  * - Without `detect`: parse directly.
  * - Once a parser accepts, its `parse` result is final: failure stops asking further parsers.
@@ -175,16 +177,17 @@ export async function runPluginParsers({
   onProgress,
   getStopReason,
   isPluginEnabled,
+  allowLarge = false,
 }: RunPluginParsersOptions): Promise<PluginParserOutcome> {
   if (parsers.length === 0) return { kind: 'unmatched' };
-  if (fileSize !== undefined && fileSize > MAX_PARSER_INPUT_BYTES) {
+  if (!allowLarge && fileSize !== undefined && fileSize > MAX_PARSER_INPUT_BYTES) {
     return { kind: 'too-large', message: PLUGIN_FILE_SIZE_LIMIT_MESSAGE };
   }
   if (signal?.aborted) return { kind: 'cancelled' };
 
   const bytes = await readBytes();
   if (signal?.aborted) return { kind: 'cancelled' };
-  if (bytes.byteLength > MAX_PARSER_INPUT_BYTES) {
+  if (!allowLarge && bytes.byteLength > MAX_PARSER_INPUT_BYTES) {
     return { kind: 'too-large', message: PLUGIN_FILE_SIZE_LIMIT_MESSAGE };
   }
 
@@ -213,7 +216,7 @@ export async function runPluginParsers({
       }
 
       try {
-        const data = await runner.parse(parser.id, { fileName, bytes }, { signal, onProgress });
+        const data = await runner.parse(parser.id, { fileName, bytes }, { signal, onProgress, allowLargeInput: allowLarge });
         const stopAfterParse = getStopReason?.(parser.plugin.id);
         if (stopAfterParse) return { kind: 'plugin-stopped', pluginName: parser.pluginName, reason: stopAfterParse };
         if (signal?.aborted) return { kind: 'cancelled' };

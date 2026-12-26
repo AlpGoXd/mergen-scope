@@ -10,7 +10,7 @@ import type { ColumnIdentity, FileMetadata, MetadataEntry, ParsedFile } from "..
 import { makeTrace } from "../trace-model.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../dataset-builders.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
-import { normalizeTraceData } from "./helpers.ts";
+import { normalizeTraceData, cutOffWarning } from "./helpers.ts";
 import { reduceBinarySeries } from "./binary-reduce.ts";
 import type { BinaryParseOptions, BinarySampleSlice, ScopeProbeResult } from "./binary-reduce.ts";
 
@@ -79,6 +79,8 @@ interface LeCroyHeaderInfo {
   readonly instrumentName: string;
   readonly startIdx: number;
   readonly sampleCount: number;
+  /** Samples the header declares; more than sampleCount when the file is cut off. */
+  readonly declaredCount: number;
   readonly verticalGain: number;
   readonly verticalOffset: number;
   readonly horizInterval: number;
@@ -136,7 +138,7 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
 
   const trigTimeOffset = base + waveDescriptorLen + userTextLen + resDesc1Len;
   const dataOffset = trigTimeOffset + trigTimeLen + risTimeLen + resArray1Len;
-  if (dataOffset < base || dataOffset + waveArray1Len > buffer.byteLength) {
+  if (dataOffset < base || dataOffset >= buffer.byteLength) {
     return { ok: false, error: "LeCroy waveform data array exceeds file bounds." };
   }
 
@@ -160,7 +162,10 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
   const totalCount = waveArrayCount > 0 ? Math.min(waveArrayCount, maxAvailable) : maxAvailable;
   const startIdx = firstValid >= 0 && firstValid < totalCount ? firstValid : 0;
   const endIdx = lastValid > startIdx && lastValid < totalCount ? lastValid : totalCount - 1;
-  const sampleCount = endIdx - startIdx + 1;
+  const declaredCount = endIdx - startIdx + 1;
+  // A cut-off file keeps its whole samples; segment boundaries stay where the header puts them.
+  const present = Math.floor((buffer.byteLength - dataOffset) / bytesPerPoint);
+  const sampleCount = Math.min(endIdx, present - 1) - startIdx + 1;
   if (sampleCount < 2) {
     return { ok: false, error: "LeCroy .trc file has fewer than two valid sample points." };
   }
@@ -191,6 +196,7 @@ function inspectLeCroyTrc(buffer: ArrayBuffer): { readonly ok: true; readonly in
       instrumentName,
       startIdx,
       sampleCount,
+      declaredCount,
       verticalGain,
       verticalOffset,
       horizInterval,
@@ -234,6 +240,9 @@ export function parseLeCroyTrc(
     return { ok: false, error: "Selected sample window has fewer than two samples." };
   }
   const winStart = info.startIdx + sliceStart;
+  const declaredSlice = rawCount !== undefined && Number.isFinite(rawCount) && rawCount > 0
+    ? Math.min(Math.floor(rawCount), info.declaredCount - sliceStart)
+    : info.declaredCount - sliceStart;
 
   const readSample = (index: number): number => {
     const raw = info.commType === 0
@@ -277,7 +286,7 @@ export function parseLeCroyTrc(
       readY: (i) => readSample(from + i),
       reduction: options.reduction,
       // A replaced X axis stays indexed by the sample's place in the whole selected window.
-      xAt: xAt ? (i) => xAt(from - winStart + i, sliceCount) : undefined,
+      xAt: xAt ? (i) => xAt(from - winStart + i, declaredSlice) : undefined,
     });
     const normalized = normalizeTraceData(reduced.points);
     if (normalized.length < 2) continue;
@@ -300,6 +309,7 @@ export function parseLeCroyTrc(
   }
 
   const warnings: string[] = [];
+  if (info.sampleCount < info.declaredCount) warnings.push(cutOffWarning(info.sampleCount, info.declaredCount));
   if (info.segments > 1) {
     warnings.push(info.triggers
       ? `LeCroy sequence capture: each of the ${info.segments} segments is a separate trace, timed from its own trigger. The gaps between triggers are not drawn.`

@@ -487,8 +487,10 @@ describe('NumPy .npy binary parser (npy-bin)', () => {
 
     // Truncated payload
     const truncated = buildNpyBuffer({ descr: '<f8', shapeText: '(10,)', payloadBytes: 40 });
-    expect(parseNpyBin(truncated, 'trunc.npy').ok).toBe(false);
-    expect(probeNpyBinPoints(truncated).ok).toBe(false);
+    const cut = parseNpyBin(truncated, 'trunc.npy');
+    expect(cut.ok && cut.parsed.traces[0]?.data).toHaveLength(5);
+    expect(cut.ok && cut.parsed.meta['Import warning']).toMatch(/5 of the 10 samples/);
+    expect(probeNpyBinPoints(truncated)).toEqual({ ok: true, totalPoints: 5 });
   });
 });
 

@@ -20,7 +20,7 @@ import type { ColumnIdentity, FileMetadata, MetadataEntry, ParsedFile } from "..
 import { makeTrace } from "../trace-model.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../dataset-builders.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
-import { normalizeTraceData } from "./helpers.ts";
+import { normalizeTraceData, cutOffWarning } from "./helpers.ts";
 import { reduceBinarySeries } from "./binary-reduce.ts";
 import type { BinaryParseOptions, ScopeProbeResult } from "./binary-reduce.ts";
 import type { BinaryParseResult } from "./lecroy-trc.ts";
@@ -108,6 +108,8 @@ interface SiglentInfo {
   readonly traces: readonly SiglentTraceInfo[];
   readonly digitalChannels: number;
   readonly unitFallbacks: number;
+  /** One line per block the file ends inside or before. */
+  readonly cuts: readonly string[];
 }
 
 type InspectResult =
@@ -252,7 +254,10 @@ function inspectSiglentBin(buffer: ArrayBuffer): InspectResult {
   const traces: SiglentTraceInfo[] = [];
   let unitFallbacks = 0;
   let cursor = dataOffset;
-  const room = (count: number): boolean => cursor + count * bytesPerSample <= buffer.byteLength;
+  // A cut-off file keeps the whole samples of each block it reaches.
+  const present = (count: number): number => Math.max(0, Math.min(count, Math.floor((buffer.byteLength - cursor) / bytesPerSample)));
+  const cuts: string[] = [];
+  let firstMissing: ReturnType<typeof fail> | null = null;
   const noFit = (name: string, count: number): ReturnType<typeof fail> =>
     fail(`Siglent .bin sample data does not fit: ${name} needs ${count.toLocaleString("en-US")} samples at byte ${cursor.toLocaleString("en-US")}, but the file is ${buffer.byteLength.toLocaleString("en-US")} bytes.`);
 
@@ -274,7 +279,11 @@ function inspectSiglentBin(buffer: ArrayBuffer): InspectResult {
     if (!Number.isFinite(probe) || !(probe > 0)) return fail(`Siglent .bin ${name} probe factor must be a positive finite number.`);
     if (codesPerDiv <= 0) return fail(`Siglent .bin ${name} codes per division (${codesPerDiv}) must be positive.`);
     if (waveLength < 2) return fail(`Siglent .bin ${name} has fewer than two samples (wave length ${waveLength}).`);
-    if (!room(waveLength)) return noFit(name, waveLength);
+    const count = present(waveLength);
+    if (count < waveLength) {
+      cuts.push(`${name}: ${cutOffWarning(count, waveLength)}`);
+      firstMissing ??= noFit(name, waveLength);
+    }
 
     const mapped = unitFromWords(vdivDwu.units);
     let unit = mapped.unit;
@@ -285,11 +294,11 @@ function inspectSiglentBin(buffer: ArrayBuffer): InspectResult {
     const gain = vdivDwu.value * probe / codesPerDiv;
     const shift = offsetDwu.value * probe;
     if (!Number.isFinite(gain) || !Number.isFinite(shift)) return fail(`Siglent .bin ${name} vertical scale produces a non-finite value.`);
-    traces.push({
+    if (count >= 2) traces.push({
       name,
       kind: "analog",
       offset: cursor,
-      count: waveLength,
+      count,
       gain,
       shift,
       unit,
@@ -315,7 +324,11 @@ function inspectSiglentBin(buffer: ArrayBuffer): InspectResult {
     if (posDwu === null) return fail(`Siglent .bin ${name} vertical position is not a valid number.`);
     if (mathCodes <= 0) return fail(`Siglent .bin math codes per division (${mathCodes}) must be positive.`);
     if (length < 2) return fail(`Siglent .bin ${name} has fewer than two samples (store length ${length}).`);
-    if (!room(length)) return noFit(name, length);
+    const count = present(length);
+    if (count < length) {
+      cuts.push(`${name}: ${cutOffWarning(count, length)}`);
+      firstMissing ??= noFit(name, length);
+    }
 
     const mapped = unitFromWords(vdivDwu.units);
     let unit = mapped.unit;
@@ -326,11 +339,11 @@ function inspectSiglentBin(buffer: ArrayBuffer): InspectResult {
     const gain = vdivDwu.value / mathCodes;
     if (!Number.isFinite(gain)) return fail(`Siglent .bin ${name} vertical scale produces a non-finite value.`);
     const dt = Number.isFinite(interval) && interval > 0 ? interval : 1 / sampleRate;
-    traces.push({
+    if (count >= 2) traces.push({
       name,
       kind: "math",
       offset: cursor,
-      count: length,
+      count,
       gain,
       shift: posDwu.value,
       unit,
@@ -341,6 +354,7 @@ function inspectSiglentBin(buffer: ArrayBuffer): InspectResult {
   }
 
   if (traces.length === 0) {
+    if (firstMissing) return firstMissing;
     return fail("This Siglent .bin file has no enabled analog channel or math trace to import (digital channels are not supported yet).");
   }
 
@@ -368,6 +382,7 @@ function inspectSiglentBin(buffer: ArrayBuffer): InspectResult {
       traces,
       digitalChannels,
       unitFallbacks,
+      cuts,
     },
   };
 }
@@ -475,6 +490,11 @@ export function parseSiglentBin(
   meta["Byte Order"] = littleEndian ? "LSB first (little-endian)" : "MSB first (big-endian)";
   if (info.zoom) meta["Zoom"] = "Zoom window save (zoom timebase and delay applied)";
   if (decimationNote) meta["Decimation"] = decimationNote;
+  if (info.cuts.length > 0) {
+    const warning = info.cuts.join(" ");
+    meta["Import warning"] = warning;
+    summaryLines.push(`Warning: ${warning}`);
+  }
   if (info.digitalChannels > 0) {
     meta["Skipped Digital Channels"] = String(info.digitalChannels);
     summaryLines.push(`Digital: ${info.digitalChannels} channel(s) enabled in the file are not imported yet.`);

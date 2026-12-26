@@ -12,7 +12,7 @@ import type { ScalarDisplayTrace } from "../../types/display.ts";
 import { makeTrace } from "../trace-model.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../dataset-builders.ts";
 import { incrementFileCounter } from "./rs-dat.ts";
-import { normalizeTraceData } from "./helpers.ts";
+import { normalizeTraceData, cutOffWarning } from "./helpers.ts";
 import { reduceBinarySeries } from "./binary-reduce.ts";
 import type { BinaryParseOptions, ScopeProbeResult } from "./binary-reduce.ts";
 import { decodeFloat16 } from "./binary-inspect.ts";
@@ -401,6 +401,8 @@ interface NpyInspectedHeader {
   readonly channelCount: number;
   readonly sampleCount: number;
   readonly interleaved: boolean;
+  /** Whole samples present per channel; fewer than sampleCount when the file is cut off. */
+  readonly channelSamples: readonly number[];
   readonly dataOffset: number;
 }
 
@@ -535,7 +537,11 @@ function inspectNpyBin(buffer: ArrayBuffer): { readonly ok: true; readonly info:
   if (!Number.isSafeInteger(totalElements) || !Number.isSafeInteger(totalBytes)) {
     return { ok: false, error: ".npy array dimensions exceed safe byte-size bounds." };
   }
-  if (dataOffset + totalBytes > buffer.byteLength) {
+  // A cut-off file keeps the whole elements it holds; each channel may end at a different place.
+  const elements = Math.floor((buffer.byteLength - dataOffset) / dtypeRes.dtype.elemBytes);
+  const channelSamples = Array.from({ length: channelCount }, (_, ch) =>
+    Math.max(0, Math.min(sampleCount, interleaved ? Math.floor(elements / channelCount) : elements - ch * sampleCount)));
+  if (channelSamples.every((n) => n < 2)) {
     return {
       ok: false,
       error: `.npy data payload exceeds file bounds (expected ${totalBytes} bytes at offset ${dataOffset}, got ${buffer.byteLength - dataOffset}).`,
@@ -554,6 +560,7 @@ function inspectNpyBin(buffer: ArrayBuffer): { readonly ok: true; readonly info:
       shape,
       channelCount,
       sampleCount,
+      channelSamples,
       interleaved,
       dataOffset,
     },
@@ -568,9 +575,9 @@ function inspectNpyBin(buffer: ArrayBuffer): { readonly ok: true; readonly info:
 export function probeNpyBinPoints(buffer: ArrayBuffer): ScopeProbeResult {
   const inspected = inspectNpyBin(buffer);
   if (!inspected.ok) return { ok: false, error: inspected.error };
-  const { channelCount, sampleCount, dtype } = inspected.info;
-  const outputTraceCount = dtype.isComplex ? channelCount * 2 : channelCount;
-  return { ok: true, totalPoints: outputTraceCount * sampleCount };
+  const { channelSamples, dtype } = inspected.info;
+  const total = channelSamples.reduce((sum, n) => sum + (n < 2 ? 0 : n), 0);
+  return { ok: true, totalPoints: dtype.isComplex ? total * 2 : total };
 }
 
 /** Parse a NumPy .npy v1.0 / v2.0 / v3.0 binary array into waveform traces. */
@@ -603,14 +610,18 @@ export function parseNpyBin(
   const expectedOutputTraces = info.dtype.isComplex ? info.channelCount * 2 : info.channelCount;
   let decimatedNote: string | null = null;
 
-  const appendTrace = (label: string, readSample: (sliceRelativeIndex: number) => number): void => {
+  const replacedX = options.xAt;
+  const cuts: string[] = [];
+  const appendTrace = (label: string, present: number, readSample: (sliceRelativeIndex: number) => number): void => {
+    const count = Math.min(sliceCount, present - sliceStart);
+    if (count < 2) return;
     const reduced = reduceBinarySeries({
-      count: sliceCount,
+      count,
       xStart: sliceStart,
       dt: 1,
       readY: readSample,
       reduction: options.reduction,
-      xAt: options.xAt,
+      xAt: replacedX ? (i) => replacedX(i, sliceCount) : undefined,
     });
     if (reduced.decimationNote) {
       decimatedNote = expectedOutputTraces > 1
@@ -635,6 +646,11 @@ export function parseNpyBin(
   };
 
   for (let ch = 0; ch < info.channelCount; ch++) {
+    const present = info.channelSamples[ch] ?? 0;
+    if (present < info.sampleCount) {
+      const name = info.channelCount === 1 ? "" : `CH${ch + 1}: `;
+      cuts.push(`${name}${cutOffWarning(present, info.sampleCount)}`);
+    }
     const elemByteOffset = (sample: number): number => {
       const elemIdx = info.interleaved
         ? sample * info.channelCount + ch
@@ -645,11 +661,11 @@ export function parseNpyBin(
     if (info.dtype.isComplex) {
       const iLabel = info.channelCount === 1 ? "I" : `CH${ch + 1} I`;
       const qLabel = info.channelCount === 1 ? "Q" : `CH${ch + 1} Q`;
-      appendTrace(iLabel, (idx) => readRealSample(info.view, elemByteOffset(sliceStart + idx), info.dtype));
-      appendTrace(qLabel, (idx) => readImagSample(info.view, elemByteOffset(sliceStart + idx), info.dtype));
+      appendTrace(iLabel, present, (idx) => readRealSample(info.view, elemByteOffset(sliceStart + idx), info.dtype));
+      appendTrace(qLabel, present, (idx) => readImagSample(info.view, elemByteOffset(sliceStart + idx), info.dtype));
     } else {
       const label = `CH${ch + 1}`;
-      appendTrace(label, (idx) => readRealSample(info.view, elemByteOffset(sliceStart + idx), info.dtype));
+      appendTrace(label, present, (idx) => readRealSample(info.view, elemByteOffset(sliceStart + idx), info.dtype));
     }
   }
 
@@ -668,6 +684,7 @@ export function parseNpyBin(
   if (decimatedNote) {
     meta["Decimation"] = decimatedNote;
   }
+  if (cuts.length > 0) meta["Import warning"] = cuts.join(" ");
 
   const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, "waveform"));
   const displayTraces: ScalarDisplayTrace[] = [];

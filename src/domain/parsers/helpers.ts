@@ -56,6 +56,15 @@ export function normalizeTraceData(data: readonly DataPoint[]): DataPoint[] {
 }
 
 // ---------------------------------------------------------------------------
+// Cut-off files
+// ---------------------------------------------------------------------------
+
+/** The import warning for a file that ends before its header says it should. */
+export function cutOffWarning(read: number, expected: number, noun = "samples"): string {
+  return `The file is cut off or incomplete: ${read.toLocaleString("en-US")} of the ${expected.toLocaleString("en-US")} ${noun} it declares are in it. Nothing was filled in.`;
+}
+
+// ---------------------------------------------------------------------------
 // Trace deduplication
 // ---------------------------------------------------------------------------
 

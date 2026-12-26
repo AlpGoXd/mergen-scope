@@ -13,7 +13,10 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useStat
 import {
   inspectSingleSpectreFile,
   inspectSpectreFolder,
+  MAX_FOLDER_FILES,
 } from '../domain/parsers/spectre';
+import { warnManyFilesText } from '../domain/confirm-text';
+import { useAsk } from './dialog-store';
 import type { SpectreAnalysisEntry, SpectreFolderFile } from '../domain/parsers/spectre';
 import {
   fileToSpectreHandle,
@@ -80,6 +83,7 @@ function disambiguateFileDisplayName(entry: SpectreAnalysisEntry, fileName: stri
 export function SpectreImportProvider({ children }: { children: React.ReactNode }) {
   const { dispatch: workspaceDispatch } = useAggregateWorkspace();
   const [session, setSession] = useState<SpectreImportSession | null>(null);
+  const ask = useAsk();
   // Request token taken BEFORE the first await and invalidated on close or a newer open.
   const requestSeqRef = useRef(0);
 
@@ -148,7 +152,8 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
       if (!dir) continue;
       if (isCancelled()) return;
 
-      const read = await readDroppedDirectory(dir, isCancelled);
+      const read = await readDroppedDirectory(dir, isCancelled,
+        async () => await ask(warnManyFilesText(dir.name, MAX_FOLDER_FILES)) === 'confirm');
       if (isCancelled()) return;
 
       if (!read.ok) {
@@ -156,7 +161,7 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
         continue;
       }
 
-      const inspected = await inspectSpectreFolder(read.files, read.folderName, isCancelled);
+      const inspected = await inspectSpectreFolder(read.files, read.folderName, isCancelled, true);
       if (isCancelled()) return;
 
       if (!inspected.ok) {
@@ -207,7 +212,7 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
       ...(targetPaneId ? { targetPaneId } : {}),
       ...(drop || hasDirectories ? { drop: true } : {}),
     });
-  }, [reportError]);
+  }, [ask, reportError]);
 
   const openSpectreFiles = useCallback(async (
     files: readonly File[],
@@ -237,7 +242,11 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
     const reqId = requestSeqRef.current;
     const isCancelled = () => requestSeqRef.current !== reqId;
 
-    const inspected = await inspectSpectreFolder(files, folderName, isCancelled);
+    if (files.length > MAX_FOLDER_FILES
+      && await ask(warnManyFilesText(folderName ?? 'This folder', MAX_FOLDER_FILES, files.length)) !== 'confirm') return;
+    if (isCancelled()) return;
+
+    const inspected = await inspectSpectreFolder(files, folderName, isCancelled, true);
     if (isCancelled()) return;
 
     if (!inspected.ok) {
@@ -254,7 +263,7 @@ export function SpectreImportProvider({ children }: { children: React.ReactNode 
       ...(targetPaneId ? { targetPaneId } : {}),
       ...(drop ? { drop: true } : {}),
     });
-  }, [reportError]);
+  }, [ask, reportError]);
 
   const openSpectreFolderInput = useCallback(async (
     fileList: FileList | readonly File[],

@@ -5,6 +5,7 @@
 // Updated for Touchstone 2.1 conformance and Y/Z/H/G -> S conversion.
 // ============================================================================
 
+import { cutOffWarning } from "./helpers.ts";
 import type { ParsedFile, FileMetadata } from "../../types/file.ts";
 import type {
   TouchstoneNetwork,
@@ -478,6 +479,12 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
   const networkLines: DataLine[] = [];
   const noiseLines: DataLine[] = [];
 
+  // Set when the file ends inside a value or a frequency sample.
+  let cutOff = false;
+  // The last line with content and no newline after it: the one a cut-off file can end inside.
+  let openLine = lines.length;
+  while (openLine > 0 && !(lines[openLine - 1] ?? "").split("!")[0]?.trim()) openLine--;
+
   for (const [lineIndex, rawLine] of lines.entries()) {
     const lineNum = lineIndex + 1;
     let raw = rawLine.replace(/^\uFEFF/, "");
@@ -546,7 +553,14 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
       throw new Error(`Touchstone Version 2 data encountered before [Network Data] on line ${lineNum}.`);
     }
 
-    const nums = tokenizeTouchstoneNumericLine(trimmed, lineNum);
+    let nums: number[];
+    try {
+      nums = tokenizeTouchstoneNumericLine(trimmed, lineNum);
+    } catch (error) {
+      if (lineNum !== openLine || lineNum !== lines.length || networkLines.length === 0) throw error;
+      cutOff = true;
+      continue;
+    }
     if (state.inNoiseData) {
       noiseLines.push({ lineNum, nums });
     } else {
@@ -662,11 +676,29 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
     return { freq: freqHz, sMatrix };
   };
 
+  /**
+   * An unfinished last sample is left out only when it looks like a cut: the file has no [End], the
+   * sample starts on its own line and its frequency is above the one before. A value missing in the
+   * middle shifts everything and fails these, so it is still refused.
+   */
+  const dropTail = (startsLine: boolean, frequency: number | undefined): void => {
+    const last = samples[samples.length - 1];
+    // With no final newline the unfinished frequency may itself be half written, so it isn't compared.
+    const rising = samples.every((sample, i) => i === 0 || sample.freq > (samples[i - 1]?.freq ?? 0))
+      && (!last || frequency === undefined || openLine === lines.length || frequency * freqScale > last.freq);
+    if (state.ended || !last || !startsLine || !rising) {
+      throw new Error(`Incomplete Touchstone network data at frequency sample ${samples.length + 1}.`);
+    }
+    cutOff = true;
+  };
+
   if (state.version === 1 && portCount === 2) {
     // Spec (v1.0/v1.1 2-port noise): noise block begins at the first data line whose frequency <= previous network frequency.
     const pending: number[] = [];
     let lastNetworkFreqRaw: number | null = null;
     let inV1Noise = false;
+    // Whether the values still waiting for their sample begin where a line begins.
+    let pendingLineStart = false;
 
     for (const { lineNum, nums } of networkLines) {
       if (
@@ -686,11 +718,13 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
               `Touchstone 2-port frequencies must increase: line ${lineNum} (${nums[0]} ${state.freqUnit}) is not above the previous frequency (${lastNetworkFreqRaw} ${state.freqUnit}). A line that does not increase starts the noise block, which needs 5 values per line (got ${nums.length}).`,
             );
           }
+          if (nums.length < 5 && lineNum === lines.length) { cutOff = true; continue; }
           throw new Error(`Touchstone noise data on line ${lineNum} must have 5 values (got ${nums.length}).`);
         }
         noiseCount += 1;
         continue;
       }
+      if (pending.length === 0) pendingLineStart = true;
       for (const value of nums) pending.push(value);
       while (pending.length >= expectedPerSample) {
         const freqRaw = pending[0];
@@ -698,36 +732,42 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
         samples.push(sample);
         if (freqRaw !== undefined) lastNetworkFreqRaw = freqRaw;
         pending.splice(0, expectedPerSample);
+        pendingLineStart = false;
       }
     }
-    if (pending.length > 0) {
-      throw new Error(`Incomplete Touchstone network data at frequency sample ${samples.length + 1}.`);
-    }
+    if (pending.length > 0) dropTail(pendingLineStart, pending[0]);
   } else {
     const dataTokens: number[] = [];
+    const lineStarts = new Set<number>();
     for (const line of networkLines) {
+      lineStarts.add(dataTokens.length);
       for (const value of line.nums) dataTokens.push(value);
     }
     let idx = 0;
     while (idx < dataTokens.length) {
       if (idx + expectedPerSample > dataTokens.length) {
-        throw new Error(`Incomplete Touchstone network data at frequency sample ${samples.length + 1}.`);
+        dropTail(lineStarts.has(idx), dataTokens[idx]);
+        break;
       }
       samples.push(consumeSample(dataTokens, idx));
       idx += expectedPerSample;
     }
     for (const { lineNum, nums } of noiseLines) {
       if (nums.length !== 5) {
+        if (nums.length < 5 && lineNum === lines.length && !state.ended) { cutOff = true; continue; }
         throw new Error(`Touchstone noise data on line ${lineNum} must have 5 values (got ${nums.length}).`);
       }
       noiseCount += 1;
     }
   }
 
-  if (state.expectedFrequencyCount !== null && state.expectedFrequencyCount !== samples.length) {
+  // Without [End], fewer samples than declared means the file stops early.
+  const short = !state.ended && state.expectedFrequencyCount !== null && samples.length < state.expectedFrequencyCount;
+  if (!short && state.expectedFrequencyCount !== null && state.expectedFrequencyCount !== samples.length) {
     throw new Error("Touchstone [Number of Frequencies] does not match the parsed sample count.");
   }
-  if (state.expectedNoiseFrequencyCount !== null && state.expectedNoiseFrequencyCount !== noiseCount) {
+  const noiseShort = !state.ended && (cutOff || short) && state.expectedNoiseFrequencyCount !== null && noiseCount < state.expectedNoiseFrequencyCount;
+  if (!noiseShort && state.expectedNoiseFrequencyCount !== null && state.expectedNoiseFrequencyCount !== noiseCount) {
     throw new Error(
       `Touchstone [Number of Noise Frequencies] (${state.expectedNoiseFrequencyCount}) does not match the parsed noise sample count (${noiseCount}).`,
     );
@@ -756,7 +796,13 @@ export function parseTouchstoneFile(text: string, fileName: string): ParsedFile 
     if (noiseCount > 0 || state.sawNoiseData) {
       meta["Noise Data"] = `${noiseCount} points (not displayed)`;
     }
-    if (importWarning) meta["Import warning"] = importWarning;
+    const cutWarning = short
+      ? cutOffWarning(samples.length, state.expectedFrequencyCount ?? samples.length, "frequency points")
+      : cutOff
+        ? `The file is cut off or incomplete: it ends inside a line or a frequency point. The ${samples.length.toLocaleString("en-US")} complete points were read and nothing was filled in.`
+        : null;
+    const warning = [cutWarning, importWarning].filter(Boolean).join(" ");
+    if (warning) meta["Import warning"] = warning;
     return meta;
   };
 

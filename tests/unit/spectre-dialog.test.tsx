@@ -205,7 +205,7 @@ describe("SpectreResultsDialogView", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("caps rendered rows for thousands of signals and caps selection at 64 signals", () => {
+  it("caps rendered rows for thousands of signals and selects past 64 signals with a warning", () => {
     const manySignals = Array.from({ length: 2_500 }, (_, i) => ({
       name: `net_${i}`,
       unit: "V",
@@ -243,9 +243,11 @@ describe("SpectreResultsDialogView", () => {
     expect(list.querySelectorAll('[role="option"]').length).toBe(200);
     expect(screen.getByTestId("spectre-signal-cap").textContent).toContain("2,300 more match");
 
-    // Select all shown selects at most 64 signals and triggers point budget warning (64 * 100k = 6.4M pts).
+    // Select all shown takes all 200 shown signals and warns (200 * 100k = 20M pts).
     fireEvent.click(screen.getByTestId("spectre-select-all-shown"));
-    expect(screen.getByTestId("spectre-footer-summary").textContent).toContain("64 signals");
+    expect(screen.getByTestId("spectre-footer-summary").textContent).toContain("200 signals");
+    expect(screen.getByText(/More than 64 signals selected/)).toBeTruthy();
+    expect((screen.getByTestId("spectre-open-confirm") as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByTestId("spectre-budget-warning")).toBeTruthy();
   });
 });

@@ -96,7 +96,8 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
 
     // Truncated payload rejected safely.
     const truncated = ab.slice(0, ab.byteLength - 1);
-    expect(parseTekIsf(truncated, 'bad.isf').ok).toBe(false);
+    const cut = parseTekIsf(truncated, 'bad.isf');
+    expect(cut.ok && cut.parsed.meta['Import warning']).toMatch(/cut off/);
   });
 
   it('rejects malformed OWON SPBXDS headers and out-of-bounds payloads safely', () => {
@@ -198,16 +199,18 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
 
     for (const cut of [1, 2]) {
       const trunc2 = twoFullAb.slice(0, twoFullAb.byteLength - cut);
-      expect(probeOwonBinPoints(trunc2)).toEqual({ ok: true, totalPoints: 4 });
+      expect(probeOwonBinPoints(trunc2)).toEqual({ ok: true, totalPoints: 7 });
       const parsed2 = parseOwonBin(trunc2, 'prefixed2-trunc.bin');
       expect(parsed2.ok).toBe(true);
       if (!parsed2.ok) return;
-      expect(parsed2.parsed.traces).toHaveLength(1);
+      expect(parsed2.parsed.traces).toHaveLength(2);
       expect(parsed2.parsed.traces[0]?.dn).toBe('prefixed2-trunc.bin C1');
+      expect(parsed2.parsed.traces[1]?.data.map(p => p.amp)).toEqual(parsed2.parsed.traces[1]?.data.map((_, i) => ch2[i]! / 6400));
+      expect(parsed2.parsed.meta['Import warning']).toMatch(/C2: .*3 of the 4 samples/);
       expect(parsed2.parsed.traces[0]?.data.map(p => p.amp)).toEqual([0, 1, -1, 0.5]);
     }
 
-    // 1-channel prefixed SPBXDS with DATALEN > 0 truncated by 1 byte must fail cleanly.
+    // 1-channel prefixed SPBXDS with DATALEN > 0 truncated by 1 byte opens its 3 whole samples, not the prefix.
     const oneChJson = JSON.stringify({
       MODEL: 'XDS3104',
       SAMPLE: { SAMPLERATE: '1MSa/s' },
@@ -226,8 +229,8 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
     for (const s of ch1) { oneBuf.writeInt16LE(s, oneOff); oneOff += 2; }
 
     const oneTruncAb = oneBuf.buffer.slice(oneBuf.byteOffset, oneBuf.byteOffset + oneBuf.byteLength - 1);
-    expect(probeOwonBinPoints(oneTruncAb).ok).toBe(false);
-    expect(parseOwonBin(oneTruncAb, 'prefixed1-trunc.bin').ok).toBe(false);
+    const oneCut = parseOwonBin(oneTruncAb, 'prefixed1-trunc.bin');
+    expect(oneCut.ok && oneCut.parsed.traces[0]?.data.map(p => p.amp)).toEqual([0, 1, -1]);
   });
 
   it('routes headerless GNU Radio .cf32 IQ files to the binary wizard and parses I/Q traces with overrides', () => {
@@ -452,7 +455,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
 
   it('clamps or rejects oversized header point counts across LeCroy .trc, Tektronix .isf, and OWON .bin', () => {
     resetParserFileCounter();
-    // LeCroy: waveArrayCount=2_000_000_000 clamped to waveArray1Len (4 bytes), and waveArray1Len=2_000_000_000 rejected.
+    // LeCroy: waveArrayCount=2_000_000_000 clamped to waveArray1Len (4 bytes), and waveArray1Len=2_000_000_000 opens what is there with a warning.
     const descLen = 346;
     const count = 4;
     const trc = Buffer.alloc(descLen + count);
@@ -476,9 +479,10 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
 
     trc.writeInt32LE(2_000_000_000, 60);
     const trcBadAb = trc.buffer.slice(trc.byteOffset, trc.byteOffset + trc.byteLength);
-    expect(parseLeCroyTrc(trcBadAb, 'huge.trc').ok).toBe(false);
+    const huge = parseLeCroyTrc(trcBadAb, 'huge.trc');
+    expect(huge.ok && huge.parsed.meta['Import warning']).toMatch(/4 of the 2,000,000,000/);
 
-    // Tektronix .isf: NR_PT 2000000000 clamped to :CURVE payload, huge :CURVE length rejected, whitespace length rejected.
+    // Tektronix .isf: NR_PT 2000000000 clamped to :CURVE payload, a huge :CURVE length with all NR_PT present opens, whitespace length rejected.
     const tekHead = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BYT_O MSB;NR_P 2000000000;XIN 1E-3;XZE 0;PT_O 0;YMU 1;YOF 0;YZE 0;XUN "s";YUN "V";:CURVE #14', 'latin1');
     const tekFull = Buffer.concat([tekHead, Buffer.from([1, 2, 3, 4])]);
     const tekRes = parseTekIsf(tekFull.buffer.slice(tekFull.byteOffset, tekFull.byteOffset + tekFull.byteLength), 'clamped.isf');
@@ -486,12 +490,12 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
     if (tekRes.ok) expect(tekRes.parsed.traces[0]?.data).toHaveLength(4);
 
     const tekHugeCurve = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BYT_O MSB;NR_P 4;XIN 1E-3;YMU 1;:CURVE #92000000000\x01\x02\x03\x04', 'latin1');
-    expect(parseTekIsf(tekHugeCurve.buffer.slice(tekHugeCurve.byteOffset, tekHugeCurve.byteOffset + tekHugeCurve.byteLength), 'huge.isf').ok).toBe(false);
+    expect(parseTekIsf(tekHugeCurve.buffer.slice(tekHugeCurve.byteOffset, tekHugeCurve.byteOffset + tekHugeCurve.byteLength), 'huge.isf').ok).toBe(true);
 
     const tekSpaceLen = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BYT_O MSB;NR_P 4;XIN 1E-3;YMU 1;:CURVE #2 4\x01\x02\x03\x04', 'latin1');
     expect(parseTekIsf(tekSpaceLen.buffer.slice(tekSpaceLen.byteOffset, tekSpaceLen.byteOffset + tekSpaceLen.byteLength), 'space.isf').ok).toBe(false);
 
-    // OWON .bin: DATALEN: 2000000000 exceeding file size rejected.
+    // OWON .bin: DATALEN: 2000000000 exceeding file size opens what is there with a warning.
     const owonJson = JSON.stringify({
       CHANNEL: [{ NAME: 'CH1', DISPLAY: 'ON', DATALEN: 2_000_000_000, DATABIT: 8 }],
       SAMPLE: { DATALEN: 2_000_000_000, SAMPLERATE: '1MSa/s' },
@@ -500,7 +504,8 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
     owonBuf.write('SPBXDS', 0, 'ascii');
     owonBuf.writeUInt32LE(Buffer.byteLength(owonJson, 'utf8'), 6);
     owonBuf.write(owonJson, 10, 'utf8');
-    expect(parseOwonBin(owonBuf.buffer.slice(owonBuf.byteOffset, owonBuf.byteOffset + owonBuf.byteLength), 'huge-owon.bin').ok).toBe(false);
+    const owonCut = parseOwonBin(owonBuf.buffer.slice(owonBuf.byteOffset, owonBuf.byteOffset + owonBuf.byteLength), 'huge-owon.bin');
+    expect(owonCut.ok && owonCut.parsed.meta['Import warning']).toMatch(/cut off/);
   });
 
   it('scores binary import detection confidence across auto-scope, overrides, warnings, and raw modes', () => {

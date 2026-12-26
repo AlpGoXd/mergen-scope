@@ -11,6 +11,7 @@ import type { DataPoint, RawTrace } from "../../../types/trace.ts";
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace } from "../../dataset-builders.ts";
 import { isUniformDataPoints } from "../../interpolation.ts";
 import { makeTrace } from "../../trace-model.ts";
+import { cutOffWarning } from "../helpers.ts";
 import { incrementFileCounter } from "../rs-dat.ts";
 import type { SpectreSweptParam } from "./folder.ts";
 import type {
@@ -220,6 +221,13 @@ export function buildSpectreParsedFile(options: BuildSpectreParsedFileOptions): 
   }
   if (decoded.warnings.length > 0) {
     addMeta("Notes", decoded.warnings.join(" "));
+  }
+  if (decoded.truncated) {
+    const read = x.length + decoded.droppedDuplicateX + decoded.droppedNonFiniteX;
+    const expected = analysis.pointCount ?? 0;
+    addMeta("Import warning", expected > read
+      ? cutOffWarning(read, expected, "points")
+      : `The file is cut off or incomplete: ${read.toLocaleString("en-US")} complete points were read. Nothing was filled in.`);
   }
 
   const datasets = traces.map((trace) => buildSeriesDatasetFromTrace(trace, family));

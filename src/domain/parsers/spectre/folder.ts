@@ -5,7 +5,7 @@
 // to list analyses; full files are read only when an analysis is opened.
 // ============================================================================
 
-import { classifyFileSize, refuseLargeFileMessage } from "../../file-size-policy.ts";
+import { classifyFileSize } from "../../file-size-policy.ts";
 import { detectSpectreFormat, SPECTRE_SNIFF_BYTES } from "./detect.ts";
 import { inspectSpectreFile } from "./index.ts";
 import { inspectNutmegLazy } from "./nutmeg.ts";
@@ -314,10 +314,6 @@ export async function inspectSingleSpectreFile(
   isCancelled?: () => boolean,
 ): Promise<SpectreFolderInspectResult> {
   const sizeClass = classifyFileSize(file.size);
-  if (sizeClass === "refuse") {
-    return { ok: false, error: refuseLargeFileMessage(file.size) };
-  }
-
   const inspected = await inspectSpectreFileLazy(file, file.name, isCancelled);
   if (isCancelled?.()) return { ok: false, error: "Inspection cancelled." };
   if (!inspected.ok) {
@@ -344,7 +340,7 @@ export async function inspectSingleSpectreFile(
       openable: analysis.openable,
       ...(analysis.disabledReason ? { disabledReason: analysis.disabledReason } : {}),
       sweptParams: [],
-      largeFileWarning: sizeClass === "warn",
+      largeFileWarning: sizeClass !== "ok",
     };
   });
 
@@ -361,11 +357,13 @@ export async function inspectSpectreFolder(
   files: readonly SpectreFolderFile[],
   folderName: string | null,
   isCancelled?: () => boolean,
+  /** The user accepted a folder over MAX_FOLDER_FILES. */
+  allowManyFiles = false,
 ): Promise<SpectreFolderInspectResult> {
   if (files.length === 0) {
     return { ok: false, error: "The selected folder contains no files." };
   }
-  if (files.length > MAX_FOLDER_FILES) {
+  if (files.length > MAX_FOLDER_FILES && !allowManyFiles) {
     return { ok: false, error: `Too many files in folder (${files.length.toLocaleString("en-US")}). At most ${MAX_FOLDER_FILES.toLocaleString("en-US")} files can be inspected at once.` };
   }
 
@@ -436,27 +434,6 @@ export async function inspectSpectreFolder(
         const displayName = `${baseName}${sweepSuffix}`;
 
         const sizeClass = classifyFileSize(fileHandle.size);
-        if (sizeClass === "refuse") {
-          results.push({
-            id: logEntry.id,
-            displayName,
-            openFileName: formatOpenName(displayName),
-            file: fileHandle,
-            plotIndex: 0,
-            info: null,
-            analysisType: logEntry.analysisType,
-            description: logEntry.description,
-            pointCount: null,
-            signalCount: null,
-            openable: false,
-            disabledReason: refuseLargeFileMessage(fileHandle.size),
-            sweptParams,
-            logHeaderProps: parsedLog.log.headerProps,
-            largeFileWarning: false,
-          });
-          continue;
-        }
-
         const psfxlCompanion = hasCompanionPsfxl(safeDataPath);
         const inspected = await inspectSpectreFileLazy(fileHandle, baseName, isCancelled);
         if (isCancelled?.()) return { ok: false, error: "Inspection cancelled." };
@@ -478,7 +455,7 @@ export async function inspectSpectreFolder(
             disabledReason: PSFXL_UNSUPPORTED_REASON,
             sweptParams,
             logHeaderProps: parsedLog.log.headerProps,
-            largeFileWarning: sizeClass === "warn",
+            largeFileWarning: sizeClass !== "ok",
           });
           continue;
         }
@@ -505,7 +482,7 @@ export async function inspectSpectreFolder(
             disabledReason: reason,
             sweptParams,
             logHeaderProps: parsedLog.log.headerProps,
-            largeFileWarning: sizeClass === "warn",
+            largeFileWarning: sizeClass !== "ok",
           });
           continue;
         }
@@ -528,7 +505,7 @@ export async function inspectSpectreFolder(
             ...(analysis.disabledReason ? { disabledReason: analysis.disabledReason } : {}),
             sweptParams,
             logHeaderProps: parsedLog.log.headerProps,
-            largeFileWarning: sizeClass === "warn",
+            largeFileWarning: sizeClass !== "ok",
           });
         }
       }
@@ -559,26 +536,6 @@ export async function inspectSpectreFolder(
     const kind = detectSpectreFormat(new Uint8Array(sniffBuf));
     if (kind === null) continue;
 
-    if (sizeClass === "refuse") {
-      entries.push({
-        id: safeRel,
-        displayName: fileHandle.name,
-        openFileName: formatOpenName(fileHandle.name),
-        file: fileHandle,
-        plotIndex: 0,
-        info: null,
-        analysisType: "unknown",
-        description: "",
-        pointCount: null,
-        signalCount: null,
-        openable: false,
-        disabledReason: refuseLargeFileMessage(fileHandle.size),
-        sweptParams: [],
-        largeFileWarning: false,
-      });
-      continue;
-    }
-
     if (kind === "ltspice") {
       entries.push({
         id: safeRel,
@@ -594,7 +551,7 @@ export async function inspectSpectreFolder(
         openable: false,
         disabledReason: LTSPICE_UNSUPPORTED_REASON,
         sweptParams: [],
-        largeFileWarning: sizeClass === "warn",
+        largeFileWarning: sizeClass !== "ok",
       });
       continue;
     }
@@ -620,7 +577,7 @@ export async function inspectSpectreFolder(
         openable: false,
         disabledReason: PSFXL_UNSUPPORTED_REASON,
         sweptParams: [],
-        largeFileWarning: sizeClass === "warn",
+        largeFileWarning: sizeClass !== "ok",
       });
       continue;
     }
@@ -645,7 +602,7 @@ export async function inspectSpectreFolder(
         openable: analysis.openable,
         ...(analysis.disabledReason ? { disabledReason: analysis.disabledReason } : {}),
         sweptParams: [],
-        largeFileWarning: sizeClass === "warn",
+        largeFileWarning: sizeClass !== "ok",
       });
     }
   }
