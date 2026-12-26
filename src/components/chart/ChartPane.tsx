@@ -26,8 +26,8 @@ import {
   computeLogMarkerHitTolerance,
   computeMarkerHitTolerance as markerHitToleranceForPlot,
   computeNearestPixelDist as nearestPixelDistForPlot,
-  findMarkerHit,
-  pickPlacementTraceIndex,
+  findMarkerAt,
+  nearestCurveIndex,
   withinXAxisTolerance,
 } from '../../domain/chart/marker-placement';
 import { axisValueToPixel, centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, wheelAxisDomain } from '../../domain/chart/plot-coords';
@@ -46,7 +46,7 @@ import { useFileImport } from '../../hooks/use-file-import';
 import { captureDropTransfer } from '../../hooks/drop-transfer';
 import { deriveAxisInfo } from '../../domain/units';
 import { polarRadius } from '../../domain/polar';
-import { defaultTraceForPane } from '../../domain/default-trace';
+import { traceBands } from '../../domain/sweep-bands';
 import { canRenderInPane, planPaneTypeChange } from '../../domain/pane-placement';
 import { paneDisplayState } from '../../domain/pane-display-state';
 import { createPaneTypeRegistry, paneTypeOfMode } from '../../domain/pane-type-registry';
@@ -1050,61 +1050,56 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const paneTraceNames = useMemo(() => paneTraces.map(trace => trace.name), [paneTraces]);
   const legendDodge = useLegendDodge({ containerRef: chartAreaRef, rows: displayPlotData, xKey: 'fs', yKeys: paneTraceNames, plotView, active: hoverFreq !== null });
 
-  const resolvePlacementTrace = React.useCallback((targetFreq?: number, pointerClientY?: number | null) => {
-    const { markerTrace, selectedTraceName, allTraces, tracePaneMap, vis } = latestRef.current;
-    // Specific trace selected from toolbar dropdown — always honour it
+  // The pointer in SVG pixels, with the scales that place axis values there. Null until the plot has been measured.
+  const pointerProjection = (clientX: number | null | undefined, clientY: number | null | undefined) => {
+    const geometry = plotGeometry();
+    if (!geometry || !plotView?.x || !plotView.y || clientX == null || clientY == null) return null;
+    const { left, top, width, height } = geometry.plot;
+    const [xMin, xMax] = plotView.x;
+    const [yMin, yMax] = plotView.y;
+    return {
+      pointer: { x: clientX - geometry.svgLeft, y: clientY - geometry.svgTop },
+      view: { top, bottom: top + height },
+      toX: (value: number) => axisValueToPixel(value, left, width, xMin, xMax, false, xScale),
+      toY: (value: number) => axisValueToPixel(value, top, height, yMin, yMax, true, yScale),
+    };
+  };
+
+  const markerAtPointer = (clientX: number | null | undefined, clientY: number | null | undefined) => {
+    const projection = pointerProjection(clientX, clientY);
+    if (!projection) return undefined;
+    return findMarkerAt(paneMarkers.map(({ marker, index }) => {
+      // An unwrapped phase trace draws its markers on the unwrapped curve.
+      const unwrapped = configuredAxes.phase === 'unwrapped' ? displayTraces.find(trace => trace.name === marker.trace) : undefined;
+      const x = projection.toX(marker.freq);
+      const y = projection.toY(unwrapped ? placeMarker(unwrapped, marker.freq).amp : marker.amp);
+      const tag = `${marker.type === 'delta' ? 'DM' : 'M'}${index + 1} ${formatAdaptiveXAxisValue(marker.freq, visibleXSpan, xFormat)}${marker.interpolated ? ' (interp)' : ''}`;
+      return { index, centre: x === null || y === null ? null : { x, y }, tag: settings.showMarkerLabels ? tag : null };
+    }), projection.pointer);
+  };
+
+  // The trace a new marker goes on: the one chosen in the toolbar, or else the curve nearest to the pointer. Only traces of this pane.
+  const resolvePlacementTrace = (clientX: number | null | undefined, clientY: number | null | undefined) => {
+    const { markerTrace, selectedTraceName } = latestRef.current;
     if (markerTrace && markerTrace !== '__auto__') {
       const explicitTrace = paneTraces.find((trace) => trace.name === markerTrace) ?? null;
       if (explicitTrace) return explicitTrace;
     }
 
-    const defaultTrace = defaultTraceForPane(allTraces, selectedTraceName, paneId, tracePaneMap, vis);
-    if (defaultTrace) return defaultTrace;
-
-    // Auto mode: pick the trace whose resolved Y-value at the click X is closest
-    // in pixel distance to where the user clicked vertically.
-    if (targetFreq != null && paneTraces.length > 1) {
-      const clientY = pointerClientY ?? lastPointerClientYRef.current;
-      const el = chartAreaRef.current;
-      if (clientY != null && el) {
-        // Read actual rendered y-axis tick elements to get both their data values
-        // AND their pixel positions. This gives an exact linear mapping from
-        // screen pixel → data amplitude, matching exactly what Recharts renders.
-        const tickNodes = Array.from(
-          el.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick')
-        );
-        const tickPairs: { val: number; clientY: number }[] = [];
-        for (const node of tickNodes) {
-          const tspan = node.querySelector('tspan');
-          const val = tspan ? Number(tspan.textContent) : NaN;
-          if (!Number.isFinite(val)) continue;
-          // The tick group has a transform="translate(x,y)" with the SVG y coordinate
-          const transform = (node as SVGGElement).getAttribute?.('transform') ?? '';
-          const match = /translate\(\s*[^,]+,\s*([\d.eE+\-]+)\s*\)/.exec(transform);
-          if (!match) continue;
-          const svgY = Number(match[1]);
-          if (!Number.isFinite(svgY)) continue;
-          // Convert SVG y to client y using the SVG element's bounding rect
-          const svgEl = el.querySelector('svg');
-          const svgRect = svgEl?.getBoundingClientRect();
-          if (!svgRect) continue;
-          const clientYOfTick = svgRect.top + svgY;
-          tickPairs.push({ val, clientY: clientYOfTick });
-        }
-
-        const rect = el.getBoundingClientRect();
-        const traceAmps = paneTraces.map(trace => placeMarker(trace, targetFreq).amp);
-        const traceIndex = pickPlacementTraceIndex(tickPairs, traceAmps, clientY, {
-          top: rect.top, height: rect.height, traces: paneTraces, xZoom: currentXZoom,
-        });
-        if (traceIndex !== null) return paneTraces[traceIndex] ?? null;
-      }
+    const preferredTraceName = selectedTraceName || activeTraceName;
+    const projection = pointerProjection(clientX, clientY);
+    if (projection) {
+      const index = nearestCurveIndex(
+        paneTraces.map(trace => ({ bands: traceBands(displayTraces.find(item => item.name === trace.name) ?? trace) })),
+        projection.pointer, projection.toX, projection.toY, projection.view,
+        paneTraces.findIndex(trace => trace.name === preferredTraceName),
+      );
+      if (index !== null) return paneTraces[index] ?? null;
     }
 
-    // Fallback: sidebar-selected trace, or pane active trace, or first trace
-    const preferredTraceName = activeTraceName || selectedTraceName || paneTraces[0]?.name;
+    // No curve is in view, or the plot has not been measured yet: use the selected or active trace of this pane.
     return paneTraces.find((trace) => trace.name === preferredTraceName) ?? paneTraces[0] ?? null;
-  }, [latestRef, activeTraceName, paneId, paneTraces, currentXZoom]);
+  };
 
   const computeNearestPixelDist = React.useCallback((trace: typeof paneTraces[0], targetFreq: number): number => {
     const el = chartAreaRef.current;
@@ -1150,7 +1145,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
 
     if (armed) {
       const reference = armed.kind === 'delta' ? latestRef.current.markers.find(marker => marker.id === armed.refId) : null;
-      const placementTrace = reference ? null : resolvePlacementTrace(freq, e?.nativeEvent?.clientY ?? lastPointerClientYRef.current);
+      const placementTrace = reference ? null : resolvePlacementTrace(e?.nativeEvent?.clientX ?? lastPointerClientXRef.current, e?.nativeEvent?.clientY ?? lastPointerClientYRef.current);
       const trace = reference ? allTraces.find(item => item.name === reference.trace && traceNamesInPane.includes(item.name))
         : gainConverted ? allTraces.find(item => item.name === placementTrace?.name) : placementTrace;
       if (trace) { refLineDispatch({ type: 'SET_SELECTED', payload: null }); markerDispatch({ type: 'PLACE_MARKER', payload: { trace, targetFreq: freq, markerType: armed.kind, refId: reference?.id ?? null, magneticSnap: { nearestPointPixelDistance: computeNearestPixelDist(trace, freq), snapThresholdPx: 10 } } }); }
@@ -1164,8 +1159,8 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       ? computeLogMarkerHitTolerance(plotGeometry()?.plot.width ?? fallbackWidth, logView, paneDataBounds)
       : markerHitToleranceForPlot(fallbackWidth, visibleXSpan, paneDataBounds);
 
-    // Click near an existing marker → select it and start drag (in all modes)
-    const markerHit = findMarkerHit(paneMarkers, freq, tol, xScale);
+    // A press on a marker or its tag selects it and starts a drag.
+    const markerHit = markerAtPointer(e?.nativeEvent?.clientX ?? lastPointerClientXRef.current, e?.nativeEvent?.clientY ?? lastPointerClientYRef.current);
     if (markerHit) {
       refLineDispatch({ type: 'SET_SELECTED', payload: null });
       markerDispatch({ type: 'SET_SELECTED_IDX', payload: markerHit.index });
