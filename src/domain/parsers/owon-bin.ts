@@ -228,6 +228,7 @@ export function parseOwonBin(
       dt,
       readY: (i) => readSample(sliceStart + i),
       reduction: options.reduction,
+      xAt: options.xAt,
     });
     if (reduced.decimationNote) {
       decimatedNote = `${reduced.decimationNote} (per ch)`;

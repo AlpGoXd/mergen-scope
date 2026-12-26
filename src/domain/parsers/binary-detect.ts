@@ -15,7 +15,7 @@ export const BINARY_SNIFF_BYTES = 64;
 /** Prefix bytes scanned to distinguish binary payloads (including files with ASCII preambles) from plain text. */
 export const BINARY_TEXT_SNIFF_BYTES = 8192;
 
-const STRICT_RAW_SDR_EXT = /\.(?:cfile|cf32|fc32|sc16|cs16|ci16|cu8|cs8|iq|f32|f64|i32|u32|i16|s16|u16|u8|pcm)$/i;
+const STRICT_RAW_SDR_EXT = /\.(?:cfile|cf32|fc32|sc16|cs16|ci16|cu8|cs8|iq|f32|f64|i32|u32|i16|s16|u16|i24|u24|s24|u8|pcm)$/i;
 
 export function isStrictRawBinaryExtension(fileName: string): boolean {
   return STRICT_RAW_SDR_EXT.test(fileName);
@@ -102,6 +102,16 @@ export function classifyBinaryConfidence(input: BinaryConfidenceInput): BinaryDe
       score,
       level: confidenceLevel(score),
       reasons: ["No oscilloscope header signature detected"],
+      label: scopeFormatLabel(null),
+    };
+  }
+
+  if (/\.pcm$/i.test(input.fileName)) {
+    const score = 0.25;
+    return {
+      score,
+      level: confidenceLevel(score),
+      reasons: ["A .pcm file does not state its sample width: 16-bit is assumed", "Channel count, sample rate (assumed 1 MHz) and byte order have no header"],
       label: scopeFormatLabel(null),
     };
   }

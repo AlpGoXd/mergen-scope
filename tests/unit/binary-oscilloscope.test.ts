@@ -83,7 +83,7 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
 
   it('parses Tektronix .isf with Big-Endian unsigned 8-bit samples and rejects truncated payloads', () => {
     resetParserFileCounter();
-    const head = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BY_O MSB;NR_P 3;XIN 1E-3;XZE 0;PT_O 1;YMU 0.1;YOF 128;YZE 0;XUN "s";YUN "V";:CURVE #13', 'latin1');
+    const head = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BYT_O MSB;NR_P 3;XIN 1E-3;XZE 0;PT_O 1;YMU 0.1;YOF 128;YZE 0;XUN "s";YUN "V";:CURVE #13', 'latin1');
     const data = Buffer.from([128, 138, 118]);
     const full = Buffer.concat([head, data]);
     const ab = full.buffer.slice(full.byteOffset, full.byteOffset + full.byteLength);
@@ -479,16 +479,16 @@ describe('Phase 2 binary oscilloscope formats (.trc, .isf, OWON .bin) + shipped 
     expect(parseLeCroyTrc(trcBadAb, 'huge.trc').ok).toBe(false);
 
     // Tektronix .isf: NR_PT 2000000000 clamped to :CURVE payload, huge :CURVE length rejected, whitespace length rejected.
-    const tekHead = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BY_O MSB;NR_P 2000000000;XIN 1E-3;XZE 0;PT_O 0;YMU 1;YOF 0;YZE 0;XUN "s";YUN "V";:CURVE #14', 'latin1');
+    const tekHead = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BYT_O MSB;NR_P 2000000000;XIN 1E-3;XZE 0;PT_O 0;YMU 1;YOF 0;YZE 0;XUN "s";YUN "V";:CURVE #14', 'latin1');
     const tekFull = Buffer.concat([tekHead, Buffer.from([1, 2, 3, 4])]);
     const tekRes = parseTekIsf(tekFull.buffer.slice(tekFull.byteOffset, tekFull.byteOffset + tekFull.byteLength), 'clamped.isf');
     expect(tekRes.ok).toBe(true);
     if (tekRes.ok) expect(tekRes.parsed.traces[0]?.data).toHaveLength(4);
 
-    const tekHugeCurve = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BY_O MSB;NR_P 4;XIN 1E-3;YMU 1;:CURVE #92000000000\x01\x02\x03\x04', 'latin1');
+    const tekHugeCurve = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BYT_O MSB;NR_P 4;XIN 1E-3;YMU 1;:CURVE #92000000000\x01\x02\x03\x04', 'latin1');
     expect(parseTekIsf(tekHugeCurve.buffer.slice(tekHugeCurve.byteOffset, tekHugeCurve.byteOffset + tekHugeCurve.byteLength), 'huge.isf').ok).toBe(false);
 
-    const tekSpaceLen = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BY_O MSB;NR_P 4;XIN 1E-3;YMU 1;:CURVE #2 4\x01\x02\x03\x04', 'latin1');
+    const tekSpaceLen = Buffer.from(':WFMP:BYT_N 1;BN_F RP;BYT_O MSB;NR_P 4;XIN 1E-3;YMU 1;:CURVE #2 4\x01\x02\x03\x04', 'latin1');
     expect(parseTekIsf(tekSpaceLen.buffer.slice(tekSpaceLen.byteOffset, tekSpaceLen.byteOffset + tekSpaceLen.byteLength), 'space.isf').ok).toBe(false);
 
     // OWON .bin: DATALEN: 2000000000 exceeding file size rejected.

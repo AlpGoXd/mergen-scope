@@ -440,6 +440,7 @@ export function parseSiglentBin(
       dt: spec.dt,
       readY: (i) => (readCode(i) - centre) * spec.gain - spec.shift,
       reduction: options.reduction,
+      xAt: options.xAt,
     });
     if (reduced.decimationNote) decimationNote = `${reduced.decimationNote} (per trace)`;
 

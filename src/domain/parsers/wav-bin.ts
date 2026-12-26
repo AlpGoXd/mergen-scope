@@ -118,6 +118,15 @@ function parseFmtChunk(
     };
   }
 
+  // Samples are read packed. A wider per-channel slot (e.g. 24-bit in 4 bytes) does not say which end is
+  // padding, so reading it either way would be a guess.
+  if (blockAlign % numChannels === 0 && blockAlign / numChannels !== bytesPerSample) {
+    return {
+      ok: false,
+      error: `Unsupported WAV layout: ${bitsPerSample}-bit samples in ${blockAlign / numChannels}-byte containers. Re-export the file as packed PCM or as 32-bit.`,
+    };
+  }
+
   return {
     ok: true,
     fmt: {
@@ -287,6 +296,7 @@ export function parseWavBin(
         return decodeWavSample(info.view, offset, info.encoding, info.bitsPerSample);
       },
       reduction: options.reduction,
+      xAt: options.xAt,
     });
     if (reduced.decimationNote) {
       decimatedNote = info.numChannels > 1 ? `${reduced.decimationNote} (per ch)` : reduced.decimationNote;

@@ -11,6 +11,7 @@ Open button, drop on a pane, drop elsewhere and the empty app all follow **one p
 - Dropping loose Spectre files and results folders together opens one **Open simulation results** session; nothing dropped disappears without a message.
 - Files are untrusted input: bounds are checked, and a file that fails stays listed with its reason.
 - Large files warn at 50 MB and are refused at 500 MB.
+- A value or axis is never guessed silently. Refused with the reason: Tektronix envelope records, LeCroy sequence mode, WAV samples in containers wider than the sample. R&S exports take their axis units from the file (zero span is a time axis); a short `Values` block or a second level column is named in the "Opened" toast and the file's info.
 - Drop feedback is local to what would receive the drop.
 - The file picker accepts enabled parser plugin extensions in addition to the built-in formats.
 
@@ -41,4 +42,4 @@ R&S `.dat`, CSV / TSV / text, Touchstone, oscilloscope binaries (Keysight, Rigol
 
 ## Tests
 
-`open-files-plan`, `open-file-read`, `prepare-open-input`, `file-size-policy`, `parser-hostile-input`, `parsers`, `spectre-parsers`, `spectre-dialog`, `spectre-import-store`, `plugin-parsers`, `plugin-parsers-worker` (unit) · `workflows`, `large-files`, `spectre-import`, `plugin-parsers` (e2e)
+`open-files-plan`, `open-file-read`, `prepare-open-input`, `file-size-policy`, `parser-hostile-input`, `parser-measurement-safety`, `parsers`, `spectre-parsers`, `spectre-dialog`, `spectre-import-store`, `plugin-parsers`, `plugin-parsers-worker` (unit) · `workflows`, `large-files`, `spectre-import`, `plugin-parsers` (e2e)

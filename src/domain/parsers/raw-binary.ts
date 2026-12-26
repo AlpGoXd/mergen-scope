@@ -458,8 +458,14 @@ export function defaultBinaryConfig(
     sampleType = "int32";
   } else if (ext === "u32") {
     sampleType = "uint32";
-  } else if (ext === "i16" || ext === "s16") {
+  } else if (ext === "i16" || ext === "s16" || ext === "pcm") {
     sampleType = "int16";
+  } else if (ext === "u16") {
+    sampleType = "uint16";
+  } else if (ext === "i24" || ext === "s24") {
+    sampleType = "int24";
+  } else if (ext === "u24") {
+    sampleType = "uint24";
   } else if (ext === "u8") {
     sampleType = "uint8";
   }
@@ -808,12 +814,37 @@ export function parseBinaryWithConfig(
     if (s1 <= s0) return { ok: false, error: `Stop ${unit} must be greater than start ${unit}.` };
   }
 
+  // A replaced X axis is computed from each sample's own index inside the parser, before reduction and
+  // NaN removal drop samples: the position of a point in the reduced list says nothing about its X.
+  const fs = Number.isFinite(config.sampleRateHz) && config.sampleRateHz > 0 ? config.sampleRateHz : 0;
+  // "Time" over a header with no time base (NumPy) needs the sample rate; a header in seconds keeps its own.
+  const needsRate = config.xDomain === "time" && base.parsed.traces[0]?.units.x !== "s";
+  let xAt: BinaryParseOptions["xAt"];
+  if (config.xDomain === "frequency" || config.xDomain === "angle" || config.xDomain === "custom") {
+    const isFreq = config.xDomain === "frequency";
+    const defStop = isFreq ? 1e9 : config.xDomain === "custom" ? 1 : config.xUnit === "rad" ? Math.PI * 2 : 360;
+    const rawFrom = isFreq ? config.freqStartHz : config.xStartValue;
+    const rawTo = isFreq ? config.freqStopHz : config.xStopValue;
+    const from = rawFrom !== undefined && Number.isFinite(rawFrom) ? rawFrom : 0;
+    const to = rawTo !== undefined && Number.isFinite(rawTo) ? rawTo : defStop;
+    xAt = (index, count) => (from + index * (count > 1 ? (to - from) / (count - 1) : 1)) * xMult + xOffset;
+  } else if (config.xDomain === "index" || needsRate) {
+    const step = needsRate && fs > 0 ? 1 / fs : 1;
+    xAt = (index) => (start + index) * step * xMult + xOffset;
+  }
+  let source = base;
+  if (xAt) {
+    const replaced = parseDetectedScope(buffer, fileName, signature, { slice, reduction: effectiveReduction, xAt });
+    if (!replaced.ok) return replaced;
+    source = replaced;
+  }
+
   const nextTraces: RawTrace[] = [];
   const nextIdentities: ColumnIdentity[] = [];
 
-  for (let i = 0; i < base.parsed.traces.length; i++) {
+  for (let i = 0; i < source.parsed.traces.length; i++) {
     if (!isChannelEnabled(i, config)) continue;
-    const orig = base.parsed.traces[i];
+    const orig = source.parsed.traces[i];
     if (!orig || orig.kind !== "raw") continue;
 
     const chOverride = config.channelOverrides?.[i];
@@ -828,49 +859,26 @@ export function parseBinaryWithConfig(
     let data = orig.data;
 
     if (hasXDomainOverride) {
-      const n = orig.data.length;
+      // X was already replaced through xAt, except a header time base, which is only scaled and shifted here.
+      const scaleX = !xAt;
       if (config.xDomain === "frequency") {
-        const fStart = Number.isFinite(config.freqStartHz ?? 0) ? (config.freqStartHz ?? 0) : 0;
-        const fStop = Number.isFinite(config.freqStopHz ?? 1e9) ? (config.freqStopHz ?? 1e9) : 1e9;
-        const step = n > 1 ? (fStop - fStart) / (n - 1) : 1;
         nextDomain = "frequency";
         nextFamily = "spectrum";
         nextXUnit = "Hz";
-        data = normalizeTraceData(orig.data.map((pt, idx) => ({
-          freq: (fStart + idx * step) * xMult + xOffset,
-          amp: pt.amp * yMult + yOffset,
-        })));
       } else if (config.xDomain === "angle" || config.xDomain === "custom") {
-        const unit = config.xDomain === "angle" ? (config.xUnit === "rad" ? "rad" : "°") : (config.xUnit?.trim() || "V");
-        const defStop = config.xDomain === "angle" ? (unit === "rad" ? Math.PI * 2 : 360) : 1;
-        const s0 = Number.isFinite(config.xStartValue ?? 0) ? (config.xStartValue ?? 0) : 0;
-        const s1 = Number.isFinite(config.xStopValue ?? defStop) ? (config.xStopValue ?? defStop) : defStop;
-        const step = n > 1 ? (s1 - s0) / (n - 1) : 1;
         nextDomain = "frequency";
         nextFamily = "spectrum";
-        nextXUnit = unit;
-        data = normalizeTraceData(orig.data.map((pt, idx) => ({
-          freq: (s0 + idx * step) * xMult + xOffset,
-          amp: pt.amp * yMult + yOffset,
-        })));
-      } else if (config.xDomain === "index") {
+        nextXUnit = config.xDomain === "angle" ? (config.xUnit === "rad" ? "rad" : "°") : (config.xUnit?.trim() || "V");
+      } else {
         nextDomain = "time";
         nextFamily = "waveform";
-        nextXUnit = "unitless";
-        data = normalizeTraceData(orig.data.map((pt, idx) => ({
-          freq: (start + idx) * xMult + xOffset,
+        nextXUnit = config.xDomain === "index" || (needsRate && fs === 0) ? "unitless" : "s";
+      }
+      if ((scaleX && (xMult !== 1 || xOffset !== 0)) || yMult !== 1 || yOffset !== 0) {
+        data = normalizeTraceData(orig.data.map((pt) => ({
+          freq: scaleX ? pt.freq * xMult + xOffset : pt.freq,
           amp: pt.amp * yMult + yOffset,
         })));
-      } else if (config.xDomain === "time") {
-        nextDomain = "time";
-        nextFamily = "waveform";
-        nextXUnit = "s";
-        if (xMult !== 1 || xOffset !== 0 || yMult !== 1 || yOffset !== 0) {
-          data = normalizeTraceData(orig.data.map(pt => ({
-            freq: pt.freq * xMult + xOffset,
-            amp: pt.amp * yMult + yOffset,
-          })));
-        }
       }
       if (data.length < 2) continue;
     } else if (xMult !== 1 || xOffset !== 0 || yMult !== 1 || yOffset !== 0) {
@@ -894,7 +902,7 @@ export function parseBinaryWithConfig(
       units: { x: nextXUnit, y: yUnit },
       data,
     });
-    const origIdentity = base.parsed.columnIdentities?.[i];
+    const origIdentity = source.parsed.columnIdentities?.[i];
     nextIdentities.push(origIdentity ?? { index: i, header: orig.dn });
   }
 
@@ -911,16 +919,17 @@ export function parseBinaryWithConfig(
     displayTraces.push(buildScalarDisplayTraceFromSeriesDataset(dataset, firstSeries, trace));
   }
 
-  const meta: Record<string, MetadataEntry> = { ...base.parsed.meta, Channels: String(nextTraces.length) };
+  const meta: Record<string, MetadataEntry> = { ...source.parsed.meta, Channels: String(nextTraces.length) };
   if (globalYMult !== 1 || globalYOffset !== 0) {
     meta["Y Transform"] = `×${globalYMult}${globalYOffset !== 0 ? (globalYOffset > 0 ? ` + ${globalYOffset}` : ` − ${Math.abs(globalYOffset)}`) : ""}`;
   }
+  if (needsRate && fs > 0) meta["Sample Rate"] = { value: fs, unit: "Hz" };
   if (xMult !== 1) meta["X Scale"] = `×${xMult}`;
   if (xOffset !== 0) meta["X Offset"] = `${xOffset}`;
   if (slice) meta["Slice"] = `${start} .. ${requested > 0 ? start + requested - 1 : "end"}`;
 
   const parsed: ParsedFile = {
-    ...base.parsed,
+    ...source.parsed,
     meta: meta as FileMetadata,
     traces: nextTraces,
     datasets,
@@ -1032,6 +1041,8 @@ export function previewBinaryImport(
       const sr = fullScope.parsed.meta["Sample Rate"];
       if (sr && typeof sr === "object" && "value" in sr && Number.isFinite(sr.value) && sr.value > 0) {
         scopeSampleRateHz = sr.value;
+      } else if (config.xDomain === "time" && fullScope.parsed.traces[0]?.units.x !== "s" && config.sampleRateHz > 0) {
+        scopeSampleRateHz = config.sampleRateHz;
       }
       if (config.mode === "auto-scope") {
         const declaredPts = Number(fullScope.parsed.meta["Points"]);
