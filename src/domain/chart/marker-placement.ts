@@ -1,7 +1,5 @@
 import { nearestIndexByFreq } from '../markers';
 import { countInXRange } from '../trace-math';
-import { pixelToAxisValue } from './plot-coords';
-import type { ZoomWindow } from '../../types/marker';
 import type { DataPoint } from '../../types/trace';
 import type { AxisScale, YDomain } from '../../types/pane';
 import { mapAxisDomain, toAxisSpace } from './axis-scale';
@@ -29,77 +27,127 @@ export function withinXAxisTolerance(value: number, target: number, tolerance: n
   return Math.abs(toAxisSpace(value, scale) - toAxisSpace(target, scale)) < tolerance;
 }
 
-/** The first marker within tolerance wins, in array order. */
-export function findMarkerHit<T extends { marker: { freq: number } }>(
-  markers: readonly T[], clickFreq: number, tolerance: number, scale: AxisScale = 'linear',
-): T | undefined {
-  return markers.find(({ marker }) => withinXAxisTolerance(marker.freq, clickFreq, tolerance, scale));
+export interface PixelPoint { readonly x: number; readonly y: number }
+
+/** Maps an axis value to a pixel; null when the axis cannot show it (such as 0 on a log axis). */
+export type AxisProjection = (value: number) => number | null;
+
+/** How far from a marker's centre a press still takes it. The selection ring has a radius of 9. */
+export const MARKER_GRAB_RADIUS_PX = 12;
+/** Curves this close to each other at the pointer count as lying on top of each other. */
+const OVERLAP_PX = 1;
+
+/** Where a marker's tag is drawn on screen. Keep in step with the label pill in `ChartPanePlot`. */
+export function markerTagBox(label: string, centre: PixelPoint): { left: number; top: number; width: number; height: number } {
+  const below = centre.y < 30;
+  const width = label.length * 6.5 + 10;
+  return { left: centre.x - width / 2, top: centre.y + (below ? 18 : -14) - 16, width, height: 19 };
 }
 
-/** Pick a trace by its amplitude at the click X. A missing Y mapping leaves the choice to the pane. */
-export function pickPlacementTraceIndex(
-  tickPairs: readonly { val: number; clientY: number }[],
-  traceAmps: readonly number[],
-  clientY: number,
-  fallback: { top: number; height: number; traces: readonly { data: readonly DataPoint[] }[]; xZoom: ZoomWindow | null },
-): number | null {
-  if (traceAmps.length === 0) return null;
-
-  const orderedTicks = [...tickPairs].sort((a, b) => a.clientY - b.clientY);
-  const topTick = orderedTicks[0];
-  const bottomTick = orderedTicks.at(-1);
-  let clickAmp: number | null = null;
-  if (topTick && bottomTick) {
-    const pixelSpan = bottomTick.clientY - topTick.clientY;
-    if (pixelSpan > 0) {
-      // The rendered tick mapping extrapolates outside the plot and permits equal tick values.
-      const fraction = (clientY - topTick.clientY) / pixelSpan;
-      clickAmp = topTick.val + fraction * (bottomTick.val - topTick.val);
-    }
-  }
-
-  if (clickAmp === null) {
-    const tickVals = orderedTicks.map(tick => tick.val);
-    if (tickVals.length < 2) {
-      const left = fallback.xZoom?.left ?? -Infinity;
-      const right = fallback.xZoom?.right ?? Infinity;
-      let ampMin = Infinity;
-      let ampMax = -Infinity;
-      for (const trace of fallback.traces) {
-        for (const point of trace.data) {
-          if (point.freq >= left && point.freq <= right && Number.isFinite(point.amp)) {
-            if (point.amp < ampMin) ampMin = point.amp;
-            if (point.amp > ampMax) ampMax = point.amp;
-          }
-        }
-      }
-      if (Number.isFinite(ampMin) && Number.isFinite(ampMax)) {
-        tickVals.push(ampMin, ampMax);
-      } else {
-        tickVals.push(0, 1);
-      }
-    }
-    const yMin = Math.min(...tickVals);
-    const yMax = Math.max(...tickVals);
-    const topMargin = 10;
-    const bottomMargin = 30; // Accounts for x-axis ticks and label.
-    const plotHeight = fallback.height - topMargin - bottomMargin;
-    if (!(yMax > yMin && plotHeight > 0)) return null;
-    clickAmp = pixelToAxisValue(clientY - fallback.top, topMargin, plotHeight, yMin, yMax, true);
-    if (clickAmp === null) return null;
-  }
-
-  // Amplitude distance has the same ordering as pixel distance on a non-flat linear axis.
-  let bestIndex = 0;
-  let bestDistance = Infinity;
-  for (const [index, amp] of traceAmps.entries()) {
-    const distance = Math.abs(amp - clickAmp);
-    if (distance < bestDistance) {
+/** The marker whose glyph is nearest to the pointer, or else the one whose tag is under it. */
+export function findMarkerAt<T extends { readonly centre: PixelPoint | null; readonly tag?: string | null }>(
+  markers: readonly T[], pointer: PixelPoint,
+): T | undefined {
+  let best: T | undefined;
+  let bestDistance = MARKER_GRAB_RADIUS_PX;
+  for (const marker of markers) {
+    if (!marker.centre) continue;
+    const distance = Math.hypot(marker.centre.x - pointer.x, marker.centre.y - pointer.y);
+    // On a tie the later marker wins, because it is drawn on top.
+    if (distance <= bestDistance) {
       bestDistance = distance;
-      bestIndex = index;
+      best = marker;
     }
   }
-  return bestIndex;
+  if (best) return best;
+  for (const marker of markers) {
+    if (!marker.centre || !marker.tag) continue;
+    const box = markerTagBox(marker.tag, marker.centre);
+    if (pointer.x >= box.left && pointer.x <= box.left + box.width && pointer.y >= box.top && pointer.y <= box.top + box.height) best = marker;
+  }
+  return best;
+}
+
+/** The visible part of the Y axis in pixels. */
+export interface PixelSpan { readonly top: number; readonly bottom: number }
+
+const UNLIMITED: PixelSpan = { top: -Infinity, bottom: Infinity };
+
+/**
+ * Distance from the pointer to the visible part of a drawn curve; `limit` if nothing visible is closer than that.
+ * Samples must be in X order; a sample the axes cannot show leaves a gap.
+ */
+export function distanceToCurve(
+  data: readonly DataPoint[], pointer: PixelPoint, toX: AxisProjection, toY: AxisProjection, view: PixelSpan = UNLIMITED, limit = Infinity,
+): number {
+  const project = (point: DataPoint | undefined): PixelPoint | null => {
+    if (!point) return null;
+    const x = toX(point.freq);
+    const y = Number.isFinite(point.amp) ? toY(point.amp) : null;
+    return x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y) ? null : { x, y };
+  };
+  // First sample at or right of the pointer. X values the axis cannot show are left of everything.
+  let low = 0;
+  let high = data.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const x = toX(data[middle]?.freq ?? NaN);
+    if (x === null || x < pointer.x) low = middle + 1;
+    else high = middle;
+  }
+  let best = limit;
+  const measure = (a: PixelPoint | null, b: PixelPoint | null): void => {
+    const start = a ?? b;
+    if (!start) return;
+    const end = b ?? start;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    // The part of the segment between the top and bottom of the plot, as fractions of its length.
+    let from = 0;
+    let to = 1;
+    if (dy === 0) {
+      if (start.y < view.top || start.y > view.bottom) return;
+    } else {
+      const atTop = (view.top - start.y) / dy;
+      const atBottom = (view.bottom - start.y) / dy;
+      from = Math.max(0, Math.min(atTop, atBottom));
+      to = Math.min(1, Math.max(atTop, atBottom));
+      if (from > to) return;
+    }
+    const lengthSquared = dx * dx + dy * dy;
+    const along = lengthSquared === 0 ? 0 : Math.max(from, Math.min(to, ((pointer.x - start.x) * dx + (pointer.y - start.y) * dy) / lengthSquared));
+    best = Math.min(best, Math.hypot(start.x + dx * along - pointer.x, start.y + dy * along - pointer.y));
+  };
+  // Walk outwards, and stop once the samples are further away sideways than the best distance.
+  let previous = project(data[low - 1]);
+  for (let index = low; index < data.length; index++) {
+    const point = project(data[index]);
+    measure(previous, point);
+    const x = toX(data[index]?.freq ?? NaN);
+    if (x !== null && x - pointer.x > best) break;
+    previous = point;
+  }
+  previous = project(data[low - 1]);
+  measure(previous, null);
+  for (let index = low - 2; index >= 0; index--) {
+    const point = project(data[index]);
+    measure(point, previous);
+    const x = toX(data[index]?.freq ?? NaN);
+    if (x === null || pointer.x - x > best) break;
+    previous = point;
+  }
+  return best;
+}
+
+/** Index of the visible curve nearest to the pointer. Where curves lie on top of each other, `preferred` wins. */
+export function nearestCurveIndex(
+  curves: readonly { readonly bands: readonly (readonly DataPoint[])[] }[], pointer: PixelPoint, toX: AxisProjection, toY: AxisProjection, view: PixelSpan = UNLIMITED, preferred = -1,
+): number | null {
+  const distances = curves.map(({ bands }) => bands.reduce((best, band) => distanceToCurve(band, pointer, toX, toY, view, best), Infinity));
+  const best = Math.min(...distances);
+  if (!Number.isFinite(best)) return null;
+  const favourite = distances[preferred];
+  return favourite !== undefined && favourite <= best + OVERLAP_PX ? preferred : distances.indexOf(best);
 }
 
 export function computeNearestPixelDist(

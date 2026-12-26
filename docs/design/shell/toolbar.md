@@ -27,7 +27,7 @@ One row: brand · Left · Open · Save · Export… · Devices | tool groups | A
 
 | Group | Tools |
 |---|---|
-| Markers | Trace picker (Auto = selected trace, else first visible in the target pane) · + Marker split button |
+| Markers | Trace picker for placing markers (Auto = the curve nearest to the click) · + Marker split button |
 | Search | Peak · Next peak · Min · Next min · search direction. They move the selected marker, or place one |
 | Lines | V line · H line |
 | Pane | Edit layout · Grid size · Focus · Fit all · Link X |
