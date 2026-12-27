@@ -5,17 +5,28 @@ import { useMiddleEllipsis } from '../../hooks/use-middle-ellipsis';
 import { EditableValue } from '../shared/EditableValue';
 import { CaretDownIcon, CloseIcon } from '../shared/Icons';
 import { splitPaneBadges } from '../../domain/trace-order';
+import type { TraceSort } from '../../domain/trace-order';
 
 const hueStyle = (hue: number): CSSProperties => ({ ['--h' as string]: hue }) as CSSProperties;
 
-export function TraceColumnsHeader(): ReactElement {
+const SORT_MARK = { up: '\u25b4', down: '\u25be' } as const;
+
+export function TraceColumnsHeader({ sort, onSort }: { sort: TraceSort | null; onSort: (by: TraceSort['by']) => void }): ReactElement {
+  const column = (by: TraceSort['by'], label: string) => {
+    const active = sort?.by === by;
+    const next = !active ? `Sort by ${label.toLowerCase()}` : sort.descending ? 'Back to your own order' : 'Reverse the order';
+    return <button type="button" className={`lp-colhead__${by}${active ? ' is-active' : ''}`} title={next}
+      aria-label={active ? `${label}, sorted ${sort.descending ? 'down' : 'up'}` : label} aria-pressed={active} onClick={() => onSort(by)}>
+      {label}{active && <span aria-hidden="true">{sort.descending ? SORT_MARK.down : SORT_MARK.up}</span>}
+    </button>;
+  };
   return (
-    <div className="lp-colhead lp-trace-grid" aria-hidden="true">
+    <div className="lp-colhead lp-trace-grid">
       <span />
       <span />
-      <span>Name</span>
-      <span className="lp-colhead__interp">Interp</span>
-      <span className="lp-colhead__pane">Pane</span>
+      {column('name', 'Name')}
+      {column('pane', 'Pane')}
+      <span />
       <span className="lp-colhead__end" />
     </div>
   );
@@ -59,8 +70,10 @@ export function TraceSecondaryOutputLink({ outputName, count, title, onSelect }:
   </button>;
 }
 
-export function TraceNameCell({ name, icon, label, subtitle, outputs, tooltip, secondaryOutputLink }: {
+export function TraceNameCell({ name, icon, label, subtitle, outputs, tooltip, secondaryOutputLink, subtitleFirst = false }: {
   name: string;
+  /** The subtitle says more than the name (a network parameter against its file): show it first. */
+  subtitleFirst?: boolean;
   icon?: ReactNode;
   label?: ReactNode;
   subtitle?: string;
@@ -69,10 +82,10 @@ export function TraceNameCell({ name, icon, label, subtitle, outputs, tooltip, s
   secondaryOutputLink?: ReactNode;
 }): ReactElement {
   const inlineLink = !subtitle && secondaryOutputLink;
-  return <div className="lp-trace__name" title={tooltip}>
+  return <div className={`lp-trace__name${subtitleFirst && subtitle ? ' is-sub-first' : ''}`} title={tooltip}>
     <div className="lp-trace__title" title={tooltip ? undefined : name}>
       {icon}
-      <span className="lp-trace__label" data-fit-name={outputs || inlineLink ? name : undefined}>
+      <span className="lp-trace__label" data-fit-name={outputs || secondaryOutputLink || subtitle ? name : undefined}>
         {label ?? <TraceNameLabel name={name} />}
       </span>
       {outputs && <button type="button" className="lp-trace__fold" aria-expanded={!outputs.folded}
@@ -111,18 +124,17 @@ export function TraceRow(p: TraceRowProps): ReactElement {
             onClick={(e) => e.stopPropagation()} onChange={(e) => p.onVisible(e.currentTarget.checked)} />
         </span>
         {p.swatch ?? <span className="lp-swatch" aria-hidden="true" />}
-        <TraceNameCell name={p.name} tooltip={p.tooltip} subtitle={p.subline} outputs={p.outputs} secondaryOutputLink={p.secondaryOutputLink}
+        <TraceNameCell name={p.name} tooltip={p.tooltip} subtitle={p.subline} subtitleFirst={p.sublineFirst} outputs={p.outputs} secondaryOutputLink={p.secondaryOutputLink}
           icon={p.created ? <span className="lp-trace__fx" aria-hidden="true">ƒ</span> : undefined}
           label={p.editingName ? <input className="lp-name" aria-label="Trace name" data-testid="trace-name-input" defaultValue={fullName} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : p.selected
             ? <TraceNameLabel name={p.name} tooltip={p.tooltip} onRename={p.onRename} />
             : <TraceNameLabel name={p.name} onDoubleClick={e => { e.stopPropagation(); p.onRename(); }} />} />
-        {p.interpControl ?? <button type="button" className="lp-chip" title={`Interpolation: ${p.interp}`} aria-haspopup="menu"
-          onClick={(e) => { e.stopPropagation(); p.onInterp(e.currentTarget); }}>{p.interp}</button>}
         {p.panesControl ?? <button type="button" className="lp-panes" aria-haspopup="menu" aria-label={unplaced ? 'Not in a pane' : `Show in: ${p.panes.map(number => `P${number}`).join(', ')}`}
           title={unplaced ? 'Not in a pane: drag onto one, or choose' : `Show in: ${p.panes.map(number => `P${number}`).join(', ')}`}
           onClick={(e) => { e.stopPropagation(); p.onPanes(e.currentTarget); }}>
           <PaneBadgeFace numbers={p.panes} />
         </button>}
+        {p.menuControl ?? <span />}
         <button type="button" className="lp-icon-btn" aria-label={`Remove trace ${p.removeName ?? fullName}`} title="Remove trace" onClick={(e) => { e.stopPropagation(); p.onRemove(); }}><CloseIcon /></button>
       </div>
     </div>

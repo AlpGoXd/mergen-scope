@@ -11,7 +11,8 @@ import { removeFileText, removeTraceText } from '../../domain/confirm-text';
 import { useTraceColors } from '../../hooks/use-trace-colors';
 import { planMatrixAdd } from '../../domain/matrix-add';
 import type { MatrixTrace } from '../../domain/matrix-add';
-import { countTraceListRows, frozenSiblingsById, secondarySourceOutputs, traceListGroups, traceListRowKey, visibleTraceListRows } from '../../domain/trace-order';
+import { countTraceListRows, frozenSiblingsById, secondarySourceOutputs, traceListGroups, matchesTraceFilter, nextTraceSort, sortTraceRows, traceListRowKey, visibleTraceListRows } from '../../domain/trace-order';
+import type { FlatTraceRow, TraceListRow, TraceSort } from '../../domain/trace-order';
 import { createdTraceOperationLabel, eyeCardNames } from '../../domain/analysis/instances';
 import { uiPicosecondFactor } from '../../domain/format';
 import { useListReorder } from '../../hooks/use-list-reorder';
@@ -59,6 +60,20 @@ import { CaretDownIcon } from '../shared/Icons';
 import { LiveLineRow } from '../sidebar/LiveLineRow';
 import { DeviceSection } from '../sidebar/DeviceSection';
 import { formatWithUnit } from '../sidebar/live-row-helpers';
+
+const TRACE_SORT_KEY = 'mergen.sidebar.trace-sort';
+/** A list longer than this gets a filter field. */
+const TRACE_FILTER_FROM = 12;
+
+function readTraceSort(): TraceSort | null {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(TRACE_SORT_KEY) ?? 'null');
+    if (typeof saved !== 'object' || saved === null || !('by' in saved)) return null;
+    if (saved.by !== 'name' && saved.by !== 'pane') return null;
+    return { by: saved.by, descending: 'descending' in saved && saved.descending === true };
+  } catch { return null; }
+}
+
 
 export interface SidebarProps {
   width?: number;
@@ -170,6 +185,13 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
   const traceListRef = useRef<HTMLDivElement>(null);
   const pendingOutputScroll = useRef<string | null>(null);
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
+  const [traceSort, setTraceSort] = useState<TraceSort | null>(readTraceSort);
+  const [traceQuery, setTraceQuery] = useState('');
+  const changeTraceSort = (by: TraceSort['by']) => {
+    const next = nextTraceSort(traceSort, by);
+    setTraceSort(next);
+    try { if (next) localStorage.setItem(TRACE_SORT_KEY, JSON.stringify(next)); else localStorage.removeItem(TRACE_SORT_KEY); } catch { /* Storage can be unavailable. */ }
+  };
   const tabStop = visibleRows.find(row => row.key === focusedRow)?.key ?? visibleRows[0]?.key;
   const findRow = (key: string | undefined) => Array.from(traceListRef.current?.querySelectorAll<HTMLElement>('[data-trace-list-row]') ?? [])
     .find(row => row.dataset['traceListRow'] === key);
@@ -179,6 +201,15 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const key = event.target instanceof HTMLElement ? event.target.dataset['traceListRow'] : undefined;
     if (!key || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    // Sorted or filtered, the rows on screen are not in list order: move through them as shown.
+    if (traceSort || traceQuery.trim()) {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const shown = Array.from(traceListRef.current?.querySelectorAll<HTMLElement>('[data-trace-list-row]') ?? []);
+      shown[shown.findIndex(row => row.dataset['traceListRow'] === key) + (event.key === 'ArrowUp' ? -1 : 1)]?.focus();
+      return;
+    }
     const index = visibleRows.findIndex(item => item.key === key);
     const item = visibleRows[index];
     if (!item) return;
@@ -271,6 +302,97 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
       return zoom.right - zoom.left;
     }
     return getTraceDataSpan(trace);
+  };
+
+  /** The texts of a trace row. The list sorts and filters by them too. */
+  const traceTexts = (trace: Trace) => {
+    const displayTraceLocation = displayTraceLocationByLegacyName.get(trace.name) ?? null;
+    const displayForName = allDisplayTraces.find(item => (item.compat?.legacyTraceName ?? item.id) === trace.name);
+    const automaticName = trace.kind === 'derived'
+      ? analyses.find(item => item.outputTraceId === trace.id)?.autoName
+        ?? trace.automaticDisplayName
+        ?? trace.dn
+      : displayForName?.compat?.automaticDisplayName
+        ?? displayForName?.compat?.legacyDisplayName
+        ?? trace.automaticDisplayName
+        ?? trace.dn;
+    const sourceFile = trace.kind === 'raw' ? files.find(file => displayTraceLocation
+      ? String(file.id) === displayTraceLocation.fileId
+      : file.traces.some(item => item.id === trace.id)) : undefined;
+    const rowName = trace.kind === 'raw' && trace.dn === automaticName
+      ? sourceFile?.fileName || trace.file || trace.dn
+      : trace.dn;
+    const displayName = trace.kind === 'derived' && trace.dn === automaticName
+      ? createdTraceOperationLabel(trace)
+      : rowName;
+    const fileName = sourceFile?.fileName || trace.file;
+    const columnName = fileName && trace.dn.toLowerCase().startsWith(`${fileName.toLowerCase()} `)
+      ? trace.dn.slice(fileName.length).trim() || trace.dn
+      : trace.dn;
+    const fileTraceCount = sourceFile?.displayTraces?.length ?? sourceFile?.traces.length ?? 0;
+    const readSubtitle = (): string | undefined => {
+      if (trace.kind === 'derived') {
+        const reason = trace.parameters?.['outputReason'];
+        if (trace.data.length === 0 && typeof reason === 'string') return reason;
+        const parent = parentTraceId(trace);
+        const otherSourceId = trace.sourceTraceIds.find(id => id !== parent);
+        if (!otherSourceId) return undefined;
+        const otherSource = knownById.get(otherSourceId);
+        return `with ${otherSource ? otherSource.dn || otherSource.name : 'missing trace'}`;
+      }
+      const source = displayForName?.source;
+      if (source?.sourceType === 'network-parameter') {
+        const param = trace.kind === 'raw' && trace.networkSource?.parameterLabel
+          ? trace.networkSource.parameterLabel
+          : `${source.parameterFamily}${source.row + 1}${source.col + 1}`;
+        return `${param} · ${({
+          'magnitude-db': 'dB',
+          'magnitude-linear': 'Mag',
+          phase: 'Phase',
+          real: 'Re',
+          imag: 'Im',
+          vswr: 'VSWR',
+          'return-loss': 'Return loss',
+          'group-delay': 'Group delay',
+          complex: 'Complex',
+          'stability-k': 'K',
+          'stability-mu1': 'mu1',
+          'stability-mu2': 'mu2',
+          'stability-muprime': 'mu-prime'
+        } as const)[source.component]}`;
+      }
+      if (fileTraceCount < 2) return undefined;
+      return source?.sourceType === 'series' ? columnName : undefined;
+    };
+    const subtitle = readSubtitle();
+    // With automatic names the row's main text is the file's name, and the subtitle tells the file's traces apart.
+    const subtitleFirst = trace.kind === 'raw' && subtitle !== undefined && displayName === fileName;
+    return { automaticName, rowName, displayName, subtitle: subtitleFirst || trace.kind !== 'raw' || subtitle !== displayName ? subtitle : undefined, subtitleFirst };
+  };
+  const panesOf = (paneIds: readonly string[]) => panes.flatMap((pane, index) => paneIds.includes(pane.id) ? [index + 1] : []);
+  const flatRow = (row: TraceListRow): FlatTraceRow & { text: string } => {
+    if (row.kind === 'view') {
+      const label = namesByCard.get(row.analysis.id) ?? 'Eye diagram';
+      return { row, label, text: label, panes: row.analysis.ownedPaneId ? panesOf([row.analysis.ownedPaneId]) : [] };
+    }
+    const { displayName, rowName, subtitle, subtitleFirst } = traceTexts(row.trace);
+    const label = subtitleFirst && subtitle ? `${subtitle} ${displayName}` : displayName;
+    return { row, label, text: [displayName, rowName, subtitle, row.trace.dn].filter(Boolean).join(' '), panes: panesOf(tracePaneMap[row.trace.name] ?? []) };
+  };
+  const query = traceQuery.trim();
+  const showTraceFilter = traceCount > TRACE_FILTER_FROM || query !== '';
+  // Sorted or filtered, the list is flat: outputs leave their source and folding does not apply.
+  const allFlat = traceSort || query ? traceGroups.flatMap(group => [...group.rows.slice(0, 1), ...group.outputs]).map(flatRow) : null;
+  const matching = allFlat?.filter(item => !query || matchesTraceFilter(item.text, query)) ?? null;
+  const flatRows = matching && (traceSort ? sortTraceRows(matching, traceSort) : matching).map(item => item.row);
+  const listGroups = flatRows ? [{ id: 'flat', rows: flatRows, target: undefined }]
+    : traceGroups.map(group => ({ id: group.root.id, rows: group.rows, target: traceReorder.target(group.root.id) }));
+  const matchingTraces = flatRows ? flatRows.flatMap(row => row.kind === 'view' ? [] : [row.trace]) : allTraces;
+  const matchingNames = new Set(matchingTraces.map(trace => trace.name));
+  const othersShown = query ? allTraces.filter(trace => vis[trace.name] && !matchingNames.has(trace.name)) : [];
+  const hideOthers = () => {
+    const actions = othersShown.map(trace => ({ slice: 'traces' as const, action: { type: 'SET_VISIBILITY' as const, name: trace.name, visible: false } }));
+    if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } }); else actions.forEach(item => traceDispatch(item.action));
   };
 
   if (!showSidebar || hidden) {
@@ -961,10 +1083,17 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
             const key = event.target.dataset['traceListRow'];
             if (key) setFocusedRow(key);
           }}>
-            {allTraces.length > 0 && <TraceColumnsHeader />}
-            {traceGroups.map(group => <div key={group.root.id} className="lp-trace-group" {...traceReorder.target(group.root.id)}>{group.rows.map((row, index) => {
+            {showTraceFilter && <div className="lp-trace-filter">
+              <input type="search" className="lp-trace-filter__input" aria-label="Filter traces" placeholder="Filter traces" value={traceQuery} onChange={event => setTraceQuery(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Escape' && traceQuery) { event.preventDefault(); event.stopPropagation(); setTraceQuery(''); } }} />
+              {query && <span className="lp-trace-filter__count" role="status">{matchingTraces.length} of {traceCount}</span>}
+              {othersShown.length > 0 && matchingTraces.length > 0 && <button type="button" className="lp-link" title="Hide every trace the filter leaves out" onClick={hideOthers}>Hide the other {othersShown.length}</button>}
+            </div>}
+            {allTraces.length > 0 && <TraceColumnsHeader sort={traceSort} onSort={changeTraceSort} />}
+            {query && flatRows?.length === 0 && <SidebarEmpty text="No trace matches the filter." compact />}
+            {listGroups.map(group => <div key={group.id} className={`lp-trace-group${flatRows ? ' is-flat' : ''}`} {...group.target}>{group.rows.map((row, index) => {
               const rowKey = traceListRowKey(row);
-              const tabIndex = tabStop === rowKey ? 0 : -1;
+              const tabIndex = (flatRows && !flatRows.some(item => traceListRowKey(item) === tabStop) ? index === 0 : tabStop === rowKey) ? 0 : -1;
               const highlighted = outputHighlights?.includes(rowKey) ?? false;
               if (row.kind === 'view') {
                 const card = row.analysis;
@@ -977,7 +1106,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                   sourceName={source?.kind === 'derived' ? source.dn || source.name : undefined} />;
               }
               const { trace } = row;
-              const siblingTarget = siblingsById.has(trace.id);
+              const siblingTarget = !flatRows && siblingsById.has(trace.id);
               const reorder = row.depth === 0 ? traceReorder : childReorder;
               const links = secondaryOutputs.get(trace.id) ?? [];
               const firstLink = links[0];
@@ -997,15 +1126,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                 (displayTrace) => (displayTrace.compat?.legacyTraceName ?? displayTrace.id) === trace.name,
               );
               const displayTraceLocation = displayTraceLocationByLegacyName.get(trace.name) ?? null;
-              const displayForName = allDisplayTraces.find(item => (item.compat?.legacyTraceName ?? item.id) === trace.name);
-              const automaticName = trace.kind === 'derived'
-                ? analyses.find(item => item.outputTraceId === trace.id)?.autoName
-                  ?? trace.automaticDisplayName
-                  ?? trace.dn
-                : displayForName?.compat?.automaticDisplayName
-                  ?? displayForName?.compat?.legacyDisplayName
-                  ?? trace.automaticDisplayName
-                  ?? trace.dn;
+              const { automaticName, rowName, displayName, subtitle, subtitleFirst } = traceTexts(trace);
               const effectiveInterpolation = getResolvedInterpolationStrategy(
                 trace.family,
                 trace.interpolation,
@@ -1061,20 +1182,6 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                   }
                 );
               };
-              const sourceFile = trace.kind === 'raw' ? files.find(file => displayTraceLocation
-                ? String(file.id) === displayTraceLocation.fileId
-                : file.traces.some(item => item.id === trace.id)) : undefined;
-              const rowName = trace.kind === 'raw' && trace.dn === automaticName
-                ? sourceFile?.fileName || trace.file || trace.dn
-                : trace.dn;
-              const displayName = trace.kind === 'derived' && trace.dn === automaticName
-                ? createdTraceOperationLabel(trace)
-                : rowName;
-              const fileName = sourceFile?.fileName || trace.file;
-              const columnName = fileName && trace.dn.toLowerCase().startsWith(`${fileName.toLowerCase()} `)
-                ? trace.dn.slice(fileName.length).trim() || trace.dn
-                : trace.dn;
-              const fileTraceCount = sourceFile?.displayTraces?.length ?? sourceFile?.traces.length ?? 0;
               return (
                 <TraceRow
                   key={rowKey}
@@ -1083,50 +1190,18 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                   highlighted={highlighted}
                   trace={trace}
                   dropTarget={siblingTarget ? childReorder.target(trace.id) : undefined}
-                  onReorderStart={row.depth === 0 || siblingTarget ? event => reorder.start(event, trace.id) : undefined}
+                  onReorderStart={!flatRows && (row.depth === 0 || siblingTarget) ? event => reorder.start(event, trace.id) : undefined}
                   onDragEnd={reorder.clear}
                   displayName={displayName}
                   editName={rowName}
                   secondaryOutputLink={secondaryOutputLink}
-                  child={row.depth === 1}
-                  outputs={row.kind === 'trace' && row.outputCount > 0 ? {
+                  child={!flatRows && row.depth === 1}
+                  outputs={!flatRows && row.kind === 'trace' && row.outputCount > 0 ? {
                     count: row.outputCount, folded: row.folded,
                     onToggle: () => traceDispatch({ type: 'TOGGLE_TRACE_OUTPUTS', payload: trace.id }),
                   } : undefined}
-                  subtitle={(() => {
-                    if (trace.kind === 'derived') {
-                      const reason = trace.parameters?.['outputReason'];
-                      if (trace.data.length === 0 && typeof reason === 'string') return reason;
-                      const parent = parentTraceId(trace);
-                      const otherSourceId = trace.sourceTraceIds.find(id => id !== parent);
-                      if (!otherSourceId) return undefined;
-                      const otherSource = knownById.get(otherSourceId);
-                      return `with ${otherSource ? otherSource.dn || otherSource.name : 'missing trace'}`;
-                    }
-                    const source = displayForName?.source;
-                    if (source?.sourceType === 'network-parameter') {
-                      const param = trace.kind === 'raw' && trace.networkSource?.parameterLabel
-                        ? trace.networkSource.parameterLabel
-                        : `${source.parameterFamily}${source.row + 1}${source.col + 1}`;
-                      return `${param} · ${({
-                        'magnitude-db': 'dB',
-                        'magnitude-linear': 'Mag',
-                        phase: 'Phase',
-                        real: 'Re',
-                        imag: 'Im',
-                        vswr: 'VSWR',
-                        'return-loss': 'Return loss',
-                        'group-delay': 'Group delay',
-                        complex: 'Complex',
-                        'stability-k': 'K',
-                        'stability-mu1': 'mu1',
-                        'stability-mu2': 'mu2',
-                        'stability-muprime': 'mu-prime'
-                      } as const)[source.component]}`;
-                    }
-                    if (fileTraceCount < 2) return undefined;
-                    return source?.sourceType === 'series' ? columnName : undefined;
-                  })()}
+                  subtitle={subtitle}
+                  subtitleFirst={subtitleFirst}
                   isVisible={!!vis[trace.name]}
                   isSelected={selectedTraceName === trace.name}
                   paneIds={tracePaneMap[trace.name] ?? []}
@@ -1158,6 +1233,12 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                   }}
                   traceColor={traceColor}
                   onSelect={() => selectTrace(trace.name)}
+                  onAnalyse={() => {
+                    selectTrace(trace.name);
+                    uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
+                    // The panel may only mount now; its button is the menu's anchor.
+                    requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new Event('mergen-add-analysis'))));
+                  }}
                   onRename={(value) => {
                     if (value.trim() === rowName) return;
                     const label = value.trim() || automaticName;

@@ -1,62 +1,95 @@
 import { test, expect } from '@playwright/test';
-
+import type { Locator, Page } from '@playwright/test';
 import { acceptImport } from './import-helpers';
 import { resolve } from 'node:path';
 
-test('apply interpolation to a file is one undoable change', async ({ page }) => {
- await page.goto('/app.html');
- await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
- const rows = page.locator('[data-testid^="trace-row-"]');
- await rows.first().getByRole('button', { name: 'Lin', exact: true }).click();
- await page.getByRole('menuitemcheckbox', { name: /Previous/ }).click();
- await page.getByRole('button', { name: 'Apply to all traces from this file' }).click();
- await expect(rows.nth(1).getByRole('button', { name: 'Prev', exact: true })).toBeVisible();
- await page.keyboard.press('Control+z');
- await expect(rows.nth(1).getByRole('button', { name: 'Lin', exact: true })).toBeVisible();
- await expect(rows.first().getByRole('button', { name: 'Prev', exact: true })).toBeVisible();
-});
+const rows = (page: Page) => page.locator('[data-testid^="trace-row-"]');
 
+/** Opens a row's settings popup and returns its Interpolation list. */
+async function interpolationOf(page: Page, row: Locator) {
+  await page.keyboard.press('Escape');
+  await row.getByRole('button', { name: /^Settings of / }).click();
+  return page.getByRole('dialog', { name: / settings$/ }).getByRole('combobox', { name: 'Interpolation' });
+}
+
+test('apply interpolation to a file is one undoable change', async ({ page }) => {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
+  await (await interpolationOf(page, rows(page).first())).selectOption('Previous');
+  await page.getByRole('button', { name: 'Apply to all traces from this file' }).click();
+  await expect(await interpolationOf(page, rows(page).nth(1))).toHaveValue('previous');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect(await interpolationOf(page, rows(page).nth(1))).toHaveValue('linear');
+  await expect(await interpolationOf(page, rows(page).first())).toHaveValue('previous');
+});
 
 test('apply interpolation includes hidden file projections', async ({ page }) => {
- await page.goto('/app.html');
- await page.getByTestId('app-open-input').setInputFiles({ name: 'channels.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V),CH2 (V)\n0,1,2\n1,3,4\n2,5,6\n') });
- await acceptImport(page);
- await page.getByRole('button', { name: 'Signals', exact: true }).click();
- await page.locator('[data-testid^="trace-row-"]').nth(1).getByRole('button', { name: /^Remove trace/ }).click();
- const row = page.locator('[data-testid^="trace-row-"]').first();
- await row.getByRole('button', { name: /^(Sinc|Lin|Snap)$/ }).click();
- await page.getByRole('menuitemcheckbox', { name: /Previous/ }).click();
- await page.getByRole('button', { name: 'Apply to all traces from this file' }).click();
- await page.getByRole('group', { name: 'Signals' }).getByRole('button').nth(1).click();
- await expect(page.locator('[data-testid^="trace-row-"]').nth(1).getByRole('button', { name: 'Prev', exact: true })).toBeVisible();
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles({ name: 'channels.csv', mimeType: 'text/csv', buffer: Buffer.from('Time (s),CH1 (V),CH2 (V)\n0,1,2\n1,3,4\n2,5,6\n') });
+  await acceptImport(page);
+  await page.getByRole('button', { name: 'Signals', exact: true }).click();
+  await rows(page).nth(1).getByRole('button', { name: /^Remove trace/ }).click();
+  await (await interpolationOf(page, rows(page).first())).selectOption('Previous');
+  await page.getByRole('button', { name: 'Apply to all traces from this file' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('group', { name: 'Signals' }).getByRole('button').nth(1).click();
+  await expect(await interpolationOf(page, rows(page).nth(1))).toHaveValue('previous');
 });
 
-test('the interpolation menu offers Snap to samples and omits Auto', async ({ page }) => {
- await page.goto('/app.html');
- await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
- const row = page.locator('[data-testid^="trace-row-"]').first();
- await row.getByRole('button', { name: 'Lin', exact: true }).click();
- const menu = page.getByRole('menu', { name: 'Interpolation' });
- await expect(menu.getByRole('menuitemcheckbox')).toHaveText([
-  'Snap to samples', 'Linear', 'Cubic spline', 'Sinc', 'Nearest', 'Previous', 'Next',
- ]);
- const snap = menu.getByRole('menuitemcheckbox', { name: 'Snap to samples', exact: true });
- await snap.click();
- await expect(row.getByRole('button', { name: 'Snap', exact: true })).toBeVisible();
- await expect(snap).toBeChecked();
+test('the interpolation list offers Snap to samples and omits Auto', async ({ page }) => {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
+  const list = await interpolationOf(page, rows(page).first());
+  await expect(list.getByRole('option')).toHaveText(['Snap to samples', 'Linear', 'Cubic spline', 'Sinc', 'Nearest', 'Previous', 'Next']);
+  await list.selectOption('Snap to samples');
+  await expect(list).toHaveValue('exact');
 });
 
-test('the interpolation and pane badges share one button look', async ({ page }) => {
- await page.goto('/app.html');
- await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
- const row = page.locator('[data-testid^="trace-row-"]').first();
- const look = (selector: string) => row.locator(selector).first().evaluate(element => {
-  const style = getComputedStyle(element);
-  const box = element.getBoundingClientRect();
-  return { font: style.fontFamily, size: style.fontSize, weight: style.fontWeight, radius: style.borderTopLeftRadius,
-   border: style.borderTopColor, fill: style.backgroundColor, height: box.height, middle: box.y + box.height / 2 };
- });
- await expect(row.locator('.lp-pane').first()).toHaveText('P1');
- await page.mouse.move(700, 5);
- await expect.poll(async () => JSON.stringify(await look('.lp-trace__interp button')) === JSON.stringify(await look('.lp-pane'))).toBe(true);
+test('a long list keeps one line per trace, sorts by a column name, filters and hides the rest', async ({ page }) => {
+  const count = 40;
+  const header = `Time (s),${Array.from({ length: count }, (_, i) => `CH${i + 1} (V)`).join(',')}`;
+  const body = Array.from({ length: 8 }, (_, row) => `${row},${Array.from({ length: count }, (_, i) => i + row).join(',')}`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles({ name: 'many.csv', mimeType: 'text/csv', buffer: Buffer.from([header, ...body].join('\n')) });
+  await acceptImport(page);
+  await expect(rows(page)).toHaveCount(count);
+  const heights = await rows(page).evaluateAll(items => [...new Set(items.map(item => item.getBoundingClientRect().height))]);
+  expect(heights).toHaveLength(1);
+  expect(heights[0]).toBeLessThanOrEqual(24);
+
+  await page.getByRole('button', { name: 'Name', exact: true }).click();
+  await expect(rows(page).nth(1)).toContainText(/ch2 /i);
+  await page.getByRole('button', { name: 'Name, sorted up' }).click();
+  await expect(rows(page).first()).toContainText(/ch40 /i);
+
+  const filter = page.getByRole('searchbox', { name: 'Filter traces' });
+  await filter.fill('ch1');
+  await expect(page.getByText('11 of 40')).toBeVisible();
+  await page.getByRole('button', { name: 'Hide the other 29' }).click();
+  await filter.press('Escape');
+  await expect(rows(page)).toHaveCount(count);
+  await expect(rows(page).getByRole('checkbox', { checked: true })).toHaveCount(11);
+  await page.keyboard.press('Control+z');
+  await expect(rows(page).getByRole('checkbox', { checked: true })).toHaveCount(count);
+});
+
+test('right-click on a trace opens its menu', async ({ page }) => {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
+  const row = rows(page).nth(1);
+  const menu = page.getByRole('menu', { name: 'Trace menu' });
+  await row.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Show in…', 'Colour, interpolation…', 'Analyse…', 'RenameF2', 'Hide', 'Remove']);
+  await menu.getByRole('menuitem', { name: 'Hide' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
+  await row.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Rename' }).click();
+  await expect(row.getByTestId('trace-name-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await row.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Analyse…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add analysis' })).toBeVisible();
 });

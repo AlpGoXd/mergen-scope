@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 export type FileFormat = `S${number}P` | 'DAT' | 'CSV' | 'TXT' | 'TSV' | 'BIN' | 'TRC' | 'ISF' | 'WFM' | 'WAV' | 'NPY' | 'PSF' | 'IQ' | 'RAW';
 export type MatrixFamily = 'S' | 'MM' | 'Y' | 'Z' | 'ABCD';
 export type MatrixView = 'dB' | 'Mag' | 'Phase' | 'Re' | 'Im' | 'VSWR' | 'Return loss' | 'Group delay';
-export type Interp = 'Snap' | 'Lin' | 'Near' | 'Prev' | 'Next' | 'Cub' | 'Sinc';
 
 /** A trace colour is a hue on the trace wheel (270, 0, 90, 180, 315, 45, 135, 225 …). */
 export type Hue = number;
@@ -94,16 +93,16 @@ export interface TraceRowProps {
   hue: Hue;
   color?: string;
   swatch?: ReactNode;
-  interpControl?: ReactNode;
+  menuControl?: ReactNode;
   panesControl?: ReactNode;
   name: string;
   editName?: string;
   removeName?: string;
   /** "S21 · dB" for network traces, the column name for CSV; omitted for single-trace files. */
   subline?: string;
+  sublineFirst?: boolean;
   tooltip?: string;
   secondaryOutputLink?: ReactNode;
-  interp: Interp;
   /** One-based pane numbers in layout order; empty = not in a pane. */
   panes: readonly number[];
   visible: boolean;
@@ -114,7 +113,6 @@ export interface TraceRowProps {
   outputs?: { count: number; folded: boolean; onToggle: () => void };
   onVisible: (v: boolean) => void;
   onSelect: () => void;
-  onInterp: (anchor: HTMLElement) => void;
   onPanes: (anchor: HTMLElement) => void;
   onRename: () => void;
   editingName?: boolean;

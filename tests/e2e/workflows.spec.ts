@@ -224,7 +224,7 @@ test("a multi-channel time CSV fills one new pane instead of one pane per channe
 
   await expect(page.getByTestId("chart-pane-pane-2")).toBeVisible();
   await expect(page.getByTestId("chart-pane-pane-3")).toHaveCount(0);
-  const channelRows = page.locator('[data-testid^="trace-row-"]').filter({ hasText: "four_channels" });
+  const channelRows = page.locator('[data-testid^="trace-row-"]').filter({ has: page.locator('[title*="four_channels"]') });
   await expect(channelRows).toHaveCount(4);
   for (const row of await channelRows.all()) {
     await expect(row).toContainText("P2");

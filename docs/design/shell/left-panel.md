@@ -4,8 +4,8 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 
 ## Rules
 
-- Files, traces, markers and lines share one box: same fill, border, corners and gap.
-- A badge that opens a menu (interpolation, panes) looks like a button. A badge that only labels stays plain.
+- Files, markers and lines share one box: same fill, border, corners and gap. Trace rows have no box at rest, so many fit.
+- A badge that opens a menu (panes) looks like a button. A badge that only labels stays plain.
 - One selected item in the whole panel (trace, marker or line). Selecting one clears the others, and selection is shared with the charts.
 - Each section header has a count, collapses, and has a ⋯ menu with its "all" actions. Only Files has a button (Open…).
 - An empty section says where its items come from. With no file open, the panel is one drop zone with Open and a demo.
@@ -25,12 +25,15 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 ## Traces
 
 - The list **shows and removes** traces; adding them is the job of Matrix and Signals. `×` takes a trace out of its panes with its markers but never out of its file, so its cell or chip can bring it back.
-- Row: visibility · swatch (with symbol when one is used) · name · interpolation · pane badges · remove.
+- **One line per trace**, whatever the list's length: visibility · swatch (with symbol when one is used) · name · pane badges · ⋯ · remove. A network trace shows its parameter first (`S11 · dB`) and its file muted; a renamed trace shows its name first.
+- **⋯** opens the trace's settings in a popup, so a row never grows: Show in · Interpolation ("Cursor, marker and math values"; it never changes the drawn line) · Colour · Analyse… · Hide · Rename · Remove. **Right-click** has the same actions as a menu.
+- **Sort** by clicking the column name Name or Pane: up, down, then back to your own order. Sorted or filtered, the list is flat: outputs leave their source, and dragging only goes to panes.
+- **Filter** appears above the list with more than 12 traces; Esc empties it, and "Hide the other N" hides what it leaves out.
 - Double-click or F2 renames in place; an empty name restores the automatic one, and the name is used everywhere.
 - Created traces nest under their first source (a math result that uses B's points nests under B), with ƒ, named by their operation. Outputs can be folded. A trace that also fed another output links to it.
 - An Eye diagram card appears as its own row under its source.
 - Drag to reorder within siblings, or onto a pane.
-- Interpolation: Snap to samples · Linear · Cubic · Sinc (uniform samples only) · Nearest · Previous · Next; can be applied to all traces of the file.
+- Interpolation choices: Snap to samples · Linear · Cubic · Sinc (uniform samples only) · Nearest · Previous · Next; can be applied to all traces of the file.
 - Pane badges open "Show in": panes that cannot take the trace are greyed with the reason, plus "New pane".
 
 ## Markers and lines

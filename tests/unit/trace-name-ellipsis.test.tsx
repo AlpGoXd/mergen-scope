@@ -34,8 +34,8 @@ it('measures the available name slot after shortening and only remeasures when i
 
   const name = 'eye-prbs7-nrz-with-a-long-file-name.csv';
   const rowProps = {
-    name, hue: 270, interp: 'Auto', panes: [1], visible: true,
-    onVisible: vi.fn(), onSelect: vi.fn(), onInterp: vi.fn(), onPanes: vi.fn(), onRename: vi.fn(), onRemove: vi.fn(),
+    name, hue: 270, panes: [1], visible: true,
+    onVisible: vi.fn(), onSelect: vi.fn(), onPanes: vi.fn(), onRename: vi.fn(), onRemove: vi.fn(),
   } as const;
   const labels = [
     <TraceRow {...rowProps} />,

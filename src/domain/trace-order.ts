@@ -199,3 +199,31 @@ export function splitPaneBadges(paneNumbers: readonly number[], slots: number) {
   const visibleCount = sorted.length > slots ? Math.max(0, slots - 1) : sorted.length;
   return { visible: sorted.slice(0, visibleCount), overflow: sorted.slice(visibleCount) };
 }
+
+export type TraceSort = { readonly by: 'name' | 'pane'; readonly descending: boolean };
+
+/** A click on a column name: that column up, then down, then back to the user's own order. */
+export function nextTraceSort(current: TraceSort | null, by: TraceSort['by']): TraceSort | null {
+  if (current?.by !== by) return { by, descending: false };
+  return current.descending ? null : { by, descending: true };
+}
+
+export interface FlatTraceRow { readonly row: TraceListRow; readonly label: string; readonly panes: readonly number[] }
+
+const byLabel = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** One flat list. Rows without a pane stay last in both directions; equal rows keep their order. */
+export function sortTraceRows(rows: readonly FlatTraceRow[], sort: TraceSort): FlatTraceRow[] {
+  const direction = sort.descending ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    if (sort.by === 'name') return direction * byLabel.compare(a.label, b.label);
+    if (!a.panes.length || !b.panes.length) return Number(!a.panes.length) - Number(!b.panes.length);
+    return direction * (Math.min(...a.panes) - Math.min(...b.panes)) || byLabel.compare(a.label, b.label);
+  });
+}
+
+/** Every word of the query must be in the row's text. */
+export function matchesTraceFilter(text: string, query: string): boolean {
+  const haystack = text.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every(word => haystack.includes(word));
+}

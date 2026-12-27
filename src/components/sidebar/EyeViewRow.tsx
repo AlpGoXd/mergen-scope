@@ -72,12 +72,12 @@ export function EyeViewRow({ card, name, paneNumber, active, sourceName, rowKey,
           <PaneTypeIcon name="eye" size={14} />
         </span>
         <TraceNameCell name={name} subtitle={subtitle} tooltip={viewRowTooltip(name, Boolean(paneId))} />
-        <span />
         {paneId ? <span className="lp-pane lp-pane--eye" role="img" aria-label={badgeTitle} title={badgeTitle}
           onClick={event => event.stopPropagation()}>P{paneNumber}</span>
           : <button className="lp-pane lp-pane--none" type="button" aria-label="Show in a pane" aria-haspopup="menu"
             aria-expanded={anchor !== null} disabled={!placement.newEyePlan}
             onClick={event => { event.stopPropagation(); setAnchor(event.currentTarget); }}>—</button>}
+        <span />
         <button type="button" className="lp-icon-btn" aria-label={`Go to the ${name} card`} title="Go to the card"
           onClick={event => { event.stopPropagation(); goToCard(); }}>↗</button>
       </div>
