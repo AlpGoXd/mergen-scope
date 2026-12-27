@@ -1,4 +1,5 @@
 ﻿import { useLayoutEffect, useRef } from 'react';
+import { copyKeyLabel, keyLabel } from '../../domain/platform-keys';
 import { MOUSE_HINTS, SHORTCUTS } from '../../domain/shortcuts';
 import { APP_VERSION } from './shortcuts';
 import './help-sheet.css';
@@ -16,7 +17,7 @@ export function FeedbackLinks({ menu = false }: { menu?: boolean }) {
 function Keys({ keys }: { keys: readonly (readonly string[])[] }) {
   return <span className="help-keys">{keys.map((combo, index) => <span key={combo.join('+')} className="help-keys">
     {index > 0 ? <span className="help-keys__or t-caption">/</span> : null}
-    {combo.map(key => <kbd key={key} className="kbd t-readout">{key}</kbd>)}
+    {combo.map(key => <kbd key={key} className="kbd t-readout">{combo.includes('drag a trace') && key === 'Ctrl' ? copyKeyLabel : keyLabel(key)}</kbd>)}
   </span>)}</span>;
 }
 

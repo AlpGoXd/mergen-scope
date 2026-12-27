@@ -257,7 +257,9 @@ export function App() {
     resetDragOverlay();
     const captured = captureDropTransfer(e.dataTransfer);
     if (captured.files.length > 0 || captured.directories.length > 0) {
-      void importFiles(captured.files, undefined, false, false, captured.directories);
+      // The left panel only opens a file; a pane or the rest of the window plots it too.
+      const onLeftPanel = e.target instanceof Element && e.target.closest('.lp') !== null;
+      void importFiles(captured.files, onLeftPanel ? null : undefined, false, false, captured.directories);
     }
   }, [importFiles, resetDragOverlay]);
 

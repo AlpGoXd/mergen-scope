@@ -132,12 +132,12 @@
 
 /* The ▾ menu is the left panel's Menu inside a PopoverAt. The generic ".ui-popover [role=menuitem]" rules (block rows,
    45% opacity when disabled) would flatten its two-column rows, so restore the Menu's own row look here only. */
-.ui-popover .marker-menu [role=menuitem].lp-menu__item { display: flex; padding: 5px 8px; border-radius: 5px; background: none; }
-.ui-popover .marker-menu [role=menuitem].lp-menu__item:hover:not(:disabled):not([aria-disabled=true]),
-.ui-popover .marker-menu [role=menuitem].lp-menu__item:focus-visible { background: var(--sel-bg); }
-:root[data-contrast="high"] .ui-popover .marker-menu [role=menuitem].lp-menu__item:hover:not(:disabled):not([aria-disabled=true]),
-:root[data-contrast="high"] .ui-popover .marker-menu [role=menuitem].lp-menu__item:focus-visible { background: color-mix(in oklch, var(--accent) 25%, var(--raised)); color: var(--text); }
-.ui-popover .marker-menu [role=menuitem].lp-menu__item[aria-disabled=true] { opacity: 1; }
+.ui-popover :is(.marker-menu, .context-menu) [role=menuitem].lp-menu__item { display: flex; padding: 5px 8px; border-radius: 5px; background: none; }
+.ui-popover :is(.marker-menu, .context-menu) [role=menuitem].lp-menu__item:hover:not(:disabled):not([aria-disabled=true]),
+.ui-popover :is(.marker-menu, .context-menu) [role=menuitem].lp-menu__item:focus-visible { background: var(--sel-bg); }
+:root[data-contrast="high"] .ui-popover :is(.marker-menu, .context-menu) [role=menuitem].lp-menu__item:hover:not(:disabled):not([aria-disabled=true]),
+:root[data-contrast="high"] .ui-popover :is(.marker-menu, .context-menu) [role=menuitem].lp-menu__item:focus-visible { background: color-mix(in oklch, var(--accent) 25%, var(--raised)); color: var(--text); }
+.ui-popover :is(.marker-menu, .context-menu) [role=menuitem].lp-menu__item[aria-disabled=true] { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   .tool-zone, .tool-zone.is-open, .tool-zone__track, .tool-zone__tools, .tool-zone__chevron { transition: none; }

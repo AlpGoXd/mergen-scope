@@ -7,6 +7,7 @@ import { useUiDispatch } from '../stores/ui-store';
 import { useTraceState } from '../stores/trace-store';
 import { useShortcut } from '../stores/shortcut-store';
 import { nearestIndexByFreq } from '../domain/markers';
+import { isApplePlatform } from '../domain/platform-keys';
 import { pruneZoomHistory, recordZoom, sameZoom, takePreviousZoom } from '../domain/zoom-history';
 import type { PaneZoom, ZoomHistory } from '../domain/zoom-history';
 
@@ -82,7 +83,18 @@ export function useKeyboard() {
     paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: step.zoom.x } });
     paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: step.zoom.y } });
   };
-  useShortcut('previous-zoom', () => previousZoom(targetPaneId));
+  const removeSelected = () => {
+    if (selected) { markerDispatch({ type: 'REMOVE_MARKER', payload: selectedMkrIdx }); return undefined; }
+    const line = refLines.find(item => item.id === selectedRefLineId);
+    if (!line) return false;
+    const action = { type: 'REMOVE_LINE' as const, payload: line.id };
+    const name = line.label ?? (line.type === 'v' ? 'V' : 'H');
+    if (historyDispatch) historyDispatch({ type: 'change', toastMessage: `Deleted ${name}`, toastKind: 'delete', command: { slice: 'lines', action } });
+    else refLineDispatch(action);
+    return undefined;
+  };
+  // A Mac has one delete key, and it sends Backspace: it removes the selection first.
+  useShortcut('previous-zoom', () => isApplePlatform && (selected || selectedRefLineId !== null) ? removeSelected() : previousZoom(targetPaneId));
   useEffect(() => {
     const restore = (event: Event) => {
       if (event instanceof CustomEvent && typeof event.detail === 'string') previousZoom(event.detail);
@@ -90,15 +102,7 @@ export function useKeyboard() {
     window.addEventListener('mergen-previous-zoom', restore);
     return () => window.removeEventListener('mergen-previous-zoom', restore);
   });
-  useShortcut('delete', () => {
-    if (selected) { markerDispatch({ type: 'REMOVE_MARKER', payload: selectedMkrIdx }); return; }
-    const line = refLines.find(item => item.id === selectedRefLineId);
-    if (!line) return false;
-    const action = { type: 'REMOVE_LINE' as const, payload: line.id };
-    const name = line.label ?? (line.type === 'v' ? 'V' : 'H');
-    if (historyDispatch) historyDispatch({ type: 'change', toastMessage: `Deleted ${name}`, toastKind: 'delete', command: { slice: 'lines', action } });
-    else refLineDispatch(action);
-  });
+  useShortcut('delete', removeSelected);
   useShortcut('move-marker', stroke => {
     const trace = selected ? allTraces.find(item => item.name === selected.trace) : undefined;
     if (!selected || !trace || trace.data.length === 0) return false;

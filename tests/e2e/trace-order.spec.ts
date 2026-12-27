@@ -47,7 +47,7 @@ test('a parent and its child reorder as one block and cannot be split', async ({
   const parentRow = await parent.locator('.lp-trace').boundingBox();
   if (!parentRow) throw new Error('missing parent row');
   await other.locator('.lp-trace__handle').dragTo(parent, {
-    targetPosition: { x: 10, y: parentRow.height + 1 },
+    targetPosition: { x: 10, y: parentRow.height - 1 },
   });
   const order = await traceOrder();
   expect(order[order.indexOf(parentId) + 1]).toBe(childId);

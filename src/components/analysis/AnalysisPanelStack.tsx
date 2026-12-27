@@ -125,6 +125,11 @@ export function AnalysisPanelStack() {
     setActiveId(enabled[(index + delta + enabled.length) % enabled.length]?.id);
   };
   const onAdd = (button: HTMLElement) => setAnchor(button);
+  useEffect(() => {
+    const open = () => setAnchor(document.querySelector<HTMLElement>('.an-panel__head [aria-haspopup="menu"]'));
+    window.addEventListener('mergen-add-analysis', open);
+    return () => window.removeEventListener('mergen-add-analysis', open);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

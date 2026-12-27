@@ -3,6 +3,8 @@
  * that owns an action registers a handler for its id with useShortcut().
  */
 
+import { comboText, keyLabel } from './platform-keys';
+
 export type ShortcutId =
   | 'open' | 'save' | 'export' | 'copy-image' | 'download-image' | 'settings' | 'help'
   | 'new-marker' | 'delta-marker' | 'fit-pane' | 'previous-zoom' | 'escape' | 'delete' | 'move-marker'
@@ -67,7 +69,7 @@ export function shortcutById(id: ShortcutId): Shortcut {
 
 /** "Ctrl+Shift+C" (first alternative), for titles and menu asides. */
 export function shortcutText(id: ShortcutId): string {
-  return shortcutById(id).keys.map(keys => keys.join('+')).join(' / ');
+  return shortcutById(id).keys.map(keys => comboText(keys)).join(' / ');
 }
 
 /** Where the footer shows mouse hints: by the target pane's type, while a tool is armed, or with no file open. */
@@ -92,7 +94,7 @@ export interface MouseHint {
  * ChartPane, SmithPane and the placement tools actually do; change a gesture and its row together.
  */
 export const MOUSE_HINTS: readonly MouseHint[] = [
-  { keys: [['Right-drag']], label: 'Box zoom X and Y (flat horizontal drag zooms X and fits Y)', footer: { chart: { action: 'Right-drag', effect: 'box zoom' } } },
+  { keys: [['Right-drag'], ['Shift', 'drag']], label: 'Box zoom X and Y (flat horizontal drag zooms X and fits Y)', footer: { chart: { action: 'Right-drag', effect: 'box zoom' } } },
   { keys: [['Scroll']], label: 'Y scale (Smith: zoom)', footer: { chart: { action: 'Scroll', effect: 'Y scale' }, smith: { action: 'Scroll', effect: 'zoom' }, polar: { action: 'Scroll', effect: 'radius zoom' }, eye: { action: 'Scroll', effect: 'Y scale' } } },
   { keys: [['Ctrl', 'Scroll']], label: 'Zoom the X axis around the cursor', footer: { eye: { action: 'Ctrl+scroll', effect: 'UI zoom' } } },
   { keys: [['Shift', 'Scroll']], label: 'Y offset' },
@@ -100,13 +102,15 @@ export const MOUSE_HINTS: readonly MouseHint[] = [
   { keys: [['Double-click']], label: 'Fit the pane', footer: { chart: { action: 'Double-click', effect: 'fit' }, smith: { action: 'Double-click', effect: 'fit' }, polar: { action: 'Double-click', effect: 'fit' }, eye: { action: 'Double-click', effect: 'fit' } } },
   { keys: [['Click']], label: 'Place the armed marker or line', footer: { armed: { action: 'Click', effect: 'place' } } },
   { keys: [['Click a marker tag']], label: 'Select the marker' },
+  { keys: [['Right-click']], label: 'Menu of the trace, marker, line, plot or pane header' },
+  { keys: [['Ctrl', 'drag a trace']], label: 'Copy it to the pane instead of moving it' },
   { keys: [['Click a pane']], label: 'Make it the target pane', footer: { table: { action: 'Click pane', effect: 'target' }, results: { action: 'Ctrl+C', effect: 'copy results' } } },
   { keys: [['Drop files']], label: 'Open them anywhere in the window', footer: { empty: { action: 'Drop files', effect: 'anywhere' } } },
 ];
 
 /** The footer's hints for a context, from MOUSE_HINTS and the keyboard registry (Esc, Ctrl+O), in display order. */
 export function footerHints(context: MouseContext): readonly FooterHint[] {
-  const own = MOUSE_HINTS.flatMap(hint => hint.footer?.[context] ?? []);
+  const own = MOUSE_HINTS.flatMap(hint => hint.footer?.[context] ?? []).map(hint => ({ ...hint, action: hint.action.replace('Ctrl', keyLabel('Ctrl')) }));
   if (context === 'armed') return [...own, { action: shortcutText('escape'), effect: 'cancel' }];
   if (context === 'empty') return [...own, { action: shortcutText('open'), effect: 'open' }];
   return own;

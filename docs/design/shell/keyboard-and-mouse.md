@@ -12,7 +12,9 @@
 
 ## Gestures
 
-Right-drag box zoom · scroll Y scale (Smith, Polar: zoom) · Ctrl+scroll X zoom at the cursor · Shift+scroll Y offset · Ctrl+drag pan · double-click fit.
+Right-drag or Shift+drag box zoom · right-click menu · scroll Y scale (Smith, Polar: zoom) · Ctrl+scroll X zoom at the cursor · Shift+scroll Y offset · Ctrl+drag pan · double-click fit.
+
+**On a Mac** the same list reads ⌘ for Ctrl, ⇧, ⌥ and ⌫, in Help, titles, menus and the footer. ⌘+drag pans and ⌘+scroll or a pinch zooms X, because Ctrl+click is a right-click there. ⌫ removes the selected marker or line, and with nothing selected goes back one zoom. ⌥ copies a dragged trace. No gesture needs Ctrl+click or a right-drag.
 
 ## Code
 

@@ -50,10 +50,10 @@ describe('footerSentence', () => {
       text: 'Link X · tap panes to link · nothing links until you apply',
     });
     expect(footerSentence({ ...none, linkSelection: { count: 2, unit: 'Hz' } })).toEqual({ tone: 'pane',
-      text: 'Link X · 2 selected (Hz) · the bar on the panes says what Link does',
+      text: 'Link X · 2 panes selected (Hz)',
     });
     expect(footerSentence({ ...none, linkSelection: { count: 1, unit: null } })).toEqual({ tone: 'pane',
-      text: 'Link X · 1 selected (X unit unknown) · the bar on the panes says what Link does',
+      text: 'Link X · 1 pane selected (X unit unknown)',
     });
   });
 });

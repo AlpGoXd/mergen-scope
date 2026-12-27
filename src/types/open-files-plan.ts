@@ -50,6 +50,8 @@ export interface OpenPlanContext {
   /** Includes all IDs issued in this session, even for panes since removed. */
   readonly issuedPaneIds: readonly string[];
   readonly explicitPaneId?: string;
+  /** List the files without plotting anything new. */
+  readonly openOnly?: boolean;
   readonly workspaceChoice?: 'cancel' | 'replace';
   /** Cancel cancels the entire atomic batch, rather than skipping one file. */
   readonly duplicateChoices: Readonly<Record<string, OpenChoice | undefined>>;

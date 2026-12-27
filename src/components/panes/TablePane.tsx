@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { comboText } from '../../domain/platform-keys';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { nearestRow, visibleRows } from '../../domain/table-rows';
 import type { TableRows } from '../../domain/table-rows';
@@ -6,6 +7,8 @@ import { allSelection, clampCell, columnSelection, inBounds, rowSelection, selec
 import type { CellPoint, CellSelection } from '../../domain/table-selection';
 import { markRow } from '../../domain/table-markers';
 import type { TableMark } from '../../domain/table-markers';
+
+const COPY_KEYS = comboText(['Ctrl', 'C']);
 
 export interface TableColumn {
   readonly id: string;
@@ -206,7 +209,7 @@ export function TablePane({ xLabel, xUnit, columns, rows, cursorX, formatX, form
 
   return (
     <div className="tbp">
-      <div ref={scroll} className="tbp-scroll" role="table" tabIndex={0} aria-label="Table: click cells to select, Ctrl+C to copy"
+      <div ref={scroll} className="tbp-scroll" role="table" tabIndex={0} aria-label={`Table: click cells to select, ${COPY_KEYS} to copy`}
         aria-rowcount={total + 1} aria-colcount={cols} aria-multiselectable="true"
         onScroll={e => setScrollTop(e.currentTarget.scrollTop)} onKeyDown={onKeyDown}>
         <div ref={head} role="row" className="tbp-row tbp-head" style={{ gridTemplateColumns: template, minWidth }}>
@@ -225,7 +228,7 @@ export function TablePane({ xLabel, xUnit, columns, rows, cursorX, formatX, form
       </div>
       <div className="tbp-foot">
         <span>{where}{range ? ` · ${range}` : ''}</span>
-        <span role="status">{copied ?? (picked > 1 ? `${picked} cells selected · Ctrl+C to copy` : picked === 1 ? 'Ctrl+C to copy' : status)}</span>
+        <span role="status">{copied ?? (picked > 1 ? `${picked} cells selected · ${COPY_KEYS} to copy` : picked === 1 ? `${COPY_KEYS} to copy` : status)}</span>
       </div>
     </div>
   );

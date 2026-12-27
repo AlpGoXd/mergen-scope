@@ -114,7 +114,12 @@ import type { DisplayTrace } from '../../types/display';
 import type { ThemeColors } from '../../types/theme';
 import type { DropHintInput } from '../../domain/pane-drop-hints';
 import type { TableVisibleRange } from '../../domain/table-view';
-import { usePaneDrag } from './use-pane-drag';
+import { copiesTrace, usePaneDrag } from './use-pane-drag';
+import { ContextMenu, MarkerContextMenu, PaneHeaderContextMenu, clickPaneHeader } from './PaneContextMenu';
+import { shortcutText } from '../../domain/shortcuts';
+import type { MenuPoint } from './PaneContextMenu';
+import type { MenuEntry } from '../left-panel/Menu';
+import { isApplePlatform, isPanModifier, isZoomXModifier, wheelDelta } from '../../domain/platform-keys';
 import { PaneDragOverlay } from './PaneDragOverlay';
 import { eyePaneDropHint, planTraceDrop } from '../../domain/pane-drop-hints';
 import { eyeDropReason } from '../../domain/pane-placement';
@@ -755,6 +760,9 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const [scaleAnchor, setScaleAnchor] = useState<HTMLElement | null>(null);
 
   // Right-click menu on a line (kit lineContextEntries; "Show in" opens the checklist as a second menu).
+  const [contextMenu, setContextMenu] = useState<{ kind: 'plot' | 'header'; at: MenuPoint } | { kind: 'marker'; at: MenuPoint; index: number } | null>(null);
+  const rightPress = useRef<{ x: number; y: number; up: boolean; moved: boolean; wanted: boolean } | null>(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const [lineMenu, setLineMenu] = useState<{ lineId: number; at: { x: number; y: number }; mode: 'main' | 'showin' } | null>(null);
   const { listCrossings } = useContext(LineCrossingsContext);
   const changeLine = (action: Parameters<typeof refLineDispatch>[0], message: string, toastKind?: ToastKind) => {
@@ -815,7 +823,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const lastPointerClientYRef = React.useRef<number | null>(null);
   const lastPointerButtonRef = React.useRef<number | null>(null);
   const middlePress = useRef<{ y: number; moved: boolean } | null>(null);
-  /** The press in flight is a Ctrl+left press: it pans, so the chart's own press handler must ignore it. */
+  /** The press in flight pans, zooms to a box or opens the menu, so the chart's own press handler must ignore it. */
   const lastCtrlPanRef = React.useRef(false);
   const yAxisMapRef = React.useRef<Record<string, unknown> | null>(null);
   const lineChartRef = React.useRef<React.ComponentRef<typeof LineChart>>(null);
@@ -1104,6 +1112,14 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     return nearestPixelDistForPlot(trace.data, targetFreq, domainLeft, domainRight, plotWidth, xScale);
   }, [xDomain, xScale, yAxisWidth]);
 
+  const addLineHere = (type: 'v' | 'h', value: number) => {
+    const id = Date.now();
+    refLineDispatch({ type: 'ADD_LINE', payload: { id, type, value, paneIds: [paneId], label: nextLineLabel(type, latestRef.current.refLines) } });
+    refLineDispatch({ type: 'SET_MODE', payload: null });
+    refLineDispatch({ type: 'SET_SELECTED', payload: id });
+    markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+  };
+
   const handleMouseDown = (e: ChartMouseEvent | undefined, button: number) => {
     if (draggingEyeBit) return;
     const { activePaneId, refMode, refLines, armed, allTraces } = latestRef.current;
@@ -1119,21 +1135,12 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     if (lastCtrlPanRef.current) return;
 
     if (refMode === 'v') {
-      const newId = Date.now();
-      refLineDispatch({ type: 'ADD_LINE', payload: { id: newId, type: 'v', value: freq, paneIds: [paneId], label: nextLineLabel('v', refLines) } });
-      refLineDispatch({ type: 'SET_MODE', payload: null });
-      refLineDispatch({ type: 'SET_SELECTED', payload: newId });
-      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      addLineHere('v', freq);
       return;
     }
     if (refMode === 'h') {
       const yVal = gain.toSource(resolveEventAmp(e) ?? 0);
-      if (!Number.isFinite(yVal)) return;
-      const newId = Date.now();
-      refLineDispatch({ type: 'ADD_LINE', payload: { id: newId, type: 'h', value: yVal, paneIds: [paneId], label: nextLineLabel('h', refLines) } });
-      refLineDispatch({ type: 'SET_MODE', payload: null });
-      refLineDispatch({ type: 'SET_SELECTED', payload: newId });
-      markerDispatch({ type: 'SET_SELECTED_IDX', payload: -1 });
+      if (Number.isFinite(yVal)) addLineHere('h', yVal);
       return;
     }
 
@@ -1323,10 +1330,11 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (e.deltaY === 0) return;
+      const delta = wheelDelta(e);
+      if (delta === 0) return;
       const item: QueuedWheel = {
-        direction: e.deltaY > 0 ? 1 : -1, // +1 = out, -1 = in
-        ctrlKey: e.ctrlKey,
+        direction: delta > 0 ? 1 : -1, // +1 = out, -1 = in
+        ctrlKey: isZoomXModifier(e),
         shiftKey: e.shiftKey,
         clientX: e.clientX,
         clientY: e.clientY,
@@ -1346,13 +1354,31 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     };
   }, [hasChart]);
 
+  const isBoxZoomPress = (e: React.MouseEvent) => e.button === 0 && e.shiftKey && !isPanModifier(e) && !latestRef.current.armed && !latestRef.current.refMode;
+  // Right-drag zooms, right-click opens the menu. Windows sends contextmenu after the button is up, macOS and Linux
+  // when it goes down: there the menu waits for the button, and a drag drops it.
+  const trackRightPress = (e: React.MouseEvent) => {
+    const press = { x: e.clientX, y: e.clientY, up: false, moved: false, wanted: false };
+    rightPress.current = press;
+    const release = (event: MouseEvent) => {
+      if (event.button !== 2) return;
+      window.removeEventListener('mouseup', release, true);
+      press.up = true;
+      press.moved = Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4;
+      if (!press.wanted) return;
+      rightPress.current = null;
+      if (!press.moved) openContextMenuRef.current({ x: press.x, y: press.y });
+    };
+    window.addEventListener('mouseup', release, true);
+  };
+
   const handleContainerMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (draggingEyeBit) return;
     if (!isActive) {
       paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
     }
     lastPointerButtonRef.current = e.button;
-    if ((e.button === 0 && e.ctrlKey) || e.button === 1) {
+    if ((e.button === 0 && isPanModifier(e)) || e.button === 1) {
       // Middle-click fits on release. Middle-drag pans once it moves beyond the click threshold.
       const zoom = xDomain ? { left: xDomain.min, right: xDomain.max } : null;
       if (!zoom) return;
@@ -1361,7 +1387,9 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       dispatchPointerDrag({ type: 'start-pan', startZoom: { left: zoom.left, right: zoom.right }, startClientX: e.clientX });
       return;
     }
-    if (e.button === 2) {
+    if (e.button === 2) trackRightPress(e);
+    // Shift+drag zooms to a box too: a right-drag is hard on a trackpad.
+    if (e.button === 2 || isBoxZoomPress(e)) {
       if (latestRef.current.armed || latestRef.current.refMode) return;
       e.preventDefault();
       const startFreq = resolveClientFreq(e.clientX);
@@ -1381,19 +1409,74 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const handleDoubleClick = () => {
     const { armed, refMode, hoveredRefLineId } = latestRef.current;
     if (armed || refMode || hoveredRefLineId !== null || draggingRefLineId !== null) return;
+    fitPane();
+  };
+
+  const fitPane = () => {
     paneDispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: null } });
     paneDispatch({ type: 'SET_PANE_ZOOM', payload: { paneId, zoom: null } });
     setFitEpoch(value => value + 1);
   };
 
-  // Right-click on a chart: the browser menu never appears. A line (or its label) handles it itself and opens its own menu first;
-  // on anything else it does nothing, except that it cancels an armed tool, like Esc.
+  // Right-click: the browser menu never appears. A line (or its label) opens its own menu first; with a tool armed it
+  // cancels the tool, like Esc; otherwise it opens the menu of the marker, the header or the plot under the pointer.
   const handlePaneContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     const handledByLine = e.defaultPrevented;
     e.preventDefault();
+    const press = rightPress.current;
+    if (press?.up) rightPress.current = null;
     if (handledByLine) return;
-    if (latestRef.current.refMode !== null) refLineDispatch({ type: 'SET_MODE', payload: null });
-    if (latestRef.current.armed) markerDispatch({ type: 'ARM', payload: null });
+    if (latestRef.current.refMode !== null || latestRef.current.armed) {
+      refLineDispatch({ type: 'SET_MODE', payload: null });
+      markerDispatch({ type: 'ARM', payload: null });
+      return;
+    }
+    if (isExport || (e.target instanceof Element && e.target.closest('input, textarea'))) return;
+    if (latestRef.current.activePaneId !== paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
+    const at = { x: e.clientX, y: e.clientY };
+    if (e.target instanceof Element && e.target.closest('.ph')) { setContextMenu({ kind: 'header', at }); return; }
+    if (press && !press.up) { press.wanted = true; return; }
+    if (press?.moved) return;
+    openContextMenu(at);
+  };
+
+  const openContextMenu = (at: MenuPoint) => {
+    const marker = hasChart ? markerAtPointer(at.x, at.y) : undefined;
+    setContextMenu(marker ? { kind: 'marker', at, index: marker.index } : { kind: 'plot', at });
+  };
+  const openContextMenuRef = useRef(openContextMenu);
+  openContextMenuRef.current = openContextMenu;
+
+  const plotMenuEntries = (at: MenuPoint): MenuEntry[] => {
+    const freq = hasChart ? resolveClientFreq(at.x) : null;
+    const amp = hasChart ? resolveClientAmp(at.y) : null;
+    const trace = hasChart ? resolvePlacementTrace(at.x, at.y) : null;
+    const source = trace && gainConverted ? latestRef.current.allTraces.find(item => item.name === trace.name) : trace;
+    const images = latestRef.current.imageExport;
+    const hasImage = hasImageExport && (eyeChrome?.ready || paneTraces.length > 0 || Boolean(ResultsRenderer));
+    const placing: MenuEntry[] = freq !== null && amp !== null ? [
+      { label: 'Add marker here', disabledReason: source ? undefined : 'No trace in this pane', onSelect: () => {
+        if (!source) return;
+        refLineDispatch({ type: 'SET_SELECTED', payload: null });
+        markerDispatch({ type: 'PLACE_MARKER', payload: { trace: source, targetFreq: freq, magneticSnap: { nearestPointPixelDistance: computeNearestPixelDist(source, freq), snapThresholdPx: 10 } } });
+      } },
+      { label: 'V line here', onSelect: () => addLineHere('v', freq) },
+      { label: 'H line here', onSelect: () => { const value = gain.toSource(amp); if (Number.isFinite(value)) addLineHere('h', value); } },
+      'separator',
+    ] : [];
+    const canFit = hasChart || (Boolean(RadialRenderer) && paneTraces.length > 0);
+    return [
+      ...placing,
+      ...(canFit ? [
+        { label: 'Fit', aside: shortcutText('fit-pane'), onSelect: () => { if (hasChart) fitPane(); else window.dispatchEvent(new CustomEvent('mergen-fit-pane', { detail: { paneId } })); } },
+        { label: 'Previous zoom', aside: shortcutText('previous-zoom'), onSelect: () => { window.dispatchEvent(new CustomEvent('mergen-previous-zoom', { detail: paneId })); } },
+        'separator' as const,
+      ] : []),
+      { label: 'Copy image', aside: shortcutText('copy-image'), disabledReason: hasImage ? undefined : 'Nothing to copy yet', onSelect: () => images?.copyImage(paneId) },
+      { label: 'Export…', disabledReason: hasImage ? undefined : 'Nothing to export yet', onSelect: () => images?.openDialog(paneId) },
+      'separator',
+      { label: 'Pane settings…', onSelect: () => clickPaneHeader(paneId, '[title="Pane settings"]') },
+    ];
   };
 
   // Fixed-size exports need their axis labels before the resize observer runs.
@@ -1482,7 +1565,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     const { panes, allKnownTraces, tracePaneMap, allDisplayTraces, activePaneId } = latestRef.current;
     const trace = traceName ? allKnownTraces.find((item) => item.name === traceName) : undefined;
     if (trace) {
-      const plan = planTraceDrop({ pane, panes, traces: allKnownTraces, memberships: tracePaneMap, displays: allDisplayTraces }, trace.name, activePaneId, e.altKey);
+      const plan = planTraceDrop({ pane, panes, traces: allKnownTraces, memberships: tracePaneMap, displays: allDisplayTraces }, trace.name, activePaneId, copiesTrace(e));
       if (plan.kind === 'refused') {
         drag.showRefusal(plan.reason);
         return;
@@ -1492,12 +1575,18 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       const action = plan.fromPaneId
         ? { type: 'MOVE_MEMBERSHIP' as const, payload: { ...payload, fromPaneId: plan.fromPaneId } }
         : { type: 'ADD_MEMBERSHIP' as const, payload };
+      const fromPaneId = plan.fromPaneId;
+      const moved = fromPaneId ? {
+        toastMessage: `${trace.dn || trace.name} moved to ${paneName(panes, paneId)}`, toastKind: 'moved' as const,
+        toastFollowUp: { label: 'Keep in both', command: { slice: 'panes' as const, action: { type: 'ADD_MEMBERSHIP' as const, payload: { trace, targetPaneId: fromPaneId, allTraces: allKnownTraces } } } },
+      } : {};
       if (hasAggregate && plan.mode !== pane.renderMode) {
-        historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [{ slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', action }] } });
+        historyDispatch({ type: 'change', ...moved, command: { slice: 'transaction', actions: [{ slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', action }] } });
         return;
       }
-      paneDispatch(action);
-      if (!hasAggregate) {
+      if (hasAggregate) historyDispatch({ type: 'change', ...moved, command: { slice: 'panes', action } });
+      else {
+        paneDispatch(action);
         paneDispatch({ type: 'SET_PANE_ACTIVE_TRACE', payload: { paneId, traceName: trace.name } });
         paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
       }
@@ -2079,7 +2168,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         ) : extent === null ? (
           <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--dim)', fontSize: 'var(--font-title)' }}>No visible traces in this pane.</div>
         ) : (
-          <div data-testid={`chart-plot-${paneId}`} data-line-labels={settings.showLineLabels ? 'on' : 'off'} ref={chartAreaRef} onMouseDownCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; lastPointerButtonRef.current = e.button; lastCtrlPanRef.current = e.button === 0 && e.ctrlKey; }} onDoubleClick={handleDoubleClick} onMouseMoveCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; legendDodge.onPointerMove(e.clientX, e.clientY, hoverRows.map(row => ({ x: row.placement.freq, y: row.placement.amp }))); }} onMouseDown={handleContainerMouseDown} style={{ height: '100%', isolation: 'isolate', background: 'var(--plot)', cursor: draggingRefLineId !== null ? 'grabbing' : hoveredPaneRefLineType !== null ? (hoveredPaneRefLineType === 'h' ? 'ns-resize' : 'ew-resize') : undefined }}>
+          <div data-testid={`chart-plot-${paneId}`} data-line-labels={settings.showLineLabels ? 'on' : 'off'} ref={chartAreaRef} onMouseDownCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; lastPointerButtonRef.current = e.button; lastCtrlPanRef.current = e.button === 0 && (isPanModifier(e) || isBoxZoomPress(e) || (isApplePlatform && e.ctrlKey)); }} onDoubleClick={handleDoubleClick} onMouseMoveCapture={(e) => { lastPointerClientXRef.current = e.clientX; lastPointerClientYRef.current = e.clientY; legendDodge.onPointerMove(e.clientX, e.clientY, hoverRows.map(row => ({ x: row.placement.freq, y: row.placement.amp }))); }} onMouseDown={handleContainerMouseDown} style={{ height: '100%', isolation: 'isolate', background: 'var(--plot)', cursor: draggingRefLineId !== null ? 'grabbing' : hoveredPaneRefLineType !== null ? (hoveredPaneRefLineType === 'h' ? 'ns-resize' : 'ew-resize') : undefined }}>
             <div style={{ position: 'relative', height: omitted ? 'calc(100% - 18px)' : '100%' }} onClick={event => {
               const target = event.target;
               if (!(target instanceof Element) || !target.closest('.recharts-cartesian-axis-tick-value')) return;
@@ -2139,6 +2228,10 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
           </div>
         )}
       </div>
+      {contextMenu?.kind === 'marker' && <MarkerContextMenu index={contextMenu.index} at={contextMenu.at} onClose={closeContextMenu} />}
+      {contextMenu?.kind === 'plot' && <ContextMenu label="Plot menu" at={contextMenu.at} onClose={closeContextMenu} entries={plotMenuEntries(contextMenu.at)} />}
+      {contextMenu?.kind === 'header' && <PaneHeaderContextMenu paneId={paneId} name={paneDisplayTitle} at={contextMenu.at} onClose={closeContextMenu}
+        onClosePane={canClose || isEye ? () => { void closePane(true); } : undefined} />}
       {lineMenu && (() => {
         const { refLines, allKnownTraces, tracePaneMap, panes } = latestRef.current;
         const line = refLines.find(item => item.id === lineMenu.lineId);

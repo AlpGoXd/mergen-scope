@@ -462,6 +462,21 @@ export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction
     if (paneId !== undefined && panes === shown.panes) return state;
     return panes === shown.panes ? shown : { ...shown, panes, revision: state.revision + 1 };
   }
+  if (command.slice === 'placeTraces') {
+    let next = state;
+    for (const name of command.traceNames) {
+      const view = traceView(next.files, next.traces);
+      const trace = view.allTraces.find(item => item.name === name);
+      if (!trace || next.panes.tracePaneMap[name]?.length) continue;
+      const payload = { trace, allTraces: view.allTraces, displayTraces: view.allDisplayTraces };
+      const order = [next.panes.activePaneId, ...next.panes.panes.map(pane => pane.id)].filter(id => id !== null);
+      const panes = order.map(targetPaneId => paneReducer(next.panes, { type: 'ADD_MEMBERSHIP', payload: { ...payload, targetPaneId } }))
+        .find(placed => placed !== next.panes);
+      next = panes ? { ...next, panes, revision: next.revision + 1 }
+        : workspaceReducer(next, { slice: 'panes', action: { type: 'CREATE_PANE_WITH_TRACE', payload }, maxGrid: command.maxGrid });
+    }
+    return next;
+  }
   if (command.slice === 'restore') return refreshRestoredEyeOutputs({
     ...command.state,
     deferLargeEyes: state.deferLargeEyes,

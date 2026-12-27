@@ -237,36 +237,37 @@
 /* ---------- trace row (C02) ---------- */
 .lp-traces-list { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .lp-trace-group { display: grid; grid-template-columns: minmax(0, 1fr); }
-.lp-trace-group > [draggable], .lp-trace-group > .lp-trace-view-row { padding-bottom: 4px; }
-.lp-trace-group:last-child > [draggable]:last-child,
-.lp-trace-group:last-child > .lp-trace-view-row:last-child { padding-bottom: 0; }
 .lp-trace-grid {
   display: grid;
-  grid-template-columns: 24px 16px minmax(0, 1fr) 36px 44px 14px;
+  grid-template-columns: 24px 16px minmax(0, 1fr) 44px 16px 14px;
   align-items: center;
   column-gap: 4px;
 }
 .lp-trace-grid > :nth-last-child(3), .lp-trace-grid > :nth-last-child(2) { justify-self: center; }
 /* Badges that open a menu look like buttons and share one shape; a badge that only labels keeps the plain .lp-pane look. */
-.lp-trace .lp-trace__interp .ui-menu-root > button,
-.lp-trace-grid > .lp-chip,
 .lp-pane-trigger__face .lp-pane:not(.lp-pane--none),
 .lp-line .lp-panes:not([aria-disabled='true']) .lp-pane:not(.lp-pane--none) {
   height: 20px; min-width: 26px; padding-inline: 2px; justify-content: center;
   border-color: var(--border-strong); border-radius: var(--radius-badge); background: var(--panel); color: var(--text);
 }
 .lp-pane-trigger__face .lp-pane:not(:only-child) { min-width: 20px; padding-inline: 0; }
-.lp-trace .lp-trace__interp .ui-menu-root > button:is(:hover, [aria-expanded='true']),
 .lp-pane-trigger:is(:hover, :has([aria-expanded='true'])) .lp-pane:not(.lp-pane--none),
 .lp-line .lp-panes:not([aria-disabled='true']):is(:hover, [aria-expanded='true']) .lp-pane:not(.lp-pane--none) {
   border-color: var(--on-line); background: var(--on-fill); color: var(--on-ink);
 }
 .lp-traces-list > .lp-colhead { margin-bottom: 2px; }
-.lp-colhead { min-height: 14px; padding: 0 7px; font-size: var(--font-caption); color: var(--text-muted); }
-.lp-trace { box-sizing: border-box; height: var(--row-height); border: 1px solid; border-color: var(--border); border-radius: var(--radius-control); background: var(--raised); padding: 0 6px; }
-.lp-trace:has(.lp-trace__name > .lp-sub) { height: calc(28px + var(--lh-caption)); }
+.lp-colhead { min-height: 18px; padding: 0 7px; font-size: var(--font-caption); color: var(--text-muted); }
+.lp-colhead > button { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.lp-colhead > button:hover { color: var(--text); }
+.lp-colhead > button.is-active { color: var(--text); font-weight: var(--fw-semibold); }
+.lp-trace-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 1px 4px; }
+.lp-trace-filter__input { flex: 1 1 110px; min-width: 0; height: var(--control-sm-height); box-sizing: border-box; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--raised); color: var(--text); font: inherit; }
+.lp-trace-filter__count { flex: none; font-size: var(--font-caption); color: var(--text-muted); }
+/* One line per trace, always: a list of 50 traces has to stay readable. No box at rest, so the rows can sit close. */
+.lp-trace { box-sizing: border-box; height: calc(var(--row-height) - 6px); border: 1px solid transparent; border-radius: var(--radius-control); padding: 0 6px; }
 /* Only the flexible name track absorbs the card inset. */
 .lp-trace--inset { margin-left: 14px; }
+.lp-trace-group.is-flat .lp-trace--inset { margin-left: 0; }
 .lp-trace > .lp-trace-grid { height: 100%; }
 .lp-trace.lp-selected { background: var(--on-fill); border-color: var(--trace); color: var(--on-ink); }
 .lp-trace__show { display: flex; align-items: center; justify-content: space-between; }
@@ -279,14 +280,14 @@
 .lp-trace-preview { position: fixed; top: -100px; left: 0; display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font-size: var(--font-caption); pointer-events: none; }
 .lp-trace.is-hidden { opacity: 0.6; }
 .lp-trace.is-unplaced:not(.lp-selected) { border-style: dashed; border-color: var(--border-strong); }
-.lp-trace:hover:not(.lp-selected, :has(button:hover, input:hover)) { border: 1px solid var(--border-strong); }
+.lp-trace:hover:not(.lp-selected, .is-active) { background: var(--raised); }
 .lp-trace__check { flex: none; width: 12px; height: 12px; margin: 0; accent-color: var(--accent); }
 .lp-swatch { flex: none; width: 12px; height: 12px; border-radius: 2px; background: var(--trace); }
 .lp-trace.is-hidden .lp-swatch { background: none; border: 1.5px solid var(--trace); }
 .lp-trace__fx { flex: 0 0 10px; font-family: Georgia, 'Times New Roman', serif; font-size: var(--font-caption); font-style: italic; font-weight: var(--fw-bold); color: var(--text); }
-.lp-trace__name { min-width: 0; }
-.lp-trace__name:has(> .lp-sub) { padding: 3px 0; }
-.lp-trace__title { display: flex; align-items: center; gap: 3px; min-width: 0; min-height: 20px; }
+.lp-trace__name { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.lp-trace__title { display: flex; align-items: center; gap: 3px; min-width: 0; flex: 0 1 auto; }
+.lp-trace__title:only-child { flex: 1; }
 .lp-trace__label { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; }
 .lp-trace__label > .lp-name { grid-area: 1 / 1; }
 /* Keep inline controls next to short names and size the slot from the full name. */
@@ -295,9 +296,12 @@
 .lp-trace__label[data-fit-name]:has(> .lp-name--editable)::before { font-weight: var(--fw-semibold); padding-inline-end: var(--lp-pencil-space); }
 .lp-trace__view-icon { grid-column: span 2; position: relative; display: flex; justify-content: center; align-items: center; color: inherit; }
 .lp-trace__view-icon > .lp-trace__handle { position: absolute; inset-inline-start: 0; }
-.lp-trace__name > .lp-sub { margin: 0; padding: 0; line-height: var(--lh-caption); }
-.lp-trace.is-created .lp-trace__name > .lp-sub { padding-left: 13px; }
-.lp-trace__fold { flex: none; min-width: 32px; height: 20px; white-space: nowrap; color: var(--text-muted); border: 0; border-radius: 3px; background: transparent; padding: 0 4px; font: inherit; font-size: var(--font-caption); cursor: pointer; }
+.lp-trace__name > .lp-sub { flex: 1 1 0; min-width: 24px; margin: 0; padding: 0; line-height: var(--lh-caption); }
+/* A network parameter says more than its file's name: it comes first, in the row's own ink. */
+.lp-trace__name.is-sub-first > .lp-sub { order: -1; flex: 0 0 auto; max-width: 70%; color: inherit; font-size: inherit; }
+.lp-trace__name.is-sub-first > .lp-trace__title { flex: 1 1 0; font-size: var(--font-caption); color: var(--text-muted); }
+.lp-trace.lp-selected .lp-trace__name.is-sub-first > .lp-sub { font-weight: var(--fw-semibold); }
+.lp-trace__fold { flex: none; min-width: 32px; height: 18px; white-space: nowrap; color: var(--text-muted); border: 0; border-radius: 3px; background: transparent; padding: 0 4px; font: inherit; font-size: var(--font-caption); cursor: pointer; }
 .lp-trace__fold:hover { color: var(--text); }
 .lp-trace__fold:hover, .lp-trace__fold:focus-visible { outline: 1px solid var(--border-strong); outline-offset: 0; }
 .lp-trace__secondary-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); border: 0; background: transparent; padding: 0; font: inherit; font-size: var(--font-caption); cursor: pointer; text-align: left; }
@@ -318,11 +322,19 @@
 button.lp-pane--none { cursor: pointer; }
 .lp-sub { display: flex; align-items: center; gap: 6px; margin-top: 1px; padding: 0 0 6px 22px; font-size: var(--font-caption); color: var(--text-muted); }
 .lp-sub__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* When a subtitle is already present, its link can borrow room below the controls. */
-.lp-trace__name:has(> .lp-sub > .lp-trace__secondary-link) { display: contents; }
-.lp-trace__name:has(> .lp-sub > .lp-trace__secondary-link) > .lp-trace__title { margin-top: 3px; }
-.lp-sub:has(> .lp-trace__secondary-link) { grid-area: 2 / 3 / 3 / -1; min-width: 0; padding-bottom: 3px; }
-.lp-sub:has(> .lp-trace__secondary-link) > .lp-sub__text { flex: 1 0 40%; max-width: max-content; }
+.lp-sub:has(> .lp-trace__secondary-link) > .lp-sub__text { flex: 0 1 auto; }
+
+/* ---------- trace settings popup ---------- */
+.lp-tset { width: 288px; display: grid; gap: 8px; padding: 4px 6px; }
+.lp-tset__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.lp-tset__row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; }
+.lp-tset__label { padding-top: 4px; color: var(--text-muted); }
+.lp-tset__control { display: grid; justify-items: start; gap: 3px; min-width: 0; }
+.lp-tset__panes { display: flex; flex-wrap: wrap; gap: 4px; }
+.lp-tset__panes [aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
+.lp-tset__note { font-size: var(--font-caption); color: var(--text-muted); }
+.lp-tset__colour { width: 40px; height: var(--control-sm-height); padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--raised); cursor: pointer; }
+.lp-tset__actions { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 8px; border-top: 1px solid var(--border); }
 
 /* ---------- marker item (C01) ---------- */
 .lp-marker { border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--raised); padding: 0 6px; }
@@ -436,3 +448,7 @@ button.lp-pane--none { cursor: pointer; }
 .lp-swatch.lp-swatch--symbol, .lp-trace.is-hidden .lp-swatch.lp-swatch--symbol { display: block; position: relative; box-sizing: border-box; flex: 0 0 16px; width: 16px; height: 12px; padding: 0; border-radius: 0; background: transparent; border: 0; overflow: visible; }
 .lp-swatch--symbol > svg { display: block; position: absolute; top: 0; left: 0; width: 16px; height: 12px; max-width: none; overflow: visible; }
 .lp-color-control input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* A file held over the panel: sticky and without height, so it covers the visible part and moves nothing. */
+.lp-file-over { position: sticky; top: 0; z-index: 20; height: 0; pointer-events: none; }
+.lp-file-over > span { position: absolute; inset: 0 0 auto; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 25vh; background: color-mix(in oklch, var(--on-fill) 88%, transparent); color: var(--on-ink); }

@@ -95,15 +95,15 @@ test('trace and file drags describe each destination and refuse incompatible dro
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   await frequency.dispatchEvent('dragstart', { dataTransfer: transfer });
   await expect(pane(page, 1).locator('.pane-drag-overlay--already')).toHaveText('Already in Pane 1');
-  await expect(pane(page, 2).locator('.pane-drag-overlay--move')).toHaveText('Move to Pane 2');
-  await expect(pane(page, 3).locator('.pane-drag-overlay--refused')).toHaveText('Hz trace, this pane is s');
+  await expect(pane(page, 2).locator('.pane-drag-overlay--move')).toHaveText(/^Move .+ here$/);
+  await expect(pane(page, 3).locator('.pane-drag-overlay--refused')).toHaveText('This pane is in seconds');
   await frequency.dispatchEvent('dragend', { dataTransfer: transfer });
   await expect(pane(page, 2).locator('.pane-drag-overlay')).toHaveCount(0);
 
   const timeTransfer = await page.evaluateHandle(() => new DataTransfer());
   await time.dispatchEvent('dragstart', { dataTransfer: timeTransfer });
   await pane(page, 2).dispatchEvent('dragover', { dataTransfer: timeTransfer });
-  await expect(pane(page, 2).locator('.pane-drag-overlay--refused')).toHaveText('s trace, this pane is Hz');
+  await expect(pane(page, 2).locator('.pane-drag-overlay--refused')).toHaveText('This pane is in hertz');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await pane(page, 2).dispatchEvent('drop', { dataTransfer: timeTransfer });
   await time.dispatchEvent('dragend', { dataTransfer: timeTransfer });
@@ -113,7 +113,7 @@ test('trace and file drags describe each destination and refuse incompatible dro
 
   const fileTransfer = await page.evaluateHandle(() => { const transfer = new DataTransfer(); transfer.items.add(new File(['data'], 'drag.csv', { type: 'text/csv' })); return transfer; });
   await pane(page, 1).dispatchEvent('dragover', { dataTransfer: fileTransfer });
-  await expect(pane(page, 1).locator('.pane-drag-overlay--open')).toHaveText('Open in Pane 1');
+  await expect(pane(page, 1).locator('.pane-drag-overlay--open')).toHaveText('Open and plot in Pane 1');
   await pane(page, 1).dispatchEvent('dragleave', { dataTransfer: fileTransfer });
   await expect(pane(page, 1).locator('.pane-drag-overlay')).toHaveCount(0);
 });
@@ -152,6 +152,42 @@ test('a trace row moves between matching panes, keeps visibility, and can be add
   await page.keyboard.up('Alt');
   await expect(badge).toHaveText('P1P2');
   await expect(checkbox).not.toBeChecked();
+
+  // Ctrl copies too, and the toast of a move can keep the trace in both panes.
+  await page.keyboard.press('Control+z');
+  await expect(badge).toHaveText('P1');
+  const copy = await page.evaluateHandle(() => new DataTransfer());
+  await trace.dispatchEvent('dragstart', { dataTransfer: copy });
+  await pane(page, 2).dispatchEvent('dragover', { dataTransfer: copy });
+  await expect(pane(page, 2).locator('.pane-drag-overlay__detail')).toHaveText('Hold Ctrl to copy');
+  await pane(page, 2).dispatchEvent('dragover', { dataTransfer: copy, ctrlKey: true });
+  await expect(pane(page, 2).locator('.pane-drag-overlay')).toHaveText(/^Copy .+ hereIt stays in Pane 1$/);
+  await pane(page, 2).dispatchEvent('drop', { dataTransfer: copy, ctrlKey: true });
+  await trace.dispatchEvent('dragend', { dataTransfer: copy });
+  await expect(badge).toHaveText('P1P2');
+  await page.keyboard.press('Control+z');
+  await handle.dragTo(pane(page, 2).locator('.ph-title'));
+  await expect(badge).toHaveText('P2');
+  await expect(page.getByText(/moved to Pane 2/)).toBeVisible();
+  await page.getByRole('button', { name: 'Keep in both' }).click();
+  await expect(badge).toHaveText('P1P2');
+});
+
+test('a file dropped on the left panel is only opened, and Plot in the message plots it', async ({ page }) => {
+  await page.goto('/app.html');
+  const transfer = await page.evaluateHandle(text => { const data = new DataTransfer(); data.items.add(new File([text], 'filter.s1p')); return data; }, '# Hz S DB R 50\n1e9 -10 0\n2e9 -20 0\n');
+  const panel = page.locator('aside.lp');
+  await panel.dispatchEvent('dragover', { dataTransfer: transfer });
+  await expect(panel.locator('.lp-file-over')).toHaveText('Open fileNothing is plotted');
+  await panel.dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(panel.locator('.lp-file-over')).toHaveCount(0);
+  const badge = page.locator('[data-testid^="trace-row-"]').first().locator('.lp-pane-trigger__face');
+  await expect(badge).toHaveText('—');
+  await expect(page.getByText('filter.s1p opened, nothing plotted yet')).toBeVisible();
+  await page.getByRole('button', { name: 'Plot', exact: true }).click();
+  await expect(badge).toHaveText('P1');
+  await page.keyboard.press('Control+z');
+  await expect(badge).toHaveText('—');
 });
 
 test('dragging a created trace leaves its parent in place', async ({ page }) => {

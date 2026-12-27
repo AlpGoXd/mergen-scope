@@ -8,6 +8,7 @@
 - A press on a marker's glyph or tag selects it, and a drag moves it along its own trace. Being at the same X is not enough; of two close markers the nearest one is taken.
 - Shift+N: a delta from the selected marker. Arrow keys move the selected one by one sample. Delete removes it.
 - Search tools search the selected marker's trace and move that marker. With no marker selected they place a new one on the selected trace, else on the first visible trace of the target pane. A marker never takes another trace's values.
+- Right-click on a marker, or on its row: Move to peak · Move to minimum · Next peak left · right · Add Δ from here · Edit position… · Remove.
 - Some analyses read **role** markers (IP3 tones and products).
 
 ## Lines
@@ -26,7 +27,7 @@ The glyph shape shows the kind (not colour alone); the tag shows the name (M or 
 
 ## Not built
 
-A marker right-click menu, and marker tags that avoid each other. See the [roadmap](../../plan.md).
+Marker tags that avoid each other. See the [roadmap](../../plan.md).
 
 ## Code
 

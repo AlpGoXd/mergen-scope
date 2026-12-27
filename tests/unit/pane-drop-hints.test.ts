@@ -12,10 +12,10 @@ it('describes trace, file and pane drops using placement rules', () => {
   expect(dropHint({ ...input, pane: first, drag: { kind: 'trace', traceName: 'time' } }).kind).toBe('already');
   expect(dropHint({ ...input, pane: second, drag: { kind: 'trace', traceName: 'time' } }).reason).toBe("It's a time capture and Pane 2 shows frequency. Drop it on a time pane, an empty pane or + New pane.");
   expect(refusalGuidance('Smith shows reflections.', time, 'Pane 2', [])).toBe('Smith shows reflections. Drop it on a compatible pane, an empty pane or + New pane.');
-  expect(dropHint({ ...input, pane: third, drag: { kind: 'trace', traceName: 'time' } }).text).toContain('Chart');
-  expect(dropHint({ ...input, pane: second, drag: { kind: 'trace', traceName: 'freq' }, memberships: { time: [first.id], freq: [third.id] } }).text).toBe('Drop to show it here as a Chart');
-  expect(dropHint({ ...input, pane: first, drag: { kind: 'trace', traceName: 'freq' }, traces: [frequency, { ...frequency, name: 'other' }], memberships: { other: [first.id], freq: [second.id] } }).text).toBe('Move to Pane 1');
-  expect(dropHint({ ...input, pane: second, drag: { kind: 'file' } }).text).toBe('Open in Pane 2');
+  expect(dropHint({ ...input, pane: third, drag: { kind: 'trace', traceName: 'time' } }).text).toMatch(/^Move .+ here$/);
+  expect(dropHint({ ...input, pane: second, drag: { kind: 'trace', traceName: 'freq' }, memberships: { time: [first.id], freq: [third.id] } }).text).toMatch(/^Move .+ here$/);
+  expect(dropHint({ ...input, pane: first, drag: { kind: 'trace', traceName: 'freq' }, traces: [frequency, { ...frequency, name: 'other' }], memberships: { other: [first.id], freq: [second.id] } }).text).toMatch(/^Move .+ here$/);
+  expect(dropHint({ ...input, pane: second, drag: { kind: 'file' } }).text).toBe('Open and plot in Pane 2');
   expect(dropHint({ ...input, pane: third, drag: { kind: 'pane', paneId: first.id } }).text).toBe('⇄ Swap with Pane 3');
   expect(dropHint({ ...input, pane: first, drag: { kind: 'pane', paneId: first.id } }).kind).toBe('none');
 });
@@ -33,7 +33,7 @@ it('includes hidden incompatible members in the refusal hint', () => {
   const time = makeTestTrace({ id: 'time', name: 'time', domain: 'time', family: 'waveform', units: { x: 's', y: 'V' } });
   const hidden = makeTestTrace({ id: 'hidden', name: 'hidden', domain: 'frequency', units: { x: 'Hz', y: 'V' } });
   const hint = dropHint({ drag: { kind: 'trace', traceName: time.name }, pane: target, panes, traces: [time, hidden], memberships: { time: [panes[0].id], hidden: [target.id] }, displays: [] });
-  expect(hint.kind).toBe('refused'); expect(hint.text).toBe('s trace, this pane is Hz');
+  expect(hint.kind).toBe('refused'); expect(hint.text).toBe('This pane is in hertz');
 });
 
 it('plans a move or Alt-add for the same X unit and refuses a different X unit', () => {
@@ -47,6 +47,6 @@ it('plans a move or Alt-add for the same X unit and refuses a different X unit',
 
   expect(planTraceDrop({ ...input, pane: frequency }, trace.name, source.id)).toMatchObject({ kind: 'move', fromPaneId: source.id });
   expect(planTraceDrop({ ...input, pane: frequency }, trace.name, source.id, true)).toMatchObject({ kind: 'add', fromPaneId: undefined });
-  expect(planTraceDrop({ ...input, pane: time }, trace.name, source.id)).toMatchObject({ kind: 'refused', text: 'Hz trace, this pane is s' });
+  expect(planTraceDrop({ ...input, pane: time }, trace.name, source.id)).toMatchObject({ kind: 'refused', text: 'This pane is in seconds' });
   expect(planTraceDrop({ ...input, pane: time }, trace.name, source.id, true).kind).toBe('refused');
 });

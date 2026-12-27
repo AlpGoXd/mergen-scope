@@ -64,7 +64,7 @@ it('aligns the trailing columns of the heading, source, created trace and Eye vi
   stylesheet.textContent = css;
   document.head.append(stylesheet);
   try {
-    expect(heading).toHaveTextContent(/^NameInterpPane$/);
+    expect(heading).toHaveTextContent(/^NamePane$/);
     for (const width of [220, 420]) {
       // jsdom doesn't lay out grids. Resolve the flexible track from the computed
       // CSS, the card's margins and the available width.
@@ -77,7 +77,7 @@ it('aligns the trailing columns of the heading, source, created trace and Eye vi
         const right = width - Number.parseFloat(box.paddingRight) - (Number.parseFloat(box.borderRightWidth) || 0);
         const gap = Number.parseFloat(style.columnGap);
         expect(style.display).toBe('grid');
-        expect(style.gridTemplateColumns).toBe('24px 16px minmax(0, 1fr) 36px 44px 14px');
+        expect(style.gridTemplateColumns).toBe('24px 16px minmax(0, 1fr) 44px 16px 14px');
         const tracks = style.gridTemplateColumns.replace('minmax(0, 1fr)', '0px').split(' ').map(Number.parseFloat);
         const nameWidth = right - left - tracks.reduce((sum, track) => sum + track, 0) - gap * (tracks.length - 1);
         tracks[2] = nameWidth;
@@ -109,8 +109,8 @@ it('aligns the trailing columns of the heading, source, created trace and Eye vi
 
 it.each([undefined, 'CH1'])('gives rows with subtitle %s the same height with and without a fold button', subline => {
   const props = {
-    name: 'scope.csv', hue: 270, interp: 'Auto', visible: true, panes: [1], subline,
-    onVisible: vi.fn(), onSelect: vi.fn(), onInterp: vi.fn(), onPanes: vi.fn(), onRename: vi.fn(), onRemove: vi.fn(),
+    name: 'scope.csv', hue: 270, visible: true, panes: [1], subline,
+    onVisible: vi.fn(), onSelect: vi.fn(), onPanes: vi.fn(), onRename: vi.fn(), onRemove: vi.fn(),
   } as const;
   const { container } = render(<div className="lp">
     <style>{css}</style>
@@ -119,12 +119,10 @@ it.each([undefined, 'CH1'])('gives rows with subtitle %s the same height with an
   </div>);
   const cards = Array.from(container.querySelectorAll('.lp-trace'), card => getComputedStyle(card));
   // jsdom computes the CSS declarations while the browser resolves the density variables.
-  expect(cards.map(card => card.height)).toEqual(Array(2).fill(subline ? 'calc(28px + var(--lh-caption))' : 'var(--row-height)'));
+  expect(cards.map(card => card.height)).toEqual(Array(2).fill('calc(var(--row-height) - 6px)'));
   expect(cards.map(card => card.boxSizing)).toEqual(['border-box', 'border-box']);
-  expect(Array.from(container.querySelectorAll('.lp-trace__title'), title => getComputedStyle(title).minHeight))
-    .toEqual(['20px', '20px']);
   const fold = getComputedStyle(screen.getByRole('button', { name: 'Fold 1 output' }));
-  expect([fold.minWidth, fold.height]).toEqual(['32px', '20px']);
+  expect([fold.minWidth, fold.height]).toEqual(['32px', '18px']);
 });
 
 it('displays the CSV column when a series name starts with its file name', () => {
@@ -192,7 +190,7 @@ it('keeps the Eye badge on the view and the fold button on the single-trace pare
   expect(within(view).getByTitle('Eye diagram · Drag onto a pane to show or move the eye. Click to select its pane.')).toHaveClass('lp-trace__name');
   expect(css).toMatch(/\.lp-trace__fx\s*\{[^}]*font-size:\s*var\(--font-caption\)/);
   expect(within(view).queryByRole('checkbox')).toBeNull();
-  expect(view.querySelector('.lp-swatch, .lp-trace__interp')).toBeNull();
+  expect(view.querySelector('.lp-swatch')).toBeNull();
   expect(within(view).getByRole('img', { name: 'Pane 2 is the Eye pane of this card. Close it from the card.' })).toHaveTextContent('P2');
   const traces = screen.getByRole('region', { name: 'Traces' });
   expect(within(traces).getByRole('button', { name: 'Traces 1 · 1 view' })).toBeVisible();
@@ -219,7 +217,7 @@ it('keeps the Eye badge on the view and the fold button on the single-trace pare
   expect(source.querySelector('.lp-sub')).toBeNull();
   expect(source.querySelector('.lp-trace__title')).toContainElement(fold);
   expect(fold.previousElementSibling).toHaveTextContent('scope.csv');
-  expect(css).toMatch(/\.lp-trace__fold\s*\{[^}]*min-width: 32px; height: 20px;/);
+  expect(css).toMatch(/\.lp-trace__fold\s*\{[^}]*min-width: 32px; height: 18px;/);
   expect(fold).toHaveAttribute('aria-expanded', 'true');
   fireEvent.click(fold);
   expect(screen.queryByTestId(/^view-output-/)).toBeNull();
@@ -613,4 +611,33 @@ it('shows parameter and view subtitle for a single plotted Touchstone trace', ()
   const rows = screen.getAllByTestId(/^trace-row-/);
   expect(rows).toHaveLength(1);
   expect(rows[0]?.querySelector('.lp-sub')).toHaveTextContent('SDD21 · dB');
+});
+
+it('sorts by a column name, turns the order around and goes back, in one flat list', () => {
+  const workspace = mountTraces(false, true);
+  const output = addMath(workspace)();
+  const rows = () => screen.getAllByTestId(/^(trace-row|view-output)-/).map(row => row.dataset['testid']);
+  const own = rows();
+  const child = screen.getByTestId(`trace-row-${output.name}`);
+  expect(child).toHaveAttribute('aria-level', '2');
+  fireEvent.click(screen.getByRole('button', { name: 'Sort by name', exact: true }));
+  expect(screen.getByTestId(`trace-row-${output.name}`)).toHaveAttribute('aria-level', '1');
+  expect(rows()[0]).toBe(`trace-row-${output.name}`); // "A − B" before "CH1", "CH2" and "Eye diagram"
+  expect(rows()).toHaveLength(own.length);
+  fireEvent.click(screen.getByRole('button', { name: 'Sort by name, sorted up' }));
+  expect(rows().at(-1)).toBe(`trace-row-${output.name}`);
+  fireEvent.click(screen.getByRole('button', { name: 'Sort by name, sorted down' }));
+  expect(rows()).toEqual(own);
+});
+
+it('keeps interpolation in the settings popup, with what it changes', () => {
+  const workspace = mountTraces();
+  const row = screen.getByTestId('trace-row-CH1');
+  fireEvent.click(within(row).getByRole('button', { name: 'Settings of CH1' }));
+  const popup = screen.getByRole('dialog', { name: 'CH1 settings' });
+  const choice = within(popup).getByRole('combobox', { name: 'Interpolation' });
+  expect(choice).toHaveAccessibleDescription('Cursor, marker and math values');
+  fireEvent.change(choice, { target: { value: 'previous' } });
+  expect(choice).toHaveValue('previous');
+  expect(workspace().state.files.files[0]?.displayTraces?.[0]?.interpolation).toBe('previous');
 });
