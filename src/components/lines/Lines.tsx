@@ -52,17 +52,20 @@ export function lineShowInEntries(panes: ShowInPane[], onToggle: (paneId: string
   }));
 }
 
-/** Right-click menu on a line or its label. "Show in" opens the checklist above as a second menu. */
+/**
+ * Right-click menu of a line, its label or its row. "Show in" opens the checklist above as a second menu.
+ * A row belongs to no pane, so it leaves out `onRemoveHere`.
+ */
 export function lineContextEntries(opts: {
-  label: string; kind: 'v' | 'h'; paneName: string;
-  onShowIn: () => void; onEdit: () => void; onListCrossings: () => void; onRemoveHere: () => void; onDelete: () => void;
+  label: string; kind: 'v' | 'h'; paneName?: string; unplaced?: boolean;
+  onShowIn: () => void; onEdit: () => void; onListCrossings: () => void; onRemoveHere?: () => void; onDelete: () => void;
 }): MenuEntry[] {
   const entries: MenuEntry[] = [];
   if (opts.kind === 'v') entries.push({ label: 'Show in', aside: '▸', onSelect: opts.onShowIn });
   entries.push({ label: 'Edit value…', aside: 'Enter', onSelect: opts.onEdit });
-  entries.push({ label: 'List crossings', onSelect: opts.onListCrossings });
+  entries.push({ label: 'List crossings', disabledReason: opts.unplaced ? 'Not in a pane' : undefined, onSelect: opts.onListCrossings });
   entries.push('separator');
-  if (opts.kind === 'v') entries.push({ label: `Remove from ${opts.paneName}`, onSelect: opts.onRemoveHere });
+  if (opts.kind === 'v' && opts.onRemoveHere) entries.push({ label: `Remove from ${opts.paneName}`, onSelect: opts.onRemoveHere });
   entries.push({ label: `Remove ${opts.label}`, aside: 'Del', danger: true, onSelect: opts.onDelete });
   return entries;
 }

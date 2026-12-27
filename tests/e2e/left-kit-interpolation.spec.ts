@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { addAnalysis } from './analysis-helpers';
 import { acceptImport } from './import-helpers';
 import { resolve } from 'node:path';
 
@@ -99,4 +100,33 @@ test('⋯ and a right-click open the same trace menu', async ({ page }) => {
   await row.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Analyse…' }).click();
   await expect(page.getByRole('dialog', { name: 'Add analysis' })).toBeVisible();
+});
+
+test('a right-click opens the same menu as ⋯ on files, section headers and analysis cards', async ({ page }) => {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
+  await rows(page).first().locator('.lp-name').click();
+  const card = await addAnalysis(page, 'Bandwidth');
+  const popover = page.locator('.ui-popover');
+  for (const [button, target] of [
+    [page.getByRole('button', { name: 'Actions for cascaded chain.s2p' }), page.locator('.lp-file').first()],
+    [page.getByRole('button', { name: 'Files actions' }), page.locator('.lp-head').filter({ hasText: 'Files' })],
+    [page.getByRole('button', { name: 'Traces actions' }), page.locator('.lp-head').filter({ hasText: 'Traces' })],
+    [card.getByRole('button', { name: / actions$/ }), card.locator('.an-card__head')],
+  ] as const) {
+    await button.click();
+    const items = await popover.getByRole('menuitem').allInnerTexts();
+    expect(items.length).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+    await target.click({ button: 'right' });
+    await expect(popover).toHaveCount(1);
+    expect(await popover.getByRole('menuitem').allInnerTexts()).toEqual(items);
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+  }
+  await page.locator('.lp-file').first().click({ button: 'right' });
+  await popover.getByRole('menuitem', { name: 'Info', exact: true }).click();
+  await expect(popover).toHaveCount(0);
+  await expect(page.locator('.lp-info')).toBeVisible();
 });

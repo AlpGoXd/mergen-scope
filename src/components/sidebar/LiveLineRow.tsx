@@ -1,6 +1,6 @@
 import '../left-panel/left-panel.css';
 import '../lines/lines.css';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { lineShowInChoices, linePaneAxisUnit, lineView, paneName } from '../../domain/line-view';
 import type { LineIntersection } from '../../domain/ref-lines';
 import type { PlacementPane, PlacementTrace } from '../../domain/pane-placement';
@@ -12,7 +12,7 @@ import type { PaneView, RefLineAction } from '../../stores/ref-line-store';
 import type { ToastKind } from '../../stores/toast-store';
 import { formatRefLineValue, formatWithUnit, parseEngineeringInput } from './live-row-helpers';
 import { formatAdaptiveXAxisValue } from '../../domain/format';
-import { LineRow, lineShowInEntries } from '../lines/Lines';
+import { LineRow, lineContextEntries, lineShowInEntries } from '../lines/Lines';
 import { Menu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
 
@@ -24,6 +24,9 @@ export function LiveLineRow({ refLine, panes, entries, intersections, paneViews,
   changeLine: (action: RefLineAction, message: string, toastKind?: ToastKind) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; mode: 'main' | 'showin' } | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const closeMenu = () => setMenu(null);
   const label = refLine.label ?? (refLine.type === 'v' ? 'V' : 'H');
   const savedUnit = refLine.paneIds.length === 0 && refLine.axisUnit ? (refLine.type === 'v' ? decodeXAxisUnit(refLine.axisUnit)[1] : refLine.axisUnit) : null;
   const value = savedUnit ? (refLine.type === 'v' ? formatAdaptiveXAxisValue(refLine.value, 0, { unit: savedUnit }) : formatWithUnit(refLine.value, savedUnit)) : formatRefLineValue(refLine, selectedTrace, xSpan);
@@ -36,10 +39,22 @@ export function LiveLineRow({ refLine, panes, entries, intersections, paneViews,
     else changeLine({ type: 'ADD_LINE_PANE', payload: { lineId: refLine.id, paneId, panes, entries } }, `${label} also shown in ${paneName(panes, paneId)}`);
   };
   const suffix = refLine.paneIds.length > 1 ? ` from ${refLine.paneIds.length} panes` : refLine.paneIds.length === 1 ? ` from ${paneName(panes, refLine.paneIds[0] ?? '')}` : '';
-  return <div data-testid={`ref-line-row-${label}`} data-value={refLine.value} onClick={event => { if (!(event.target instanceof Element) || !event.target.closest('button')) onSelect(); }}>
+  const remove = () => changeLine({ type: 'REMOVE_LINE', payload: refLine.id }, `Removed ${label}${suffix}`, 'delete');
+  const showIn = <Menu label="Show in" title="Show in" checklist style={{ width: 220 }} entries={lineShowInEntries(choices, toggle)} />;
+  return <div ref={rowRef} data-testid={`ref-line-row-${label}`} data-value={refLine.value} onClick={event => { if (!(event.target instanceof Element) || !event.target.closest('button')) onSelect(); }}
+    onContextMenu={event => { if (event.target instanceof HTMLInputElement) return; event.preventDefault(); setMenu({ at: { x: event.clientX, y: event.clientY }, mode: 'main' }); }}>
     <LineRow key={`${refLine.id}:${value}`} label={label} kind={refLine.type} {...view} lit={lit} selected={selected} menuOpen={!!anchor} onHover={onHover}
       onValue={text => { let result = savedUnit ? parseEngInput(text, { baseUnit: savedUnit }) : null; if (result && !result.ok && result.reason === 'unknown-unit' && savedUnit && text.trim().endsWith(savedUnit)) result = parseEngInput(text.trim().slice(0, -savedUnit.length)); const parsed = result ? (result.ok ? result.value : null) : parseEngineeringInput(text, selectedTrace); if (parsed == null || !Number.isFinite(parsed)) return `Not a value. Try ${value}`; changeLine({ type: 'UPDATE_LINE', payload: { id: refLine.id, updates: { value: parsed } } }, 'Moved line'); return null; }}
-      onPanes={element => { if (refLine.type === 'v') setAnchor(element); }} onListCrossings={onList} onRemove={() => changeLine({ type: 'REMOVE_LINE', payload: refLine.id }, `Removed ${label}${suffix}`, 'delete')} />
-    {anchor && <PopoverAt label="Show in" at={anchor} onClose={() => setAnchor(null)}><Menu label="Show in" title="Show in" checklist style={{ width: 220 }} entries={lineShowInEntries(choices, toggle)} /></PopoverAt>}
+      onPanes={element => { if (refLine.type === 'v') setAnchor(element); }} onListCrossings={onList} onRemove={remove} />
+    {anchor && <PopoverAt label="Show in" at={anchor} onClose={() => setAnchor(null)}>{showIn}</PopoverAt>}
+    {menu && <PopoverAt label={`${label} menu`} at={menu.at} onClose={closeMenu}>
+      {menu.mode === 'showin' ? showIn : <Menu label={`${label} line`} entries={lineContextEntries({
+        label, kind: refLine.type, unplaced: refLine.paneIds.length === 0,
+        onShowIn: () => setMenu({ ...menu, mode: 'showin' }),
+        onEdit: () => { closeMenu(); rowRef.current?.querySelector<HTMLButtonElement>('.ev-rest')?.click(); },
+        onListCrossings: () => { closeMenu(); onList(); },
+        onDelete: () => { closeMenu(); remove(); },
+      })} />}
+    </PopoverAt>}
   </div>;
 }

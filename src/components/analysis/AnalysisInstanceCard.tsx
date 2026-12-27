@@ -118,6 +118,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const [editingTitle, setEditingTitle] = useState(false);
   const [select, setSelect] = useState<SelectState | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [menuPoint, setMenuPoint] = useState<{ x: number; y: number }>();
   const [menuView, setMenuView] = useState<'main' | 'show-in' | 'create-trace'>('main');
   const [outputMenu, setOutputMenu] = useState<{ traceId: string; anchor: HTMLButtonElement } | null>(null);
   const [ip3Note, setIp3Note] = useState<string | null>(null);
@@ -615,7 +616,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           ));
         })() : null}
         onToggle={() => analysisDispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id: instance.id, collapsed: !instance.collapsed } })}
-        onMenu={anchor => { setMenuView('main'); setMenu(anchor); }} onRemove={remove}>
+        onMenu={(anchor, at) => { setMenuView('main'); setMenuPoint(at); setMenu(anchor); }} onRemove={remove}>
         {isEye ? null
           : isEqualizer ? <EqualizerSettings instance={instance} source={source} traces={ctx.allKnownTraces} traceField={traceField} openSelect={openSelect} onParams={setParams} />
           : fields.length > 0 && !isLine ? <Params cardId={instance.id} fields={fields} /> : null}
@@ -822,7 +823,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
         </PopoverAt>
       ) : null}
       {menu ? (
-        <PopoverAt label={menuView === 'create-trace' ? 'Create trace' : menuView === 'show-in' ? 'Show in pane' : `${title} actions`} at={menu} onClose={() => { setMenu(null); setMenuView('main'); }}>
+        <PopoverAt key={menuView} label={menuView === 'create-trace' ? 'Create trace' : menuView === 'show-in' ? 'Show in pane' : `${title} actions`} at={menuPoint ?? menu} onClose={() => { setMenu(null); setMenuView('main'); }}>
           {menuView === 'create-trace' ? (
             <KitMenu label="Create trace" title="Create trace" checklist entries={namedOutputs.flatMap(({ key, title, trace }) => [
               { id: key, label: title, checked: !!trace, disabledReason: !trace && !source ? 'Pick a trace first.' : undefined,

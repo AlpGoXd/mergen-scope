@@ -79,7 +79,7 @@ export function PluginAnalysisCard({ instance, metadata, definition, ctx, status
   const uiDispatch = useUiDispatch();
   const { liveFileIds } = useFileState();
   const [editing, setEditing] = useState(false);
-  const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [menu, setMenu] = useState<HTMLElement | { x: number; y: number } | null>(null);
   const [draft, setDraft] = useState<{ readonly base: AnalysisInstance['params']; readonly values: FormValues } | null>(null);
   const source = ctx.traceById.get(instance.source.traceId ?? '');
   const second = ctx.traceById.get(instance.source.secondTraceId ?? '');
@@ -135,7 +135,7 @@ export function PluginAnalysisCard({ instance, metadata, definition, ctx, status
       onToggle: () => dispatch({ type: 'SET_ANALYSIS_OVERLAY', payload: { id, overlay: instance.overlay === false } }),
     } : undefined}
     onToggle={() => dispatch({ type: 'SET_ANALYSIS_COLLAPSED', payload: { id, collapsed: !instance.collapsed } })}
-    onMenu={setMenu} menuOpen={menu !== null}
+    onMenu={(anchor, at) => setMenu(at ?? anchor)} menuOpen={menu !== null}
     onRemove={remove}>
     <div className="t-caption">{pluginName}</div>
     <TraceSelect name="Source trace" trace={source} traces={ctx.allKnownTraces} definition={definition} onChange={traceId => setSource({ traceId })} />

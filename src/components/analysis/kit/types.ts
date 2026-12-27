@@ -60,7 +60,8 @@ export interface AnalysisCardProps {
   /** "In Pane N" chips rendered under the source line when the card is shown in Results panes. */
   paneChips?: ReactNode;
   onToggle?: () => void;
-  onMenu?: (anchor: HTMLElement) => void;
+  /** `at` is the pointer when a right-click on the header opens the menu. */
+  onMenu?: (anchor: HTMLElement, at?: { x: number; y: number }) => void;
   onRemove?: () => void;
   children?: ReactNode;
 }

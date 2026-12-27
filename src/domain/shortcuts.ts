@@ -102,7 +102,7 @@ export const MOUSE_HINTS: readonly MouseHint[] = [
   { keys: [['Double-click']], label: 'Fit the pane', footer: { chart: { action: 'Double-click', effect: 'fit' }, smith: { action: 'Double-click', effect: 'fit' }, polar: { action: 'Double-click', effect: 'fit' }, eye: { action: 'Double-click', effect: 'fit' } } },
   { keys: [['Click']], label: 'Place the armed marker or line', footer: { armed: { action: 'Click', effect: 'place' } } },
   { keys: [['Click a marker tag']], label: 'Select the marker' },
-  { keys: [['Right-click']], label: 'Menu of the trace, marker, line, plot or pane header' },
+  { keys: [['Right-click']], label: 'Menu of what is under the pointer; same as its ⋯, if it has one' },
   { keys: [['Ctrl', 'drag a trace']], label: 'Copy it to the pane instead of moving it' },
   { keys: [['Click a pane']], label: 'Make it the target pane', footer: { table: { action: 'Click pane', effect: 'target' }, results: { action: 'Ctrl+C', effect: 'copy results' } } },
   { keys: [['Drop files']], label: 'Open them anywhere in the window', footer: { empty: { action: 'Drop files', effect: 'anywhere' } } },

@@ -1,37 +1,58 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Section } from '../left-panel/LeftPanel';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import type { MenuEntry } from '../left-panel/Menu';
-import { Popover } from '../shared/Controls';
+import { Popover, PopoverAt } from '../shared/Controls';
 
 /** `reason` replaces the generic tooltip of a disabled action; `separatorBefore` draws a line above it. */
 export type SidebarAction = { label: string; run: () => void; disabled?: boolean; reason?: string; note?: string; danger?: boolean; separatorBefore?: boolean };
 
-/** The ⋯ menu of a section, file or device. */
+/** Parts that keep the browser's own menu: fields to paste into and file text to copy. */
+const BROWSER_MENU = 'input:not([type=checkbox]), textarea, select, .lp-info';
+
+/**
+ * The ⋯ menu of a section, file or device. A right-click anywhere in the nearest parent marked `data-context-menu`
+ * opens the same menu at the pointer.
+ */
 export function ActionMenu({ label, title, actions }: { label: string; title?: string; actions: SidebarAction[] }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  const closePoint = useCallback(() => setPoint(null), []);
+  useEffect(() => {
+    const host = ref.current?.closest<HTMLElement>('[data-context-menu]');
+    if (!host) return;
+    const open = (event: MouseEvent) => {
+      if (event.defaultPrevented || (event.target instanceof Element && event.target.closest(BROWSER_MENU))) return;
+      event.preventDefault();
+      setPoint({ x: event.clientX, y: event.clientY });
+    };
+    host.addEventListener('contextmenu', open);
+    return () => host.removeEventListener('contextmenu', open);
+  }, []);
+  const menu = (close: () => void) => <KitMenu
+    label={label}
+    entries={actions.flatMap(
+      (action): MenuEntry[] => [
+        ...(action.separatorBefore ? ['separator' as const] : []),
+        {
+          label: action.label,
+          note: action.note,
+          danger: action.danger,
+          disabledReason: action.disabled ? (action.reason ?? 'Unavailable until the required data or integration is present') : undefined,
+          onSelect: () => {
+            action.run();
+            close();
+          }
+        }
+      ]
+    )}
+  />;
   return <span ref={ref} className="lp-action-menu">
     <Popover label={label} title={title ?? label}>
-      <KitMenu
-        label={label}
-        entries={actions.flatMap(
-          (action): MenuEntry[] => [
-            ...(action.separatorBefore ? ['separator' as const] : []),
-            {
-              label: action.label,
-              note: action.note,
-              danger: action.danger,
-              disabledReason: action.disabled ? (action.reason ?? 'Unavailable until the required data or integration is present') : undefined,
-              onSelect: () => {
-                action.run();
-                ref.current?.querySelector<HTMLButtonElement>('.ui-menu-root > button')?.click();
-              }
-            }
-          ]
-        )}
-      />
+      {menu(() => ref.current?.querySelector<HTMLButtonElement>('.ui-menu-root > button')?.click())}
     </Popover>
+    {point && <PopoverAt label={label} at={point} onClose={closePoint}>{menu(closePoint)}</PopoverAt>}
   </span>;
 }
 

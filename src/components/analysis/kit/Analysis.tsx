@@ -59,6 +59,12 @@ export function AnalysisCard(p: AnalysisCardProps): ReactElement {
     <article {...p.dropTarget} tabIndex={-1} className={cls} aria-label={p.title} data-testid={`analysis-card-${p.id}`} data-stale={p.stale ? 'true' : undefined}>
       <div className="an-card__head" role="button" tabIndex={0} aria-expanded={!p.collapsed} aria-controls={bodyId}
         onClick={p.onToggle}
+        onContextMenu={(e) => {
+          const more = e.currentTarget.querySelector<HTMLElement>('.an-icon-btn--more');
+          if (!more || e.target instanceof HTMLInputElement) return; // the name field keeps the browser's menu
+          e.preventDefault();
+          p.onMenu?.(more, { x: e.clientX, y: e.clientY });
+        }}
         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onToggle?.(); } }}>
         {p.dragHandle}
         <span className="an-card__kind" title={p.kind === 'math' ? 'Math: makes a trace' : 'Measure: reads values'}><KindIcon kind={p.kind} /></span>

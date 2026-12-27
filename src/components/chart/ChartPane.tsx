@@ -2256,7 +2256,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
               : <KitMenu label={`${name} line`} entries={lineContextEntries({
                   label: name, kind: line.type, paneName: paneName(panes, paneId),
                   onShowIn: () => setLineMenu({ ...lineMenu, mode: 'showin' }),
-                  onEdit: () => { close(); const input = document.querySelector<HTMLInputElement>(`[data-testid="ref-line-row-${name}"] input`); input?.focus(); input?.select(); },
+                  onEdit: () => { close(); document.querySelector<HTMLButtonElement>(`[data-testid="ref-line-row-${name}"] .ev-rest`)?.click(); },
                   onListCrossings: () => { close(); listCrossings?.(line.id); },
                   onRemoveHere: () => { changeLine({ type: 'REMOVE_LINE_PANE', payload: { lineId: line.id, paneId, axisUnit: linePaneAxisUnit(line, paneId, entries) } }, `Removed ${name} from ${paneName(panes, paneId)}`); close(); },
                   onDelete: () => { changeLine({ type: 'REMOVE_LINE', payload: line.id }, `Deleted ${name}${suffix}`, 'delete'); close(); },
