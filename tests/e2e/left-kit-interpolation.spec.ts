@@ -57,7 +57,7 @@ test('a long list keeps one line per trace, sorts by a column name, filters and 
   await expect(rows(page)).toHaveCount(count);
   const heights = await rows(page).evaluateAll(items => [...new Set(items.map(item => item.getBoundingClientRect().height))]);
   expect(heights).toHaveLength(1);
-  expect(heights[0]).toBeLessThanOrEqual(24);
+  expect(heights[0]).toBeLessThanOrEqual(26);
 
   await page.getByRole('button', { name: 'Sort by name', exact: true }).click();
   await expect(rows(page).nth(1)).toContainText(/ch2 /i);
@@ -80,6 +80,7 @@ test('⋯ and a right-click open the same trace menu', async ({ page }) => {
   const popup = page.getByRole('dialog', { name: / settings$/ });
   const menu = popup.getByRole('menu');
   await row.getByRole('button', { name: /^Settings of / }).click();
+  await expect(page.locator('.ui-popover').filter({ has: popup })).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const fromButton = await popup.innerText();
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);

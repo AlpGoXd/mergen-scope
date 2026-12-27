@@ -236,7 +236,8 @@
 
 /* ---------- trace row (C02) ---------- */
 .lp-traces-list { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.lp-trace-group { display: grid; grid-template-columns: minmax(0, 1fr); }
+.lp-trace-group { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+.lp-trace-group + .lp-trace-group { margin-top: 2px; }
 .lp-trace-grid {
   display: grid;
   grid-template-columns: 24px 16px minmax(0, 1fr) 44px 16px 14px;
@@ -263,8 +264,8 @@
 .lp-trace-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 1px 4px; }
 .lp-trace-filter__input { flex: 1 1 110px; min-width: 0; height: var(--control-sm-height); box-sizing: border-box; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--raised); color: var(--text); font: inherit; }
 .lp-trace-filter__count { flex: none; font-size: var(--font-caption); color: var(--text-muted); }
-/* One line per trace, always: a list of 50 traces has to stay readable. No box at rest, so the rows can sit close. */
-.lp-trace { box-sizing: border-box; height: calc(var(--row-height) - 6px); border: 1px solid transparent; border-radius: var(--radius-control); padding: 0 6px; }
+/* One line per trace, always: a list of 50 traces has to stay readable. No box at rest; a small gap keeps the pane badges and a selected row apart. */
+.lp-trace { box-sizing: border-box; height: calc(var(--row-height) - 4px); border: 1px solid transparent; border-radius: var(--radius-control); padding: 0 6px; }
 /* Only the flexible name track absorbs the card inset. */
 .lp-trace--inset { margin-left: 14px; }
 .lp-trace-group.is-flat .lp-trace--inset { margin-left: 0; }
@@ -280,7 +281,8 @@
 .lp-trace-preview { position: fixed; top: -100px; left: 0; display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font-size: var(--font-caption); pointer-events: none; }
 .lp-trace.is-hidden { opacity: 0.6; }
 .lp-trace.is-unplaced:not(.lp-selected) { border-style: dashed; border-color: var(--border-strong); }
-.lp-trace:hover:not(.lp-selected, .is-active) { background: var(--raised); }
+.lp-trace:hover:not(.lp-selected, .is-active) { background: color-mix(in oklch, var(--on-fill) 60%, var(--panel)); border-color: var(--border-strong); }
+:root[data-contrast="high"] .lp-trace:hover:not(.lp-selected, .is-active) { background: color-mix(in oklch, var(--accent) 15%, var(--panel)); }
 .lp-trace__check { flex: none; width: 12px; height: 12px; margin: 0; accent-color: var(--accent); }
 .lp-swatch { flex: none; width: 12px; height: 12px; border-radius: 2px; background: var(--trace); }
 .lp-trace.is-hidden .lp-swatch { background: none; border: 1.5px solid var(--trace); }
@@ -433,7 +435,8 @@ button.lp-pane--none { cursor: pointer; }
 
 .lp-action-menu .ui-menu-root > button { font-size: 0; }
 .lp-action-menu .ui-menu-root > button::after { content: "\22ef"; font-size: var(--font-body); }
-.ui-popover:has(.lp-menu) { padding: 0; border: 0; background: transparent; box-shadow: none; }
+/* The menu is its own surface, except in the trace popup, where it is only a part of it. */
+.ui-popover:has(.lp-menu):not(:has(.lp-tset)) { padding: 0; border: 0; background: transparent; box-shadow: none; }
 
 /* Shared popover triggers retain the kit's compact faces. */
 .lp-more-trigger, .lp-pane-trigger { position: relative; display: inline-flex; flex: none; }

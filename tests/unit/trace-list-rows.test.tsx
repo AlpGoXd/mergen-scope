@@ -119,7 +119,7 @@ it.each([undefined, 'CH1'])('gives rows with subtitle %s the same height with an
   </div>);
   const cards = Array.from(container.querySelectorAll('.lp-trace'), card => getComputedStyle(card));
   // jsdom computes the CSS declarations while the browser resolves the density variables.
-  expect(cards.map(card => card.height)).toEqual(Array(2).fill('calc(var(--row-height) - 6px)'));
+  expect(cards.map(card => card.height)).toEqual(Array(2).fill('calc(var(--row-height) - 4px)'));
   expect(cards.map(card => card.boxSizing)).toEqual(['border-box', 'border-box']);
   const fold = getComputedStyle(screen.getByRole('button', { name: 'Fold 1 output' }));
   expect([fold.minWidth, fold.height]).toEqual(['32px', '18px']);
