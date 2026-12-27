@@ -26,26 +26,26 @@ test('the devices button keeps its size and place, and shows a failed device nex
   const button = page.locator('.devices-btn');
   const mark = page.locator('.devices-btn__mark');
   const menu = page.getByRole('menu', { name: 'Connect' });
-  const box = async () => JSON.stringify([await button.boundingBox(), await page.getByRole('button', { name: 'Markers', exact: true }).boundingBox(),
-    await page.getByRole('button', { name: 'Lines', exact: true }).boundingBox()]);
+  const box = async () => JSON.stringify([await button.boundingBox(), await page.getByRole('button', { name: 'Mark', exact: true }).boundingBox(),
+    await page.getByRole('button', { name: 'Pane', exact: true }).boundingBox()]);
   const before = await box();
   await expect(button).toHaveAccessibleName('Connect');
   await expect(mark).toHaveCount(0);
 
   await button.click();
   await menu.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  await expect(button).toHaveAccessibleName('Simulated Oscilloscope');
+  await expect(button).toHaveAccessibleName('Connect, Simulated Oscilloscope');
   expect(await box()).toBe(before);
   await button.click();
   await menu.getByRole('menuitem', { name: /Bench meter/ }).click();
-  await expect(button).toHaveAccessibleName('2 devices');
+  await expect(button).toHaveAccessibleName('Connect, 2 devices');
   await expect(mark).toHaveText('2');
 
   const scope = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
   const meter = page.getByRole('group', { name: 'Bench meter', exact: true });
   await scope.getByRole('button', { name: 'Continuous', exact: true }).click();
   await meter.getByRole('button', { name: 'Read', exact: true }).click();
-  await expect(button).toHaveAccessibleName('2 devices, 1 failed, measuring');
+  await expect(button).toHaveAccessibleName('Connect, 2 devices, 1 failed, measuring');
   await expect(mark).toHaveText('!');
   await expect(button).toHaveClass(/is-measuring/);
   expect(await box()).toBe(before);
@@ -55,11 +55,11 @@ test('the devices button keeps its size and place, and shows a failed device nex
   await expect(menu.getByRole('img', { name: 'Live' })).toHaveCount(1);
   await expect(menu.getByRole('menuitem', { name: 'Reconnect Simulated Oscilloscope' })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Reconnect Bench meter' }).click();
-  await expect(button).toHaveAccessibleName('2 devices, measuring');
+  await expect(button).toHaveAccessibleName('Connect, 2 devices, measuring');
   await expect(mark).toHaveText('2');
   await button.click();
   await menu.getByRole('menuitem', { name: 'Disconnect Bench meter' }).click();
   await expect(mark).toHaveCount(0);
-  await expect(button).toHaveAccessibleName('Simulated Oscilloscope, measuring');
+  await expect(button).toHaveAccessibleName('Connect, Simulated Oscilloscope, measuring');
   expect(await box()).toBe(before);
 });

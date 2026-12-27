@@ -89,7 +89,6 @@ export function App() {
         if (recipe?.openAnalysisPanel !== false) {
           uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
         }
-        uiDispatch({ type: 'SET', payload: { key: 'showLineTools', value: false } });
       }
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -386,8 +385,8 @@ function OpenFileInput({
   inputRef: React.RefObject<HTMLInputElement | null>;
   onFiles: (files: FileList) => void;
 }) {
-  // Workspaces open here too: the import tells them apart by content.
-  const accept = `${useDataFileAccept()},.json`;
+  // Workspaces and plugins open here too: the import tells them apart.
+  const accept = `${useDataFileAccept()},.json,.js`;
   return (
     <input
       data-testid="app-open-input"

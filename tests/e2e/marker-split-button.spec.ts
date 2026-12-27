@@ -110,7 +110,7 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
   // The armed face names the reference, both parts use the theme accent, and the footer names the action.
-  await expect(faceLabel(page)).toHaveText('+ Δ from M1');
+  await expect(faceLabel(page)).toHaveText('+ Δ M1');
   await expect(face(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(face(page)).toHaveClass(/ui-btn--armed/);
   await expect(page.getByTestId('footer-sentence')).toHaveText('Placing DM3 (Δ from M1) · click a trace · Esc cancels');
@@ -131,7 +131,7 @@ test('the ▾ menu with markers: Selected (M2) and one row per marker; keys move
   await page.getByTestId('marker-row-1').click();
   await more(page).click();
   await markerMenu(page).getByRole('menuitem', { name: /^Selected \(M1\)/ }).click();
-  await expect(faceLabel(page)).toHaveText('+ Δ from M1');
+  await expect(faceLabel(page)).toHaveText('+ Δ M1');
   // Esc cancels and clears the selection, so Selected is disabled with its reason while the M rows stay.
   await page.keyboard.press('Escape');
   await expect(faceLabel(page)).toHaveText('+ Marker');
@@ -183,6 +183,24 @@ test('Clear workspace… is in the Files ⋯ menu after a separator, in the dang
   await page.getByRole('menuitem', { name: 'Clear workspace…' }).click();
   await expect(page.getByTestId('empty-chart-dropzone')).toBeVisible();
   await expect(page.getByText('Cleared workspace')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
+});
+
+test('the arrow next to Save clears the workspace and Undo brings it back', async ({ page }) => {
+  await page.goto('/app.html');
+  const more = page.getByRole('button', { name: 'Workspace actions', exact: true });
+  const clear = page.getByRole('menuitem', { name: 'Clear workspace…' });
+  await more.click();
+  await expect(page.getByRole('menuitem', { name: 'Open workspace…' })).toBeVisible();
+  await expect(clear).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
+  await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
+  await more.click();
+  await clear.click();
+  await expect(page.getByTestId('empty-chart-dropzone')).toBeVisible();
   await page.keyboard.press('Control+z');
   await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
 });

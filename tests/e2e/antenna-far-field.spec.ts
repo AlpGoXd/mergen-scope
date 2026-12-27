@@ -18,7 +18,7 @@ test('analyze the far-field CSV in Polar and reopen the measurement with the wor
   await expect(card).toContainText('23.45 dB');
   await expect(card).toContainText('Highest secondary lobe');
   const download = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await download).path();
   if (!path) throw new Error('Missing workspace download');
   await page.getByTestId('topbar-workspace-input').setInputFiles(path);

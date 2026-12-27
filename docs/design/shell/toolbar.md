@@ -1,10 +1,10 @@
 # Top bar and tools
 
-One row: brand · Left · Open · Save · Export… · Devices | tool groups | Analysis.
+Always one row: brand · Left | Open · Connect | Save ▾ · Export… | tool groups | Plugins · Analysis.
 
 ## Rules
 
-- Four groups in a fixed order: **Markers · Search · Lines · Pane**. Each is one bordered strip: a label cell, and when open its tools as square cells split by dividers. No per-group colour.
+- Three groups in a fixed order: **Mark · Search · Pane**. Mark and Pane are open at first, Search is folded. Each is one bordered strip: a label cell, and when open its tools as square cells split by dividers. No per-group colour.
 - Opening a group only pushes groups to its right. The label cell has the same box open and closed.
 - Tools act on the **target pane**.
 - Rest: neutral. **Armed** (V line, H line, + Marker, Edit layout, Link X): solid accent. **On** (Focus, Left, Analysis): selection fill.
@@ -12,34 +12,34 @@ One row: brand · Left · Open · Save · Export… · Devices | tool groups | A
 
 ## Behaviour
 
-- **Wrapping:** groups wrap as whole groups onto full-width lines below; Analysis stays at the right of the first line.
-- **One row at 1920 px:** the four open groups fit beside the file buttons. While the **Devices** button is shown, Save and Export show their words only from 2020 px up to make room for it; otherwise they keep them down to 1280 px.
-- **Narrow window** (below 1280 px): Open, Save and Export drop their words. Accessible names stay.
+- **Folding:** the bar never wraps. When the open groups do not fit, the one opened last keeps its place and the others fold; they come back when there is room. Folding does not change what the user opened. At 1920 px (and 1707 px in Compact) all three fit.
+- **Words:** Save and Export show theirs from 2020 px up. The brand drops "Scope" below 1500 px; below 1400 px the brand is only its mark and Open and Plugins drop their words, so Mark and Pane stay open side by side down to 1280 px. Connect always has its word. Accessible names stay.
 - **Motion:** tools glide out and back in about 120 ms; closing tools are inert; none under reduced motion.
 - **Export** is disabled with no trace to export.
-- **Open** opens data files and workspaces alike, the same as Files → Open… and Ctrl+O.
-- **Devices** is a chain icon without a word, 34 px wide in every state, so connecting never moves the toolbar. It is shown only while at least one enabled plugin brings a device (and never in embed mode). Each part says one thing:
+- **Open** opens data files, workspaces and plugins alike, the same as Files → Open… and Ctrl+O. A plugin's `.js` file, opened or dropped, opens the Plugins window, which asks before it installs.
+- **Save** saves in one click. Its arrow holds **Open workspace…** and **Clear workspace…** (danger, undoable; also in the Files menu).
+- **Plugins** opens a window to install plugins, turn them on or off, reload and remove them. App settings → Plugins has the same list.
+- **Connect** is a chain icon with its word, the same size in every state, so connecting never moves the toolbar. It is always shown (except in embed mode). Each part says one thing:
   - **Chain:** open links with no working device, joined links and the selection fill with at least one, dots between them while connecting.
   - **Outline:** an accent outline while a device measures.
   - **Corner:** the number of devices from two up, in ink (`--on-ink`), not tint, because a reddish tint would look like an error. If any device failed, a red `!` (`--solid-danger`; `--danger-line` in high contrast) replaces the number. This small mark is an icon, so it may be filled.
-- **Devices menu:** the connected devices, each with the Live mark while it measures and **Disconnect** (`Cancel` while connecting); a failed one names the failed step in red and adds **Reconnect**. Below, *Add a device*, up to four at once. If the button disappears while the menu is open, the menu closes. See [Devices](../features/devices.md).
+- **Connect menu:** the connected devices, each with the Live mark while it measures and **Disconnect** (`Cancel` while connecting); a failed one names the failed step in red and adds **Reconnect**. Below, *Add a device*, up to four at once. With no device it says so. It always ends with **Install a plugin…** (the Plugins window) and "No plugin for your instrument? **Vibecode one yourself**", a link to the plugin guide on GitHub. See [Devices](../features/devices.md).
 - **Embed mode** (landing page frame): brand links back to the site, and only the tool groups remain.
 
 | Group | Tools |
 |---|---|
-| Markers | Trace picker for placing markers (Auto = the curve nearest to the click) · + Marker split button |
-| Search | Peak · Next peak · Min · Next min · search direction. They move the selected marker, or place one |
-| Lines | V line · H line |
+| Mark | + Marker split button · V line · H line |
+| Search | Peak · Next peak · Min · Next min · search direction. They move the selected marker along its trace, or place one on the selected trace |
 | Pane | Edit layout · Grid size · Focus · Fit all · Link X |
 
-**+ Marker:** the main part arms a normal marker; the caret offers a delta from the selected or a named marker. While a delta is armed the button reads "+ Δ from M1". Unavailable choices say what to do first.
+**+ Marker:** the main part arms a normal marker; the caret offers a delta from the selected or a named marker. While a delta is armed the button reads "+ Δ M1" and keeps its width, so nothing moves. Unavailable choices say what to do first.
 
-Clear workspace is **not** here: it is in the Files menu, so it cannot be hit by accident.
+There is no trace picker: a new marker goes on the curve nearest to the click.
 
 ## Code
 
-`src/components/layout/` (`TopBar`, `ToolGroups`, `MarkerSplitButton`, `ExportMenu`, `ConnectMenu`, `tool-zones.css`), `src/hooks/use-interaction-mode.ts`, `src/domain/default-trace.ts`
+`src/components/layout/` (`TopBar`, `ToolGroups`, `MarkerSplitButton`, `SaveSplitButton`, `DevicesButton`, `ExportMenu`, `ConnectMenu`, `tool-zones.css`), `src/components/settings/` (`PluginsWindow`, `PluginsSection`), `src/hooks/use-interaction-mode.ts`, `src/domain/default-trace.ts`
 
 ## Tests
 
-`tool-groups`, `armed-single`, `device-ui-mounted` (unit) · `toolbar-one-row`, `armed-tools`, `marker-split-button`, `marker-toolbar-visual`, `device-panel` (e2e)
+`tool-groups`, `armed-single`, `device-ui-mounted` (unit) · `toolbar-one-row`, `armed-tools`, `marker-split-button`, `marker-toolbar-visual`, `device-panel`, `plugin-install` (e2e)

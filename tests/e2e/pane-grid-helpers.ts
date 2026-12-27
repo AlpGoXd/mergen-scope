@@ -2,8 +2,17 @@
 import type { Page } from '@playwright/test';
 import { answerAppDialogIfShown } from './workspace-helpers';
 
+/** Opens the Pane tools: a narrow window folds them. */
+async function showPaneTools(page: Page): Promise<void> {
+  // The bar folds what does not fit only once its fonts are in.
+  await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+  const group = page.getByTestId('pane-tool-group').locator('.tool-zone__chip');
+  if (await group.getAttribute('aria-expanded') !== 'true') await group.click();
+}
+
 /** Set an explicit grid, accepting the app's confirmation when shrinking removes data. */
 export async function setGrid(page: Page, cols: number, rows: number): Promise<void> {
+  await showPaneTools(page);
   await page.getByTestId('grid-size-button').click();
   await chooseGridSize(page, cols, rows);
 }
@@ -16,6 +25,7 @@ async function chooseGridSize(page: Page, cols: number, rows: number): Promise<v
 
 /** Append one empty pane using the same track and span as the app's automatic placement. */
 export async function addPane(page: Page): Promise<void> {
+  await showPaneTools(page);
   const size = page.getByTestId('grid-size-button');
   const [, cols, rows] = ((await size.innerText()).match(/(\d+)\s*×\s*(\d+)/) ?? []).map(Number);
   if (!cols || !rows) throw new Error('Could not read the current grid size');

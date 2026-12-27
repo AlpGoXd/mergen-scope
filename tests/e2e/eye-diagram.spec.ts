@@ -293,7 +293,7 @@ test('Source pane bit grips update timing with one Undo and leave marker placeme
   await expect(right).toHaveAttribute('stroke-width', '1');
   await expect(source.locator('.recharts-reference-dot')).toHaveCount(0);
 
-  await armTool(page, 'Markers', 'New Marker');
+  await armTool(page, 'Mark', 'New Marker');
   const view = await plotView(page);
   const restoredGrip = await centerOf(source.getByTestId('eye-bit-grip-right'));
   await page.mouse.click(restoredGrip.x, pointAt(view.box, 0.5, 0.5).y);
@@ -383,7 +383,7 @@ test('Eye diagram owns a locked pane through drops, close, undo and workspace re
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Amplitude\tEye height (3σ)\t');
 
   const saved = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await saved).path();
   if (!path) throw new Error('Workspace download unavailable');
   const workspace = readFileSync(path);

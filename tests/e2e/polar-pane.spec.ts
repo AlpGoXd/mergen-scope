@@ -76,7 +76,7 @@ test('Polar plots S21, supports a marker and radius options, refuses time captur
   await expect(pane.getByRole('status')).toContainText('Polar needs a complex network trace or an angle on X');
 
   const download = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await download).path();
   if (!path) throw new Error('Missing workspace');
   await clearWorkspace(page);
@@ -180,7 +180,7 @@ test('Chart switches antenna gain units independently of the Y spacing and saves
   await expect(yScale.getByRole('button', { name: 'Log' })).toBeEnabled();
   await page.keyboard.press('Escape');
   const saved = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await saved).path();
   if (!path) throw new Error('Missing workspace download');
   await clearWorkspace(page);

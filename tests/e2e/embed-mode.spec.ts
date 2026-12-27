@@ -16,10 +16,10 @@ test('embed=1 shows the demo without side panels, toasts or Help, and the crossh
   await expect(page.locator('.footer-bar')).toBeVisible();
   await expect(page.getByTestId('footer-target')).toContainText('Target');
 
-  // Toolbar: only the four tool groups next to the brand; panel toggles and file actions are gone.
-  for (const name of ['Open', 'Save', 'Export', 'Analysis']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  // Toolbar: only the three tool groups next to the brand; panel toggles and file actions are gone.
+  for (const name of ['Open', 'Connect', 'Save', 'Export', 'Plugins', 'Analysis']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
   await expect(page.getByTitle('Toggle left panel')).toHaveCount(0);
-  for (const name of ['Markers', 'Search', 'Lines', 'Pane']) await expect(page.locator('.tool-zone').getByRole('button', { name: new RegExp(`^${name}`) }).first()).toBeVisible();
+  for (const name of ['Mark', 'Search', 'Pane']) await expect(page.locator('.tool-zone').getByRole('button', { name: new RegExp(`^${name}`) }).first()).toBeVisible();
 
   // Hidden: the left panel and the right panel.
   await expect(page.locator('aside.lp')).toHaveCount(0);
@@ -71,5 +71,5 @@ test('without embed=1 the app keeps its left panel and plain brand', async ({ pa
   await openLegacyDemo(page);
   await expect(page.locator('aside.lp')).toBeVisible();
   await expect(page.getByTestId('topbar-brand-link')).toHaveCount(0);
-  for (const name of ['Open', 'Save', 'Export', 'Analysis']) await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['Open', 'Connect', 'Save', 'Export', 'Plugins', 'Analysis']) await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
 });

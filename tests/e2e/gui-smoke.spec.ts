@@ -17,6 +17,7 @@ test("imports data, uses marker/search tools, exports CSV, and reloads a workspa
 
   await page.getByTestId("app-open-input").setInputFiles(datFixture);
   await expect(page.locator(".lp-file--header .lp-name").filter({ hasText: "cascade_ip3_-12dBm.DAT" })).toBeVisible();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("button", { name: "Peak", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Peak", exact: true }).click();
@@ -35,7 +36,7 @@ test("imports data, uses marker/search tools, exports CSV, and reloads a workspa
   expect(readFileSync(csvPath!, "utf8")).toContain("Pane,Trace,X,X unit,Y,Y unit,Marker");
 
   const workspaceDownloadPromise = page.waitForEvent("download");
-  await page.getByTitle("Save Workspace JSON").click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const workspaceDownload = await workspaceDownloadPromise;
   const workspacePath = await workspaceDownload.path();
   expect(workspacePath).toBeTruthy();

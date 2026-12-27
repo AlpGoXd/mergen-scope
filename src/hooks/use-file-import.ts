@@ -141,7 +141,13 @@ export function useFileImport() {
     };
 
     // File inputs are cleared and drag data can become inaccessible once the event ends.
-    const batch = Array.from(files);
+    const opened = Array.from(files);
+    // A .js file is a plugin, unless an enabled plugin reads .js files as data. Offer it for installation.
+    const isPlugin = (file: File) => !workspaceRoute && /\.js$/i.test(file.name)
+      && matchingParsersForFile(parseRuntime?.getEnabledParsers() ?? [], file.name).length === 0;
+    const pluginFiles = opened.filter(isPlugin);
+    const offered = pluginFiles.length > 0 && parseRuntime?.offerPluginFiles(pluginFiles) === true;
+    const batch = offered ? opened.filter(file => !pluginFiles.includes(file)) : opened;
     const droppedDirs = Array.from(directories);
     const accepted: File[] = [];
     for (const file of batch) {

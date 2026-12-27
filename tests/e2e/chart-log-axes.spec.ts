@@ -14,7 +14,7 @@ test('Log X draws decade paper, zooms in data units, and survives workspace reop
   const box = await plot.boundingBox();
   if (!box) throw new Error('Missing chart bounds');
   const from = { x: box.x + box.width * 0.35, y: box.y + box.height / 2 };
-  const markers = page.getByRole('button', { name: 'Markers', exact: true });
+  const markers = page.getByRole('button', { name: 'Mark', exact: true });
   if (await markers.getAttribute('aria-pressed') !== 'true') await markers.click();
   await page.getByRole('button', { name: 'New Marker', exact: true }).click();
   await page.mouse.click(from.x, from.y);
@@ -43,7 +43,7 @@ test('Log X draws decade paper, zooms in data units, and survives workspace reop
   await expect(view).not.toHaveAttribute('data-x-domain', fitted ?? '');
   const zoomedMarkerValue = await marker.innerText();
   const exportDownload = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const workspacePath = await (await exportDownload).path();
   if (!workspacePath) throw new Error('Missing workspace download');
   await clearWorkspace(page);
@@ -89,7 +89,7 @@ test('Log X selects a marker only near its screen position at low frequencies', 
     if (!svg) throw new Error('Missing grid bounds');
     return { x: svg.x + Number(line.getAttribute('x1')), y: svg.y + svg.height / 2 };
   });
-  const markers = page.getByRole('button', { name: 'Markers', exact: true });
+  const markers = page.getByRole('button', { name: 'Mark', exact: true });
   if (await markers.getAttribute('aria-pressed') !== 'true') await markers.click();
   await page.getByRole('button', { name: 'New Marker', exact: true }).click();
   await page.mouse.click(at.x, at.y);

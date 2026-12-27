@@ -6,7 +6,7 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 
 ## Connecting to a device
 
-1. Install a device plugin, or switch an installed one to **On** in **App settings → Plugins** (from the **Settings** button in the footer). The **Connect** button, a chain, appears in the top bar while at least one enabled plugin provides a device (your choice is saved in this browser).
+1. Install a device plugin, or switch an installed one to **On** in **App settings → Plugins** (from the **Settings** button in the footer). Your choice is saved in this browser, and the device is then listed under **Connect** in the top bar.
 2. Click **Connect** in the top bar and pick a device.
 3. The **Device** section opens at the top of the left panel, and the links of the chain in the top bar join. An outline means a device is measuring, a number counts several devices, and a red **!** means one failed.
 4. To add another device, open the same button again. Up to four devices can be connected at once. Each has its own card with its own settings, readouts and data, and works on its own: pausing or losing one does not affect the others. The arrow beside a device's name hides its settings to save space.
@@ -14,7 +14,7 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 
 ## Installing a plugin
 
-1. Open **App settings → Plugins → Install from file…** and choose the plugin's `.js` file.
+1. Press **Plugins** in the top bar, then **Install from file…**, and choose the plugin's `.js` file.
 2. Review its author, version, contributions and any connection ports, then choose **Install**. Files you install yourself are marked **Not reviewed by Mergen Scope**. The plugin starts **On** and its devices appear in **Connect**.
 3. If a device plugin uses a USB serial port, **Connect** opens the browser's list of ports: pick your instrument there. This works in Chrome, Edge and Firefox on a computer. Close other programs that use the port, such as a serial monitor.
 4. If a device plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port shown in the install dialog and connect again.

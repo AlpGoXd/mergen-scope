@@ -145,7 +145,7 @@ test('range and outside choice survive workspace save and reload', async ({ page
   await expect(settings.getByRole('button', { name: 'Faint', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   const download = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await download).path();
   if (!path) throw new Error('Workspace download has no path');
   await page.reload();

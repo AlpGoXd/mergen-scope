@@ -14,7 +14,7 @@ async function settle(page: Page) {
 for (const theme of ['light', 'dark'] as const) {
   test(`toolbar retains group positions while armed in ${theme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme });
-    // Wide enough for all four open groups on one row (narrower windows wrap whole groups to a second line).
+    // Wide enough for all three open groups (narrower windows fold some).
     await page.setViewportSize({ width: 2048, height: 900 });
     await page.goto(process.env.MARKER_TOOLBAR_BASE_URL ?? '/app.html');
     const capture = async (state: string) => {
@@ -25,6 +25,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
     await capture('populated');
     const controls = page.getByRole('button', { name: 'New Marker', exact: true });
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
     const search = page.getByRole('button', { name: 'Peak', exact: true });
     await settle(page);
     const before = await search.boundingBox();

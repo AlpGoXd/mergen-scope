@@ -17,7 +17,7 @@ import { GridSizeMenu } from '../chart/GridSizeMenu';
 import { ChainIcon } from '../chart/XLinkChip';
 import './tool-zones.css';
 
-type ZoneId = 'marker' | 'search' | 'lines' | 'pane';
+type ZoneId = 'marker' | 'search' | 'pane';
 
 const Chevron = () => <svg className="tool-zone__chevron" aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 5l7 7-7 7" /></svg>;
 
@@ -56,24 +56,25 @@ function ToolZone({ id, label, open, onToggle, children }: { id: ZoneId; label: 
   // Opening: the track is already in the DOM (rendered while `open` and not yet `shown`); read a layout property so its
   // 0fr state is computed, then show it. React re-renders synchronously, before paint. Reopening mid-close resumes.
   React.useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (prefersReducedMotion()) finishClose(); // before paint
+      return;
+    }
     void track.current?.offsetWidth;
     setMounted(true);
     setShown(true);
-  }, [open]);
+  }, [open, finishClose]);
 
-  // Closing: unmount when the track has finished closing (transitionend), or after a fallback timeout, or at once
-  // when the user prefers reduced motion.
+  // Closing: unmount when the track has finished closing (transitionend), or after a fallback timeout.
   React.useEffect(() => {
     if (open || !mounted) return;
-    if (prefersReducedMotion()) { finishClose(); return; }
     const timer = window.setTimeout(finishClose, CLOSE_FALLBACK_MS);
     return () => window.clearTimeout(timer);
   }, [open, mounted, finishClose]);
 
   const present = open || mounted;
   const isOpen = open && shown;
-  return <div className={`tool-zone tool-zone--${id}${isOpen ? ' is-open' : ''}`} data-testid={id === 'pane' ? 'pane-tool-group' : undefined}>
+  return <div className={`tool-zone tool-zone--${id}${isOpen ? ' is-open' : ''}`} data-zone={id} data-testid={id === 'pane' ? 'pane-tool-group' : undefined}>
     <Btn variant="chip" active={open} aria-expanded={open} className="tool-zone__chip" title={`${open ? 'Hide' : 'Show'} the ${label} tools`} onClick={onToggle}><span className="tool-zone__label"><span>{label}</span><span aria-hidden="true">{label}</span></span><Chevron /></Btn>
     {present && <div ref={track} className="tool-zone__track" inert={!open} onTransitionEnd={event => { if (event.target === event.currentTarget && event.propertyName === 'grid-template-columns') finishClose(); }}>
       <div className="tool-zone__clip"><div className="tool-zone__tools">{children}</div></div>
@@ -82,19 +83,73 @@ function ToolZone({ id, label, open, onToggle, children }: { id: ZoneId; label: 
 }
 
 /**
- * The Markers / Search / Lines / Pane groups of the top bar (chart-local actions in the active pane).
- * Own flex-wrap container: a whole group moves to a second line when it does not fit. Nothing else lives in
- * it (Clear All and Analysis are outside), so only the groups themselves ever wrap.
+ * Folds the open groups that do not fit, so the bar stays one row. The groups opened last keep their place; a folded
+ * one comes back when there is room again. `wanted` is the user's choice and is not changed by folding.
  */
+function useFittingZones(wanted: Readonly<Record<ZoneId, boolean>>) {
+  const container = React.useRef<HTMLDivElement>(null);
+  const [recent, setRecent] = React.useState<readonly ZoneId[]>(['marker', 'pane', 'search']);
+  const [room, setRoom] = React.useState<{ readonly free: number; readonly tools: Partial<Record<ZoneId, number>> }>({ free: Infinity, tools: {} });
+
+  const measure = React.useCallback(() => {
+    const groups = container.current;
+    // The fallback font is wider: fold nothing until the web fonts are in (measureAgain runs then).
+    if (!groups || document.fonts?.status === 'loading') return;
+    const zones = Array.from(groups.querySelectorAll<HTMLElement>('.tool-zone'));
+    if (!groups.clientWidth) return; // not laid out
+    // The room beside the label cells, their borders and the gaps.
+    const labels = zones.reduce((sum, zone) => sum + (zone.querySelector<HTMLElement>('.tool-zone__chip')?.offsetWidth ?? 0)
+      + (zone.offsetWidth - zone.clientWidth) + parseFloat(getComputedStyle(zone).marginRight), 0);
+    const free = groups.clientWidth - labels;
+    setRoom(current => {
+      const tools = { ...current.tools };
+      for (const zone of zones) {
+        const width = zone.querySelector<HTMLElement>('.tool-zone__tools')?.offsetWidth;
+        if (width) tools[zone.dataset['zone'] as ZoneId] = width;
+      }
+      const same = current.free === free && (Object.keys(tools) as ZoneId[]).every(id => tools[id] === current.tools[id]);
+      return same ? current : { free, tools };
+    });
+  }, []);
+
+  // Every render: a tool's text can change its width. Unchanged numbers do not render again.
+  React.useLayoutEffect(measure);
+  React.useEffect(() => {
+    const groups = container.current;
+    if (!groups || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(groups);
+    // The app size, the contrast and a web font that has just loaded change the width of every tool, also of folded
+    // ones. Forget the widths: the groups open, are measured and fold again before paint.
+    const measureAgain = () => setRoom({ free: Infinity, tools: {} });
+    const settings = new MutationObserver(measureAgain);
+    settings.observe(document.documentElement, { attributes: true, attributeFilter: ['data-size', 'data-contrast'] });
+    document.fonts?.addEventListener('loadingdone', measureAgain);
+    return () => { observer.disconnect(); settings.disconnect(); document.fonts?.removeEventListener('loadingdone', measureAgain); };
+  }, [measure]);
+
+  const open: Record<ZoneId, boolean> = { marker: false, search: false, pane: false };
+  let used = 0;
+  let first = true;
+  for (const id of recent) {
+    if (!wanted[id]) continue;
+    const width = room.tools[id] ?? 0; // a width not known yet counts as fitting until it is measured, before paint
+    if (!first && used + width > room.free) continue;
+    used += width;
+    open[id] = true;
+    first = false;
+  }
+  const bringForward = (id: ZoneId) => setRecent(current => [id, ...current.filter(item => item !== id)]);
+  return { container, open, bringForward };
+}
+
+/** The Mark / Search / Pane groups of the top bar (chart-local actions in the active pane). Always one row. */
 export function ToolGroups() {
-  const traceSelect = React.useRef<HTMLSelectElement>(null);
   const {
     showPaneTools,
     showSearchTools,
-    showLineTools,
     showMarkerTools,
     searchDirection,
-    markerTrace,
     selectedTraceName,
   } = useUiState();
 
@@ -110,17 +165,14 @@ export function ToolGroups() {
   const paneDispatch = usePaneDispatch();
   const { toggleRefPlacement, toggleLayout, toggleLinkX, finishPaneSession, layoutArmed, linkArmed } = useInteractionMode();
   const { focused, setFocused } = useLayoutModeView();
-  const toggle = (key: keyof UiState, value: boolean) => uiDispatch({ type: 'SET', payload: { key, value: !value } });
+  const { container, open, bringForward } = useFittingZones({ marker: showMarkerTools, search: showSearchTools, pane: showPaneTools });
+  const toggle = (id: ZoneId, key: keyof UiState) => {
+    if (!open[id]) bringForward(id);
+    uiDispatch({ type: 'SET', payload: { key, value: !open[id] } });
+  };
 
-  const paneTraceNames = React.useMemo(() => Object.entries(tracePaneMap)
-    .filter(([, pid]) => pid.includes(activePaneId ?? ''))
-    .map(([n]) => n), [tracePaneMap, activePaneId]);
-  const visiblePaneTraces = allTraces.filter(t => paneTraceNames.includes(t.name) && vis[t.name] !== false);
-
-  // --- Active trace resolution ---
-  const activeTraceName = defaultTraceForPane(allTraces, selectedTraceName, activePaneId, tracePaneMap, vis)?.name ?? null;
-  const { trace: activeTr, markerIdx } = searchTarget(allTraces, markers, selectedMkrIdx, markerTrace, visiblePaneTraces,
-    allTraces.find(t => t.name === activeTraceName) ?? null);
+  const { trace: activeTr, markerIdx } = searchTarget(allTraces, markers, selectedMkrIdx,
+    defaultTraceForPane(allTraces, selectedTraceName, activePaneId, tracePaneMap, vis));
 
   // --- Peak/Min search handlers ---
   const moveOrPlace = (freq: number, amp: number) => {
@@ -165,7 +217,7 @@ export function ToolGroups() {
   };
 
   const canSearch = !!activeTr?.data.length;
-  return <div className="tool-groups" onKeyDown={event => {
+  return <div ref={container} className="tool-groups" onKeyDown={event => {
     // The global shortcut intentionally ignores native controls; let Escape
     // cancel placement when focus remains on a toolbar button.
     if (!layoutArmed && !linkArmed && event.key === 'Escape' && event.target instanceof HTMLButtonElement) {
@@ -177,28 +229,19 @@ export function ToolGroups() {
       event.preventDefault();
     }
   }}>
-    <ToolZone id="marker" label="Markers" open={showMarkerTools} onToggle={() => toggle('showMarkerTools', showMarkerTools)}>
-      {/* "Trace:" and the arrow sit inside the control's face; a click anywhere on it opens the same picker. */}
-      <span className="zone-tool tool-zone__field" onMouseDown={event => { if (event.target === traceSelect.current) return; event.preventDefault(); traceSelect.current?.focus(); traceSelect.current?.showPicker?.(); }}>
-        <span className="tool-zone__field-label" aria-hidden="true">Trace:</span>
-        <select ref={traceSelect} className="tool-zone__select" aria-label="Trace" value={markerTrace} onChange={e => uiDispatch({ type: 'SET', payload: { key: 'markerTrace', value: e.target.value } })} title="Auto picks the selected trace or first visible trace">
-          <option value="__auto__">Auto</option>{visiblePaneTraces.map(trace => <option key={trace.name} value={trace.name}>{trace.dn || trace.name}</option>)}
-        </select>
-      </span>
+    <ToolZone id="marker" label="Mark" open={open.marker} onToggle={() => toggle('marker', 'showMarkerTools')}>
       <MarkerSplitButton />
+      <Btn small className="zone-tool" variant="armed" active={refMode === 'v'} aria-pressed={refMode === 'v'} aria-label="V-Line" title="Place vertical line" onClick={() => toggleRefPlacement('v')}>V line</Btn>
+      <Btn small className="zone-tool" variant="armed" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
     </ToolZone>
-    <ToolZone id="search" label="Search" open={showSearchTools} onToggle={() => toggle('showSearchTools', showSearchTools)}>
+    <ToolZone id="search" label="Search" open={open.search} onToggle={() => toggle('search', 'showSearchTools')}>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find peak' : 'Select a trace with data'} onClick={handlePeak}>Peak</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next peak' : 'Select a trace with data'} onClick={handleNextPeak}>Next peak</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find minimum' : 'Select a trace with data'} onClick={handleMin}>Min</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next minimum' : 'Select a trace with data'} onClick={handleNextMin}>Next min</Btn>
       <Btn small className="zone-tool" title="Change search direction" onClick={() => uiDispatch({ type: 'SET', payload: { key: 'searchDirection', value: searchDirection === 'right' ? 'left' : 'right' } })}>{searchDirection === 'right' ? 'Dir L → R' : 'Dir L ← R'}</Btn>
     </ToolZone>
-    <ToolZone id="lines" label="Lines" open={showLineTools} onToggle={() => toggle('showLineTools', showLineTools)}>
-      <Btn small className="zone-tool" variant="armed" active={refMode === 'v'} aria-pressed={refMode === 'v'} aria-label="V-Line" title="Place vertical line" onClick={() => toggleRefPlacement('v')}>V line</Btn>
-      <Btn small className="zone-tool" variant="armed" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
-    </ToolZone>
-    <ToolZone id="pane" label="Pane" open={showPaneTools} onToggle={() => toggle('showPaneTools', showPaneTools)}>
+    <ToolZone id="pane" label="Pane" open={open.pane} onToggle={() => toggle('pane', 'showPaneTools')}>
       {aggregate && <>
         <Btn small className="zone-tool" variant="armed" active={layoutArmed} aria-pressed={layoutArmed}
           title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}

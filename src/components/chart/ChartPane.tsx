@@ -319,7 +319,6 @@ interface ChartPaneLatest {
   refLines: readonly RefLine[];
   refMode: RefLineCoreState['refMode'];
   hoveredRefLineId: number | null;
-  markerTrace: string;
   selectedTraceName: string | null;
   imageExport: PaneImageExport | null;
   toastShow: ((toast: ToastInput) => void) | undefined;
@@ -1078,14 +1077,9 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     }), projection.pointer);
   };
 
-  // The trace a new marker goes on: the one chosen in the toolbar, or else the curve nearest to the pointer. Only traces of this pane.
+  // The trace a new marker goes on: the curve nearest to the pointer, among the traces of this pane.
   const resolvePlacementTrace = (clientX: number | null | undefined, clientY: number | null | undefined) => {
-    const { markerTrace, selectedTraceName } = latestRef.current;
-    if (markerTrace && markerTrace !== '__auto__') {
-      const explicitTrace = paneTraces.find((trace) => trace.name === markerTrace) ?? null;
-      if (explicitTrace) return explicitTrace;
-    }
-
+    const { selectedTraceName } = latestRef.current;
     const preferredTraceName = selectedTraceName || activeTraceName;
     const projection = pointerProjection(clientX, clientY);
     if (projection) {
@@ -2191,7 +2185,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   const { refLines, refMode, selectedRefLineId, hoveredRefLineId } = useRefLineCoreState();
   const refLineDispatch = useRefLineDispatch();
   const publishPaneView = usePaneViewPublisher();
-  const { selectedTraceName, markerTrace, traceHueSlots, paneAssignmentWarning, huePalette } = useUiState();
+  const { selectedTraceName, traceHueSlots, paneAssignmentWarning, huePalette } = useUiState();
   const resolveColor = useTraceColors(exportView?.colorTheme, exportView?.paperTone);
   const traceSymbol = useTraceSymbols(isExport ? 'always' : undefined);
   const uiDispatch = useUiDispatch();
@@ -2218,12 +2212,12 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
 
   const latestRef = useRef<ChartPaneLatest>({
     aggregate, revision, pane, panes, tracePaneMap, allTraces, allKnownTraces, allDisplayTraces, vis,
-    activePaneId, markers, armed, refLines, refMode, hoveredRefLineId, markerTrace, selectedTraceName,
+    activePaneId, markers, armed, refLines, refMode, hoveredRefLineId, selectedTraceName,
     imageExport, toastShow: toast?.show, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
   });
   latestRef.current = {
     aggregate, revision, pane, panes, tracePaneMap, allTraces, allKnownTraces, allDisplayTraces, vis,
-    activePaneId, markers, armed, refLines, refMode, hoveredRefLineId, markerTrace, selectedTraceName,
+    activePaneId, markers, armed, refLines, refMode, hoveredRefLineId, selectedTraceName,
     imageExport, toastShow: toast?.show, paneDispatch, markerDispatch, refLineDispatch, uiDispatch, historyDispatch,
   };
 

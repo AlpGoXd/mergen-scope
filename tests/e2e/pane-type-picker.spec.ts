@@ -66,7 +66,7 @@ test('an empty chart retains its type after removing a trace and reopening a wor
   await expect(page.locator('.ui-popover[aria-label="Chart type"]').getByRole('radio')).toHaveCount(5);
   await page.keyboard.press('Escape');
   const downloadPromise = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await downloadPromise).path();
   if (!path) throw new Error('Workspace download unavailable');
   const workspace = readFileSync(path);
@@ -111,7 +111,7 @@ test('settings changes a saved empty Smith pane to Chart', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('chart-pane-pane-1').locator('.ptp-tile').first().click();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await downloadPromise).path();
   if (!path) throw new Error('Workspace download unavailable');
   const workspace: { snapshot: { panes: { renderMode: string; typed: boolean }[] } } = JSON.parse(readFileSync(path, 'utf8'));
@@ -246,7 +246,7 @@ test('cancelling an empty-pane close preserves an unplaceable reference line', a
   await expect(page.getByTestId('chart-plot-pane-1')).toBeVisible();
   await addPane(page);
   const download = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await download).path();
   if (!path) throw new Error('Workspace download unavailable');
   const workspace: { snapshot: { refLines: { id: number; type: string; value: number; paneIds: string[]; axisUnit: string; label: string }[] } } = JSON.parse(readFileSync(path, 'utf8'));

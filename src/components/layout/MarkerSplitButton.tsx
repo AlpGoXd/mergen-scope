@@ -12,7 +12,7 @@ import type { MenuEntry } from '../left-panel/Menu';
 import '../left-panel/left-panel.css';
 
 /**
- * The Markers group's split button: "+ Marker" places a normal marker, "▾" chooses what the next click places
+ * The Mark group's split button: "+ Marker" places a normal marker, "▾" chooses what the next click places
  * (a marker, or a delta from the selected or a named marker). While a delta is armed the face says which one.
  * The store actions and keys are unchanged; this is only the control. In the joined strip (7 Dec 2026) the two parts
  * are two adjacent cells with the strip's normal divider between them; the wrapper has no box of its own.
@@ -35,7 +35,7 @@ export function MarkerSplitButton() {
   const selectedIndex = selected && selected.type !== 'delta' ? selectedMkrIdx : -1;
   const hasNormal = markers.some(marker => marker.type !== 'delta');
   const reference = armed?.kind === 'delta' ? markers.findIndex(marker => marker.id === armed.refId) : -1;
-  const face = armed?.kind === 'delta' ? (reference >= 0 ? `+ Δ from ${markerDisplayName(markers, reference)}` : '+ Δ marker') : '+ Marker';
+  const face = armed?.kind === 'delta' ? (reference >= 0 ? `+ Δ ${markerDisplayName(markers, reference)}` : '+ Δ') : '+ Marker';
 
   const selectedReason = hasNormal ? 'Select a normal marker first' : 'Place a marker first';
   const entries: MenuEntry[] = [
@@ -68,14 +68,10 @@ export function MarkerSplitButton() {
   };
 
   return <span className={`split-btn${armed ? ' is-armed' : ''}${anchor ? ' is-open' : ''}`}>
-    <Btn small variant="armed" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={`Place a marker (${shortcutText('new-marker')})`} className="zone-tool split-btn__main" onClick={toggleMain}>
+    <Btn small variant="armed" active={!!armed} aria-pressed={!!armed} aria-label="New Marker" title={reference >= 0 ? `Place a delta from ${markerDisplayName(markers, reference)}` : `Place a marker (${shortcutText('new-marker')})`} className="zone-tool split-btn__main" onClick={toggleMain}>
       <span className="marker-tool-face">
         <span>{face}</span>
-        {hasNormal && <>
-          <span aria-hidden="true">+ Δ marker</span>
-          {markers.map((marker, index) => marker.type !== 'delta'
-            ? <span key={marker.id} aria-hidden="true">+ Δ from {markerDisplayName(markers, index)}</span> : null)}
-        </>}
+        <span aria-hidden="true">+ Marker</span>
       </span>
     </Btn>
     <button type="button" ref={more} className="zone-tool split-btn__more" aria-label="Choose marker type" title="Choose marker type" aria-haspopup="menu" aria-expanded={anchor !== null} onClick={event => setAnchor(anchor ? null : event.currentTarget)}><CaretDownIcon /></button>

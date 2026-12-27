@@ -25,7 +25,7 @@ async function zoomX(page: Page, leftFraction: number, rightFraction: number) {
 }
 
 async function beginMarkerDrag(page: Page) {
-  await armTool(page, 'Markers', 'New Marker');
+  await armTool(page, 'Mark', 'New Marker');
   const { box } = await plotView(page);
   const place = pointAt(box, 0.3, 0.5);
   await page.mouse.click(place.x, place.y);
@@ -97,7 +97,7 @@ test('Escape restores the marker, clears selection, and discards the drag undo s
 
 for (const [kind, yScale] of [['V', 'auto'], ['H', 'auto'], ['H', 'zoomed']] as const) {
   test(`one Ctrl+Z restores a dragged ${kind}-line with ${yScale} Y`, async ({ page }) => {
-    await armTool(page, 'Lines', `${kind}-Line`);
+    await armTool(page, 'Mark', `${kind}-Line`);
     const fitted = await plotView(page);
     const place = pointAt(fitted.box, 0.4, 0.5);
     await page.mouse.click(place.x, place.y);

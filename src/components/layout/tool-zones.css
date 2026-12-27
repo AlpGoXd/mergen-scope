@@ -21,25 +21,31 @@
 :root[data-contrast="high"] .topbar .topbar-panel-toggle.ui-btn--chip.is-active,
 :root[data-contrast="high"] .topbar .topbar-panel-toggle.ui-btn--chip.is-active:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: var(--fw-bold); }
 
-/* Text flow, not flex (TopBar floats the left block and a copy of Analysis, one row tall each): the groups are inline
-   boxes that fill the first line between them, and a whole group that does not fit moves to the next line, which
-   uses the full bar width (under the brand and under Analysis). Never split, never under Analysis on the first
-   line. Each group is control-high with (row - control) / 2 above and below, so every line is exactly one row tall
-   (8 px between wrapped lines in every size) and the first line shares the fixed clusters' centre line. 10 px after
-   each group (so all four groups, open, fit one row in a 1920 px window). line-height 0 keeps the line box to the groups' own height; the groups restore the body line height. */
-.tool-groups { display: block; line-height: 0; }
+/* One row: the groups take the room between the left block and Plugins + Analysis, and ToolGroups folds what does not
+   fit. In a window too narrow even for one open group, that group shrinks and its tools scroll inside it. */
+.tool-groups { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+@media (max-width: 899px) { .topbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } .tool-groups { min-width: 320px; } }
+
+/* "Save | ▾": two buttons that share one edge. */
+.save-split { display: inline-flex; }
+.topbar .save-split > .ui-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.topbar .save-split > .save-split__more { padding: 0 4px; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.topbar .save-split > .ui-btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 
 /* The strip: every group, open or closed, is one control-high line (the 1 px border is inside that height). Cells
    stretch to the full inner height. overflow: hidden clips the cells to the rounded corners, so focus rings are drawn
    inside the cells (negative offset). A group is never wider than the bar: in a window narrower than one group, its
    tools scroll sideways inside it (focus scrolls a tool into view). */
-.tool-zone { box-sizing: border-box; display: inline-flex; align-items: stretch; vertical-align: top; max-width: 100%; height: var(--control-height); margin: calc((var(--top-row-height) - var(--control-height)) / 2) 10px calc((var(--top-row-height) - var(--control-height)) / 2) 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--strip-radius); background: var(--raised); line-height: var(--lh-body); white-space: nowrap; }
+.tool-zone { box-sizing: border-box; flex: none; display: inline-flex; align-items: stretch; max-width: 100%; height: var(--control-height); margin-right: 10px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--strip-radius); background: var(--raised); line-height: var(--lh-body); white-space: nowrap; }
 /* High contrast keeps a little theme tint (the user found the plain black or white bar too harsh): the strip face is
    tinted 6 %, the label cell 20 %, both far from the text colour. */
-/* No gap after the last group: the floated Analysis block keeps its own 8 px margin. */
+/* No gap after the last group: the block on the right keeps its own 8 px margin. */
+.tool-zone.is-open { flex-shrink: 1; min-width: 0; }
 .tool-zone:last-child { margin-right: 0; }
 /* Compact size is the 150 % scaling case (about 1707 px on a 2560 px screen): 6 px cell padding, 6 px padding on the
    top-bar buttons and 8 px between groups, so all four open groups and the labelled file buttons fit one row. */
+/* Down to 1280 px Mark and Pane stay open side by side. */
+@media (max-width: 1399px) { .tool-zone { margin-right: 6px; } .tool-zone > .tool-zone__chip.ui-btn { padding: 0 6px; } .tool-zone .tool-zone__tools .zone-tool { padding: 0 7px; } }
 :root[data-size="compact"] .tool-zone { margin-right: 8px; }
 :root[data-size="compact"] .tool-zone:last-child { margin-right: 0; }
 :root[data-size="compact"] .topbar-left .ui-btn { padding: 0 6px; }
@@ -78,7 +84,7 @@
 .tool-zone.is-open .tool-zone__tools { opacity: 1; transition: opacity 100ms ease-out 20ms; }
 .tool-zone.is-open .tool-zone__clip { overflow-x: auto; scrollbar-width: none; }
 
-/* ONE shape for every tool in an open strip: plain buttons, the Trace field, the Grid size button and both parts of the
+/* ONE shape for every tool in an open strip: plain buttons, the Grid size button and both parts of the
    "+ Marker | ▾" split button. A square cell: no radius, no border except a 1 px --border divider on its left edge
    (the first tool's divider separates it from the label cell), transparent so the strip's raised surface shows, 0 8px
    padding, full strip height, the app's body text size. Tools are neutral actions (design review H1: "Neutral = an
@@ -114,21 +120,7 @@
 
 /* Focus rings are drawn inside the cell: the strip clips everything outside its box. */
 .tool-zone :is(.tool-zone__chip, .zone-tool):focus-visible { outline-offset: -2px; }
-:root[data-contrast="high"] .tool-zone :is(.tool-zone__chip, .zone-tool, .tool-zone__select):focus-visible { outline-offset: -3px !important; }
-
-/* "Trace: Auto ▾" is ONE cell: the field is the cell face (label, value, arrow); the native select sits inside it
-   with no box of its own (no border, radius, height or padding), so it keeps its picker, keyboard use and
-   accessible name while the field carries the shared cell shape. */
-.tool-zone__field { position: relative; color: var(--text); cursor: pointer; }
-.tool-zone__field:has(.tool-zone__select:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.tool-zone__field::after { content: "\25BE"; pointer-events: none; }
-.tool-zone__field-label { cursor: pointer; }
-.tool-zone__select { field-sizing: content; appearance: none; -webkit-appearance: none; min-height: 0; height: 100%; max-width: 64px; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-overflow: ellipsis; }
-/* A long trace name is cut with an ellipsis (the full name is in the picker), so choosing a trace cannot push the Pane
-   group to a second line: 64 px wide, 40 px in compact size. */
-:root[data-size="compact"] .tool-zone__select { max-width: 40px; }
-.tool-zone__select option { background: var(--raised); color: var(--text); }
-:root[data-contrast="high"] .tool-zone .tool-zone__field:has(.tool-zone__select:focus-visible) { outline: 3px solid var(--text); outline-offset: -3px; }
+:root[data-contrast="high"] .tool-zone :is(.tool-zone__chip, .zone-tool):focus-visible { outline-offset: -3px !important; }
 
 /* "+ Marker | ▾": the wrapper has no box of its own; its two parts are two adjacent cells (the shared cell shape
    above, with the normal 1 px divider between them). The caret part has no browser button look. While the menu is

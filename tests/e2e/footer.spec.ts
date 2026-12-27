@@ -37,7 +37,7 @@ async function openChartAndSmith(page: Page) {
 }
 
 async function toolGroups(page: Page) {
-  for (const name of ['Markers', 'Lines']) {
+  for (const name of ['Mark']) {
     const chip = page.getByRole('button', { name, exact: true });
     if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click();
   }

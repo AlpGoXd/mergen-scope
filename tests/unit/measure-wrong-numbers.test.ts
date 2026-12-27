@@ -57,9 +57,8 @@ describe('wrong measurements', () => {
   it('searches the Trace: choice or the marker trace, and never moves a marker of another trace', () => {
     const a = makeTestTrace({ name: 'a' }), b = makeTestTrace({ name: 'b' });
     const markers = [{ trace: 'b' }];
-    expect(searchTarget([a, b], markers, 0, '__auto__', [a, b], a)).toEqual({ trace: b, markerIdx: 0 });
-    expect(searchTarget([a, b], markers, 0, 'a', [a, b], b)).toEqual({ trace: a, markerIdx: -1 });
-    expect(searchTarget([a, b], markers, -1, '__auto__', [a, b], a)).toEqual({ trace: a, markerIdx: -1 });
+    expect(searchTarget([a, b], markers, 0, a)).toEqual({ trace: b, markerIdx: 0 });
+    expect(searchTarget([a, b], markers, -1, a)).toEqual({ trace: a, markerIdx: -1 });
   });
 
   it('leaves a harmonic that cannot be separated out of THD', () => {
