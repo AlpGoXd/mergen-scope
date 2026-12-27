@@ -7,7 +7,9 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 - Files, markers and lines share one box: same fill, border, corners and gap. Trace rows have no box at rest, so many fit.
 - A badge that opens a menu (panes) looks like a button. A badge that only labels stays plain.
 - One selected item in the whole panel (trace, marker or line). Selecting one clears the others, and selection is shared with the charts.
-- Each section header has a count, collapses, and has a ⋯ menu with its "all" actions. Only Files has a button (Open…).
+- Each section header has a count, collapses, and has a ⋯ menu with its "all" actions.
+- **Right-click opens the same menu as ⋯, everywhere there is a ⋯:** section headers, files, devices, their data, traces and analysis cards. Line rows have no ⋯; right-click there opens the line's chart menu, without "Remove from" a pane. Name and value fields and the Info text keep the browser's menu.
+- Only Files has a button (Open…).
 - An empty section says where its items come from. With no file open, the panel is one drop zone with Open and a demo.
 - One word per action: **Remove** for files, traces, markers, lines and cards, **Disconnect** for devices. **Delete** is only for what Undo cannot bring back, such as a saved eye mask.
 - Removing asks only when more than the thing itself would be lost (a file with several traces or markers, a trace with markers). Otherwise it just does it, with Undo.

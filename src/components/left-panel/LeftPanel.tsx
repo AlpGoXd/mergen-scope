@@ -38,7 +38,7 @@ export function Section(p: SectionProps): ReactElement {
   const empty = p.count === 0;
   return (
     <section className="lp-section" aria-label={p.title}>
-      <div ref={headRef} className={`lp-head${stuck ? ' is-stuck' : ''}`}>
+      <div ref={headRef} className={`lp-head${stuck ? ' is-stuck' : ''}`} data-context-menu>
         <button type="button" className="lp-head__toggle" aria-expanded={!p.collapsed} title={p.collapsed ? `Show ${p.title.toLowerCase()}` : `Hide ${p.title.toLowerCase()}`} onClick={p.onToggle}>
           <span className="lp-head__chev" aria-hidden="true">{p.collapsed ? <ChevronRightIcon size={10} /> : <CaretDownIcon size={10} />}</span>
           <span className="lp-head__title">{p.title}</span>

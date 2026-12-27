@@ -202,3 +202,41 @@ test('on a Mac: ⌘ in Help and titles, ⌘+drag pans, Ctrl+click is a right-cli
   await expect(page.getByTestId('help-keyboard')).toContainText('⌘');
   await expect(page.getByTestId('help-sheet')).not.toContainText('Ctrl');
 });
+
+test('a right-click on a line row opens the line menu, without a pane to remove it from', async ({ page }) => {
+  await loaded(page);
+  const plot = page.getByTestId('chart-plot-pane-1');
+  await page.getByRole('button', { name: 'V-Line' }).click();
+  await plot.click({ position: { x: 260, y: 60 } });
+  await page.getByRole('button', { name: 'H-Line' }).click();
+  await plot.click({ position: { x: 320, y: 120 } });
+  const row = page.getByTestId('ref-line-row-V1');
+  const menu = page.getByRole('menu', { name: 'V1 line' });
+  await row.locator('.lp-tag').click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Show in/, /^Edit value/, /^List crossings/, /^Remove V1/]);
+  await menu.getByRole('menuitem', { name: /^Edit value/ }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(row.locator('input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row.locator('input')).toHaveCount(0);
+  // The chart's line menu opens the same field.
+  await plot.locator('.ln-label').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Edit value/ }).click();
+  await expect(page.locator('[data-testid^="ref-line-row-"] input')).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  await row.locator('.lp-tag').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: /^Show in/ }).click();
+  const showIn = page.getByRole('menu', { name: 'Show in' });
+  await showIn.getByRole('menuitemcheckbox', { name: /Pane 1/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(showIn).toHaveCount(0);
+  await expect(row).toContainText('Not in a pane');
+  await row.locator('.lp-tag').click({ button: 'right' });
+  await expect(menu.getByRole('menuitem', { name: /^List crossings/ })).toHaveAttribute('aria-disabled', 'true');
+  await menu.getByRole('menuitem', { name: /^Remove V1/ }).click();
+  await expect(row).toHaveCount(0);
+
+  await page.getByTestId('ref-line-row-H1').locator('.lp-tag').click({ button: 'right' });
+  await expect(page.getByRole('menu', { name: 'H1 line' }).getByRole('menuitem')).toHaveText([/^Edit value/, /^List crossings/, /^Remove H1/]);
+});

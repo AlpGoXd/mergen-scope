@@ -268,7 +268,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
 
   return (
     <div ref={cardRef} className="device-section__card" role="group" aria-label={device.name}>
-      <div className="device-section__title-row">
+      <div className="device-section__title-row" data-context-menu>
         {hasSettings ? (
           <button
             type="button"

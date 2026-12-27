@@ -606,6 +606,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
       <div
         key={fileId}
         data-device-data={device ? '' : undefined}
+        data-context-menu
         style={device ? undefined : {
           border: `1px ${allClosed ? 'dashed' : 'solid'} ${file.error ? 'var(--danger-line)' : 'var(--border)'}`,
           color: file.error ? 'var(--danger-ink)' : undefined,
