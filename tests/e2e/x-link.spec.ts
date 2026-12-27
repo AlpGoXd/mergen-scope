@@ -92,3 +92,23 @@ test('fitted linked panes show the X range of the whole group', async ({ page })
   await linkX(page, 2, 1);
   await expect.poll(() => xScale(1)).toBe(await xScale(2));
 });
+
+test('the footer links the selected panes, and Done only closes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles('test files/cascaded chain.s2p');
+  await expect(page.locator('[data-testid^="trace-row-"]')).toHaveCount(2);
+  await setGrid(page, 2, 1);
+  await page.locator('[data-testid^="trace-row-"]').nth(1).locator('.lp-trace__handle').dragTo(page.getByTestId('chart-pane-pane-2').locator('.ph-title'));
+  await page.getByTestId('link-x-mode-button').click();
+  await page.getByTestId('link-x-pane-pane-1').click();
+  await expect(page.getByTestId('footer-link-apply')).toHaveCount(0);
+  await page.getByTestId('link-x-pane-pane-2').click();
+  const apply = page.getByTestId('footer-link-apply');
+  await expect(apply).toHaveText('Link 2 panes as A · Hz');
+  await apply.click();
+  await expect(apply).toHaveCount(0);
+  await page.getByTestId('footer-session-done').click();
+  await expect(page.getByTestId('footer-session-actions')).toHaveCount(0);
+  for (const id of ['pane-1', 'pane-2']) await expect(page.getByTestId(`chart-pane-header-${id}`).getByRole('button', { name: /linked|group A|X link/i }).first()).toBeVisible();
+});

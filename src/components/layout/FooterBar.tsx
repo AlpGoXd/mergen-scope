@@ -20,6 +20,7 @@ import { PopoverAt } from '../shared/Controls';
 import { FooterIcon } from './footer-icons';
 import { paneName } from '../../domain/line-view';
 import { footerSentence, shortTraceName } from '../../domain/footer-state';
+import { planXLinkSelection } from '../../domain/x-link';
 import { footerHints, shortcutText } from '../../domain/shortcuts';
 import type { MouseContext } from '../../domain/shortcuts';
 import './footer-bar.css';
@@ -56,7 +57,18 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
   const workspace = useOptionalAggregateWorkspace();
   const layoutArmed = !!workspace?.layoutSession;
   const linkArmed = !!workspace?.linkSession;
-  const { selection, linkIds, linkUnit } = useLayoutModeView();
+  const { selection, linkIds, linkUnit, units, clearLinkSelection } = useLayoutModeView();
+  // The action of the Link X selection sits next to Done, so Done is not mistaken for it.
+  const linkPlan = linkArmed && linkIds.length ? planXLinkSelection(panes, linkIds, linkUnit ?? '—') : null;
+  const linkReason = linkPlan?.kind === 'link' && linkIds.some(id => !units[id]) ? 'Drop panes with no known X unit before linking' : undefined;
+  const applyLink = () => {
+    if (!workspace || !linkPlan || linkPlan.kind === 'pick') return;
+    const group = linkPlan.kind === 'add' ? linkPlan.group : undefined;
+    workspace.dispatch({ slice: 'panes', action: linkPlan.kind === 'unlink'
+      ? { type: 'UNLINK_X_PANES', payload: { paneIds: linkIds } }
+      : { type: 'SET_X_LINK_GROUP', payload: { paneIds: group ? linkIds.filter(id => units[id]) : linkIds, units, group } } });
+    clearLinkSelection();
+  };
   // 'help-keys' is Help scrolled to Keyboard (App settings › Keyboard shortcuts).
   const [sheet, setSheet] = useState<'help' | 'help-keys' | 'settings' | 'about' | null>(null);
   const [localOnly, setLocalOnly] = useState<HTMLElement | null>(null);
@@ -111,8 +123,10 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
         <button type="button" className="footer-btn t-caption" data-testid="footer-session-cancel"
           title={`Cancel (${shortcutText('escape')})`}
           onClick={() => workspace?.historyDispatch({ type: layoutArmed ? 'cancel-layout' : 'cancel-link-x' })}>Cancel</button>
+        {linkPlan && linkPlan.kind !== 'pick' && <Btn className="footer-btn t-caption" data-testid="footer-link-apply" aria-disabled={linkReason ? true : undefined}
+          title={linkReason ?? 'Apply this to the selected panes'} onClick={linkReason ? undefined : applyLink}>{linkPlan.label}</Btn>}
         <Btn variant="solid" className="footer-btn t-caption" data-testid="footer-session-done"
-          title={layoutArmed ? 'Finish editing layout' : 'Finish linking X'}
+          title={layoutArmed ? 'Finish editing layout' : 'Close Link X. Nothing else is linked'}
           onClick={() => workspace?.historyDispatch({ type: layoutArmed ? 'finish-layout' : 'finish-link-x' })}>Done</Btn>
       </span>}
       {hasFile && <>

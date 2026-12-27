@@ -91,7 +91,7 @@ export function EyeBitLinesLayer({ cards, sourceTraces, xAxisMap, offset, hideXT
   }))).values()];
 
   const gripDown = (event: MouseEvent<SVGGElement>) => {
-    if (event.button !== 0 || event.ctrlKey) return;
+    if (event.button !== 0 || event.ctrlKey || event.metaKey) return;
     const rect = event.currentTarget.ownerSVGElement?.getBoundingClientRect();
     if (!rect) return;
     const x = event.clientX - rect.left;

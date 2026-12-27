@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { IconOpen } from './icons';
+import { shortcutText } from '../../domain/shortcuts';
 import { CaretDownIcon, ChevronRightIcon } from '../shared/Icons';
 
 export interface SectionProps {
@@ -53,7 +54,7 @@ export function Section(p: SectionProps): ReactElement {
 
 export function OpenButton({ onOpen }: { onOpen: () => void }): ReactElement {
   return (
-    <button type="button" className="lp-btn" title="Open files or a workspace (Ctrl+O)" onClick={onOpen}><IconOpen size={12} />Open…</button>
+    <button type="button" className="lp-btn" title={`Open files or a workspace (${shortcutText('open')})`} onClick={onOpen}><IconOpen size={12} />Open…</button>
   );
 }
 

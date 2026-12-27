@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isPanModifier, isZoomXModifier, wheelDelta } from '../../domain/platform-keys';
 import type { ReactNode } from 'react';
 import { eyeResultOf, useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
@@ -269,11 +270,12 @@ function EyePlot({ pane, fold, rasterEye, view, levelSpan, xTicks, yTicks, unit,
     const box = root.current?.getBoundingClientRect();
     if (!box) return;
     const x = event.clientX - box.left, y = event.clientY - box.top;
-    if (event.deltaY === 0 || (event.target instanceof Element && event.target.closest('button'))) return;
+    const delta = wheelDelta(event);
+    if (delta === 0 || (event.target instanceof Element && event.target.closest('button'))) return;
     // The axes also accept the wheel. Pixel conversion pins their anchor to the nearest plot edge.
     event.preventDefault();
-    const direction = event.deltaY > 0 ? 1 : -1;
-    if (event.ctrlKey) {
+    const direction = delta > 0 ? 1 : -1;
+    if (isZoomXModifier(event)) {
       const anchor = dataX(x);
       if (anchor !== null) setX(zoomEyeRange(view.x, direction, anchor, 0.1, fold.xSpanUI[1] - fold.xSpanUI[0]));
     } else {
@@ -315,7 +317,7 @@ function EyePlot({ pane, fold, rasterEye, view, levelSpan, xTicks, yTicks, unit,
       }}
       onPointerDown={exportView ? undefined : event => {
         if (event.target instanceof Element && event.target.closest('button')) return;
-        if (event.button !== 1 && !(event.button === 0 && event.ctrlKey)) return;
+        if (event.button !== 1 && !(event.button === 0 && isPanModifier(event))) return;
         const box = event.currentTarget.getBoundingClientRect();
         if (!inside(event.clientX - box.left, event.clientY - box.top)) return;
         event.preventDefault();

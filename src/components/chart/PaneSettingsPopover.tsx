@@ -1,4 +1,5 @@
 import React from 'react';
+import { shortcutText } from '../../domain/shortcuts';
 import type { AxisScale, ChartAxesSettings, PaneSettings, TableSettings } from '../../types/pane';
 import { DEFAULT_EYE_SETTINGS, DEFAULT_POLAR_SETTINGS } from '../../types/pane';
 import type { PolarSettings } from '../../types/pane';
@@ -417,12 +418,12 @@ export function PaneSettingsPopover({
                 <Btn small title="Copy results" onClick={() => { close(); actions.onCopyResults?.(); }}>Copy results</Btn>
               )}
               {([
-                ['Copy image', 'Copy image (Ctrl+Shift+C)', actions.onCopyImage],
-                ['Download image', 'Download image (Ctrl+Shift+S)', actions.onDownloadImage],
+                ['Copy image', `Copy image (${shortcutText('copy-image')})`, actions.onCopyImage],
+                ['Download image', `Download image (${shortcutText('download-image')})`, actions.onDownloadImage],
                 ['Download SVG', 'Download this pane as an SVG file', actions.onDownloadSvg],
                 ['Copy as LaTeX', 'Copy a pgfplots figure of this pane', actions.onCopyLatex],
                 ['Export data (CSV)…', 'Choose panes and export their traces as CSV', actions.onExportData],
-                ['Export…', 'Export… (Ctrl+Shift+E)', actions.onExportOptions],
+                ['Export…', `Export… (${shortcutText('export')})`, actions.onExportOptions],
               ] as const).filter(([label]) => current !== 'eye' || label === 'Copy image' || label === 'Download image' || label === 'Export…').map(([label, title, run]) => run
                 ? <Btn key={label} small title={title} onClick={() => { close(); run(); }}>{label}</Btn>
                 : <Tooltip key={label} text={label === 'Copy as LaTeX' && polar ? 'Not available for Polar panes yet' : label === 'Copy as LaTeX' && current === 'results' ? 'Choose CSV or an image for a Results pane' : label === 'Copy as LaTeX' && actions.onCopyImage ? 'Table panes export as an image or CSV' : 'This pane has nothing to export'}><Btn small disabled>{label}</Btn></Tooltip>)}

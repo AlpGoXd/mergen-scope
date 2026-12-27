@@ -111,7 +111,7 @@ describe('FooterBar session Done and Cancel', () => {
     expect(screen.getByTestId('footer-sentence').textContent).toBe('Link X · tap panes to link · nothing links until you apply');
     click('link-x-pane-pane-1');
     click('link-x-pane-pane-2');
-    expect(screen.getByTestId('footer-sentence').textContent).toBe('Link X · 2 selected (Hz) · the bar on the panes says what Link does');
+    expect(screen.getByTestId('footer-sentence').textContent).toBe('Link X · 2 panes selected (Hz)');
     click('link-x-apply');
     expect(latest?.state.panes.panes.every(pane => pane.xLinkGroup === 'x1')).toBe(true);
 
@@ -123,7 +123,7 @@ describe('FooterBar session Done and Cancel', () => {
 
     // Enter Link X again, unlink, and Cancel: group stays intact.
     click('link-x-mode-button');
-    expect(screen.getByTestId('footer-session-done').getAttribute('title')).toBe('Finish linking X');
+    expect(screen.getByTestId('footer-session-done').getAttribute('title')).toBe('Close Link X. Nothing else is linked');
     click('link-x-pane-pane-1');
     click('link-x-apply');
     expect(latest?.state.panes.panes.every(pane => !pane.xLinkGroup)).toBe(true);

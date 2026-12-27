@@ -1,4 +1,5 @@
 import { addPane } from './pane-grid-helpers';
+import { plotView } from './chart-helpers';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { resolve } from 'path';
@@ -32,12 +33,14 @@ test('the browser menu never appears on a chart, its header or an empty pane', a
   }
 });
 
-test('right-click on an empty chart does nothing except cancel an armed tool', async ({ page }) => {
+test('right-click opens the plot menu, and only cancels an armed tool', async ({ page }) => {
   await loaded(page);
   const plot = page.getByTestId('chart-plot-pane-1');
-  // Nothing armed: no menu, no line, nothing selected.
   await plot.click({ button: 'right', position: { x: 300, y: 150 } });
-  await expect(page.getByRole('menu')).toHaveCount(0);
+  const menu = page.getByRole('menu', { name: 'Plot menu' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Add marker here', 'V line here', 'H line here', 'FitSpace', 'Previous zoomBackspace', 'Copy imageCtrl+Shift+C', 'Export…', 'Pane settings…']);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
   await expect(page.locator('[data-testid^="ref-line-row-"]')).toHaveCount(0);
   // Armed line tool: right-click cancels it, like Esc, and places nothing.
   const vLine = page.getByRole('button', { name: 'V-Line' });
@@ -106,4 +109,96 @@ test('a line menu opens when contextmenu fires before mouseup, as on Linux and m
   await expect(page.getByRole('menu', { name: 'V1 line' })).toBeVisible();
   await page.mouse.up({ button: 'right' });
   await expect(page.getByRole('menu', { name: 'V1 line' })).toBeVisible();
+});
+
+test('the plot, marker and header menus do what they say, and a right-drag still zooms without a menu', async ({ page }) => {
+  await loaded(page);
+  await addPane(page);
+  const plot = page.getByTestId('chart-plot-pane-1');
+  const plotMenu = page.getByRole('menu', { name: 'Plot menu' });
+  await plot.click({ button: 'right', position: { x: 300, y: 150 } });
+  await plotMenu.getByRole('menuitem', { name: 'V line here' }).click();
+  await expect(page.locator('[data-testid^="ref-line-row-"]')).toHaveCount(1);
+  await plot.click({ button: 'right', position: { x: 420, y: 150 } });
+  await plotMenu.getByRole('menuitem', { name: 'Add marker here' }).click();
+  const row = page.getByTestId('marker-row-1');
+  await expect(row).toBeVisible();
+  const before = await row.locator('.lp-value').innerText();
+
+  const ring = await plot.locator('circle[r="9"]').boundingBox();
+  if (!ring) throw new Error('no marker');
+  await page.mouse.click(ring.x + ring.width / 2, ring.y + ring.height / 2, { button: 'right' });
+  const markerMenu = page.getByRole('menu', { name: 'M1 menu' });
+  await markerMenu.getByRole('menuitem', { name: 'Move to peak' }).click();
+  await expect(row.locator('.lp-value')).not.toHaveText(before);
+  await row.click({ button: 'right' });
+  await markerMenu.getByRole('menuitem', { name: /^Add Δ from here/ }).click();
+  await expect(page.getByTestId('footer-sentence')).toContainText('Δ from M1');
+  await page.keyboard.press('Escape');
+  await row.click({ button: 'right' });
+  await markerMenu.getByRole('menuitem', { name: /^Remove M1/ }).click();
+  await expect(row).toHaveCount(0);
+
+  const box = await plot.boundingBox();
+  if (!box) throw new Error('no plot');
+  const view = async () => JSON.stringify((await plotView(page)).x);
+  const full = await view();
+  await page.mouse.move(box.x + 250, box.y + 80);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(box.x + 420, box.y + 200, { steps: 5 });
+  await page.mouse.up({ button: 'right' });
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect.poll(view).not.toBe(full);
+  await plot.click({ button: 'right', position: { x: 300, y: 150 } });
+  await plotMenu.getByRole('menuitem', { name: 'Fit' }).click();
+  await expect.poll(view).toBe(full);
+
+  // Shift+drag is the same box zoom without the right button.
+  await page.keyboard.down('Shift');
+  await page.mouse.move(box.x + 250, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 420, box.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect.poll(view).not.toBe(full);
+
+  const header = page.getByTestId('chart-pane-header-pane-2');
+  await header.locator('.ph-title').click({ button: 'right' });
+  const headerMenu = page.getByRole('menu', { name: 'Pane 2 menu' });
+  await expect(headerMenu.getByRole('menuitem')).toHaveText(['Chart type…', 'Focus', 'Link X…', 'Pane settings…', 'Close pane']);
+  await headerMenu.getByRole('menuitem', { name: 'Close pane' }).click();
+  await expect(page.getByTestId('chart-pane-pane-2')).toHaveCount(0);
+});
+
+test('on a Mac: ⌘ in Help and titles, ⌘+drag pans, Ctrl+click is a right-click and ⌫ removes the selection', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
+  await loaded(page);
+  await expect(page.getByRole('button', { name: 'Open', exact: true })).toHaveAttribute('title', /\(⌘O\)/);
+  const plot = page.getByTestId('chart-plot-pane-1');
+  const box = await plot.boundingBox();
+  if (!box) throw new Error('no plot');
+  const view = async () => JSON.stringify((await plotView(page)).x);
+  await page.mouse.move(box.x + 400, box.y + 200);
+  await page.keyboard.down('Meta');
+  const full = await view();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -200);
+  await expect.poll(view).not.toBe(full);
+  await page.keyboard.up('Meta');
+  const zoomed = await view();
+  await page.keyboard.down('Meta');
+  await page.mouse.down();
+  await page.mouse.move(box.x + 300, box.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Meta');
+  await expect.poll(view).not.toBe(zoomed);
+
+  // macOS sends contextmenu for Ctrl+click when the button goes down.
+  await plot.evaluate((target, at) => target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 0, ctrlKey: true, clientX: at.x, clientY: at.y })), { x: box.x + 300, y: box.y + 150 });
+  await page.getByRole('menu', { name: 'Plot menu' }).getByRole('menuitem', { name: 'Add marker here' }).click();
+  await expect(page.getByTestId('marker-row-1')).toBeVisible();
+  await page.keyboard.press('Backspace');
+  await expect(page.getByTestId('marker-row-1')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await expect(page.getByTestId('help-keyboard')).toContainText('⌘');
+  await expect(page.getByTestId('help-sheet')).not.toContainText('Ctrl');
 });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isPanModifier } from '../../domain/platform-keys';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type { Marker } from '../../types/marker';
 import type { SmithPoint, SmithSample, SmithViewport } from '../../types/smith-plot';
@@ -297,7 +298,7 @@ export function SmithPane({
     return near.find(entry => entry.marker.id === selectedMarkerId) ?? near[near.length - 1];
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const pan = event.button === 1 || (event.button === 0 && event.ctrlKey);
+    const pan = event.button === 1 || (event.button === 0 && isPanModifier(event));
     if (!pan && event.button !== 0) return;
     if (pan) event.preventDefault();
     drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, pan };

@@ -4,7 +4,7 @@
 
 One line: **what a click does now** · target pane · trace · pointer position … mouse hints · version · Local only · Feedback · Settings · Help.
 
-- The first sentence is the single place for armed hints and for Edit layout / Link X selection state; those two also get Cancel and Done here.
+- The first sentence is the single place for armed hints and for Edit layout / Link X selection state; those two also get Cancel and Done here. With panes selected, Link X shows its action ("Link 2 panes as A · Hz") between them, and Done only closes.
 - Mouse hints follow the target pane's type and the armed state. They come from the same registry as Help, so the two cannot disagree.
 - As the window narrows it sheds in order: hints to two, then none, then button words, then the trace name. It never wraps.
 - It stays visible with no file open.

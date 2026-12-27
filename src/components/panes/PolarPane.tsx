@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { isPanModifier } from '../../domain/platform-keys';
 import type { PointerEvent } from 'react';
 import { usePaneDispatch, usePaneState } from '../../stores/pane-store';
 import { useTraceState } from '../../stores/trace-store';
@@ -184,7 +185,7 @@ export function PolarPane({ paneId, exportView, fitRequest = 0 }: { paneId: stri
       onAuxClick={exportView ? undefined : event => { if (event.button === 1) event.preventDefault(); }}
       onPointerLeave={exportView ? undefined : leave}
       onPointerDown={exportView ? undefined : event => {
-        if (event.button === 1 || (event.button === 0 && event.ctrlKey)) {
+        if (event.button === 1 || (event.button === 0 && isPanModifier(event))) {
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });
           paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
@@ -294,7 +295,7 @@ export function PolarPane({ paneId, exportView, fitRequest = 0 }: { paneId: stri
           const tag = exportView?.appearance?.include.markerTags ?? pane.settings.showMarkerLabels;
           return <g key={marker.id} data-testid={`polar-marker-${marker.id}`} aria-label={label}
             transform={`translate(${at.x} ${at.y})`} className="polar-marker" onPointerDown={exportView ? undefined : event => {
-              if (event.button !== 0 || event.ctrlKey || armed) return;
+              if (event.button !== 0 || event.ctrlKey || event.metaKey || armed) return;
               event.stopPropagation();
               lineDispatch({ type: 'SET_SELECTED', payload: null });
               markerDispatch({ type: 'SET_SELECTED_IDX', payload: index });

@@ -45,7 +45,7 @@ export function footerSentence({ armed, refMode, markers, refLines, layoutSelect
   if (linkSelection) return {
     tone: 'pane',
     text: linkSelection.count > 0
-      ? `Link X · ${linkSelection.count} selected (${linkSelection.unit ?? 'X unit unknown'}) · the bar on the panes says what Link does`
+      ? `Link X · ${linkSelection.count} ${linkSelection.count === 1 ? 'pane' : 'panes'} selected (${linkSelection.unit ?? 'X unit unknown'})`
       : 'Link X · tap panes to link · nothing links until you apply',
   };
   if (refMode) return { text: `Placing ${nextLineLabel(refMode, refLines)} · click the plot · ${cancel}`, tone: 'lines' };

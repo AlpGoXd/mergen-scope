@@ -15,9 +15,9 @@ The Cartesian plot (Recharts).
 - **Axes:** per pane, linear or log on X and Y, wrapped or unwrapped phase, dB or linear gain where it applies. Click the scale text in the header to type ranges.
 - **Grid** dashed; reference lines dashed differently; traces solid.
 - **Cursor:** crosshair, an X tag on the axis and a hover legend with each visible trace's value (16 rows, then `N more`). The legend moves out of the way of the cursor and hover points.
-- **Right-drag** box zooms; a flat horizontal drag zooms X and fits Y. Backspace steps back one zoom.
+- **Right-drag** or **Shift+drag** box zooms; a flat horizontal drag zooms X and fits Y. Backspace steps back one zoom.
 - **Double-click** fits both axes, except while a tool is armed or over a line.
-- **Right-click** on empty chart cancels an armed tool.
+- **Right-click** opens a menu: on a marker its own ([markers](../features/markers-and-lines.md)); elsewhere Add marker, V line or H line here · Fit · Previous zoom · Copy image · Export… · Pane settings…. On the pane header: Chart type… · Focus · Link X… · Pane settings… · Close pane. With a tool armed it only cancels the tool. A right-drag never opens a menu.
 - **Live data:** when a pane shows a live device trace without a manual Y zoom, the Y range only grows across sweeps and resets on fit (double-click, Space, Fit all) or trace/unit/scale/X-zoom changes. The header shows the Live mark, and a reading in progress is drawn left to right with a capture cursor ([devices](../features/devices.md)).
 
 ## Overlays drawn on a chart
