@@ -73,13 +73,21 @@ test('a long list keeps one line per trace, sorts by a column name, filters and 
   await expect(rows(page).getByRole('checkbox', { checked: true })).toHaveCount(11);
 });
 
-test('right-click on a trace opens its menu', async ({ page }) => {
+test('⋯ and a right-click open the same trace menu', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
   const row = rows(page).nth(1);
-  const menu = page.getByRole('menu', { name: 'Trace menu' });
+  const popup = page.getByRole('dialog', { name: / settings$/ });
+  const menu = popup.getByRole('menu');
+  await row.getByRole('button', { name: /^Settings of / }).click();
+  const fromButton = await popup.innerText();
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
   await row.click({ button: 'right' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Show in…', 'Colour, interpolation…', 'Analyse…', 'RenameF2', 'Hide', 'Remove']);
+  expect(await popup.innerText()).toBe(fromButton);
+  await expect(popup.getByRole('group', { name: 'Show in' })).toBeVisible();
+  await expect(popup.getByRole('combobox', { name: 'Interpolation' })).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveText(['Analyse…', 'RenameF2', 'Hide', 'Remove']);
   await menu.getByRole('menuitem', { name: 'Hide' }).click();
   await expect(menu).toHaveCount(0);
   await expect(row.getByRole('checkbox')).not.toBeChecked();

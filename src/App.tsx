@@ -162,26 +162,9 @@ export function App() {
     lastActivePaneIdRef.current = activePaneId;
   }, [activePaneId, paneAssignmentWarning, uiDispatch]);
 
-  const [dragging, setDragging] = useState(false);
   const [leftPanelWidth, setLeftPanelWidth] = useState(() => clampLeftPanelWidth(300, typeof window === 'undefined' ? 1440 : window.innerWidth));
   const [rightPanelWidth, setRightPanelWidth] = useState(() => clampRightPanelWidth(280, typeof window === 'undefined' ? 1440 : window.innerWidth));
   const resizingSideRef = useRef<'left' | 'right' | null>(null);
-  const dragCounter = useRef(0);
-
-  const resetDragOverlay = useCallback(() => {
-    dragCounter.current = 0;
-    setDragging(false);
-  }, []);
-
-  useEffect(() => {
-    const clearOverlay = () => resetDragOverlay();
-    window.addEventListener('drop', clearOverlay);
-    window.addEventListener('dragend', clearOverlay);
-    return () => {
-      window.removeEventListener('drop', clearOverlay);
-      window.removeEventListener('dragend', clearOverlay);
-    };
-  }, [resetDragOverlay]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -223,51 +206,17 @@ export function App() {
     document.body.style.userSelect = 'none';
   }, []);
 
-  // Counting in the capture phase sees every enter/leave even when panes stop propagation.
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    if (!e.dataTransfer.types.includes('Files')) {
-      return;
-    }
-    dragCounter.current += 1;
-    setDragging(true);
-  }, []);
-
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    if (!e.dataTransfer.types.includes('Files')) {
-      return;
-    }
-    dragCounter.current -= 1;
-    if (dragCounter.current <= 0) {
-      dragCounter.current = 0;
-      setDragging(false);
-    }
-  }, []);
-
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    if (!e.dataTransfer.types.includes('Files') && dragging) {
-      resetDragOverlay();
-    }
-  }, [dragging, resetDragOverlay]);
+  const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); }, []);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-    resetDragOverlay();
     const captured = captureDropTransfer(e.dataTransfer);
     if (captured.files.length > 0 || captured.directories.length > 0) {
       // The left panel only opens a file; a pane or the rest of the window plots it too.
       const onLeftPanel = e.target instanceof Element && e.target.closest('.lp') !== null;
       void importFiles(captured.files, onLeftPanel ? null : undefined, false, false, captured.directories);
     }
-  }, [importFiles, resetDragOverlay]);
-
-  const handleDropCapture = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    // Capture phase guarantees this runs before child handlers that may stop propagation.
-    resetDragOverlay();
-  }, [resetDragOverlay]);
+  }, [importFiles]);
 
   // A line's List... adds its "V1 crossings" card (or shows the existing one) and opens the right panel.
   const listCrossings = (lineId: number) => {
@@ -292,31 +241,9 @@ export function App() {
         color: 'var(--text)',
         fontFamily: 'var(--font-sans)'
       }}
-      onDragEnterCapture={handleDragEnter}
-      onDragLeaveCapture={handleDragLeave}
       onDragOver={handleDragOver}
-      onDropCapture={handleDropCapture}
       onDrop={handleDrop}
     >
-      {dragging && (
-        <div style={{
-          position: 'absolute',
-          inset: 4,
-          border: '2px dashed var(--accent)',
-          borderRadius: 4,
-          zIndex: 9999,
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'center',
-          fontSize: 'var(--font-title)',
-          color: 'var(--accent)',
-          pointerEvents: 'none',
-          gap: '0.5rem',
-        }}>
-          <span style={{ background: 'var(--bg)', border: '1px solid var(--border)', padding: '4px 8px' }}>Drop files to load</span>
-        </div>
-      )}
-
       <ExportImageProvider shortcutsOff={embed}>
       <PartBoundary what="The toolbar" style={{ flexShrink: 0 }}>
         <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()} />

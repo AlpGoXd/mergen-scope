@@ -645,7 +645,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     await user.click(screen.getByRole('button', { name: 'Connect' }));
     await user.click(within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: /Simulated VNA/ }));
     const connectedBtn = await screen.findByRole('button', { name: 'Connect, Simulated VNA' });
-    expect(connectedBtn).toHaveClass('is-active');
+    expect(connectedBtn).not.toHaveClass('is-active');
 
     // Hide sidebar first, then show the device from the menu
     act(() => {

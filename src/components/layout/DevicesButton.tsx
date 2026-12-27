@@ -7,7 +7,7 @@ const LINKS = <><path d="M9 7H6a5 5 0 0 0 0 10h3" /><path d="M15 7h3a5 5 0 0 1 0
 
 /**
  * Opens the Connect menu. It always reads "Connect" and never changes size, so nothing in the toolbar moves. Each part says one thing:
- * the chain is joined while a device works, the outline means one is measuring, and the corner counts the devices, or
+ * the chain is joined while a device works (it looks pressed only while its menu is open), the outline means one is measuring, and the corner counts the devices, or
  * shows a red "!" when one failed.
  */
 export function DevicesButton({ connections, open, onClick, ref }: {
@@ -30,7 +30,7 @@ export function DevicesButton({ connections, open, onClick, ref }: {
     <Btn
       ref={ref}
       variant="slate"
-      active={joined || open}
+      active={open}
       className={`devices-btn${measuring ? ' is-measuring' : ''}`}
       title={name ? [name, states].filter(Boolean).join(', ') : 'Connect a measuring instrument'}
       aria-label={label}

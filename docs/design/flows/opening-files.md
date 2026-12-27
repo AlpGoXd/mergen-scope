@@ -31,7 +31,7 @@ A single trace file: its trace. A table: the Y columns (up to 8 when recognised 
 
 ## Where they go
 
-Dropped on a pane: that pane, or the drop is refused with the reason. Dropped on the **left panel**: only opened, nothing is plotted; the message offers **Plot**, which places the traces as opening would. Otherwise: the target pane if it fits, else the first that fits, else a new pane, else "not in a pane" with the reason.
+While a file is dragged over the window, every pane and the left panel say what a drop there does; the one under the pointer is outlined. Dropped on a pane: that pane, which becomes the selected one, or the drop is refused with the reason. Dropped on the **left panel**: only opened, nothing is plotted; the message offers **Plot**, which places the traces as opening would. Otherwise: the target pane if it fits, else the first that fits, else a new pane, else "not in a pane" with the reason.
 
 ## Formats
 

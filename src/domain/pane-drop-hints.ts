@@ -91,7 +91,7 @@ export function dropHint({ drag, pane, panes, traces, memberships, displays }: D
     const reason = eyeDropReason(index + 1);
     return { kind: 'refused', text: reason, reason };
   }
-  if (drag.kind === 'file') return { kind: 'open', text: `Open and plot in ${label}` };
+  if (drag.kind === 'file') return { kind: 'open', text: `Drop here to open in ${label}`, detail: 'Opens the file and plots it' };
   const plan = planTraceDrop({ pane, panes, traces, memberships, displays }, drag.traceName, undefined, drag.add);
   switch (plan.kind) {
     case 'none': return { kind: 'none', text: '' };

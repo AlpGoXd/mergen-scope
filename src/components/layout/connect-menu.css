@@ -22,9 +22,15 @@
 .ui-popover .xm .xm-device [role=menuitem].xm-item { flex: 1; width: auto; min-width: 0; min-height: var(--control-height); align-items: center; }
 .xm .xm-device__error.t-caption { display: flex; align-items: center; gap: 3px; color: var(--danger-ink); }
 .xm-device__error svg { width: 12px; height: 12px; }
-.ui-popover .xm .xm-device [role=menuitem].ui-btn {
+/* Everything that can be pressed here looks like a button or a link, not like plain text. */
+.ui-popover .xm :is(.xm-device, .xm-foot) [role=menuitem].ui-btn {
   flex: none; width: auto; display: inline-flex; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--raised); font-size: var(--font-label);
 }
-.ui-popover .xm .xm-device [role=menuitem].ui-btn:is(:hover, :focus-visible) { border-color: var(--border-strong); background: var(--raised); }
-.xm-empty { display: grid; gap: 2px; padding: var(--space-2); }
-.ui-popover .xm a.xm-item { color: inherit; text-decoration: none; }
+.ui-popover .xm :is(.xm-device, .xm-foot) [role=menuitem].ui-btn:is(:hover, :focus-visible) { border-color: var(--border-strong); background: var(--sel-bg); }
+.ui-popover .xm [role=menuitem].xm-item--add { align-items: center; padding-right: var(--space-1); }
+.xm-face { flex: none; pointer-events: none; }
+.xm-empty { display: grid; gap: 2px; padding: var(--space-2) var(--space-2) 0; }
+.xm-foot { display: grid; justify-items: start; padding: var(--space-2); }
+.ui-popover .xm .xm-foot [role=menuitem].ui-btn { min-height: var(--control-height); padding: 0 var(--space-3); margin-bottom: var(--space-3); border-color: var(--border-strong); }
+.ui-popover .xm [role=menuitem].xm-link { width: auto; padding: 2px 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.ui-popover .xm [role=menuitem].xm-link:is(:hover, :focus-visible) { background: none; text-decoration-thickness: 2px; }

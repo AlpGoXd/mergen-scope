@@ -26,7 +26,7 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 
 - The list **shows and removes** traces; adding them is the job of Matrix and Signals. `×` takes a trace out of its panes with its markers but never out of its file, so its cell or chip can bring it back.
 - **One line per trace**, whatever the list's length: visibility · swatch (with symbol when one is used) · name · pane badges · ⋯ · remove. A network trace shows its parameter first (`S11 · dB`) and its file muted; a renamed trace shows its name first.
-- **⋯** opens the trace's settings in a popup, so a row never grows: Show in · Interpolation ("Cursor, marker and math values"; it never changes the drawn line) · Colour · Analyse… · Hide · Rename · Remove. **Right-click** has the same actions as a menu.
+- **⋯** and **right-click** open the same popup, so a row never grows: Show in · Interpolation ("Cursor, marker and math values"; it never changes the drawn line) · Colour · Analyse… · Rename · Hide · Remove.
 - **Sort** by clicking the column name Name or Pane: up, down, then back to your own order. Sorted or filtered, the list is flat: outputs leave their source, and dragging only goes to panes.
 - **Filter** appears above the list with more than 12 traces; Esc empties it, and "Hide the other N" hides what it leaves out.
 - Double-click or F2 renames in place; an empty name restores the automatic one, and the name is used everywhere.

@@ -35,6 +35,7 @@ test('the devices button keeps its size and place, and shows a failed device nex
   await button.click();
   await menu.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
   await expect(button).toHaveAccessibleName('Connect, Simulated Oscilloscope');
+  await expect(button).not.toHaveClass(/is-active/); // looks pressed only while its menu is open
   expect(await box()).toBe(before);
   await button.click();
   await menu.getByRole('menuitem', { name: /Bench meter/ }).click();

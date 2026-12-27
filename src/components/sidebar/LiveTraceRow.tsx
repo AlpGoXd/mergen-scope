@@ -91,7 +91,7 @@ export function TraceRow(props: {
   const { allKnownTraces } = useTraceState();
   const { traceHueSlots, huePalette } = useUiState();
   const assignment = allocateTraceColors(allKnownTraces, new Map(Object.entries(traceHueSlots))).get(trace.id);
-  const [popup, setPopup] = useState<{ kind: 'settings' | 'menu' | 'panes'; at: HTMLElement | { x: number; y: number } } | null>(null);
+  const [popup, setPopup] = useState<HTMLElement | { x: number; y: number } | null>(null);
   const closePopup = useCallback(() => setPopup(null), []);
   const then = (action: () => void) => () => { closePopup(); action(); };
   const paneNumbers = panes.flatMap((pane, index) => pane.type !== 'eye' && pane.type !== 'results' && paneIds.includes(pane.id) ? [index + 1] : []);
@@ -122,8 +122,8 @@ export function TraceRow(props: {
     </Popover>
     <PaneBadgeFace numbers={paneNumbers} />
   </span>;
-  const menuControl = <button type="button" className="lp-icon-btn lp-icon-btn--more" aria-label={`Settings of ${traceName}`} title="Trace settings" aria-haspopup="dialog"
-    aria-expanded={popup?.kind === 'settings'} onClick={event => { event.stopPropagation(); setPopup(popup ? null : { kind: 'settings', at: event.currentTarget }); }}>⋯</button>;
+  const menuControl = <button type="button" className="lp-icon-btn lp-icon-btn--more" aria-label={`Settings of ${traceName}`} title="Trace menu (or right-click the trace)" aria-haspopup="dialog"
+    aria-expanded={popup !== null} onClick={event => { event.stopPropagation(); setPopup(popup ? null : event.currentTarget); }}>⋯</button>;
   return <><div {...props.dropTarget} data-trace-list-row={props.rowKey} data-testid={`trace-row-${trace.name}`}
     className={[dragging && 'is-trace-dragging', props.highlighted && 'lp-output-highlight'].filter(Boolean).join(' ')}
     tabIndex={props.tabIndex} aria-level={props.child ? 2 : 1} aria-expanded={props.outputs ? !props.outputs.folded : undefined}
@@ -131,8 +131,7 @@ export function TraceRow(props: {
     onContextMenu={event => {
       if (event.target instanceof HTMLInputElement && event.target.type === 'text') return; // the name field keeps the browser's menu
       event.preventDefault();
-      onSelect();
-      setPopup({ kind: 'menu', at: { x: event.clientX, y: event.clientY } });
+      setPopup({ x: event.clientX, y: event.clientY });
     }} onDragEnd={() => { clearDragBlock(); setDragging(false); props.onDragEnd(); }}
     onPointerDown={event => {
       clearDragBlock();
@@ -145,23 +144,13 @@ export function TraceRow(props: {
     <KitTrace hue={270} color={traceColor} name={displayName} editName={props.editName} removeName={removeName} subline={subtitle} sublineFirst={props.subtitleFirst} tooltip={tooltip} secondaryOutputLink={props.secondaryOutputLink} panes={paneNumbers} visible={isVisible} selected={isSelected} created={trace.kind === 'derived'} child={props.child} draggable={!editing} outputs={props.outputs} onVisible={onToggle} onSelect={onSelect} onPanes={() => {}} onRename={() => setEditing(true)} editingName={editing} onCommitName={value => { setEditing(false); onRename(value); }} onCancelName={() => setEditing(false)} onRemove={onRemove} menuControl={menuControl} panesControl={panesControl}
       swatch={<span className={`lp-swatch lp-color-control${symbol !== null ? ' lp-swatch--symbol' : ''}`} style={symbol === null ? { background: isVisible ? traceColor : 'transparent', border: isVisible ? undefined : `1.5px solid ${traceColor}` } : undefined}>{symbol !== null && <svg width="16" height="12" viewBox="-8 -6 16 12" style={{ overflow: 'visible' }}><line x1="-8" y1="0" x2="8" y2="0" stroke={traceColor} strokeWidth={assignment ? traceWidth(assignment) : 1.5} opacity={isVisible ? 1 : 0.4} /><TraceSymbol kind={symbol} color={traceColor} background="var(--raised)" hollow={forcesHollowTraceSymbol(trace.kind, huePalette)} /></svg>}<input type="color" value={cssColorToHex(traceColor) ?? '#000000'} title="Trace color" onClick={event => event.stopPropagation()} onChange={event => onColorChange(event.target.value)} /></span>} />
   </div>
-  {popup && <PopoverAt label={`${props.editName} ${popup.kind === 'settings' ? 'settings' : 'menu'}`} at={popup.at} onClose={closePopup}>
-    {popup.kind === 'settings' ? <TraceSettings name={traceName}
+  {popup && <PopoverAt label={`${props.editName} settings`} at={popup} onClose={closePopup}>
+    <TraceSettings name={traceName}
       panes={panes.filter(pane => pane.type !== 'eye' && pane.type !== 'results').map(pane => ({ id: pane.id, name: `P${panes.indexOf(pane) + 1}`, shown: paneIds.includes(pane.id), disabledReason: pane.disabledReason }))}
       onTogglePane={onTogglePane} onNewPane={onNewPane} newPaneDisabledReason={newPaneDisabledReason}
       interpolation={interpolation} sincDisabledReason={sincDisabledReason || undefined} onInterpolation={onInterpolationChange} onApplyToFile={() => onApplyInterpolation(interpolation)}
-      color={traceColor} onColor={onColorChange} visible={isVisible} onVisible={onToggle}
+      color={traceColor} onColor={onColorChange} visible={isVisible} onVisible={then(onToggle)}
       onAnalyse={then(props.onAnalyse)} onRename={then(() => setEditing(true))} onRemove={then(onRemove)} />
-      : popup.kind === 'panes' ? paneMenu
-      : <div className="context-menu"><KitMenu label="Trace menu" entries={[
-        { label: 'Show in…', onSelect: () => setPopup({ kind: 'panes', at: popup.at }) },
-        { label: 'Colour, interpolation…', onSelect: () => setPopup({ kind: 'settings', at: popup.at }) },
-        { label: 'Analyse…', onSelect: then(props.onAnalyse) },
-        { label: 'Rename', aside: 'F2', onSelect: then(() => setEditing(true)) },
-        'separator',
-        { label: isVisible ? 'Hide' : 'Show', onSelect: then(onToggle) },
-        { label: 'Remove', danger: true, onSelect: then(onRemove) },
-      ]} /></div>}
   </PopoverAt>}
   </>;
 }
