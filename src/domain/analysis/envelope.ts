@@ -3,8 +3,8 @@ import type { AnalysisInputs } from '../../types/registry-contract';
 import type { DataPoint, Trace } from '../../types/trace';
 import { isEnvelopeTrace } from '../trace-model';
 
-/** max = upper envelope; mid = halfway between min and max; extremes = every stored min and max sample. */
-export type EnvelopeUse = 'max' | 'mid' | 'extremes';
+/** max = upper envelope; mid = halfway between min and max; extremes = every stored min and max sample; pointwise = each point mapped on its own, so the result is exact and still an envelope. */
+export type EnvelopeUse = 'max' | 'mid' | 'extremes' | 'pointwise';
 
 /** The stored points come in min/max pairs: one point per pair. */
 function reduceEnvelope(data: readonly DataPoint[], use: 'max' | 'mid'): DataPoint[] {
@@ -20,6 +20,7 @@ function reduceEnvelope(data: readonly DataPoint[], use: 'max' | 'mid'): DataPoi
 const SENTENCE: Readonly<Record<EnvelopeUse, string>> = {
   max: 'the max (upper) envelope was used',
   mid: 'the middle between min and max was used',
+  pointwise: '',
   extremes: 'maximum and minimum are read from the stored max and min samples, any average is their middle',
 };
 
@@ -34,7 +35,7 @@ function reduced(data: readonly DataPoint[], use: 'max' | 'mid'): DataPoint[] {
 export function readEnvelopes(inputs: AnalysisInputs, use: EnvelopeUse): { inputs: AnalysisInputs; warning: string | null } {
   const envelopes = inputs.traces.filter(isEnvelopeTrace);
   const first = envelopes[0];
-  if (!first) return { inputs, warning: null };
+  if (!first || use === 'pointwise') return { inputs, warning: null };
   const warning = `Display envelope of ${first.envelopeOf} samples: ${SENTENCE[use]}. Re-import with Keep all for exact values.`;
   if (use === 'extremes') return { inputs, warning };
   const byName = new Map<string, DataPoint[]>(envelopes.map(trace => [trace.name, reduced(trace.data, use)]));

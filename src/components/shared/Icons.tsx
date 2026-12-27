@@ -32,6 +32,10 @@ export function CloseIcon(props: IconProps): ReactElement {
   return <SvgIcon {...props} d="M6 6l12 12M18 6L6 18" />;
 }
 
+export function WarningIcon(props: IconProps): ReactElement {
+  return <SvgIcon {...props} d="M12 4L2.5 20h19L12 4zM12 10v4M12 17h.01" />;
+}
+
 export function CaretDownIcon(props: IconProps): ReactElement {
   return <SvgIcon {...props} d="M6 9l6 6 6-6" />;
 }

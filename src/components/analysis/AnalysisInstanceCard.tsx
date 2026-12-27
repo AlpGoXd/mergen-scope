@@ -30,6 +30,7 @@ import { useTraceDispatch, useTraceState } from '../../stores/trace-store';
 import { useUiDispatch, useUiState } from '../../stores/ui-store';
 import { useMarkerDispatch } from '../../stores/marker-store';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
+import { xAssumption } from '../../domain/analysis/x-rules';
 import { autoOutputName, eyeCardNames, namedTraceOutputs } from '../../domain/analysis/instances';
 import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
 import { DEFAULT_FILL, describeStimulus, mathRefusal, resolvePoints } from '../../domain/analysis/trace-math-align';
@@ -173,7 +174,8 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
 
   const traceOptions = ctx.visibleTraces.map(trace => {
     const capability = isEye ? toolAppliesTo(tool, trace) : null;
-    return { value: trace.id, label: traceLabel(trace), disabledReason: capability && !capability.allowed ? capability.reason : undefined };
+    // A refusal with a way out stays pickable: the card then offers the fix.
+    return { value: trace.id, label: traceLabel(trace), disabledReason: capability && !capability.allowed && !capability.fix ? capability.reason : undefined };
   });
   const openSelect = (
     anchor: HTMLElement,
@@ -500,10 +502,15 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const refused = inputs.map(trace => toolAppliesTo(tool, trace)).find(capability => !capability.allowed);
   const fix = refused && !refused.allowed ? refused.fix : undefined;
   // The same way out after a run that had to assume an X unit, or two traces that cannot be combined.
-  const unitDoubt = !!numbers?.warnings?.some(text => /^X /.test(text))
+  // Eye and Equalizer have no computed warnings of their own for a guessed X unit.
+  const timeNote = (isEye || isEqualizer) && source && !refused ? xAssumption(source, 'time') : null;
+  const unitDoubt = !!timeNote || !!numbers?.warnings?.some(text => /^X /.test(text))
     || (instance.toolId === 'trace-math' && !!source && !!second && mathRefusal(source, second) !== null);
   const unitFixTraces = fix?.xUnit || unitDoubt ? inputs.filter(unitEditable) : [];
-  const unitFix = !isEye && !isEqualizer && (unitFixTraces.length > 0 || (fix?.fft && source)) ? (
+  // The reason a card shows above its settings' results; the Create row does not repeat it.
+  const cardMessage = !isEye && (!isEqualizer || fix) && !(createNote && !output && !(isEqualizer && fix))
+    ? view?.message ?? result.reason : undefined;
+  const unitFix = (unitFixTraces.length > 0 || (fix?.fft && source)) ? (
     <CardMsg tone="info" text={fix || result.reason ? 'Fix it here:' : 'Wrong unit?'}>
       {' '}
       {fix?.fft && source ? <button type="button" className="an-link" onClick={() => analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId: 'fft', source: { traceId: source.id } } })}>Add FFT</button> : null}
@@ -672,10 +679,11 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
           : null}
         {mathWarning ? <CardMsg tone="warning" text={mathWarning} /> : null}
         {ip3Note ? <CardMsg tone="warning" text={ip3Note} /> : null}
-        {!isEye && !isEqualizer && (view?.message ?? result.reason) && !(createNote && !output)
+        {timeNote ? <CardMsg tone="warning" text={timeNote} /> : null}
+        {cardMessage
           ? <CardMsg
             tone="warning"
-            text={view?.message ?? result.reason ?? ''}
+            text={cardMessage}
             {...(instance.toolId === 'ip3' && source ? { action: { label: 'Auto-place markers', onClick: autoPlaceIp3 } } : {})}
             {...(!NO_SOURCE_PICKER.has(instance.toolId) && !source
               ? {
@@ -751,6 +759,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
               : <CreateRow
                 {...(disabledReason ? { disabledReason } : {})}
                 {...createNote}
+                quiet={!!cardMessage && cardMessage === disabledReason}
                 onCreate={() => analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: instance.id } })}
               />}
             {isEqualizer && (

@@ -77,6 +77,9 @@ export interface FileRowProps {
   /** What a file without a matrix offers instead: one cell per trace it holds. */
   signals?: { open: boolean; onToggle: () => void };
   info?: InfoProps;
+  /** The file's import warning; shows a mark that opens Info. */
+  warning?: string;
+  onWarning?: () => void;
   onFix?: () => void;
   onMenu: (anchor: HTMLElement) => void;
   menuOpen?: boolean;

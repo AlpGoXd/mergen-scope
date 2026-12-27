@@ -197,13 +197,13 @@ export function Results({ children }: { children?: ReactNode }): ReactElement {
 }
 
 /** A Math card before it has made a trace. */
-export function CreateRow({ label = 'Create trace', disabledReason, name, note = 'Adds a new trace under its input, in the same pane.', onCreate }: CreateRowProps): ReactElement {
+export function CreateRow({ label = 'Create trace', disabledReason, name, note = 'Adds a new trace under its input, in the same pane.', quiet, onCreate }: CreateRowProps): ReactElement {
   const button = <button type="button" className="an-btn an-btn--primary" disabled={Boolean(disabledReason)} title={disabledReason} onClick={onCreate}>{label}</button>;
   if (name === undefined) {
     return (
       <div className="an-create">
         {button}
-        <span className="an-create__note">{disabledReason ?? note}</span>
+        {quiet ? null : <span className="an-create__note">{disabledReason ?? note}</span>}
       </div>
     );
   }
@@ -212,7 +212,7 @@ export function CreateRow({ label = 'Create trace', disabledReason, name, note =
       <span className="an-output__arrow" aria-hidden="true">→</span>
       <span className="an-create__name" title={name}>{name}</span>
       {button}
-      <span className="an-create__note">{disabledReason ?? note}</span>
+      {quiet ? null : <span className="an-create__note">{disabledReason ?? note}</span>}
     </div>
   );
 }

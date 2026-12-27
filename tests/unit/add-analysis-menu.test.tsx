@@ -45,8 +45,9 @@ describe('Add analysis menu groups', () => {
     fireEvent.click(fold);
     expect(fold).toHaveAttribute('aria-expanded', 'true');
     const eye = menu.getByRole('option', { name: /^Eye diagram/ });
-    expect(eye).toHaveAttribute('aria-disabled', 'true');
-    expect(eye).toHaveTextContent('Select a time trace.');
+    // The refusal has a way out (Change X unit on the card), so the card can still be added.
+    expect(eye).not.toHaveAttribute('aria-disabled');
+    expect(eye).toHaveTextContent('This is a frequency trace (X in Hz): Eye diagram reads a time signal. If X is really time, change its X unit.');
   });
 
   it('searches one flat list that keeps disabled tools and drops the groups and the fold', () => {
@@ -54,7 +55,7 @@ describe('Add analysis menu groups', () => {
     const menu = openMenu();
     fireEvent.change(menu.getByRole('textbox', { name: 'Search analyses' }), { target: { value: 'eye' } });
     expect(headings()).toEqual(['Matching “eye”']);
-    expect(menu.getByRole('option', { name: /^Eye diagram/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(menu.getByRole('option', { name: /^Eye diagram/ })).not.toHaveAttribute('aria-disabled');
     expect(menu.queryByRole('button', { name: /^Not for this trace/ })).toBeNull();
   });
 
