@@ -1,6 +1,6 @@
 # Top bar and tools
 
-Always one row: brand · Left | Open · Connect | Save ▾ · Export… | tool groups | Plugins · Analysis.
+One row: brand · Left | Open · Connect | Save ▾ · Export… | tool groups | Plugins · Analysis.
 
 ## Rules
 
@@ -12,8 +12,8 @@ Always one row: brand · Left | Open · Connect | Save ▾ · Export… | tool g
 
 ## Behaviour
 
-- **Folding:** the bar never wraps. When the open groups do not fit, the one opened last keeps its place and the others fold; they come back when there is room. Folding does not change what the user opened. At 1920 px (and 1707 px in Compact) all three fit.
-- **Words:** Save and Export show theirs from 2020 px up. The brand drops "Scope" below 1500 px; below 1400 px the brand is only its mark and Open and Plugins drop their words, so Mark and Pane stay open side by side down to 1280 px. Connect always has its word. Accessible names stay.
+- **Wrapping:** only a click opens or closes a group. A group that does not fit moves to a second line under the first group. Mark and Pane share one row from 1280 px up, and all three from about 1770 px (1707 px in Compact).
+- **Words:** Save and Export show theirs from 2020 px up. The brand drops "Scope" below 1500 px; below 1400 px the brand is only its mark and Open and Plugins drop their words, so Mark and Pane fit side by side down to 1280 px. Connect always has its word. Accessible names stay.
 - **Motion:** tools glide out and back in about 120 ms; closing tools are inert; none under reduced motion.
 - **Export** is disabled with no trace to export.
 - **Open** opens data files, workspaces and plugins alike, the same as Files → Open… and Ctrl+O. A plugin's `.js` file, opened or dropped, opens the Plugins window, which asks before it installs.

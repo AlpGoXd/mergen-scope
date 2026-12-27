@@ -21,9 +21,9 @@
 :root[data-contrast="high"] .topbar .topbar-panel-toggle.ui-btn--chip.is-active,
 :root[data-contrast="high"] .topbar .topbar-panel-toggle.ui-btn--chip.is-active:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: var(--fw-bold); }
 
-/* One row: the groups take the room between the left block and Plugins + Analysis, and ToolGroups folds what does not
-   fit. In a window too narrow even for one open group, that group shrinks and its tools scroll inside it. */
-.tool-groups { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+/* The groups take the room between the left block and Plugins + Analysis. One that does not fit moves to a second line
+   under the first; every line is one row tall. A group wider than the room scrolls its tools inside itself. */
+.tool-groups { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; }
 @media (max-width: 899px) { .topbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } .tool-groups { min-width: 320px; } }
 
 /* "Save | ▾": two buttons that share one edge. */
@@ -36,14 +36,13 @@
    stretch to the full inner height. overflow: hidden clips the cells to the rounded corners, so focus rings are drawn
    inside the cells (negative offset). A group is never wider than the bar: in a window narrower than one group, its
    tools scroll sideways inside it (focus scrolls a tool into view). */
-.tool-zone { box-sizing: border-box; flex: none; display: inline-flex; align-items: stretch; max-width: 100%; height: var(--control-height); margin-right: 10px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--strip-radius); background: var(--raised); line-height: var(--lh-body); white-space: nowrap; }
+.tool-zone { box-sizing: border-box; flex: none; display: inline-flex; align-items: stretch; max-width: 100%; height: var(--control-height); margin: calc((var(--top-row-height) - var(--control-height)) / 2) 10px calc((var(--top-row-height) - var(--control-height)) / 2) 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--strip-radius); background: var(--raised); line-height: var(--lh-body); white-space: nowrap; }
 /* High contrast keeps a little theme tint (the user found the plain black or white bar too harsh): the strip face is
    tinted 6 %, the label cell 20 %, both far from the text colour. */
 /* No gap after the last group: the block on the right keeps its own 8 px margin. */
-.tool-zone.is-open { flex-shrink: 1; min-width: 0; }
 .tool-zone:last-child { margin-right: 0; }
 /* Compact size is the 150 % scaling case (about 1707 px on a 2560 px screen): 6 px cell padding, 6 px padding on the
-   top-bar buttons and 8 px between groups, so all four open groups and the labelled file buttons fit one row. */
+   top-bar buttons and 8 px between groups, so the open groups and the labelled file buttons fit one row. */
 /* Down to 1280 px Mark and Pane stay open side by side. */
 @media (max-width: 1399px) { .tool-zone { margin-right: 6px; } .tool-zone > .tool-zone__chip.ui-btn { padding: 0 6px; } .tool-zone .tool-zone__tools .zone-tool { padding: 0 7px; } }
 :root[data-size="compact"] .tool-zone { margin-right: 8px; }

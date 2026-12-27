@@ -103,57 +103,50 @@ test('each open group is one joined strip: control height, one 1 px border, 7 px
   }
 });
 
-const openZones = (page: Page) => page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => (zone as HTMLElement).dataset['zone']));
+const openZones = (page: Page) => page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => /tool-zone--(\w+)/.exec(zone.className)![1]));
 
-test('the bar stays one row: opening a group folds the one used longest ago, and it comes back when there is room', async ({ page }) => {
+test('only a click closes a group: one that does not fit moves to a second line, and nothing overlaps', async ({ page }) => {
   await openApp(page, 1440);
-  // Opened last, Pane stays; Search folds and Mark still fits beside it.
-  await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await expect.poll(() => openZones(page)).toEqual(['marker', 'search']);
-  const bar = () => page.evaluate(() => { const top = document.querySelector('.topbar')!; const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-row-height')); return { rows: Math.round((top.clientHeight) / row), overflow: top.scrollWidth - top.clientWidth }; });
-  for (const width of [1920, 1600, 1440, 1280, 1100, 1024]) {
+  for (const width of [1920, 1440, 1280, 1024]) {
     await page.setViewportSize({ width, height: 900 });
     await waitForToolGroups(page);
-    expect(await bar(), `${width} px`).toEqual({ rows: 1, overflow: 0 });
-    expect(await rows(page), `${width} px`).toBe(1);
-    const apart = await page.evaluate(() => document.querySelector('.topbar-analysis')!.getBoundingClientRect().left - document.querySelector('.tool-zone--pane')!.getBoundingClientRect().right);
-    expect(apart, `${width} px`).toBeGreaterThanOrEqual(8);
+    expect(await openZones(page), `${width} px`).toEqual(['marker', 'search', 'pane']);
+    const lines = await rows(page);
+    if (width === 1920) expect(lines).toBe(1); else expect(lines, `${width} px`).toBeGreaterThan(1);
+    const bar = await page.evaluate(() => {
+      const top = document.querySelector('.topbar')!, right = document.querySelector('.topbar-analysis')!.getBoundingClientRect();
+      return {
+        height: top.clientHeight / parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-row-height')), overflow: top.scrollWidth - top.clientWidth,
+        clear: Array.from(document.querySelectorAll('.tool-zone')).every(zone => zone.getBoundingClientRect().right <= right.left - 8),
+      };
+    });
+    expect(bar, `${width} px`).toEqual({ height: lines, overflow: 0, clear: true });
   }
-  await page.setViewportSize({ width: 1920, height: 900 });
-  await expect.poll(() => openZones(page)).toEqual(['marker', 'search', 'pane']);
-  // A group the user closes stays closed, whatever the width.
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
 });
 
-test('a web font that loads late does not leave a group folded, and a placed marker folds nothing', async ({ page }) => {
-  await page.route(/\.woff2?(\?|$)/, async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); });
+test('Mark and Pane are open at first, Search is closed, they share one row at 1280 px, and a placed marker moves nothing', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/app.html');
   await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
   await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
+  await expect.poll(() => rows(page)).toBe(1);
   const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
   const before = await vLine.boundingBox();
   await page.getByRole('button', { name: 'New Marker', exact: true }).click();
   await page.getByTestId('chart-plot-pane-1').click();
   await expect(page.locator('.lp-marker')).toHaveCount(1);
   expect(await vLine.boundingBox()).toEqual(before);
-  expect(await openZones(page)).toEqual(['marker', 'pane']);
-});
-
-test('Mark and Pane are open at first and Search is folded, also at 1280 px', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/app.html');
-  await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
+  expect(await rows(page)).toBe(1);
 });
 
 test('a group never runs past the bar: in a window narrower than a group, it is capped and its tools scroll inside it', async ({ page }) => {
   // 400 px: narrower than the widest open group (Pane, about 440 px since the 8 px cell padding).
   await openApp(page, 400);
   const report = await page.evaluate(() => {
-    const bar = document.querySelector('.topbar')!.getBoundingClientRect();
+    const bar = document.querySelector('.tool-groups')!.getBoundingClientRect();
     return Array.from(document.querySelectorAll('.tool-zone.is-open')).map(zone => { const rect = zone.getBoundingClientRect(); const clip = zone.querySelector('.tool-zone__clip')!; return { inside: rect.left >= bar.left && rect.right <= bar.right, scrolls: clip.scrollWidth > clip.clientWidth, overflow: getComputedStyle(clip).overflowX }; });
   });
   expect(report.every(zone => zone.inside), JSON.stringify(report)).toBe(true);
@@ -174,7 +167,7 @@ test('all three open groups fit at 1920 px (normal and high contrast) and at 170
         if (c) root.dataset['contrast'] = c; else delete root.dataset['contrast'];
       }, [size, contrast] as const);
       await waitForToolGroups(page);
-      await expect.poll(() => openZones(page), `${width} px, size ${size ?? 'comfortable'}, contrast ${contrast ?? 'normal'}`).toEqual(['marker', 'search', 'pane']);
+      await expect.poll(() => rows(page), `${width} px, size ${size ?? 'comfortable'}, contrast ${contrast ?? 'normal'}`).toBe(1);
     }
   }
 });
@@ -307,7 +300,7 @@ test('every tool in an open strip is the same square cell (no radius, only a 1 p
 });
 
 test('every part of the bar shares one centre line', async ({ page }) => {
-  await openApp(page, 1440);
+  await openApp(page, 1920);
   const mids = await page.locator('.topbar').evaluate(bar => Array.from(bar.querySelectorAll('.topbar-brand, .ui-btn:not(.zone-tool), .tool-zone, [data-testid="topbar-groups-divider"]')).map(el => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; }));
   expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(0.5);
 });
