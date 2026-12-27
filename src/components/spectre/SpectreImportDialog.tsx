@@ -631,8 +631,6 @@ export function SpectreImportModal() {
 
     workspace.historyDispatch({
       type: "change",
-      toastMessage: [`Opened ${entry.openFileName}`, built.parsed.meta["Import warning"]].filter((part) => typeof part === "string").join(". "),
-      toastKind: "opened",
       command: {
         slice: "open-data",
         inputs: [{

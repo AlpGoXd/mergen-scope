@@ -20,6 +20,7 @@ import {
 } from '../equalizer';
 import type { EqualizerOutcome, EqualizerParams } from '../equalizer';
 import { allowed, denied, derived, timeTraceOnly } from './shared';
+import { secondsPer } from '../x-rules';
 
 const DEFAULT_FFE_WEIGHTS_TEXT = serializeFfeWeights(defaultFfeWeights());
 const DEFAULT_DFE_TAPS_TEXT = serializeDfeTapsMv(defaultDfeTapsMv(1));
@@ -132,11 +133,17 @@ export function cachedEqualizerOutcome(
   p: EqualizerToolParams,
   ctleTrace?: Trace | null,
 ): EqualizerOutcome {
-  const key = `${cacheKey(p, ctleTrace)}|${voltsPerUnit(trace)}`;
+  const seconds = secondsPer(trace);
+  const key = `${cacheKey(p, ctleTrace)}|${voltsPerUnit(trace)}|${seconds}`;
   const ctleTraceData = ctleTrace?.data ?? null;
   const cached = outcomeCache.get(trace.data);
   if (cached && cached.key === key && cached.ctleTraceData === ctleTraceData) return cached.outcome;
-  const outcome = computeEqualizer(trace.data, equalizerParamsFromTool(p, ctleTrace, trace));
+  // The equalizer works in seconds; the result goes back to the trace's own X unit (ms, ns...).
+  const data = seconds === 1 ? trace.data : trace.data.map(point => ({ freq: point.freq * seconds, amp: point.amp }));
+  const result = computeEqualizer(data, equalizerParamsFromTool(p, ctleTrace, trace));
+  const outcome = result.ok && seconds !== 1
+    ? { ...result, data: result.data.map(point => ({ freq: point.freq / seconds, amp: point.amp })) }
+    : result;
   outcomeCache.set(trace.data, { key, ctleTraceData, outcome });
   return outcome;
 }
@@ -156,7 +163,7 @@ export const equalizerTool: AnalysisTool<typeof params> = {
   },
   params,
   outputs: [{ type: 'numbers' }, { type: 'trace' }],
-  appliesTo: timeTraceOnly,
+  appliesTo: timeTraceOnly('Equalizer'),
   appliesToInputs: (inputs, p) => {
     const trace = inputs.traces[0];
     if (!trace || !p) return allowed;

@@ -453,11 +453,6 @@ export function useFileImport() {
     if (workspaceInput) guard?.openingWorkspace(accepted, chosen.length);
     workspace.historyDispatch({
       type: 'change',
-      toastMessage: [`Opened ${chosen.length} file${chosen.length === 1 ? '' : 's'}`, ...chosen.flatMap(input => {
-        const warning = input.parsed?.meta['Import warning'];
-        return typeof warning === 'string' ? [`${input.name}: ${warning}`] : [];
-      })].join('. '),
-      toastKind: 'opened',
       command: { slice: 'open-data', inputs: chosen, targetPaneId, drop, maxGrid: maxGridRef.current, workspace: workspaceInput },
     });
   }, [workspace.historyDispatch, workspace.dispatch, ask, toast, spectreActions, parseRuntime]);

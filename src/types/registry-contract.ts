@@ -163,7 +163,7 @@ export interface AnalysisTool<
   readonly kind: AnalysisToolKind;
   readonly addable?: boolean;
   /** What the tool reads from a min-max display envelope; unset = it needs the real waveform and refuses. */
-  readonly acceptsEnvelope?: 'max' | 'mid' | 'extremes';
+  readonly acceptsEnvelope?: 'max' | 'mid' | 'extremes' | 'pointwise';
   /** The card explains and fixes missing inputs itself (for example IP3's Auto-place markers), so the Add menu does not block it. */
   readonly cardGuidesInputs?: boolean;
   readonly parameterUnits?: Readonly<Record<string, string>>;

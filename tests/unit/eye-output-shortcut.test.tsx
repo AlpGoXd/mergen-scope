@@ -50,18 +50,17 @@ describe('Eye output shortcuts', () => {
     expect(menu.queryByRole('option', { name: /^Eye diagram ›/ })).toBeNull();
   });
 
-  it('disables output shortcuts with the Eye tool reason on a frequency trace', () => {
+  it('adds only the card, with the Eye tool reason, from a shortcut on a frequency trace', () => {
     const workspace = mountMenu(makeTestTrace({ domain: 'frequency', units: { x: 'Hz', y: 'V' } }));
     const menu = openMenu();
     const search = menu.getByRole('textbox', { name: 'Search analyses' });
     fireEvent.change(search, { target: { value: 'bathtub' } });
     const shortcut = menu.getByRole('option', { name: /^Eye diagram › Bathtub/ });
-    expect(shortcut).toHaveAttribute('aria-disabled', 'true');
-    expect(shortcut).toHaveTextContent('Select a time trace.');
-    fireEvent.keyDown(search, { key: 'ArrowDown' });
-    expect(shortcut).toHaveAttribute('aria-selected', 'false');
+    expect(shortcut).not.toHaveAttribute('aria-disabled');
+    expect(shortcut).toHaveTextContent('Eye diagram reads a time signal');
     fireEvent.click(shortcut);
-    expect(workspace().state.analysis.analyses).toHaveLength(0);
+    expect(workspace().state.analysis.analyses).toHaveLength(1);
+    expect(workspace().state.traces.derivedTraces).toHaveLength(0);
   });
 
   it('creates the card, pane and output in one Undo step, and selects the live output on a repeat pick', () => {

@@ -13,6 +13,7 @@ import { TOO_FEW_TIE_EDGES } from '../eye/outputs';
 import { DEFAULT_EYE_BER, EYE_BER_OPTIONS } from '../eye/statistics';
 import { EYE_LEVEL_MODES, MAX_EYE_SAMPLES } from '../eye/signal';
 import { denied, derived, sourceVisibleRange, timeTraceOnly } from './shared';
+import { secondsPer } from '../x-rules';
 
 export const EYE_WORKER_MIN_SAMPLES = 200_000;
 
@@ -29,7 +30,7 @@ export function shouldDeferEye(trace: Trace | undefined, inputs: AnalysisInputs,
   return size >= EYE_WORKER_MIN_SAMPLES && (size <= MAX_EYE_SAMPLES || (!!range && !bounds));
 }
 
-function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceVisibleRange>) {
+function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceVisibleRange>, seconds: number) {
   let start = 0;
   let end = data.length;
   const bounds = eyeSampleBounds(data, range);
@@ -53,7 +54,7 @@ function eyeSamples(data: readonly DataPoint[], range: ReturnType<typeof sourceV
   const value = new Float64Array(size);
   for (let i = 0; i < size; i++) {
     const point = data[start + i];
-    time[i] = point?.freq ?? NaN;
+    time[i] = (point?.freq ?? NaN) * seconds;
     value[i] = point?.amp ?? NaN;
   }
   return { time, value };
@@ -99,7 +100,7 @@ const outputs = [{ type: 'numbers', units }, { type: 'eye' }, ...traceOutputs] a
 
 export function prepareEyeCompute(trace: Trace, inputs: AnalysisInputs, p: ParameterValues<typeof params>) {
   const range = p.range === 'visible' ? sourceVisibleRange(inputs, trace) : null;
-  const samples = eyeSamples(trace.data, range);
+  const samples = eyeSamples(trace.data, range, secondsPer(trace));
   if (!samples) return null;
   const yUnit = findYUnit(trace.units.y ?? 'V');
   const settings: EyeSettings = {
@@ -166,7 +167,7 @@ export const eyeDiagramTool: AnalysisTool<typeof params, typeof outputs> = {
   parameterUnits: { customLevels: 'V', offsetPs: 'ps', bitLengthPs: 'ps', pllBandwidthMHz: 'MHz' },
   outputs,
   appliesTo: trace => trace.parameters?.['transform'] === 'jitter-histogram' || trace.parameters?.['transform'] === 'tie'
-    ? denied('Select a time capture.') : timeTraceOnly(trace),
+    ? denied('This is eye-diagram output, not a captured signal. Pick the signal it was made from.') : timeTraceOnly('Eye diagram')(trace),
   compute: (inputs, p) => {
     const trace = inputs.traces[0];
     if (!trace) return [];

@@ -148,6 +148,7 @@
 .lp-row { height: var(--row-height); display: flex; align-items: center; gap: 5px; }
 .lp-file__summary { margin-top: 1px; padding-bottom: 6px; font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-file__fix { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--font-caption); text-decoration: underline; cursor: pointer; }
+.lp-file__warn { flex: none; color: var(--warning-ink); }
 .lp-file__pct { flex: none; font-family: var(--font-mono); font-size: var(--font-caption); color: var(--text-muted); }
 /* Signals: switches for files without a matrix, after a label like the matrix lines. */
 .lp-signals { display: flex; align-items: flex-start; gap: 6px; padding: 4px 0 8px; font-size: var(--font-caption); color: var(--text-muted); }

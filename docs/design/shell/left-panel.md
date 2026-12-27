@@ -20,7 +20,7 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 - A device or plugin file with more than 16 traces opens with the first 16 plotted. The others wait as chips, and the row says `16 of 64 traces`.
 - A file with no trace plotted turns dashed and opens its Signals.
 - Section menu: Remove all files · Try a demo · Clear workspace (danger, undoable). It also removes the cards and created traces that depend on the files; **frozen** copies stay.
-- Matrix and Info open under the row. A file's `Import warning` is shown in full above Info's Table and Raw views. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
+- Matrix and Info open under the row. A file with an `Import warning` shows a warning triangle on its card: the hint is the warning, and a click opens Info, where it is shown in full above the Table and Raw views. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
 
 ## Traces
 

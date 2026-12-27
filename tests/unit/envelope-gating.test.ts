@@ -55,7 +55,7 @@ describe('declarative fail-closed envelope gating', () => {
   });
 
   it('allows peak, level and bandwidth tools on envelope traces and denies tools that need the waveform', () => {
-    const allowedIds = new Set(['ripple', 'peak-table', 'range-stats', 'bandwidth', 'ip3', 'antenna-far-field', 'occupied-bandwidth', 'channel-power', 'noise-psd']);
+    const allowedIds = new Set(['ripple', 'peak-table', 'range-stats', 'bandwidth', 'ip3', 'antenna-far-field', 'occupied-bandwidth', 'channel-power', 'noise-psd', 'offset-scale']);
     expect(ANALYSIS_TOOLS.filter(tool => tool.acceptsEnvelope).map(tool => tool.meta.id).sort()).toEqual([...allowedIds].sort());
 
     for (const envelope of [makeEnvelopeTimeTrace(), makeEnvelopeSpectrumTrace()]) {
@@ -144,7 +144,7 @@ describe('declarative fail-closed envelope gating', () => {
   it('gates computeInstance on primary envelope traces and allows ripple and peak-table', () => {
     const envelope = makeEnvelopeTimeTrace();
 
-    for (const toolId of ['fft', 'harmonics', 'waveform', 'smooth', 'resample', 'offset-scale']) {
+    for (const toolId of ['fft', 'harmonics', 'waveform', 'smooth', 'resample']) {
       const instance = createInstance(`inst-${toolId}`, toolId, { traceId: envelope.id });
       expect(instance).not.toBeNull();
       if (!instance) continue;

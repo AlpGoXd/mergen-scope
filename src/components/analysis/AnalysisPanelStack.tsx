@@ -111,7 +111,8 @@ export function AnalysisPanelStack() {
         params: defaultFormValues(plugin.params ?? {}),
       } });
     } else if (owner) analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: owner.id, key: outputKey } });
-    else analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId, outputKey, source: { traceId, ...(id === 'trace-math' ? { secondTraceId: other?.id ?? null } : {}) } } });
+    // A trace the tool refuses gets the card (with its fix) and no empty output trace.
+    else analysisDispatch({ type: 'ADD_ANALYSIS', payload: { toolId, outputKey: picked.fixable ? undefined : outputKey, source: { traceId, ...(id === 'trace-math' ? { secondTraceId: other?.id ?? null } : {}) } } });
     uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
     const next = [toolId, ...recent.filter(entry => entry !== toolId)].slice(0, 3);
     setRecent(next); writeRecent(next);

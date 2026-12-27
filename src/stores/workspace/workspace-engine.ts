@@ -289,9 +289,17 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
       ? `${created.dn} added to ${inNewPane ? 'new ' : ''}${paneName(next.panes.panes, paneId)}`
       : `${created.dn} · Not in a pane`;
   }
+  if (command.slice === 'files' && (command.action.type === 'RESOLVE_WIZARD' || command.action.type === 'RESOLVE_BINARY_WIZARD')) {
+    // A wizard finishes the open, so a file it read with a warning is announced like any other.
+    const before = new Set(engine.present.files.files.map(file => String(file.id)));
+    const added = next.files.files.filter(file => !before.has(String(file.id)) && !file.error);
+    const warnings = importWarnings(added);
+    if (warnings.length) toastMessage = [openedMessage(undefined, added.length), ...warnings].join('. ');
+  }
   if (action.command.slice === 'open-data') {
     const ids = new Set(action.command.inputs.map(input => input.id));
-    const opened = next.files.files.filter(file => ids.has(String(file.id)) && !file.error).length;
+    const added = next.files.files.filter(file => ids.has(String(file.id)) && !file.error);
+    const opened = added.length;
     const failed = Math.max(0, next.files.importErrors.length - engine.present.files.importErrors.length);
     toastMessage = opened || failed || action.command.workspace
       ? [
@@ -300,6 +308,9 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
         failed ? `${failed} failed` : '',
       ].filter(Boolean).join(' - ') || undefined
       : undefined;
+    // A live device reports in its own card.
+    const warnings = action.command.source === 'device' ? [] : importWarnings(added);
+    if (warnings.length) toastMessage = [toastMessage, ...warnings].filter(Boolean).join('. ');
   }
   if (command.slice === 'remove-pane') {
     const index = engine.present.panes.panes.findIndex(pane => pane.id === command.targetPaneId);
@@ -324,6 +335,13 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     toastMessage: nextToast ?? (engine.paneSessionUndo ? engine.toastMessage : undefined),
     paneSessionUndo: nextToast ? undefined : engine.paneSessionUndo,
   };
+}
+
+function importWarnings(files: WorkspaceState['files']['files']): string[] {
+  return files.flatMap(file => {
+    const warning = file.meta['Import warning'];
+    return typeof warning === 'string' ? [`${file.fileName}: ${warning}`] : [];
+  });
 }
 
 /** A device's first reading shows in its card, so it is not announced as an opened file. */

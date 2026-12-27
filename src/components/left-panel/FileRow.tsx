@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import type { FileRowProps, InfoProps, MatrixFamily, MatrixProps, MatrixView } from './types';
 import { Tooltip } from '../shared/Controls';
 import { LiveMark } from '../shared/LiveMark';
-import { CaretDownIcon, CaretUpIcon, CloseIcon } from '../shared/Icons';
+import { CaretDownIcon, CaretUpIcon, CloseIcon, WarningIcon } from '../shared/Icons';
 
 const BASE_VIEWS: Record<MatrixFamily, MatrixView[]> = {
   S: ['dB', 'Mag', 'Phase', 'Re', 'Im'],
@@ -164,6 +164,7 @@ export function FileRow(p: FileRowProps): ReactElement {
         {p.format ? <span className="lp-badge">{p.format}</span> : null}
         {p.editingName ? <input className="lp-name" aria-label="File name" defaultValue={p.name} ref={el => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); p.onCancelName?.(); } }} onBlur={e => p.onCommitName?.(e.currentTarget.value)} style={{ minWidth: 0, font: 'inherit' }} /> : <span title={p.title} className={`lp-name${open ? ' is-strong' : ''}`} style={p.state === 'closed' ? { color: 'var(--text-muted)' } : undefined}>{p.name}</span>}
         {p.liveStatus ? <LiveMark state={p.liveStatus} /> : null}
+        {p.warning ? <button type="button" className="lp-icon-btn lp-file__warn" aria-label={`Import warning for ${p.name}`} title={`Import warning: ${p.warning}`} onClick={p.onWarning}><WarningIcon /></button> : null}
         {p.state === 'parsing' ? <span className="lp-file__pct">{p.progressPct ?? 0}%</span> : null}
         {p.state === 'error' && p.onFix ? <button type="button" className="lp-file__fix" onClick={p.onFix}>Fix…</button> : null}
         {p.matrix && p.state === 'ready' ? (

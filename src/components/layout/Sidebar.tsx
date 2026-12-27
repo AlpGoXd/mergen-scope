@@ -528,6 +528,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
             if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } }); else actions.forEach(item => traceDispatch(item.action));
           }}
           onInfo={() => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], meta: !prev[fileId]?.meta } }))}
+          warning={typeof file.meta['Import warning'] === 'string' ? file.meta['Import warning'] : undefined}
+          onWarning={() => setExpandedByFileId(prev => ({ ...prev, [fileId]: { ...prev[fileId], meta: true } }))}
           compact={compactSidebar}
           showSummary={isMatrixTab || isMetaTab}
           signalsOpen={signalsOpen}
@@ -1348,7 +1350,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
 
 function FileTitleRow({
   inDevice, fileName, fileFormat, liveStatus, error, summary, shortSummary, matrixOpen, onMatrix, compact: _compact = false, showSummary, multiTrace,
-  signalsOpen, onSignals, allClosed, onRemove, onInfo, onReplace, onRename, onEdit, onVisibility
+  signalsOpen, onSignals, allClosed, onRemove, onInfo, warning, onWarning, onReplace, onRename, onEdit, onVisibility
 }: {
   /** Shown in a device card: names the data by its contents and has no file badge. */
   inDevice: boolean;
@@ -1369,6 +1371,8 @@ function FileTitleRow({
   allClosed: boolean;
   onRemove: () => void;
   onInfo: () => void;
+  warning?: string;
+  onWarning: () => void;
   onReplace?: () => void;
   onRename: (name: string) => void;
   onEdit?: () => void;
@@ -1405,6 +1409,8 @@ function FileTitleRow({
   return <KitFileRow
     headerOnly
     format={inDevice ? undefined : format}
+    warning={warning}
+    onWarning={onWarning}
     name={inDevice && !editing ? shortSummary : fileName}
     liveStatus={liveStatus}
     title={inDevice ? `${summary}. Moves to Files as ${fileName} when you disconnect.` : `${fileName} \u00b7 ${summary}`}

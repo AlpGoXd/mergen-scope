@@ -36,7 +36,7 @@ Line crossings is added from a line, not from the menu. VSWR, return loss and gr
 - Channel power integrates the band asked for (edges between samples are interpolated); a band wider than the trace gives the covered part, with a warning. A trace that is not a density is divided by the RBW noise bandwidth first.
 - A peak is a sample or flat run with lower values on both sides, listed once.
 - Noise PSD gives dBm/Hz (dBc/Hz, dB/Hz on relative input). A trace that is already a density gets no RBW correction. A typed RBW wins; the point spacing is never used as one.
-- Min/max envelope data (decimated captures): peak, level and bandwidth tools compute and warn which was used (max for Peak table, Bandwidth, IP3 and Antenna far field; middle for Noise PSD, Channel power and Occupied bandwidth; the stored max and min samples for Range statistics and Ripple). Tools that need the real waveform (FFT, Waveform, Harmonics, Trace math, Smoothing, Resample, Threshold and line crossings, Offset / scale, Equalizer, Eye) refuse it.
+- Min/max envelope data (decimated captures): peak, level and bandwidth tools compute and warn which was used (max for Peak table, Bandwidth, IP3 and Antenna far field; middle for Noise PSD, Channel power and Occupied bandwidth; the stored max and min samples for Range statistics and Ripple). Tools that need the real waveform (FFT, Waveform, Harmonics, Trace math, Smoothing, Resample, Threshold and line crossings, Equalizer, Eye) refuse it. Offset / scale maps each stored point, so it is exact and its result is still an envelope.
 
 ### X axis
 
@@ -48,6 +48,7 @@ A stated X unit decides what a trace is. No unit, or an unknown one, is only a g
 | Waveform | X is Hz | same warning; levels stay right for any X |
 | Noise PSD, Channel power, Occupied bandwidth, Harmonics | X is in seconds (the card suggests FFT) | X not stated in Hz: "read as Hz" |
 | Harmonics | also S-parameter traces: there are no tones to measure | |
+| Eye diagram, Equalizer | X is in Hz or another stated non-time unit | no unit or an unknown one: "read as seconds" |
 | Antenna far field | never | no angle unit: read as degrees |
 | Resample | never (envelope apart) | |
 

@@ -34,6 +34,8 @@ export interface CreateRowProps {
   name?: string;
   /** Where the trace goes; defaults to under its input, in the same pane. */
   note?: string;
+  /** The card already says why the button is off, so the row does not repeat it. */
+  quiet?: boolean;
   onCreate: () => void;
 }
 
