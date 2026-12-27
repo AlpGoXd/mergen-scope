@@ -113,7 +113,12 @@ test('trace and file drags describe each destination and refuse incompatible dro
 
   const fileTransfer = await page.evaluateHandle(() => { const transfer = new DataTransfer(); transfer.items.add(new File(['data'], 'drag.csv', { type: 'text/csv' })); return transfer; });
   await pane(page, 1).dispatchEvent('dragover', { dataTransfer: fileTransfer });
-  await expect(pane(page, 1).locator('.pane-drag-overlay--open')).toHaveText('Open and plot in Pane 1');
+  await expect(pane(page, 1).locator('.pane-drag-overlay--open')).toHaveText('Drop here to open in Pane 1Opens the file and plots it');
+  await expect(pane(page, 1).locator('.pane-drag-overlay')).toHaveClass(/is-target/);
+  // The other places say what they would do too, less strongly.
+  await expect(pane(page, 2).locator('.pane-drag-overlay')).toHaveText('Drop here to open in Pane 2');
+  await expect(pane(page, 2).locator('.pane-drag-overlay')).not.toHaveClass(/is-target/);
+  await expect(page.locator('.lp-file-over')).toHaveText('Drop here to open the file');
   await pane(page, 1).dispatchEvent('dragleave', { dataTransfer: fileTransfer });
   await expect(pane(page, 1).locator('.pane-drag-overlay')).toHaveCount(0);
 });
@@ -178,7 +183,7 @@ test('a file dropped on the left panel is only opened, and Plot in the message p
   const transfer = await page.evaluateHandle(text => { const data = new DataTransfer(); data.items.add(new File([text], 'filter.s1p')); return data; }, '# Hz S DB R 50\n1e9 -10 0\n2e9 -20 0\n');
   const panel = page.locator('aside.lp');
   await panel.dispatchEvent('dragover', { dataTransfer: transfer });
-  await expect(panel.locator('.lp-file-over')).toHaveText('Open fileNothing is plotted');
+  await expect(panel.locator('.lp-file-over')).toHaveText('Drop here to open the fileOpens it without plotting');
   await panel.dispatchEvent('drop', { dataTransfer: transfer });
   await expect(panel.locator('.lp-file-over')).toHaveCount(0);
   const badge = page.locator('[data-testid^="trace-row-"]').first().locator('.lp-pane-trigger__face');
@@ -188,6 +193,19 @@ test('a file dropped on the left panel is only opened, and Plot in the message p
   await expect(badge).toHaveText('P1');
   await page.keyboard.press('Control+z');
   await expect(badge).toHaveText('—');
+});
+
+test('the pane that takes a dropped file or trace becomes the selected pane', async ({ page }) => {
+  await threePanes(page);
+  const target = page.getByTestId('footer-target');
+  const select = (number: number) => pane(page, number).locator('.ph-title').click();
+  await select(1);
+  await expect(target).toContainText('Pane 1');
+  await dropCsv(page, 3, 'frequency.csv', frequencyCsv);
+  await expect(target).toContainText('Pane 3');
+  await select(1);
+  await page.locator('[data-testid^="trace-row-"]').first().locator('.lp-trace__handle').dragTo(pane(page, 2).locator('.ph-title'));
+  await expect(target).toContainText('Pane 2');
 });
 
 test('dragging a created trace leaves its parent in place', async ({ page }) => {

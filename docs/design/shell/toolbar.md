@@ -18,12 +18,12 @@ One row: brand · Left | Open · Connect | Save ▾ · Export… | tool groups |
 - **Export** is disabled with no trace to export.
 - **Open** opens data files, workspaces and plugins alike, the same as Files → Open… and Ctrl+O. A plugin's `.js` file, opened or dropped, opens the Plugins window, which asks before it installs.
 - **Save** saves in one click. Its arrow holds **Open workspace…** and **Clear workspace…** (danger, undoable; also in the Files menu).
-- **Plugins** opens a window to install plugins, turn them on or off, reload and remove them. App settings → Plugins has the same list.
+- **Plugins** opens a window, in the same frame as the import windows (header, install strip, list, Done), to install plugins, turn them on or off, reload and remove them. App settings → Plugins has the same list.
 - **Connect** is a chain icon with its word, the same size in every state, so connecting never moves the toolbar. It is always shown (except in embed mode). Each part says one thing:
-  - **Chain:** open links with no working device, joined links and the selection fill with at least one, dots between them while connecting.
+  - **Chain:** open links with no working device, joined links with at least one, dots between them while connecting. The button looks pressed only while its menu is open.
   - **Outline:** an accent outline while a device measures.
   - **Corner:** the number of devices from two up, in ink (`--on-ink`), not tint, because a reddish tint would look like an error. If any device failed, a red `!` (`--solid-danger`; `--danger-line` in high contrast) replaces the number. This small mark is an icon, so it may be filled.
-- **Connect menu:** the connected devices, each with the Live mark while it measures and **Disconnect** (`Cancel` while connecting); a failed one names the failed step in red and adds **Reconnect**. Below, *Add a device*, up to four at once. With no device it says so. It always ends with **Install a plugin…** (the Plugins window) and "No plugin for your instrument? **Vibecode one yourself**", a link to the plugin guide on GitHub. See [Devices](../features/devices.md).
+- **Connect menu:** the connected devices, each with the Live mark while it measures and **Disconnect** (`Cancel` while connecting); a failed one names the failed step in red and adds **Reconnect**. Below, *Add a device*, up to four at once. With no device it says so. Each device to add shows a **Connect** button. Everything that can be pressed looks like a button or a link. It always ends with **Install a plugin…** (the Plugins window) and "No plugin for your instrument? **Vibecode one yourself**", a link to the plugin guide on GitHub. See [Devices](../features/devices.md).
 - **Embed mode** (landing page frame): brand links back to the site, and only the tool groups remain.
 
 | Group | Tools |

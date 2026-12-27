@@ -334,7 +334,8 @@ button.lp-pane--none { cursor: pointer; }
 .lp-tset__panes [aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
 .lp-tset__note { font-size: var(--font-caption); color: var(--text-muted); }
 .lp-tset__colour { width: 40px; height: var(--control-sm-height); padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--raised); cursor: pointer; }
-.lp-tset__actions { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 8px; border-top: 1px solid var(--border); }
+.lp-tset__actions { margin: 0 -6px -4px; padding: 4px 0 0; border-top: 1px solid var(--border); }
+.ui-popover .lp-tset__actions .lp-menu { width: auto; border: 0; box-shadow: none; background: none; }
 
 /* ---------- marker item (C01) ---------- */
 .lp-marker { border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--raised); padding: 0 6px; }
@@ -449,6 +450,7 @@ button.lp-pane--none { cursor: pointer; }
 .lp-swatch--symbol > svg { display: block; position: absolute; top: 0; left: 0; width: 16px; height: 12px; max-width: none; overflow: visible; }
 .lp-color-control input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 
-/* A file held over the panel: sticky and without height, so it covers the visible part and moves nothing. */
+/* A file dragged over the window; stronger while it is over the panel: sticky and without height, so it covers the visible part and moves nothing. */
 .lp-file-over { position: sticky; top: 0; z-index: 20; height: 0; pointer-events: none; }
-.lp-file-over > span { position: absolute; inset: 0 0 auto; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 25vh; background: color-mix(in oklch, var(--on-fill) 88%, transparent); color: var(--on-ink); }
+.lp-file-over > span { position: absolute; inset: 0 0 auto; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 25vh 12px 0; text-align: center; background: color-mix(in oklch, var(--panel) 85%, transparent); color: var(--text); outline: 1.5px dashed var(--border-strong); outline-offset: -5px; }
+.lp-file-over.is-target > span { background: color-mix(in oklch, var(--on-fill) 88%, transparent); color: var(--on-ink); outline: 2px solid var(--accent); outline-offset: -2px; }

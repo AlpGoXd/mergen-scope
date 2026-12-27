@@ -189,7 +189,9 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         );
       })}
       {store.plugins.length === 0 && !loading && (
-        <p className="ss-caption t-caption">None installed. A plugin can add devices, file formats, analyses and export formats.</p>
+        inSettings
+          ? <p className="ss-caption t-caption">None installed. A plugin can add devices, file formats, analyses and export formats.</p>
+          : <div className="ss-plugins__none"><span className="t-section">No plugins installed</span><span className="t-caption">A plugin can add devices, file formats, analyses and export formats.</span></div>
       )}
       <input ref={picker} type="file" accept=".js" aria-label="Plugin file" hidden onChange={chooseFile} />
       {inSettings && installButton}

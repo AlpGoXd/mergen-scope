@@ -1538,6 +1538,9 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     }
   };
 
+  // The pane that takes a drop becomes the selected one, as a click on it would do.
+  const selectDropPane = () => { if (latestRef.current.activePaneId !== paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId }); };
+
   const handlePaneDrop = (e: React.DragEvent<HTMLDivElement>) => {
     if (e.dataTransfer.types.includes(ANALYSIS_DRAG_MIME)) {
       e.preventDefault();
@@ -1571,6 +1574,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
         return;
       }
       if (plan.kind !== 'move' && plan.kind !== 'add') return;
+      selectDropPane();
       const payload = { trace: plan.trace, targetPaneId: paneId, allTraces: allKnownTraces, drop: true };
       const action = plan.fromPaneId
         ? { type: 'MOVE_MEMBERSHIP' as const, payload: { ...payload, fromPaneId: plan.fromPaneId } }
@@ -1588,13 +1592,13 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       else {
         paneDispatch(action);
         paneDispatch({ type: 'SET_PANE_ACTIVE_TRACE', payload: { paneId, traceName: trace.name } });
-        paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
       }
       return;
     }
     const captured = captureDropTransfer(e.dataTransfer);
     if (captured.files.length > 0 || captured.directories.length > 0) {
       if (isEye) { drag.showRefusal(eyeDropReason(panes.findIndex(item => item.id === paneId) + 1)); return; }
+      selectDropPane();
       void importFiles(captured.files, paneId, false, true, captured.directories);
     }
   };
@@ -2045,7 +2049,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       onDragLeave={(e) => { if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) { setPaneDragOver(false); drag.leave(); } }}
       onDrop={handlePaneDrop}
     >
-      <PaneDragOverlay hint={drag.hint} />
+      <PaneDragOverlay hint={drag.hint} isTarget={drag.isTarget} />
       {displayState === 'picker' ? (
         <div data-testid={`chart-pane-header-${paneId}`} title="Drag to swap with another pane" draggable onPointerDown={drag.pointerDown} onDragStart={drag.start} onDragEnd={drag.end} className={`ph${isActive ? ' is-target' : ''}${drag.dragging ? ' pane-header-dragging' : ''}`}>
           <span className="ph-title t-card-title" title={paneDisplayTitle}>{paneDisplayTitle}</span>

@@ -73,7 +73,7 @@ export function ConnectMenu({ onClose, onPlugins }: { onClose: () => void; onPlu
           key={item.id}
           type="button"
           role="menuitem"
-          className="xm-item"
+          className="xm-item xm-item--add"
           aria-disabled={fullReason ? true : undefined}
           title={fullReason}
           onClick={fullReason ? undefined : () => {
@@ -86,23 +86,20 @@ export function ConnectMenu({ onClose, onPlugins }: { onClose: () => void; onPlu
             {item.name}
             {item.note ? <span className="xm-item__note t-caption">{item.note}</span> : null}
           </span>
+          <span className="ui-btn is-small xm-face" aria-hidden="true">Connect</span>
         </button>
       ))}
       {devices.length === 0 && connections.length === 0 ? (
         <div className="xm-empty" role="none">
-          <span className="t-label">No devices yet</span>
+          <span className="t-section">No devices yet</span>
           <span className="t-caption">A plugin connects Mergen Scope to your instrument.</span>
         </div>
       ) : <div className="xm-sep" role="separator" />}
-      <button type="button" role="menuitem" className="xm-item" onClick={() => { onClose(); onPlugins(); }}>
-        <span className="xm-item__label t-label">Install a plugin…</span>
-      </button>
-      <a role="menuitem" className="xm-item" href={PLUGIN_GUIDE_URL} target="_blank" rel="noopener noreferrer" title="Opens the plugin guide on GitHub" onClick={onClose}>
-        <span className="xm-item__label t-label">
-          <span className="xm-item__note t-caption">No plugin for your instrument?</span>
-          Vibecode one yourself ↗
-        </span>
-      </a>
+      <div className="xm-foot" role="none">
+        <button type="button" role="menuitem" className="ui-btn" onClick={() => { onClose(); onPlugins(); }}>Install a plugin…</button>
+        <span className="t-caption">No plugin for your instrument?</span>
+        <a role="menuitem" className="xm-link" href={PLUGIN_GUIDE_URL} target="_blank" rel="noopener noreferrer" title="Opens the plugin guide on GitHub" onClick={onClose}>Vibecode one yourself ↗</a>
+      </div>
     </div>
   );
 }

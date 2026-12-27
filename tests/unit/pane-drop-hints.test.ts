@@ -15,7 +15,7 @@ it('describes trace, file and pane drops using placement rules', () => {
   expect(dropHint({ ...input, pane: third, drag: { kind: 'trace', traceName: 'time' } }).text).toMatch(/^Move .+ here$/);
   expect(dropHint({ ...input, pane: second, drag: { kind: 'trace', traceName: 'freq' }, memberships: { time: [first.id], freq: [third.id] } }).text).toMatch(/^Move .+ here$/);
   expect(dropHint({ ...input, pane: first, drag: { kind: 'trace', traceName: 'freq' }, traces: [frequency, { ...frequency, name: 'other' }], memberships: { other: [first.id], freq: [second.id] } }).text).toMatch(/^Move .+ here$/);
-  expect(dropHint({ ...input, pane: second, drag: { kind: 'file' } }).text).toBe('Open and plot in Pane 2');
+  expect(dropHint({ ...input, pane: second, drag: { kind: 'file' } }).text).toBe('Drop here to open in Pane 2');
   expect(dropHint({ ...input, pane: third, drag: { kind: 'pane', paneId: first.id } }).text).toBe('⇄ Swap with Pane 3');
   expect(dropHint({ ...input, pane: first, drag: { kind: 'pane', paneId: first.id } }).kind).toBe('none');
 });

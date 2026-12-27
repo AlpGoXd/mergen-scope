@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { dropHint } from '../../domain/pane-drop-hints';
 import type { DropHint, DropHintInput } from '../../domain/pane-drop-hints';
+import { useFileDrag } from '../../hooks/use-file-drag';
 import { copyKeyLabel } from '../../domain/platform-keys';
 
 /** Ctrl copies a dragged trace; so does ⌥ (Alt), because Ctrl+drag is a right-click on a Mac. */
@@ -56,8 +57,10 @@ export function usePaneDrag(
     activeDrag = null; return true;
   };
   // Every pane names what a drop would do; only the one under the pointer adds the second line.
-  const resting = traceDrag && dropHint({ ...getInput(), drag: traceDrag });
-  return { hint: hint ?? (resting && { ...resting, detail: undefined }), dragging, showRefusal, over, drop, leave: () => setHint(null),
+  const fileDrag = useFileDrag();
+  const restingDrag = traceDrag ?? (fileDrag ? { kind: 'file' as const } : null);
+  const resting = restingDrag && dropHint({ ...getInput(), drag: restingDrag });
+  return { hint: hint ?? (resting && { ...resting, detail: undefined }), isTarget: hint !== null, dragging, showRefusal, over, drop, leave: () => setHint(null),
     pointerDown: (event: React.PointerEvent<HTMLDivElement>) => { blocked.current = event.target instanceof Element && !!event.target.closest('button,input,select,textarea,a,[role="button"]'); },
     start: (event: React.DragEvent<HTMLDivElement>) => { if (blocked.current) { event.preventDefault(); return; } event.dataTransfer.setData('application/x-mergen-pane', paneId); event.dataTransfer.effectAllowed = 'move'; activeDrag = { kind: 'pane', paneId }; setDragging(true); },
     end: () => { activeDrag = null; setDragging(false); setHint(null); },

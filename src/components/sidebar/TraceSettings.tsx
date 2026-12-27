@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { ReactNode } from 'react';
 import type { InterpolationStrategy } from '../../types/interpolation';
 import { cssColorToHex } from '../../domain/color-hue';
+import { Menu } from '../left-panel/Menu';
 import { Btn } from '../shared/Btn';
 
 export const INTERPOLATION_CHOICES: readonly { value: InterpolationStrategy; label: string; hint: string }[] = [
@@ -25,7 +26,7 @@ function Row({ label, labelId, children }: { label: string; labelId?: string; ch
   return <div className="lp-tset__row"><span className="lp-tset__label" id={labelId}>{label}</span><div className="lp-tset__control">{children}</div></div>;
 }
 
-/** Everything about one trace, in a popup, so the list keeps one line per trace. */
+/** Everything about one trace, in one popup: ⋯ and a right-click both open it. */
 export function TraceSettings({ name, panes, onTogglePane, onNewPane, newPaneDisabledReason, interpolation, sincDisabledReason, onInterpolation, onApplyToFile, color, onColor, visible, onVisible, onAnalyse, onRename, onRemove }: {
   name: string;
   panes: readonly TraceSettingsPane[];
@@ -70,11 +71,11 @@ export function TraceSettings({ name, panes, onTogglePane, onNewPane, newPaneDis
     <Row label="Colour" labelId={`${id}-colour`}>
       <input type="color" className="lp-tset__colour" aria-labelledby={`${id}-colour`} title="Change the colour" value={cssColorToHex(color) ?? '#000000'} onChange={event => onColor(event.target.value)} />
     </Row>
-    <div className="lp-tset__actions">
-      <Btn small title="Add an analysis of this trace" onClick={onAnalyse}>Analyse…</Btn>
-      <Btn small title={visible ? 'Hide it in every pane' : 'Show it again in its panes'} onClick={onVisible}>{visible ? 'Hide' : 'Show'}</Btn>
-      <Btn small title="Rename (F2)" onClick={onRename}>Rename</Btn>
-      <Btn small title="Take it out of its panes" onClick={onRemove}>Remove</Btn>
-    </div>
+    <div className="lp-tset__actions context-menu"><Menu label={`${name} actions`} entries={[
+      { label: 'Analyse…', hint: 'Add an analysis of this trace', onSelect: onAnalyse },
+      { label: 'Rename', aside: 'F2', onSelect: onRename },
+      { id: 'visible', label: visible ? 'Hide' : 'Show', hint: visible ? 'Hide it in every pane' : 'Show it again in its panes', onSelect: onVisible },
+      { label: 'Remove', hint: 'Take it out of its panes', danger: true, onSelect: onRemove },
+    ]} /></div>
   </div>;
 }

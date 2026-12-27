@@ -1,4 +1,5 @@
 // Left panel shell (L1, L-a): one scroll, sticky section headers, Files → Traces → Markers → Lines.
+import { useFileDrag } from '../../hooks/use-file-drag';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { IconOpen } from './icons';
@@ -79,20 +80,15 @@ export function DropZone({ over, onOpen, onOpenFolder, onDemo }: { over?: boolea
 }
 
 export function LeftPanel({ children, width }: { children: ReactNode; width?: number }): ReactElement {
-  const [fileOver, setFileOver] = useState(false);
-  useEffect(() => {
-    if (!fileOver) return;
-    const clear = () => setFileOver(false);
-    window.addEventListener('drop', clear, true);
-    window.addEventListener('dragend', clear, true);
-    return () => { window.removeEventListener('drop', clear, true); window.removeEventListener('dragend', clear, true); };
-  }, [fileOver]);
+  const fileDrag = useFileDrag();
+  const [over, setOver] = useState(false);
+  const isTarget = fileDrag && over;
   return (
     <aside className="lp" aria-label="Files, traces, markers and lines" style={width ? { ['--lp-width' as string]: `${width}px` } : undefined}
-      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setFileOver(true); } }}
-      onDropCapture={() => setFileOver(false)}
-      onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFileOver(false); }}>
-      {fileOver && <div className="lp-file-over" aria-hidden="true"><span><b>Open file</b>Nothing is plotted</span></div>}
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true); } }}
+      onDropCapture={() => setOver(false)}
+      onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setOver(false); }}>
+      {fileDrag && <div className={`lp-file-over${isTarget ? ' is-target' : ''}`} aria-hidden="true"><span><b className="t-card-title">Drop here to open the file</b>{isTarget && 'Opens it without plotting'}</span></div>}
       {children}
     </aside>
   );
