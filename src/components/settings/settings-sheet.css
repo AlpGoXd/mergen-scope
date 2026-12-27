@@ -22,8 +22,8 @@
   border-bottom: 1px solid var(--border);
 }
 
-.ss button { cursor: pointer; }
-.ss button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.ss, .plugins-window) button { cursor: pointer; }
+:is(.ss, .plugins-window) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .ss-close, .ss-link, .ss-foot button {
   border: 0;
@@ -205,3 +205,18 @@
 @media (prefers-reduced-motion: reduce) {
   .ss-switch::after { transition: none; }
 }
+
+/* The top bar's Plugins window: below the install question (.ui-dialog-backdrop, 150). */
+.plugins-backdrop { z-index: 140; }
+.plugins-window { max-height: calc(100dvh - 64px); overflow-y: auto; gap: 8px; box-shadow: var(--menu-shadow); }
+.plugins-window:focus { outline: none; }
+.plugins-window__head { display: flex; align-items: center; justify-content: space-between; }
+.plugins-window .ss-section { margin-top: 0; }
+.ss-plugins__install { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.ss-plugins__install .ui-btn { align-self: center; }
+.plugins-window .ss-row { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 2px 12px; align-items: center; padding: 8px 0; }
+.plugins-window .ss-row + .ss-row { border-top: 1px solid var(--border); }
+.plugins-window .ss-control { display: contents; }
+.plugins-window .ss-label { font-weight: var(--fw-semibold); }
+.plugins-window .ss-caption { grid-column: 1; margin: 0; }
+.plugins-window .ss-plugin-actions { grid-column: 2; justify-content: flex-end; }

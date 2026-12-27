@@ -14,7 +14,7 @@ async function connectSimulatedVna(page: Page): Promise<Locator> {
   const deviceSection = page.getByRole('region', { name: 'Device' });
   await expect(deviceSection).toBeVisible();
   await expect(deviceSection).toContainText('Simulated VNA');
-  await expect(page.getByRole('button', { name: 'Simulated VNA', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect, Simulated VNA', exact: true })).toBeVisible();
   return deviceSection;
 }
 
@@ -72,7 +72,7 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(deviceSection.getByRole('alert')).toContainText('Stop frequency must be greater than start frequency.');
     await expect(deviceSection.getByRole('button', { name: 'Read', exact: true })).toBeDisabled();
     await expect(deviceSection.getByRole('button', { name: 'Continuous', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Simulated VNA', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Connect, Simulated VNA', exact: true })).toBeVisible();
 
     await deviceSection.getByRole('button', { name: 'Stop', exact: true }).click();
     const fixedStopInput = deviceSection.getByRole('textbox', { name: 'Stop', exact: true });
@@ -146,13 +146,13 @@ test.describe('Device panel and Connect menu (Simulated VNA)', () => {
     await expect(again.locator('[data-readout="sweeps"]')).toHaveText('0');
   });
 
-  test('below 1280 px the Connect button shows an icon and keeps its accessible name', async ({ page }) => {
+  test('below 1280 px the Connect button keeps its icon and its word', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 900 });
     const connectButton = page.getByRole('button', { name: 'Connect', exact: true });
     await expect(connectButton).toBeVisible();
     await expect(connectButton).toHaveAccessibleName('Connect');
     await expect(connectButton.locator('svg')).toHaveCount(1);
-    await expect(connectButton.locator('.topbar-action-label')).toBeHidden();
+    await expect(connectButton).toHaveText('Connect');
   });
 });
 
@@ -163,8 +163,10 @@ test('turning Simulated VNA on in Settings → Plugins shows Connect across relo
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html');
 
-  // Off by default: Connect is not shown
-  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+  // Off by default: Connect is there and leads to a plugin
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByRole('menu', { name: 'Connect' })).toContainText('No devices yet');
+  await page.keyboard.press('Escape');
 
   // Open App settings -> Plugins -> On
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -187,15 +189,14 @@ test('turning Simulated VNA on in Settings → Plugins shows Connect across relo
   await expect(files).toHaveCount(1);
   await expect(deviceData(page, 'Simulated VNA.s2p')).toBeVisible();
 
-  // Turn plugin off -> Device section and Connect are gone, file stays
+  // Turn plugin off -> the Device section is gone, Connect stays, file stays
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const sheet2 = page.getByRole('dialog', { name: 'App settings' });
   await sheet2.getByRole('group', { name: 'Simulated VNA', exact: true }).getByRole('button', { name: 'Off', exact: true }).click();
   await sheet2.getByRole('button', { name: 'Close settings', exact: true }).click();
 
   await expect(deviceSection).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Simulated VNA', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
   await expect(files).toHaveCount(1);
   await expect(files.first()).toContainText('Simulated VNA.s2p');
   await expect(files.first().locator('.live-mark--live, .live-mark--paused')).toHaveCount(0);

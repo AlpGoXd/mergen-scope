@@ -9,11 +9,10 @@ test('mismatched stimulus states its alignment and can be created', async ({ pag
   const rows = page.locator('[data-testid^="trace-row-"]');
   const traceA = /cascade_ip3_-12dBm Tr1/i;
   const traceB = /S21 magnitude-db/i;
-  const availableTraces = page.getByRole('combobox', { name: 'Trace', exact: true });
   await input.setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
-  await expect(availableTraces.getByRole('option', { name: traceA })).toBeAttached();
+  await expect(rows).toHaveCount(1);
   await input.setInputFiles(resolve('test files/cascaded chain.s2p'));
-  await expect(availableTraces.getByRole('option', { name: traceB })).toBeAttached();
+  await expect(rows.filter({ hasText: 'S21' })).toBeVisible();
 
   const card = await addAnalysis(page, 'Trace math');
   await card.locator('.an-select').first().click();

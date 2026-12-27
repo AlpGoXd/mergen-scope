@@ -49,7 +49,7 @@ test('installs the example, restores it after reload, reads, streams, captures a
   await expect(remove).toHaveCount(0);
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
   await expect(panel).toHaveCount(0);
-  await expect(connectButton(page)).toHaveCount(0);
+  await expect(connectButton(page)).toBeVisible();
   await expect.poll(vna.connectionCount).toBe(0);
   await expect(files).toHaveCount(2);
   await expect(files.filter({ hasText: 'Bench VNA.s2p' })).toBeVisible();
@@ -166,7 +166,7 @@ for (const fixture of [
     await expect(pluginSettings(page).getByRole('alert')).toHaveText(fixture.error);
     await expect(appDialog(page)).toHaveCount(0);
     await expect(pluginSettings(page).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
-    await expect(connectButton(page)).toHaveCount(0);
+    await expect(connectButton(page)).toBeVisible();
     await expect(page.locator('iframe[sandbox]')).toHaveCount(0);
   });
 }
@@ -293,4 +293,41 @@ test('shows sandboxed readouts and runs a confirmed action only with checked set
   await save.click();
   await answerAppDialog(page, 'Save calibration');
   await expect(mode).toHaveText('Saved slot 3');
+});
+
+test('a plugin file opened or dropped in the app is offered for installation, not read as data', async ({ page }) => {
+  const plugins = page.getByRole('dialog', { name: 'Plugins', exact: true });
+  await page.getByTestId('app-open-input').setInputFiles({ name: 'opened.plugin.js', mimeType: 'text/javascript', buffer: Buffer.from(fixturePluginSource('return null;')) });
+  await expect(plugins).toBeVisible();
+  await expect(appDialog(page)).toContainText('Install Sandbox fixture?');
+  await answerAppDialog(page, 'Install');
+  await expect(plugins.getByRole('status')).toHaveText('Installed Sandbox fixture. Its device is in the Connect menu.');
+  await plugins.getByRole('button', { name: 'Remove Sandbox fixture' }).click();
+  await answerAppDialog(page, 'Remove');
+  await expect(plugins.getByRole('button', { name: 'Remove Sandbox fixture' })).toHaveCount(0);
+
+  // Dropped while the window is open; a broken file says which one failed.
+  const drop = async (name: string, source: string) => {
+    const data = await page.evaluateHandle(([fileName, text]) => { const transfer = new DataTransfer(); transfer.items.add(new File([text!], fileName!)); return transfer; }, [name, source] as const);
+    await page.getByTestId('app-root').dispatchEvent('drop', { dataTransfer: data });
+  };
+  await drop('broken.plugin.js', 'const broken = ;');
+  await expect(plugins.getByRole('alert')).toContainText('broken.plugin.js: ');
+  await drop('good.plugin.js', fixturePluginSource('return null;'));
+  await answerAppDialog(page, 'Install');
+  await expect(plugins.getByRole('button', { name: 'Remove Sandbox fixture' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(plugins).toHaveCount(0);
+  await expect(page.locator('.lp-file')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('Connect without a device leads to the Plugins window and the plugin guide', async ({ page }) => {
+  await connectButton(page).click();
+  const menu = page.getByRole('menu', { name: 'Connect' });
+  await expect(menu).toContainText('No devices yet');
+  await expect(menu.getByRole('menuitem', { name: /Vibecode one yourself/ })).toHaveAttribute('href', /plugin-reference-for-ai\.md$/);
+  await menu.getByRole('menuitem', { name: 'Install a plugin…' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Plugins', exact: true }).getByRole('button', { name: 'Install from file…' })).toBeVisible();
 });

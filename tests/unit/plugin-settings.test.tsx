@@ -422,7 +422,7 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
     vi.unstubAllGlobals();
   });
 
-  it('hides Connect when no device plugin is on, toggles it via Settings → Plugins, and resets via Reset all to defaults', async () => {
+  it('always shows Connect, fills its menu via Settings → Plugins, and resets via Reset all to defaults', async () => {
     const simPlugin = createSimulatedVnaPlugin({ seed: 1, sweepMs: 0 });
 
     render(
@@ -433,10 +433,10 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
       </AppShell>,
     );
 
-    // Initially off: no Connect button, Save & Export keep normal topbar-action-label (not is-wide-only)
-    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save' }).querySelector('.is-wide-only')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Export' }).querySelector('.is-wide-only')).toBeNull();
+    // Initially off: Connect says there is no device
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(screen.getByRole('menu', { name: 'Connect' })).toHaveTextContent('No devices yet');
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
     // Settings → Plugins row exists with caption
     const pluginsHeading = screen.getByRole('heading', { name: 'Plugins' });
@@ -445,26 +445,24 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
     expect(within(simGroup).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Device · Synthetic two-port filter for demos and testing.')).toBeInTheDocument();
 
-    // Turn on -> Connect appears, Save & Export become is-wide-only
+    // Turn on -> the device is in the Connect menu
     fireEvent.click(within(simGroup).getByRole('button', { name: 'On' }));
     const connectBtn = screen.getByRole('button', { name: 'Connect' });
     expect(connectBtn).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' }).querySelector('.is-wide-only')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Export' }).querySelector('.is-wide-only')).not.toBeNull();
 
     // Open Connect menu, connect to Simulated VNA
     fireEvent.click(connectBtn);
     fireEvent.click(within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: /Simulated VNA/ }));
     expect(await screen.findByRole('region', { name: 'Device' })).toBeInTheDocument();
 
-    // Reset all to defaults turns plugin off, disconnects, and hides Connect & DeviceSection
+    // Reset all to defaults turns plugin off and disconnects; Connect stays
     fireEvent.click(screen.getByRole('button', { name: 'Reset all to defaults' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Device' })).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();
     expect(within(simGroup).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
   }, 15_000);
 
-  it('closes an open Connect menu if the button disappears and offers installation with an empty list', async () => {
+  it('updates an open Connect menu when a plugin is switched, and offers installation with an empty list', async () => {
     const simPlugin = createSimulatedVnaPlugin({ seed: 1, sweepMs: 0 });
 
     const { unmount } = render(
@@ -480,11 +478,11 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     expect(screen.getByRole('menu', { name: 'Connect' })).toBeInTheDocument();
 
-    // Turn plugin off while menu is open -> menu closes and does not reappear when turned back on
+    // Turn plugin off while menu is open -> its device leaves the menu; on again, it is back
     fireEvent.click(within(simGroup).getByRole('button', { name: 'Off' }));
-    expect(screen.queryByRole('menu', { name: 'Connect' })).toBeNull();
+    expect(screen.getByRole('menu', { name: 'Connect' })).toHaveTextContent('No devices yet');
     fireEvent.click(within(simGroup).getByRole('button', { name: 'On' }));
-    expect(screen.queryByRole('menu', { name: 'Connect' })).toBeNull();
+    expect(screen.getByRole('menu', { name: 'Connect' })).toHaveTextContent('Simulated VNA');
     unmount();
 
     // An empty list still needs the installation entry point.

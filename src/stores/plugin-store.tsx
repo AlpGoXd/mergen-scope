@@ -32,6 +32,10 @@ export interface PluginContextValue {
   readReloadFile(record: InstalledPluginRecord): Promise<{ file: File; handle: PluginFileHandle } | undefined>;
   install(candidate: PluginInstallCandidate): Promise<InstalledPluginRecord>;
   remove(record: InstalledPluginRecord): Promise<void>;
+  /** Plugin files opened or dropped in the app; the top bar's Plugins window takes them and asks before installing. */
+  readonly offeredFiles: readonly File[];
+  offerFiles(files: readonly File[]): void;
+  takeOfferedFiles(): readonly File[];
   /** Read eligibility immediately, even before React publishes a lifecycle change. */
   connectablePlugins(): readonly PluginDefinition[];
   isDeviceConnectionBlocked(deviceId: string): boolean;
@@ -132,6 +136,19 @@ export function PluginProvider({
     reload: boolean;
     fileHandle?: PluginFileHandle;
   }>());
+
+  const [offeredFiles, setOfferedFiles] = useState<readonly File[]>([]);
+  const offeredRef = useRef(offeredFiles);
+  const offerFiles = useCallback((files: readonly File[]) => {
+    offeredRef.current = [...offeredRef.current, ...files];
+    setOfferedFiles(offeredRef.current);
+  }, []);
+  const takeOfferedFiles = useCallback(() => {
+    const files = offeredRef.current;
+    offeredRef.current = [];
+    setOfferedFiles(offeredRef.current);
+    return files;
+  }, []);
 
   const publishEntries = useCallback((next: readonly Installation[]) => {
     entriesRef.current = next;
@@ -386,12 +403,15 @@ export function PluginProvider({
       readReloadFile,
       install,
       remove,
+      offeredFiles,
+      offerFiles,
+      takeOfferedFiles,
       connectablePlugins,
       isDeviceConnectionBlocked,
       onPluginDisconnect,
     }),
     [plugins, enabled, installed, included, persistence, isEnabled, setEnabled, reset, prepareInstall, prepareReload, readReloadFile, install, remove,
-      connectablePlugins, isDeviceConnectionBlocked, onPluginDisconnect],
+      offeredFiles, offerFiles, takeOfferedFiles, connectablePlugins, isDeviceConnectionBlocked, onPluginDisconnect],
   );
 
   return <PluginContext.Provider value={value}>{children}</PluginContext.Provider>;

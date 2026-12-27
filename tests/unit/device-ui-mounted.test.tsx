@@ -633,7 +633,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
 
     // Connecting state: Bench VNA connect stays pending -> "Connecting…" and Cancel menuitem
     await user.click(benchItem);
-    const connectingBtn = await screen.findByRole('button', { name: 'Connecting…' });
+    const connectingBtn = await screen.findByRole('button', { name: 'Connect, connecting…' });
     await user.click(connectingBtn);
     const connectingMenu = screen.getByRole('menu', { name: 'Connect' });
     const cancelItem = within(connectingMenu).getByRole('menuitem', { name: 'Cancel Bench VNA' });
@@ -644,7 +644,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     // Connect to Simulated VNA -> connected menu
     await user.click(screen.getByRole('button', { name: 'Connect' }));
     await user.click(within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: /Simulated VNA/ }));
-    const connectedBtn = await screen.findByRole('button', { name: 'Simulated VNA' });
+    const connectedBtn = await screen.findByRole('button', { name: 'Connect, Simulated VNA' });
     expect(connectedBtn).toHaveClass('is-active');
 
     // Hide sidebar first, then show the device from the menu
@@ -664,7 +664,7 @@ describe('Device UI mounted components (Section 5 #4)', () => {
     expect(focusedDevice).toBe('simulated-vna');
 
     // Disconnect via menu returns to idle
-    await user.click(screen.getByRole('button', { name: 'Simulated VNA' }));
+    await user.click(screen.getByRole('button', { name: 'Connect, Simulated VNA' }));
     await user.click(within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: 'Disconnect Simulated VNA' }));
     await waitFor(() => expect(getDevice().status.phase).toBe('idle'));
     expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument();

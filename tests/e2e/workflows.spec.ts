@@ -86,7 +86,7 @@ test("multi-pane assignment survives workspace save and reload", async ({ page }
   await expect(firstTraceRow(page)).toContainText("P2");
 
   const workspaceDownloadPromise = page.waitForEvent("download");
-  await page.getByTitle("Save Workspace JSON").click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const workspaceDownload = await workspaceDownloadPromise;
   const workspacePath = await workspaceDownload.path();
   expect(workspacePath).toBeTruthy();
@@ -270,7 +270,7 @@ test("loading a workspace keeps traces in their saved pane even when another pan
   await page.getByTestId("chart-pane-header-pane-1").getByText("Pane 1", { exact: true }).click();
 
   const downloadPromise = page.waitForEvent("download");
-  await page.getByTitle("Save Workspace JSON").click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const workspacePath = await (await downloadPromise).path();
 
   await clearWorkspace(page);

@@ -36,6 +36,8 @@ export interface PluginParseJobHandle {
 
 export interface PluginParseRuntime {
   getEnabledParsers(): readonly RegisteredContribution<ParserDefinition>[];
+  /** Hands plugin files to the top bar's Plugins window. False when plugins are not available. */
+  offerPluginFiles(files: readonly File[]): boolean;
   beginJob(fileName: string, initialPluginId?: string, initialPluginName?: string): PluginParseJobHandle;
 }
 
@@ -91,6 +93,11 @@ function createPluginParseStore(): InternalStore {
     },
     getEnabledParsers() {
       return listParsers(pluginStore?.connectablePlugins() ?? []);
+    },
+    offerPluginFiles(files) {
+      if (!pluginStore) return false;
+      pluginStore.offerFiles(files);
+      return true;
     },
     beginJob(fileName, initialPluginId = '', initialPluginName = '') {
       const id = ++nextJobId;

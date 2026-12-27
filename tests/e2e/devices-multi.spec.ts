@@ -12,9 +12,9 @@ test('streams two devices side by side and moves each one\'s data to Files when 
   const connectMenu = page.getByRole('menu', { name: 'Connect' });
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await connectMenu.getByRole('menuitem', { name: /Simulated VNA/ }).click();
-  await page.getByRole('button', { name: 'Simulated VNA', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect, Simulated VNA', exact: true }).click();
   await connectMenu.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  await expect(page.getByRole('button', { name: '2 devices', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect, 2 devices', exact: true })).toBeVisible();
 
   const devices = page.getByRole('region', { name: 'Devices', exact: true });
   const vna = devices.getByRole('group', { name: 'Simulated VNA', exact: true });
@@ -40,7 +40,7 @@ test('streams two devices side by side and moves each one\'s data to Files when 
   await expect(vna.getByRole('button', { name: 'Read', exact: true })).toBeVisible();
   await expect(sweeps).toHaveText(stoppedAt ?? '');
 
-  await page.getByRole('button', { name: '2 devices, measuring', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect, 2 devices, measuring', exact: true }).click();
   await connectMenu.getByRole('menuitem', { name: 'Disconnect Simulated VNA' }).click();
   await expect(vna).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Remove Simulated VNA.s2p' })).toBeVisible();

@@ -247,7 +247,7 @@ test('Sakura and High persist while Palette A changes the trace colours', async 
 test('a toolbar group label cell follows the neutral tint from Slate to Ember', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/app.html');
-  const markers = page.getByRole('button', { name: 'Markers', exact: true });
+  const markers = page.getByRole('button', { name: 'Mark', exact: true });
   if (await markers.getAttribute('aria-expanded') !== 'true') await markers.click();
   const label = page.locator('.tool-zone--marker.is-open > .tool-zone__chip');
   const root = page.locator('html');
@@ -285,7 +285,7 @@ for (const theme of ['light', 'dark'] as const) {
     await sheet.getByRole('button', { name: 'Close settings' }).click();
 
     // An open group's label cell keeps a light accent tint in high contrast, with a text-colour bold label, in a 1.5 px strip.
-    const markers = page.getByRole('button', { name: 'Markers', exact: true });
+    const markers = page.getByRole('button', { name: 'Mark', exact: true });
     if (await markers.getAttribute('aria-expanded') !== 'true') await markers.click();
     await expect(markers).toHaveAttribute('aria-expanded', 'true');
     await page.mouse.move(0, 0);

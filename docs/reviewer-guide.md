@@ -16,7 +16,7 @@ Click a pane to make it the **target**: its header tints, and the footer shows "
 
 ### 2. Markers (2 min)
 
-- Press **N** (or **+ Marker** in the Markers group), then click a trace in *S21 Gain*. A marker appears in the chart and in the Markers list.
+- Press **N** (or **+ Marker** in the Mark group), then click a trace in *S21 Gain*. A marker appears in the chart and in the Markers list.
 - Drag the marker along the trace. Press **←** / **→** to step it one sample.
 - Press **Shift+N** and click again to place a delta marker from the selected one. The ▾ next to + Marker does the same from any named marker.
 - In the Search group, **Peak** and **Next peak** move the selected marker. **Dir L → R** flips the search direction.

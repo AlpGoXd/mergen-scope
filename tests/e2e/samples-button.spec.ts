@@ -83,7 +83,7 @@ test('a long saved pane title leaves header controls visible at 330px', async ({
   await acceptImport(page);
   await expect(page.getByTestId('chart-plot-pane-1')).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await download).path();
   if (!path) throw new Error('Workspace download unavailable');
   const workspace: { snapshot: { panes: { title: string }[] } } = JSON.parse(readFileSync(path, 'utf8'));

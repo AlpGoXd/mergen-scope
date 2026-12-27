@@ -15,11 +15,13 @@ async function openApp(page: Page, width: number) {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
   await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
-  for (const name of ['Markers', 'Search', 'Lines', 'Pane']) {
+  for (const name of ['Mark', 'Search', 'Pane']) {
     const chip = page.getByRole('button', { name, exact: true });
     if (await chip.getAttribute('aria-expanded') !== 'true') await chip.click();
     await expect(chip).toHaveAttribute('aria-expanded', 'true');
+    await waitForToolGroups(page);
   }
+  await page.mouse.move(0, 0); // off the last label cell, so it has no hover tint
   await waitForToolGroups(page);
 }
 
@@ -81,7 +83,7 @@ test('each open group is one joined strip: control height, one 1 px border, 7 px
       },
     };
   }));
-  expect(report).toHaveLength(4);
+  expect(report).toHaveLength(3);
   for (const zone of report) {
     expect(zone, zone.id).toMatchObject({ height: zone.control, radius: '7px7px', border: '1px solid', padding: '0px', marginLeft: '0px', overflow: 'hidden', shadow: 'none', borderColour: true, bg: true, inside: true, centred: true, labelToFirst: 0, lastToEdge: 1, firstToEdge: 1, gapSpans: 0 });
     // As tall as a closed chip, centred: the same room above and below, and it fits inside the row.
@@ -101,32 +103,50 @@ test('each open group is one joined strip: control height, one 1 px border, 7 px
   }
 });
 
-test('wrapped, every line is one row tall (8 px between groups), lines after the first use the full bar width, and nothing runs under Analysis', async ({ page }) => {
-  await openApp(page, 1024);
-  const { zone, row, inset, content, padLeft, analysis, zones } = await page.evaluate(() => {
-    const root = getComputedStyle(document.documentElement);
-    const zone = parseFloat(root.getPropertyValue('--control-height')), row = parseFloat(root.getPropertyValue('--top-row-height'));
-    const bar = document.querySelector('.topbar')!;
-    const barBox = bar.getBoundingClientRect(), borderBottom = parseFloat(getComputedStyle(bar).borderBottomWidth);
-    const analysis = document.querySelector('.topbar-analysis')!.getBoundingClientRect();
-    const zones = Array.from(document.querySelectorAll('.tool-zone')).map(el => { const rect = el.getBoundingClientRect(); return { top: rect.top - barBox.top, bottom: rect.bottom - barBox.top, height: rect.height, left: rect.left - barBox.left, right: rect.right - barBox.left }; });
-    return { zone, row, inset: (row - zone) / 2, content: barBox.height - borderBottom, padLeft: parseFloat(getComputedStyle(bar).paddingLeft), analysis: { left: analysis.left - barBox.left, bottom: analysis.bottom - barBox.top }, zones };
-  });
-  const tops = [...new Set(zones.map(item => item.top))].sort((a, b) => a - b);
-  expect(tops.length).toBeGreaterThan(1);
-  // The first line is centred in the row; every next line is exactly one row lower (8 px between groups).
-  expect(tops).toEqual(tops.map((_, line) => inset + line * row));
-  expect(content).toBe(tops.length * row);
-  for (const item of zones) expect(item.height).toBe(zone);
-  // Lines after the first start at the bar's left edge (under the brand): a strip's label cell sits on the bar padding.
-  for (const top of tops.slice(1)) expect(Math.min(...zones.filter(item => item.top === top).map(item => item.left))).toBe(padLeft);
-  // No group overlaps Analysis.
-  for (const item of zones) expect(item.top >= analysis.bottom || item.right <= analysis.left, JSON.stringify(item)).toBe(true);
-  // Side by side the groups are 10 px apart.
-  for (const top of tops) {
-    const line = zones.filter(item => item.top === top).sort((a, b) => a.left - b.left);
-    line.slice(1).forEach((item, i) => expect(Math.round(item.left - line[i]!.right)).toBe(10));
+const openZones = (page: Page) => page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => (zone as HTMLElement).dataset['zone']));
+
+test('the bar stays one row: opening a group folds the one used longest ago, and it comes back when there is room', async ({ page }) => {
+  await openApp(page, 1440);
+  // Opened last, Pane stays; Search folds and Mark still fits beside it.
+  await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => openZones(page)).toEqual(['marker', 'search']);
+  const bar = () => page.evaluate(() => { const top = document.querySelector('.topbar')!; const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-row-height')); return { rows: Math.round((top.clientHeight) / row), overflow: top.scrollWidth - top.clientWidth }; });
+  for (const width of [1920, 1600, 1440, 1280, 1100, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await waitForToolGroups(page);
+    expect(await bar(), `${width} px`).toEqual({ rows: 1, overflow: 0 });
+    expect(await rows(page), `${width} px`).toBe(1);
+    const apart = await page.evaluate(() => document.querySelector('.topbar-analysis')!.getBoundingClientRect().left - document.querySelector('.tool-zone--pane')!.getBoundingClientRect().right);
+    expect(apart, `${width} px`).toBeGreaterThanOrEqual(8);
   }
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await expect.poll(() => openZones(page)).toEqual(['marker', 'search', 'pane']);
+  // A group the user closes stays closed, whatever the width.
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
+});
+
+test('a web font that loads late does not leave a group folded, and a placed marker folds nothing', async ({ page }) => {
+  await page.route(/\.woff2?(\?|$)/, async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/app.html');
+  await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
+  await expect(page.locator('[data-testid^="trace-row-"]').first()).toBeVisible();
+  const vLine = page.getByRole('button', { name: 'V-Line', exact: true });
+  const before = await vLine.boundingBox();
+  await page.getByRole('button', { name: 'New Marker', exact: true }).click();
+  await page.getByTestId('chart-plot-pane-1').click();
+  await expect(page.locator('.lp-marker')).toHaveCount(1);
+  expect(await vLine.boundingBox()).toEqual(before);
+  expect(await openZones(page)).toEqual(['marker', 'pane']);
+});
+
+test('Mark and Pane are open at first and Search is folded, also at 1280 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/app.html');
+  await expect.poll(() => openZones(page)).toEqual(['marker', 'pane']);
 });
 
 test('a group never runs past the bar: in a window narrower than a group, it is capped and its tools scroll inside it', async ({ page }) => {
@@ -140,68 +160,30 @@ test('a group never runs past the bar: in a window narrower than a group, it is 
   expect(report.some(zone => zone.scrolls)).toBe(true);
   expect(report.every(zone => zone.overflow === 'auto')).toBe(true);
 });
-test('only the groups wrap: Analysis stands alone at the right end and Clear All is gone from the top bar', async ({ page }) => {
-  await openApp(page, 1024);
-  expect(await rows(page)).toBeGreaterThan(1);
-  await expect(page.getByRole('button', { name: 'Clear All' })).toHaveCount(0);
-  const [analysisBox, firstZone, barBox] = await Promise.all([page.getByRole('button', { name: 'Analysis', exact: true }).boundingBox(), page.locator('.tool-zone').first().boundingBox(), page.locator('.tool-groups').evaluate(el => el.parentElement!.getBoundingClientRect().toJSON() as { right: number })]);
-  // On the first line (centred in the first row, like the first line of groups), at the right end of the bar (its 8 px padding), and no divider before it.
-  expect((analysisBox?.y ?? 0) + (analysisBox?.height ?? 0) / 2).toBe((firstZone?.y ?? 0) + (firstZone?.height ?? 0) / 2);
-  expect(Math.round(barBox.right - ((analysisBox?.x ?? 0) + (analysisBox?.width ?? 0)))).toBe(8);
-  expect(await page.getByRole('button', { name: 'Analysis', exact: true }).evaluate(el => (el.previousElementSibling as HTMLElement | null)?.getAttribute('aria-hidden') ?? null)).toBeNull();
-});
-
-test('all four open groups fit one row at 1920 px (normal and high contrast) and at 1707 px in compact size (150 % scaling), even with a long trace name picked', async ({ page }) => {
+test('all three open groups fit at 1920 px (normal and high contrast) and at 1707 px in compact size (150 % scaling), also while a device is connected', async ({ page }) => {
+  await enableSimulatedVnaPlugin(page);
   for (const [width, size] of [[1920, null], [1707, 'compact']] as const) {
     await openApp(page, width);
-    // The longest real trace name, plus a longer made-up one: the field caps it with an ellipsis.
-    await page.getByLabel('Trace', { exact: true }).evaluate(el => {
-      const select = el as HTMLSelectElement;
-      select.add(new Option('A very long trace name from a measurement file', 'long-test-name'));
-      select.value = 'long-test-name';
-    });
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Simulated VNA/ }).click();
+    await expect(page.getByRole('button', { name: 'Connect, Simulated VNA', exact: true })).toBeVisible();
     for (const contrast of [null, 'high'] as const) {
       await page.evaluate(([s, c]) => {
         const root = document.documentElement;
         if (s) root.dataset['size'] = s; else delete root.dataset['size'];
         if (c) root.dataset['contrast'] = c; else delete root.dataset['contrast'];
       }, [size, contrast] as const);
-      await expect.poll(() => rows(page), `${width} px, size ${size ?? 'comfortable'}, contrast ${contrast ?? 'normal'}`).toBe(1);
+      await waitForToolGroups(page);
+      await expect.poll(() => openZones(page), `${width} px, size ${size ?? 'comfortable'}, contrast ${contrast ?? 'normal'}`).toEqual(['marker', 'search', 'pane']);
     }
   }
 });
 
-test('at 1920 px with no plugin on, Save and Export… show their words and the four open groups still fit one row', async ({ page }) => {
-  await openApp(page, 1920);
-  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save', exact: true }).locator('.topbar-action-label')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Export', exact: true }).locator('.topbar-action-label')).toBeVisible();
-  await expect.poll(() => rows(page)).toBe(1);
-});
-
-test('the four open groups also fit one row at 1920 px and compact 1707 px while a device is connected', async ({ page }) => {
-  await enableSimulatedVnaPlugin(page);
-  for (const [width, size] of [[1920, null], [1707, 'compact']] as const) {
-    await openApp(page, width);
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await page.getByRole('menuitem', { name: /Simulated VNA/ }).click();
-    await expect(page.getByRole('button', { name: 'Simulated VNA', exact: true })).toBeVisible();
-    await page.evaluate(s => { if (s) document.documentElement.dataset['size'] = s; }, size);
-    await expect.poll(() => rows(page), `${width} px, size ${size ?? 'comfortable'}`).toBe(1);
-  }
-});
-
-test('Trace is one control with its label inside it, and a group label cell keeps the same box closed and open', async ({ page }) => {
+test('the toolbar has no trace picker, and a group label cell keeps the same box closed and open', async ({ page }) => {
   await openApp(page, 2048);
-  const trace = page.getByRole('combobox', { name: 'Trace', exact: true });
-  await expect(trace).toHaveCount(1);
-  const field = page.locator('.tool-zone__field');
-  await expect(field).toContainText('Trace:');
-  // The field is a cell of the strip: no own box, only the 1 px divider on its left edge.
-  expect(await field.evaluate(el => { const style = getComputedStyle(el); return [style.borderTopWidth, style.borderLeftWidth, style.borderTopLeftRadius]; })).toEqual(['0px', '1px', '0px']);
-  expect(await trace.evaluate(el => getComputedStyle(el).borderTopWidth)).toBe('0px');
+  await expect(page.locator('.topbar select')).toHaveCount(0);
 
-  const chip = page.getByRole('button', { name: 'Lines', exact: true });
+  const chip = page.getByRole('button', { name: 'Pane', exact: true });
   // The label cell keeps the SAME box closed and open: same size and position, padding, text size, colours, label cell
   // and chevron box; only the chevron flips. Its width does not change either.
   const read = () => chip.evaluate(el => {
@@ -230,14 +212,14 @@ test('Trace is one control with its label inside it, and a group label cell keep
   expect(open.background).toBe(await labelTint(page));
   expect(open.color).toBe(await probeStyle(page, 'color', 'var(--on-ink)'));
   // The accessible name is still just the label (the hidden semibold copy is aria-hidden).
-  await expect(chip).toHaveAccessibleName('Lines');
+  await expect(chip).toHaveAccessibleName('Pane');
 });
 
 test('Left and Analysis are panel toggles with their icon, and the wordmark is semibold', async ({ page }) => {
   await openApp(page, 1024);
   const left = page.getByRole('button', { name: 'Left', exact: true });
   const analysis = page.getByRole('button', { name: 'Analysis', exact: true });
-  const group = page.getByRole('button', { name: 'Lines', exact: true });
+  const group = page.getByRole('button', { name: 'Pane', exact: true });
   await group.click();
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   for (const [button, path] of [[left, 'M3 4h18v16H3zM9 4v16'], [analysis, 'M3 4h18v16H3zM15 4v16']] as const) {
@@ -249,7 +231,7 @@ test('Left and Analysis are panel toggles with their icon, and the wordmark is s
     const [iconBox, textGap, height] = await button.evaluate(el => { const svg = el.querySelector('svg')!.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(el.lastChild!); return [svg.right, Math.round(range.getBoundingClientRect().left - svg.right), el.getBoundingClientRect().height]; });
     expect(iconBox).toBeGreaterThan(0);
     expect(textGap).toBe(5);
-    expect(height).toBe((await page.locator('.tool-zone--lines').boundingBox())?.height);
+    expect(height).toBe((await page.locator('.tool-zone--pane').boundingBox())?.height);
   }
   // Active panel toggles share the theme selection colours.
   await expect(analysis).toHaveAttribute('aria-pressed', 'false');
@@ -263,6 +245,7 @@ test('Left and Analysis are panel toggles with their icon, and the wordmark is s
     await expectPaint(button, 'var(--on-fill)', 'var(--on-line)', 'var(--on-ink)');
   }
 
+  await page.setViewportSize({ width: 1600, height: 900 }); // narrow windows drop the name
   // Wordmark: semibold, accent "Scope", logo centred on the text.
   const brand = page.getByText('Mergen', { exact: false }).first();
   expect(await brand.evaluate(el => { const wrap = el.closest('span[style*="font-weight"]')!; const style = getComputedStyle(wrap); const logo = wrap.querySelector('svg')!.getBoundingClientRect(), text = wrap.lastElementChild!.getBoundingClientRect(); return { weight: style.fontWeight, centred: Math.abs((logo.top + logo.height / 2) - (text.top + text.height / 2)) <= 1 }; })).toEqual({ weight: '600', centred: true });
@@ -281,25 +264,24 @@ test('every tool in an open strip is the same square cell (no radius, only a 1 p
     };
   });
   const idle = await read();
-  expect(idle.tools.length).toBe(15); // Markers 3 (Trace, + Marker, caret) + Search 5 + Lines 2 + Pane 5 (Edit layout, Grid, Focus, Fit all, Link X)
+  expect(idle.tools.length).toBe(14); // Mark 4 (+ Marker, caret, V line, H line) + Search 5 + Pane 5 (Edit layout, Grid, Focus, Fit all, Link X)
   for (const tool of idle.tools) {
     expect(tool, tool.name).toMatchObject({ height: idle.cell, radius: '0px', top: '0px', left: '1px', style: 'solid', others: 'none none none', padding: '0px 8px', size: '13px', line: '18px', sizing: 'border-box' });
   }
-  // Plain buttons, the select's field, the Edit layout button, Dir and both split button parts are all flat: no fill at rest, the strip's surface shows.
+  // Plain buttons, the Edit layout button, Dir and both split button parts are all flat: no fill at rest, the strip's surface shows.
   expect([...new Set(idle.tools.map(tool => tool.bg))]).toEqual(['rgba(0, 0, 0, 0)']);
   // The divider is the plain --border colour.
   const divider = await probeStyle(page, 'border-left-color', 'var(--border)');
   expect(await page.locator('.tool-zone.is-open .zone-tool').evaluateAll(tools => [...new Set(tools.map(tool => getComputedStyle(tool).borderLeftColor))])).toEqual([divider]);
 
-  // The split button is two adjacent cells with no box of its own, and the native select has no box either.
+  // The split button is two adjacent cells with no box of its own.
   expect(await page.locator('.split-btn > *').evaluateAll(parts => parts.map(part => { const style = getComputedStyle(part); return [style.borderTopLeftRadius, style.borderTopWidth, style.borderLeftWidth]; }))).toEqual([['0px', '0px', '1px'], ['0px', '0px', '1px']]);
   expect(await page.locator('.split-btn').evaluate(el => { const style = getComputedStyle(el); return [style.borderTopWidth, style.borderLeftWidth, style.borderTopLeftRadius, style.boxShadow]; })).toEqual(['0px', '0px', '0px', 'none']);
-  expect(await page.locator('.tool-zone__select').evaluate(el => { const style = getComputedStyle(el); return [style.borderTopLeftRadius, style.borderTopWidth, style.padding]; })).toEqual(['0px', '0px', '0px']);
   await expect(page.locator('.tool-zone .ui-select')).toHaveCount(0);
 
-  // Hover lays the selection tint on plain buttons, the select's field and both split button parts alike; the divider stays.
+  // Hover lays the selection tint on plain buttons and both split button parts alike; the divider stays.
   const hover = await toolHover(page);
-  for (const target of [page.getByRole('button', { name: 'Peak', exact: true }), page.locator('.tool-zone__field'), page.locator('.split-btn__main'), page.locator('.split-btn__more')]) {
+  for (const target of [page.getByRole('button', { name: 'Peak', exact: true }), page.locator('.split-btn__main'), page.locator('.split-btn__more')]) {
     await target.hover();
     await expect.poll(() => target.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(hover);
     expect(await target.evaluate(el => getComputedStyle(el).borderLeftColor)).toBe(divider);
@@ -316,7 +298,7 @@ test('every tool in an open strip is the same square cell (no radius, only a 1 p
   const alignment = await page.locator('.tool-zone.is-open').evaluateAll(zones => zones.map(zone => {
     const mid = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); const box = range.getBoundingClientRect(); return box.top + box.height / 2; };
     const chip = zone.querySelector('.tool-zone__chip')!, first = zone.querySelector('.tool-zone__tools .zone-tool')!;
-    const label = first.querySelector('.tool-zone__field-label') ?? first.querySelector('.split-btn__main') ?? first;
+    const label = first.querySelector('.split-btn__main') ?? first;
     // Measure the first text, not a leading icon (Edit layout starts with one).
     const firstText = (el: Element): Node => { const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: node => node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP }); return walker.nextNode() ?? el; };
     return { chip: mid(chip.querySelector('.tool-zone__label > span')!.firstChild!), tool: mid(firstText(label)), smaller: parseFloat(getComputedStyle(chip).fontSize) < parseFloat(getComputedStyle(label).fontSize) };
@@ -324,32 +306,10 @@ test('every tool in an open strip is the same square cell (no radius, only a 1 p
   for (const zone of alignment) { expect(Math.abs(zone.chip - zone.tool)).toBeLessThanOrEqual(1); expect(zone.smaller).toBe(true); }
 });
 
-test('the divider before the groups stays 20 px; the fixed clusters stay on the first line when the groups wrap', async ({ page }) => {
-  const measure = () => page.evaluate(() => {
-    const box = (el: Element) => { const rect = el.getBoundingClientRect(); return { top: rect.top, mid: rect.top + rect.height / 2, height: rect.height }; };
-    const bar = document.querySelector('.topbar')!;
-    const named = (label: string) => Array.from(bar.querySelectorAll('button')).find(button => button.getAttribute('aria-label') === label || button.textContent!.trim() === label)!;
-    return {
-      lines: new Set(Array.from(document.querySelectorAll('.tool-zone')).map(zone => Math.round(zone.getBoundingClientRect().top))).size,
-      divider: box(document.querySelector('[data-testid="topbar-groups-divider"]')!),
-      mids: { brand: box(document.querySelector('svg[viewBox="0 0 24 24"]')!.parentElement!).mid, left: box(named('Left')).mid, open: box(named('Open')).mid, analysis: box(named('Analysis')).mid, firstZone: box(document.querySelector('.tool-zone')!).mid },
-    };
-  });
-  await openApp(page, 2048);
-  const one = await measure();
-  expect(one.lines).toBe(1);
-  expect(one.divider.height).toBe(20);
-  await page.setViewportSize({ width: 1024, height: 900 });
-  await expect.poll(async () => (await measure()).lines).toBeGreaterThan(1);
-  const wrapped = await measure();
-  expect(wrapped.divider).toEqual(one.divider);
-  // Brand, Left, Open, Analysis and the first line of groups share one centre line (the first row), wrapped or not.
-  for (const result of [one, wrapped]) {
-    const mids = Object.values(result.mids);
-    expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(0.5);
-  }
-  expect(wrapped.mids.brand).toBe(one.mids.brand);
-  expect(wrapped.mids.analysis).toBe(one.mids.analysis);
+test('every part of the bar shares one centre line', async ({ page }) => {
+  await openApp(page, 1440);
+  const mids = await page.locator('.topbar').evaluate(bar => Array.from(bar.querySelectorAll('.topbar-brand, .ui-btn:not(.zone-tool), .tool-zone, [data-testid="topbar-groups-divider"]')).map(el => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; }));
+  expect(Math.max(...mids) - Math.min(...mids)).toBeLessThanOrEqual(0.5);
 });
 test('top-bar buttons use 8 px, the strip 7 px, the cells inside it none, selects the control radius; text inputs keep the input radius', async ({ page }) => {
   await openApp(page, 2048);
@@ -363,15 +323,14 @@ test('top-bar buttons use 8 px, the strip 7 px, the cells inside it none, select
   // Outside the top bar, selects use the control radius.
   expect(await select.evaluate(el => getComputedStyle(el).borderTopLeftRadius)).toBe(control);
   // Top bar: the other buttons 8 px.
-  for (const name of ['Left', 'Open', 'Save', 'Export', 'Analysis']) {
+  for (const name of ['Left', 'Open', 'Connect', 'Save', 'Export', 'Plugins', 'Analysis']) {
     expect(await page.locator('.topbar').getByRole('button', { name, exact: true }).first().evaluate(el => getComputedStyle(el).borderTopLeftRadius), name).toBe('8px');
   }
   // The group's label cell and every cell inside an open strip have no radius of their own: the strip clips them.
-  for (const name of ['Markers', 'Search', 'Lines', 'Pane']) {
+  for (const name of ['Mark', 'Search', 'Pane']) {
     expect(await page.locator('.topbar').getByRole('button', { name, exact: true }).first().evaluate(el => getComputedStyle(el).borderTopLeftRadius), name).toBe('0px');
   }
   expect(await page.getByRole('button', { name: 'Peak', exact: true }).evaluate(el => getComputedStyle(el).borderTopLeftRadius)).toBe('0px');
-  expect(await radius('.tool-zone__field')).toBe('0px');
   expect(await radius('.split-btn__main')).toBe('0px');
   // The strip itself is 7 px.
   expect(await radius('.tool-zone.is-open')).toBe('7px');
@@ -427,7 +386,7 @@ test('pressing a group label cell moves nothing: not the cell, nothing to its le
     const left = Array.from(document.querySelectorAll('.tool-zone')).filter(zone => zone.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING);
     const fixed = Array.from(document.querySelectorAll('.topbar-panel-toggle, [data-testid="topbar-groups-divider"], [data-testid="topbar-workspace-input"] ~ button')).map(rect);
     return {
-      chip: rect(search.querySelector('.tool-zone__chip')!), toolsLeft: left.map(zone => ({ zone: rect(zone), kids: Array.from(zone.querySelectorAll('button, .split-btn, .tool-zone__field')).map(rect) })),
+      chip: rect(search.querySelector('.tool-zone__chip')!), toolsLeft: left.map(zone => ({ zone: rect(zone), kids: Array.from(zone.querySelectorAll('button, .split-btn')).map(rect) })),
       fixed: fixed.slice(0, 3), toolsRight: Array.from(search.querySelectorAll('.tool-zone__tools > *')).map(rect), tools: search.querySelectorAll('.tool-zone__tools').length,
     };
   });
@@ -469,14 +428,14 @@ const clickAndRead = (page: Page, label: string) => page.evaluate(async name => 
 
 test('Glide: tools stay mounted and inert while a group closes, then unmount; opening mounts them closed and the zone is .is-open at once', async ({ page }) => {
   await openApp(page, 2048);
-  const zone = page.locator('.tool-zone--lines');
+  const zone = page.locator('.tool-zone--pane');
   const tools = zone.locator('.tool-zone__tools > *');
-  await expect(tools).toHaveCount(2);
+  await expect(tools).toHaveCount(5);
   expect(await zone.locator('.tool-zone__track').evaluate(el => { const clip = el.firstElementChild!; return { columns: getComputedStyle(el).gridTemplateColumns !== '0px', display: getComputedStyle(el).display, overflow: getComputedStyle(clip).overflow, open: getComputedStyle(el).transitionDuration }; })).toEqual({ columns: true, display: 'grid', overflow: 'auto hidden', open: '0.12s' });
 
   // Closing: .is-open goes at once, the tools stay (inert) for the 120 ms close, then the track unmounts.
-  const closing = await clickAndRead(page, 'Lines');
-  expect(closing).toMatchObject({ isOpen: false, expanded: 'false', track: true, inert: true, tools: 2, trackTransition: '0.12s', toolsTransition: '0.09s' });
+  const closing = await clickAndRead(page, 'Pane');
+  expect(closing).toMatchObject({ isOpen: false, expanded: 'false', track: true, inert: true, tools: 5, trackTransition: '0.12s', toolsTransition: '0.09s' });
   await expect(zone.locator('.tool-zone__track')).toHaveCount(0);
   await expect(zone).not.toHaveClass(/is-open/);
   await expect(tools).toHaveCount(0);
@@ -487,23 +446,23 @@ test('Glide: tools stay mounted and inert while a group closes, then unmount; op
   expect(closed).toEqual({ padding: '0px', marginLeft: '0px', radius: '7px', border: '1px', height: parseFloat(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control-height'))), width: 2, shadow: 'none' });
 
   // Opening: the track is mounted and .is-open is set before the first frame, so the 120 ms open timing applies.
-  const opening = await clickAndRead(page, 'Lines');
-  expect(opening).toMatchObject({ isOpen: true, expanded: 'true', track: true, inert: false, tools: 2, trackTransition: '0.12s', toolsTransition: '0.1s' });
+  const opening = await clickAndRead(page, 'Pane');
+  expect(opening).toMatchObject({ isOpen: true, expanded: 'true', track: true, inert: false, tools: 5, trackTransition: '0.12s', toolsTransition: '0.1s' });
   await waitForToolGroups(page);
-  await expect(tools).toHaveCount(2);
+  await expect(tools).toHaveCount(5);
   for (const box of await tools.evaluateAll(els => els.map(el => el.getBoundingClientRect().width))) expect(box).toBeGreaterThan(0);
 
   // Closing and reopening before the close ends keeps the tools (nothing unmounts them afterwards).
-  await clickAndRead(page, 'Lines');
-  expect(await clickAndRead(page, 'Lines')).toMatchObject({ isOpen: true, inert: false, tools: 2 });
+  await clickAndRead(page, 'Pane');
+  expect(await clickAndRead(page, 'Pane')).toMatchObject({ isOpen: true, inert: false, tools: 5 });
   await waitForToolGroups(page);
   await page.waitForTimeout(300);
-  await expect(tools).toHaveCount(2);
+  await expect(tools).toHaveCount(5);
 });
 
 test('the label cell uses theme ink on the selection tint, open or closed, and a stronger tint on hover', async ({ page }) => {
   await openApp(page, 2048);
-  const chip = page.getByRole('button', { name: 'Lines', exact: true });
+  const chip = page.getByRole('button', { name: 'Pane', exact: true });
   await page.mouse.move(0, 0);
   const tint = await labelTint(page);
   await expect.poll(() => chip.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(tint);
@@ -524,7 +483,7 @@ test('reduced motion: no transitions, and a closing group unmounts its tools at 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, 2048);
   const result = await page.evaluate(async () => {
-    const chip = Array.from(document.querySelectorAll<HTMLElement>('.tool-zone__chip')).find(el => el.querySelector('.tool-zone__label > span')?.textContent === 'Lines')!;
+    const chip = Array.from(document.querySelectorAll<HTMLElement>('.tool-zone__chip')).find(el => el.querySelector('.tool-zone__label > span')?.textContent === 'Pane')!;
     const zone = chip.closest('.tool-zone')!;
     const track = zone.querySelector('.tool-zone__track')!;
     const durations = [getComputedStyle(zone).transitionDuration, getComputedStyle(track).transitionDuration, getComputedStyle(zone.querySelector('.tool-zone__tools')!).transitionDuration];
@@ -556,12 +515,12 @@ for (const size of ['compact', 'comfortable', 'large'] as const) {
     expect(open.chip[3]).toBe(open.control - 2);
     // Compact (the 150 % scaling case) uses 6 px cell and top-bar button padding and 8 px between groups; the other sizes 8 px and 10 px.
     const spacing = await page.evaluate(() => {
-      const search = document.querySelector('.tool-zone--search')!, lines = document.querySelector('.tool-zone--lines')!;
+      const search = document.querySelector('.tool-zone--search')!, pane = document.querySelector('.tool-zone--pane')!;
       return {
         cell: getComputedStyle(search.querySelector('.zone-tool')!).padding,
         label: getComputedStyle(search.querySelector('.tool-zone__chip')!).padding,
         file: getComputedStyle(document.querySelector('.topbar-left .ui-btn')!).padding,
-        gap: Math.round(lines.getBoundingClientRect().left - search.getBoundingClientRect().right),
+        gap: Math.round(pane.getBoundingClientRect().left - search.getBoundingClientRect().right),
       };
     });
     const pad = size === 'compact' ? '0px 6px' : '0px 8px';
@@ -614,9 +573,8 @@ test('open label cells use theme ink, tools use neutral text, and there are no g
     };
   }));
   expect(report).toEqual([
-    { id: 'marker', name: true, ink: true, count: 3, gaps: [0], spacers: 0 },
+    { id: 'marker', name: true, ink: true, count: 4, gaps: [0], spacers: 0 },
     { id: 'search', name: true, ink: true, count: 5, gaps: [0], spacers: 0 },
-    { id: 'lines', name: true, ink: true, count: 2, gaps: [0], spacers: 0 },
     { id: 'pane', name: true, ink: true, count: 5, gaps: [0], spacers: 0 },
   ]);
 });

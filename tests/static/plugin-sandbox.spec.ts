@@ -171,7 +171,9 @@ test('the published app has no simulated devices', async ({ openApp, page }) => 
   await settingsButton(page).click();
   await expect(pluginSettings(page)).toContainText('None installed.');
   await expect(pluginSettings(page).getByRole('group')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByRole('menu', { name: 'Connect' })).toContainText('No devices yet');
 });
 
 test('bundle command refuses invalid inputs without changing the original or writing partial output', async ({ scratch }) => {

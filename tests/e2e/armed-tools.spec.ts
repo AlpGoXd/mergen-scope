@@ -6,7 +6,7 @@ test.use({ contextOptions: { reducedMotion: 'reduce' } });
 test('armed tools replace one another and cancel', async ({ page }) => {
   await page.goto('/app.html');
   await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascade_ip3_-12dBm.DAT'));
-  for (const name of ['Markers', 'Lines']) {
+  for (const name of ['Mark']) {
     const chip = page.getByRole('button', { name, exact: true });
     if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click();
   }

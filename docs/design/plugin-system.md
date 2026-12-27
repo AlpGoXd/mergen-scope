@@ -34,7 +34,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 ## 1. Summary
 
 - An external **plugin** is a single JavaScript file that adds any mix of **devices**, **file parsers**, **analyses** and **exporters** to Mergen Scope. **Presets**, **commands** (scripts), **modes** and **themes** come later.
-- Install from a file in **App settings → Plugins**. Drag-and-drop and a reviewed list are future installation routes.
+- Install from a file with **Plugins** in the top bar or in **App settings → Plugins**, or open or drop the `.js` file in the app. A reviewed list is a future installation route.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
 - **External plugins** run in a sandboxed Web Worker and come from a local file or from a bundle inside `app.html`. **Built-in plugins** are part of the app's code; today these are only the three simulated devices, which exist in the development version and not in the published app. All work offline.
 - The app (the **host**) provides the device connection and user interface. Plugins provide the instrument protocol and logic.

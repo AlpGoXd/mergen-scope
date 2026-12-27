@@ -9,13 +9,11 @@ export function defaultTraceForPane(traces: readonly Trace[], selectedName: stri
 }
 
 /**
- * What Peak, Min and Next search: the "Trace:" choice, else (Auto) the selected marker's trace, else `auto`.
- * The selected marker moves only when it is on that trace (`markerIdx`); otherwise a new marker is placed.
+ * What Peak, Min and Next search: the selected marker's trace, else `fallback`.
+ * The selected marker moves (`markerIdx`); without one a new marker is placed.
  */
-export function searchTarget(traces: readonly Trace[], markers: readonly { readonly trace: string }[], selectedIdx: number, choice: string, choices: readonly Trace[], auto: Trace | null): { trace: Trace | null; markerIdx: number } {
+export function searchTarget(traces: readonly Trace[], markers: readonly { readonly trace: string }[], selectedIdx: number, fallback: Trace | null): { trace: Trace | null; markerIdx: number } {
   const marker = markers[selectedIdx];
-  const trace = choices.find(item => item.name === choice)
-    ?? traces.find(item => item.name === marker?.trace)
-    ?? auto;
-  return { trace, markerIdx: marker && marker.trace === trace?.name ? selectedIdx : -1 };
+  const own = traces.find(item => item.name === marker?.trace);
+  return own ? { trace: own, markerIdx: selectedIdx } : { trace: fallback, markerIdx: -1 };
 }

@@ -33,7 +33,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Control+Shift+z');
     await expect(dots1).toHaveCount(3);
     const download = page.waitForEvent('download');
-    await page.getByTitle('Save Workspace JSON').click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     const path = await (await download).path();
     expect(path).toBeTruthy();
     await clearWorkspace(page);

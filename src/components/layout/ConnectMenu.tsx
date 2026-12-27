@@ -6,8 +6,11 @@ import { ERROR_KIND_LABEL } from '../sidebar/DeviceSection';
 import './export-menu.css';
 import './connect-menu.css';
 
-/** Connected devices first, then the ones that can be added. */
-export function ConnectMenu({ onClose }: { onClose: () => void }) {
+/** The guide an AI assistant can write a plugin from. */
+const PLUGIN_GUIDE_URL = 'https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md';
+
+/** Connected devices first, then the ones that can be added, then the way to more of them. */
+export function ConnectMenu({ onClose, onPlugins }: { onClose: () => void; onPlugins: () => void }) {
   const hub = useOptionalDevices();
   const uiDispatch = useUiDispatch();
 
@@ -85,6 +88,21 @@ export function ConnectMenu({ onClose }: { onClose: () => void }) {
           </span>
         </button>
       ))}
+      {devices.length === 0 && connections.length === 0 ? (
+        <div className="xm-empty" role="none">
+          <span className="t-label">No devices yet</span>
+          <span className="t-caption">A plugin connects Mergen Scope to your instrument.</span>
+        </div>
+      ) : <div className="xm-sep" role="separator" />}
+      <button type="button" role="menuitem" className="xm-item" onClick={() => { onClose(); onPlugins(); }}>
+        <span className="xm-item__label t-label">Install a plugin…</span>
+      </button>
+      <a role="menuitem" className="xm-item" href={PLUGIN_GUIDE_URL} target="_blank" rel="noopener noreferrer" title="Opens the plugin guide on GitHub" onClick={onClose}>
+        <span className="xm-item__label t-label">
+          <span className="xm-item__note t-caption">No plugin for your instrument?</span>
+          Vibecode one yourself ↗
+        </span>
+      </a>
     </div>
   );
 }

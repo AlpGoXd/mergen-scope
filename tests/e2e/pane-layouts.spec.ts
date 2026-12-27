@@ -60,7 +60,7 @@ test('chart-view gap drag and keyboard resizing survive save and reopen', async 
   await expect(gap).not.toHaveAttribute('aria-valuenow', dragged ?? '');
   const saved = await gap.getAttribute('aria-valuenow');
   const download = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await download).path();
   if (!path) throw new Error('Missing workspace download');
   await page.reload();

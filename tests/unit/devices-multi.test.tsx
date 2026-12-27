@@ -137,7 +137,7 @@ it(`connects at most ${MAX_CONNECTED_DEVICES} devices and says why the rest are 
   const b = bench(MAX_CONNECTED_DEVICES + 1);
   await b.connect('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-5');
   expect(b.ids).toEqual(['dev-1', 'dev-2', 'dev-3', 'dev-4']);
-  await user.click(screen.getByRole('button', { name: '4 devices' }));
+  await user.click(screen.getByRole('button', { name: 'Connect, 4 devices' }));
   const last = within(screen.getByRole('menu', { name: 'Connect' })).getByRole('menuitem', { name: 'Unit 5' });
   expect(last).toHaveAttribute('aria-disabled', 'true');
   expect(last).toHaveAttribute('title', 'Up to 4 devices at once. Disconnect one first');
@@ -153,9 +153,9 @@ it('waits for a device to finish closing before it connects again', async () => 
   let finish: () => void = () => {};
   b.closes.get('dev-1')?.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '2 devices' }));
+  await user.click(screen.getByRole('button', { name: 'Connect, 2 devices' }));
   await user.click(screen.getByRole('menuitem', { name: 'Disconnect Unit 1' }));
-  await user.click(screen.getByRole('button', { name: 'Unit 2' }));
+  await user.click(screen.getByRole('button', { name: 'Connect, Unit 2' }));
   await user.click(screen.getByRole('menuitem', { name: 'Unit 1' }));
   expect(b.ids).toEqual(['dev-2', 'dev-1']);
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });

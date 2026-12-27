@@ -48,7 +48,7 @@ export const defaultUiState: UiState = {
   showMarkers: true,
   showMarkerTools: true,
   showPaneTools: true,
-  showSearchTools: true,
+  showSearchTools: false,
   showLineTools: true,
   showViewTools: true,
   theme: 'dark',

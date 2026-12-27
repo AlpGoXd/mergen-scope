@@ -258,12 +258,14 @@ export interface WorkspaceUiState {
   readonly showMarkerTools: boolean;
   readonly showPaneTools: boolean;
   readonly showSearchTools: boolean;
+  /** Unused since V line and H line joined the Mark group; kept so saved workspaces keep their shape. */
   readonly showLineTools: boolean;
   readonly showViewTools: boolean;
   readonly showDots: boolean;
   readonly theme: "dark" | "light" | "glass";
   readonly searchDirection: "left" | "right";
   readonly newMarkerArmed: boolean;
+  /** Unused since the toolbar lost its trace picker; kept so saved workspaces keep their shape. */
   readonly markerTrace: string;
   readonly selectedMkrIdx: number | null;
   readonly dRef: number | null;

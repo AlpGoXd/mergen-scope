@@ -28,7 +28,7 @@ test('trace rename preserves placement and marker association and is undoable', 
   await expect(row.locator('.lp-name')).toHaveText('Renamed trace');
   await expect(row).toHaveAttribute('data-testid', original!);
   const download = page.waitForEvent('download');
-  await page.getByTitle('Save Workspace JSON').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const path = await (await download).path();
   await clearWorkspace(page);
   await page.getByTestId('topbar-workspace-input').setInputFiles(path!);

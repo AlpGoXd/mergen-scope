@@ -148,7 +148,7 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
 }
 
 export interface MenuItem { label: string; onSelect: () => void; disabled?: boolean; reason?: string }
-function tabbables(root: ParentNode): HTMLElement[] {
+export function tabbables(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('*')).filter(el => {
     if (
       !el.matches(

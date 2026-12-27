@@ -40,7 +40,7 @@ async function populate(page: Page) {
     await page.getByRole('menu', { name: 'Show in' }).getByRole('menuitemcheckbox', { name: /Pane 3/ }).click();
     await page.keyboard.press('Escape');
   }
-  for (const name of ['Markers', 'Lines']) {
+  for (const name of ['Mark']) {
     const chip = page.getByRole('button', { name, exact: true });
     if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click();
   }

@@ -215,6 +215,7 @@ test('markers show on their row in the table, can be selected there, and can be 
 
   // A peak marker placed from the toolbar appears in the table, on its row, and the table scrolls to it.
   await page.getByTestId('chart-pane-header-pane-1').click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('button', { name: 'Peak', exact: true }).click();
   await expect(page.locator('[data-testid^="marker-row-"]')).toHaveCount(1);
   const chip = table.locator('.tbp-mark[data-marker="M1"]');
