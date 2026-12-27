@@ -16,7 +16,7 @@ export function TraceColumnsHeader({ sort, onSort }: { sort: TraceSort | null; o
     const active = sort?.by === by;
     const next = !active ? `Sort by ${label.toLowerCase()}` : sort.descending ? 'Back to your own order' : 'Reverse the order';
     return <button type="button" className={`lp-colhead__${by}${active ? ' is-active' : ''}`} title={next}
-      aria-label={active ? `${label}, sorted ${sort.descending ? 'down' : 'up'}` : label} aria-pressed={active} onClick={() => onSort(by)}>
+      aria-label={`Sort by ${label.toLowerCase()}${active ? `, sorted ${sort.descending ? 'down' : 'up'}` : ''}`} aria-pressed={active} onClick={() => onSort(by)}>
       {label}{active && <span aria-hidden="true">{sort.descending ? SORT_MARK.down : SORT_MARK.up}</span>}
     </button>;
   };

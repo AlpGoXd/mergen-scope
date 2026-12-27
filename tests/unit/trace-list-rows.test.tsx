@@ -620,13 +620,13 @@ it('sorts by a column name, turns the order around and goes back, in one flat li
   const own = rows();
   const child = screen.getByTestId(`trace-row-${output.name}`);
   expect(child).toHaveAttribute('aria-level', '2');
-  fireEvent.click(screen.getByRole('button', { name: 'Name', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sort by name', exact: true }));
   expect(screen.getByTestId(`trace-row-${output.name}`)).toHaveAttribute('aria-level', '1');
   expect(rows()[0]).toBe(`trace-row-${output.name}`); // "A − B" before "CH1", "CH2" and "Eye diagram"
   expect(rows()).toHaveLength(own.length);
-  fireEvent.click(screen.getByRole('button', { name: 'Name, sorted up' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sort by name, sorted up' }));
   expect(rows().at(-1)).toBe(`trace-row-${output.name}`);
-  fireEvent.click(screen.getByRole('button', { name: 'Name, sorted down' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sort by name, sorted down' }));
   expect(rows()).toEqual(own);
 });
 

@@ -59,9 +59,9 @@ test('a long list keeps one line per trace, sorts by a column name, filters and 
   expect(heights).toHaveLength(1);
   expect(heights[0]).toBeLessThanOrEqual(24);
 
-  await page.getByRole('button', { name: 'Name', exact: true }).click();
+  await page.getByRole('button', { name: 'Sort by name', exact: true }).click();
   await expect(rows(page).nth(1)).toContainText(/ch2 /i);
-  await page.getByRole('button', { name: 'Name, sorted up' }).click();
+  await page.getByRole('button', { name: 'Sort by name, sorted up' }).click();
   await expect(rows(page).first()).toContainText(/ch40 /i);
 
   const filter = page.getByRole('searchbox', { name: 'Filter traces' });
