@@ -167,7 +167,8 @@ export function openData(
     revision: state.revision,
     maxGrid: command.maxGrid,
     issuedPaneIds: state.panes.issuedPaneIds,
-    explicitPaneId: command.targetPaneId,
+    explicitPaneId: command.targetPaneId ?? undefined,
+    openOnly: command.targetPaneId === null,
     duplicateChoices: choices,
     state: {
       hasWork: state.files.files.length > 0,

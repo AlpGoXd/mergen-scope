@@ -82,7 +82,8 @@ export type WorkspaceAction =
       /** Set for data from a device rather than an opened file; it words the message. */
       source?: 'device' | 'capture';
       inputs: readonly OpenDataCommand[];
-      targetPaneId?: string;
+      /** A pane to plot in; null lists the file without plotting it. */
+      targetPaneId?: string | null;
       drop?: boolean;
       maxGrid: MaxGrid;
       resolveWizardId?: string;
@@ -103,6 +104,8 @@ export type WorkspaceAction =
    * `paneId` in the target pane, or the first that takes them.
    */
   | { slice: 'plotTraces'; fileId: string; displayTraceIds?: readonly string[]; paneId?: string }
+  /** Give traces without a pane one, as opening their file would: the target pane, another that fits, or a new one. */
+  | { slice: 'placeTraces'; traceNames: readonly string[]; maxGrid: MaxGrid }
   | { slice: 'load'; snapshot: WorkspaceSnapshotV5; legacy: boolean; maxGrid?: MaxGrid };
 
 export function initialWorkspaceState(): WorkspaceState {

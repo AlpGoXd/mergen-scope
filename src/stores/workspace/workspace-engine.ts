@@ -29,10 +29,14 @@ export interface WorkspaceEngine {
   readonly paneSession: PaneSession | null;
   readonly historyNotice: 'pruned' | null;
   readonly toastMessage?: string;
+  /** One more thing the toast offers beside Undo. */
+  readonly toastFollowUp?: ToastFollowUp;
   /** The last reading of every file a device wrote. History entries hold older ones. */
   readonly deviceData?: readonly DeviceData[];
   readonly paneSessionUndo?: { readonly before: LayoutSession; readonly after: LayoutSession; readonly entry: TransactionHistory<WorkspaceMemento>['past'][number] };
 }
+
+export interface ToastFollowUp { readonly label: string; readonly command: WorkspaceAction }
 
 interface DeviceData {
   /** File IDs are unique within one workspace only. */
@@ -48,7 +52,7 @@ interface PaneSession {
 }
 
 export type WorkspaceEngineAction =
-  | { type: 'change'; command: WorkspaceAction; record?: boolean; toastMessage?: string; toastKind?: ToastKind }
+  | { type: 'change'; command: WorkspaceAction; record?: boolean; toastMessage?: string; toastKind?: ToastKind; toastFollowUp?: ToastFollowUp }
   | { type: 'commit-gesture'; toastMessage?: string }
   | { type: 'begin-layout' | 'finish-layout' | 'cancel-layout' | 'finish-link-x' | 'cancel-link-x' | 'finish-pane-session' }
   | { type: 'begin-link-x'; selection?: PaneSession['selection'] }
@@ -151,6 +155,7 @@ function recordable(command: WorkspaceAction): boolean {
     || command.slice === 'restore'
     || command.slice === 'deleteTrace'
     || command.slice === 'plotTraces'
+    || command.slice === 'placeTraces'
     || command.slice === 'load') return true;
   if (command.slice === 'files') return true;
   if (command.slice === 'traces') return command.action.type !== 'RECONCILE';
@@ -196,7 +201,7 @@ function revealNewOutputs(previous: WorkspaceState, next: WorkspaceState): Works
 }
 
 export function workspaceEngineReducer(engine: WorkspaceEngine, action: WorkspaceEngineAction): WorkspaceEngine {
-  if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined, paneSessionUndo: undefined };
+  if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined, toastFollowUp: undefined, paneSessionUndo: undefined };
   if (action.type === 'begin-layout') return beginPaneSession(engine, 'layout');
   if (action.type === 'begin-link-x') return beginPaneSession(engine, 'link-x', action.selection);
   if (action.type === 'finish-pane-session') return finishPaneSession(engine);
@@ -245,6 +250,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
       gesture: null,
       historyNotice: moved.outcome === 'moved-pruned' ? 'pruned' : null,
       toastMessage: undefined,
+      toastFollowUp: undefined,
       paneSessionUndo: undefined,
     };
   }
@@ -279,6 +285,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const result = recordTransaction(engine.history, captureWorkspace(engine.present), captureWorkspace(next), sameValue);
   // A toast is raised only for the kinds in the toast policy; any other change stays silent.
   let toastMessage = action.toastKind ? action.toastMessage : undefined;
+  let toastFollowUp = toastMessage ? action.toastFollowUp : undefined;
   if (command.slice === 'analysis' && command.action.type === 'ADD_PLUGIN_ANALYSIS_TRACES' && next.files.files.length > engine.present.files.files.length) {
     toastMessage = 'Added analysis traces';
   }
@@ -294,7 +301,12 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     const before = new Set(engine.present.files.files.map(file => String(file.id)));
     const added = next.files.files.filter(file => !before.has(String(file.id)) && !file.error);
     const warnings = importWarnings(added);
-    if (warnings.length) toastMessage = [openedMessage(undefined, added.length), ...warnings].join('. ');
+    const openedOnly = engine.present.files.wizardQueue.some(entry => entry.targetPaneId === null && !next.files.wizardQueue.includes(entry));
+    if (openedOnly && added.length) {
+      toastMessage = openedOnlyMessage(added);
+      toastFollowUp = plotFollowUp(next, added, command.maxGrid ?? 4);
+    }
+    if (warnings.length) toastMessage = [toastMessage ?? openedMessage(undefined, added.length), ...warnings].join('. ');
   }
   if (action.command.slice === 'open-data') {
     const ids = new Set(action.command.inputs.map(input => input.id));
@@ -304,10 +316,11 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     toastMessage = opened || failed || action.command.workspace
       ? [
         action.command.workspace ? 'Opened workspace' : '',
-        opened ? openedMessage(action.command.source, opened) : '',
+        opened ? action.command.targetPaneId === null ? openedOnlyMessage(added) : openedMessage(action.command.source, opened) : '',
         failed ? `${failed} failed` : '',
       ].filter(Boolean).join(' - ') || undefined
       : undefined;
+    if (opened && action.command.targetPaneId === null) toastFollowUp = plotFollowUp(next, added, action.command.maxGrid);
     // A live device reports in its own card.
     const warnings = action.command.source === 'device' ? [] : importWarnings(added);
     if (warnings.length) toastMessage = [toastMessage, ...warnings].filter(Boolean).join('. ');
@@ -333,6 +346,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     historyNotice: historyNotice(result),
     paneSession: null,
     toastMessage: nextToast ?? (engine.paneSessionUndo ? engine.toastMessage : undefined),
+    toastFollowUp: nextToast ? toastFollowUp : undefined,
     paneSessionUndo: nextToast ? undefined : engine.paneSessionUndo,
   };
 }
@@ -348,6 +362,18 @@ function importWarnings(files: WorkspaceState['files']['files']): string[] {
 function openedMessage(source: 'device' | 'capture' | undefined, count: number): string {
   if (source) return source === 'capture' ? 'Captured to Files' : '';
   return `Opened ${count} file${count === 1 ? '' : 's'}`;
+}
+
+/** Files dropped on the left panel are listed, not plotted. */
+function openedOnlyMessage(files: WorkspaceState['files']['files']): string {
+  const first = files[0];
+  return `${files.length === 1 && first ? `${first.fileName} opened` : openedMessage(undefined, files.length)}, nothing plotted yet`;
+}
+
+function plotFollowUp(state: WorkspaceState, files: WorkspaceState['files']['files'], maxGrid: MaxGrid): ToastFollowUp | undefined {
+  const traceNames = traceView({ ...state.files, files: [...files] }, { derivedTraces: [], vis: state.traces.vis }).allTraces
+    .map(trace => trace.name).filter(name => !state.panes.tracePaneMap[name]?.length);
+  return traceNames.length ? { label: 'Plot', command: { slice: 'placeTraces', traceNames, maxGrid } } : undefined;
 }
 
 function historyNotice(result: RecordTransactionResult<WorkspaceMemento>): WorkspaceEngine['historyNotice'] {

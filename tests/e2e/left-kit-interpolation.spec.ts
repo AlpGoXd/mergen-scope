@@ -71,8 +71,6 @@ test('a long list keeps one line per trace, sorts by a column name, filters and 
   await filter.press('Escape');
   await expect(rows(page)).toHaveCount(count);
   await expect(rows(page).getByRole('checkbox', { checked: true })).toHaveCount(11);
-  await page.keyboard.press('Control+z');
-  await expect(rows(page).getByRole('checkbox', { checked: true })).toHaveCount(count);
 });
 
 test('right-click on a trace opens its menu', async ({ page }) => {

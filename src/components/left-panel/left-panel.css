@@ -448,3 +448,7 @@ button.lp-pane--none { cursor: pointer; }
 .lp-swatch.lp-swatch--symbol, .lp-trace.is-hidden .lp-swatch.lp-swatch--symbol { display: block; position: relative; box-sizing: border-box; flex: 0 0 16px; width: 16px; height: 12px; padding: 0; border-radius: 0; background: transparent; border: 0; overflow: visible; }
 .lp-swatch--symbol > svg { display: block; position: absolute; top: 0; left: 0; width: 16px; height: 12px; max-width: none; overflow: visible; }
 .lp-color-control input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* A file held over the panel: sticky and without height, so it covers the visible part and moves nothing. */
+.lp-file-over { position: sticky; top: 0; z-index: 20; height: 0; pointer-events: none; }
+.lp-file-over > span { position: absolute; inset: 0 0 auto; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 25vh; background: color-mix(in oklch, var(--on-fill) 88%, transparent); color: var(--on-ink); }

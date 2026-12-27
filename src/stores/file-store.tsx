@@ -30,7 +30,7 @@ import { updatePluginTraceFile } from '../domain/plugin-conversion';
 import { buildScalarDisplayTraceFromSeriesDataset, buildSeriesDatasetFromTrace, buildNetworkDatasetFromTouchstone } from '../domain/dataset-builders';
 
 export interface PendingOpenInput { readonly id:string; readonly name:string; readonly text:string; readonly parsed:ParsedFile | null; readonly error?:string; readonly choice?:OpenChoice; readonly expectedFileId?:string; readonly wizardConfig?:WizardConfig; readonly rawBinary?:ArrayBuffer; readonly binaryConfig?:BinaryImportConfig; readonly binaryWarning?:string }
-export interface PendingOpenBatch { readonly id:string; readonly inputs:readonly PendingOpenInput[]; readonly targetPaneId?:string; readonly drop?:boolean; readonly workspace?:{readonly snapshot:WorkspaceSnapshotV5;readonly legacy:boolean;readonly choice?:'replace'|'cancel'} }
+export interface PendingOpenBatch { readonly id:string; readonly inputs:readonly PendingOpenInput[]; readonly targetPaneId?:string|null; readonly drop?:boolean; readonly workspace?:{readonly snapshot:WorkspaceSnapshotV5;readonly legacy:boolean;readonly choice?:'replace'|'cancel'} }
 export interface WizardEntry {
   id: string;
   fileName: string;
@@ -42,7 +42,7 @@ export interface WizardEntry {
   binaryWarning?: string;
   /** Active wizard mode when flipping between Text and Binary views without losing the buffer. */
   wizardView?: 'text' | 'binary';
-  targetPaneId?: string;
+  targetPaneId?: string | null;
   duplicateChoice?: OpenChoice;
   pendingBatch?: PendingOpenBatch;
   /** 'edit' = Edit columns / binary import settings on a file that is already open (not part of undo history while open). */
@@ -71,7 +71,7 @@ export interface FileState {
 }
 
 export type FileAction =
-  | { type: 'QUEUE_WIZARD'; payload: { fileName: string; rawText: string; id: string; targetPaneId?: string } }
+  | { type: 'QUEUE_WIZARD'; payload: { fileName: string; rawText: string; id: string; targetPaneId?: string | null } }
   | { type: 'RESOLVE_WIZARD'; payload: { id: string; config: WizardConfig; decisions?:Readonly<Record<string,{choice:OpenChoice;expectedFileId?:string}>>; workspaceChoice?:'replace'|'cancel' } }
   | { type: 'RESOLVE_BINARY_WIZARD'; payload: { id: string; binaryConfig: BinaryImportConfig; decisions?:Readonly<Record<string,{choice:OpenChoice;expectedFileId?:string}>>; workspaceChoice?:'replace'|'cancel' } }
   | { type: 'SWITCH_WIZARD_TO_TEXT'; payload: { id: string } }
@@ -194,7 +194,7 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
           wizardConfig: parsed.suggestedConfig,
           format: parsed.format,
           touchstoneNetwork: parsed.touchstoneNetwork,
-          targetPaneId,
+          targetPaneId: targetPaneId ?? undefined,
         });
         const newVis = { ...state.vis };
         parsed.traces.forEach(t => { newVis[t.name] = true; });
@@ -271,7 +271,7 @@ export function fileReducer(state: FileState, action: FileAction): FileState {
         columnIdentities: parsed.columnIdentities,
         format: parsed.format,
         touchstoneNetwork: undefined,
-        targetPaneId: entry.targetPaneId,
+        targetPaneId: entry.targetPaneId ?? undefined,
         wizardConfig: config,
       };
 

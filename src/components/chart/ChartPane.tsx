@@ -114,7 +114,7 @@ import type { DisplayTrace } from '../../types/display';
 import type { ThemeColors } from '../../types/theme';
 import type { DropHintInput } from '../../domain/pane-drop-hints';
 import type { TableVisibleRange } from '../../domain/table-view';
-import { usePaneDrag } from './use-pane-drag';
+import { copiesTrace, usePaneDrag } from './use-pane-drag';
 import { PaneDragOverlay } from './PaneDragOverlay';
 import { eyePaneDropHint, planTraceDrop } from '../../domain/pane-drop-hints';
 import { eyeDropReason } from '../../domain/pane-placement';
@@ -1482,7 +1482,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     const { panes, allKnownTraces, tracePaneMap, allDisplayTraces, activePaneId } = latestRef.current;
     const trace = traceName ? allKnownTraces.find((item) => item.name === traceName) : undefined;
     if (trace) {
-      const plan = planTraceDrop({ pane, panes, traces: allKnownTraces, memberships: tracePaneMap, displays: allDisplayTraces }, trace.name, activePaneId, e.altKey);
+      const plan = planTraceDrop({ pane, panes, traces: allKnownTraces, memberships: tracePaneMap, displays: allDisplayTraces }, trace.name, activePaneId, copiesTrace(e));
       if (plan.kind === 'refused') {
         drag.showRefusal(plan.reason);
         return;
@@ -1492,12 +1492,18 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       const action = plan.fromPaneId
         ? { type: 'MOVE_MEMBERSHIP' as const, payload: { ...payload, fromPaneId: plan.fromPaneId } }
         : { type: 'ADD_MEMBERSHIP' as const, payload };
+      const fromPaneId = plan.fromPaneId;
+      const moved = fromPaneId ? {
+        toastMessage: `${trace.dn || trace.name} moved to ${paneName(panes, paneId)}`, toastKind: 'moved' as const,
+        toastFollowUp: { label: 'Keep in both', command: { slice: 'panes' as const, action: { type: 'ADD_MEMBERSHIP' as const, payload: { trace, targetPaneId: fromPaneId, allTraces: allKnownTraces } } } },
+      } : {};
       if (hasAggregate && plan.mode !== pane.renderMode) {
-        historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [{ slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', action }] } });
+        historyDispatch({ type: 'change', ...moved, command: { slice: 'transaction', actions: [{ slice: 'panes', action: { type: 'SET_RENDER_MODE', payload: { paneId, mode: plan.mode } } }, { slice: 'panes', action }] } });
         return;
       }
-      paneDispatch(action);
-      if (!hasAggregate) {
+      if (hasAggregate) historyDispatch({ type: 'change', ...moved, command: { slice: 'panes', action } });
+      else {
+        paneDispatch(action);
         paneDispatch({ type: 'SET_PANE_ACTIVE_TRACE', payload: { paneId, traceName: trace.name } });
         paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
       }

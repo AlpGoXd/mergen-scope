@@ -78,8 +78,20 @@ export function DropZone({ over, onOpen, onOpenFolder, onDemo }: { over?: boolea
 }
 
 export function LeftPanel({ children, width }: { children: ReactNode; width?: number }): ReactElement {
+  const [fileOver, setFileOver] = useState(false);
+  useEffect(() => {
+    if (!fileOver) return;
+    const clear = () => setFileOver(false);
+    window.addEventListener('drop', clear, true);
+    window.addEventListener('dragend', clear, true);
+    return () => { window.removeEventListener('drop', clear, true); window.removeEventListener('dragend', clear, true); };
+  }, [fileOver]);
   return (
-    <aside className="lp" aria-label="Files, traces, markers and lines" style={width ? { ['--lp-width' as string]: `${width}px` } : undefined}>
+    <aside className="lp" aria-label="Files, traces, markers and lines" style={width ? { ['--lp-width' as string]: `${width}px` } : undefined}
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setFileOver(true); } }}
+      onDropCapture={() => setFileOver(false)}
+      onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFileOver(false); }}>
+      {fileOver && <div className="lp-file-over" aria-hidden="true"><span><b>Open file</b>Nothing is plotted</span></div>}
       {children}
     </aside>
   );

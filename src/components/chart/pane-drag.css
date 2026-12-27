@@ -1,4 +1,5 @@
-.pane-drag-overlay { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1rem; text-align: center; pointer-events: none; background: color-mix(in oklch, var(--on-fill) 85%, transparent); color: var(--on-ink); }
+.pane-drag-overlay { position: absolute; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 4px; overflow-wrap: anywhere; padding: 1rem; text-align: center; pointer-events: none; background: color-mix(in oklch, var(--on-fill) 85%, transparent); color: var(--on-ink); }
 .pane-drag-overlay--already { background: color-mix(in srgb, var(--panel) 75%, transparent); color: var(--text); }
 .pane-drag-overlay--refused { background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--danger-ink); }
 .pane-header-dragging { opacity: .5; }
+.pane-drag-overlay__detail { color: inherit; opacity: .8; }

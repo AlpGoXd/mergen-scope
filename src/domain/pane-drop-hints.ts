@@ -9,7 +9,10 @@ import { planShowEyeInPane } from './workspace/workspace-pane-removal';
 
 type Drag = { kind: 'trace'; traceName: string; add?: boolean } | { kind: 'file' } | { kind: 'pane'; paneId: string };
 export interface DropHintInput { drag: Drag; pane: Pane; panes: readonly Pane[]; traces: readonly Trace[]; memberships: PaneMemberships; displays: readonly DisplayTrace[] }
-export interface DropHint { kind: 'move' | 'already' | 'refused' | 'open' | 'swap' | 'none'; text: string; reason?: string }
+/** `detail` is a second, smaller line: what else this drag can do. */
+export interface DropHint { kind: 'move' | 'already' | 'refused' | 'open' | 'swap' | 'none'; text: string; detail?: string; reason?: string }
+
+const UNIT_WORDS: Readonly<Record<string, string>> = { s: 'seconds', Hz: 'hertz' };
 
 export function eyePaneDropHint(state: WorkspaceState, instanceId: string, paneId: string): DropHint {
   const card = state.analysis.analyses.find(item => item.id === instanceId);
@@ -56,7 +59,7 @@ export function planTraceDrop(
     const unit = traceXGroup(trace);
     const other = members.find(member => traceXGroup(member) !== unit);
     const targetUnit = other && traceXGroup(other);
-    return { kind: 'refused', text: unit && targetUnit ? `${unit} trace, this pane is ${targetUnit}` : reason, reason };
+    return { kind: 'refused', text: unit && targetUnit ? `This pane is in ${UNIT_WORDS[targetUnit] ?? targetUnit}` : reason, reason };
   }
   if (!choice.mode) return { kind: 'none' };
 
@@ -78,7 +81,8 @@ export function refusalGuidance(reason: string, trace: Trace, paneLabel: string,
   return `${reason.replace(/[.!?]+$/, '')}. Drop it on a compatible pane, an empty pane or + New pane.`;
 }
 
-export function dropHint({ drag, pane, panes, traces, memberships, displays }: DropHintInput): DropHint {
+/** `copyKey` is the key that copies instead of moving, as the user's keyboard names it. */
+export function dropHint({ drag, pane, panes, traces, memberships, displays }: DropHintInput, copyKey = 'Ctrl'): DropHint {
   const index = panes.findIndex(item => item.id === pane.id);
   if (index < 0) return { kind: 'none', text: '' };
   const label = `Pane ${index + 1}`;
@@ -87,14 +91,20 @@ export function dropHint({ drag, pane, panes, traces, memberships, displays }: D
     const reason = eyeDropReason(index + 1);
     return { kind: 'refused', text: reason, reason };
   }
-  if (drag.kind === 'file') return { kind: 'open', text: `Open in ${label}` };
+  if (drag.kind === 'file') return { kind: 'open', text: `Open and plot in ${label}` };
   const plan = planTraceDrop({ pane, panes, traces, memberships, displays }, drag.traceName, undefined, drag.add);
   switch (plan.kind) {
     case 'none': return { kind: 'none', text: '' };
     case 'already': return { kind: 'already', text: `Already in ${label}` };
     case 'refused': return plan;
-    default: return { kind: 'move', text: plan.empty
-      ? `Drop to show it here as a ${plan.mode === 'smith' ? 'Smith' : 'Chart'}`
-      : `${plan.kind === 'add' ? 'Add to' : 'Move to'} ${label}` };
+    default: {
+      const name = plan.trace.dn || plan.trace.name;
+      const as = plan.empty && plan.mode === 'smith' ? ' as a Smith chart' : '';
+      const shownIn = panes.flatMap((item, at) => memberships[drag.traceName]?.includes(item.id) ? [`Pane ${at + 1}`] : []);
+      if (!shownIn.length) return { kind: 'move', text: `Show ${name} here${as}` };
+      return drag.add
+        ? { kind: 'move', text: `Copy ${name} here${as}`, detail: `It stays in ${shownIn.join(' and ')}` }
+        : { kind: 'move', text: `Move ${name} here${as}`, detail: `Hold ${copyKey} to copy` };
+    }
   }
 }

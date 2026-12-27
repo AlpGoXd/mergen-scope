@@ -60,7 +60,7 @@ export function useDataFileAccept(): string {
 
 function wizardFallbackFromRead(
   result: ReadFileResult,
-  targetPaneId?: string,
+  targetPaneId?: string | null,
   drop?: boolean,
 ): WizardEntry | undefined {
   if (result.kind !== 'data') return undefined;
@@ -125,7 +125,7 @@ export function useFileImport() {
 
   return useCallback(async (
     files: FileList | readonly File[],
-    targetPaneId?: string,
+    targetPaneId?: string | null,
     workspaceRoute = false,
     drop = false,
     directories: readonly WebkitDirectoryEntry[] = [],
@@ -249,7 +249,7 @@ export function useFileImport() {
     const spectreItems = read.flatMap(item => item.kind === 'spectre' ? [item.file] : []);
     if (spectreItems.length > 0 || droppedDirs.length > 0) {
       if (spectreActions) {
-        void spectreActions.openSpectreMixed(spectreItems, droppedDirs, targetPaneId, drop || droppedDirs.length > 0, true);
+        void spectreActions.openSpectreMixed(spectreItems, droppedDirs, targetPaneId ?? undefined, drop || droppedDirs.length > 0, true);
       } else {
         for (const dir of droppedDirs) {
           workspace.dispatch({ slice: 'files', action: { type: 'REPORT_IMPORT_ERROR', payload: {

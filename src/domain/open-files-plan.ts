@@ -92,7 +92,7 @@ export function planOpenFiles(inputs: readonly import('../types/open-files-plan'
           if (!check.allowed) return refused(check.reason, input.inputId);
         }
       }
-      if (!previous) {
+      if (!previous && !(context.openOnly && !workspace)) {
         if (explicitPaneId !== undefined) {
           const pane = panes.find(item => item.id === explicitPaneId);
           if (!pane) return refused('The destination pane no longer exists.', input.inputId);

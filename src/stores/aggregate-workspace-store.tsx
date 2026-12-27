@@ -101,10 +101,12 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
     }
     const entry = engine.history.past.at(-1);
     const session = engine.paneSessionUndo;
+    const followUp = engine.toastFollowUp;
     show({
       message: engine.toastMessage,
       ...(session ? { undo: () => historyDispatch({ type: 'undo-pane-session-toast', session }) }
         : entry ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
+      ...(followUp ? { action: { label: followUp.label, once: true, run: () => historyDispatch({ type: 'change', command: followUp.command }) } } : {}),
     });
     historyDispatch({ type: 'clear-notice' });
   }, [engine.historyNotice, engine.toastMessage, engine.history, engine.paneSessionUndo, show]);

@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { dropHint } from '../../domain/pane-drop-hints';
 import type { DropHint, DropHintInput } from '../../domain/pane-drop-hints';
+import { copyKeyLabel } from '../../domain/platform-keys';
+
+/** Ctrl copies a dragged trace; so does ⌥ (Alt), because Ctrl+drag is a right-click on a Mac. */
+export const copiesTrace = (event: { readonly ctrlKey: boolean; readonly altKey: boolean }) => event.ctrlKey || event.altKey;
 
 let activeDrag: DropHintInput['drag'] | null = null;
 export function usePaneDrag(
@@ -36,12 +40,12 @@ export function usePaneDrag(
   const over = (event: React.DragEvent<HTMLDivElement>, analysisHint?: DropHint) => {
     const types = event.dataTransfer.types;
     const drag = types.includes('Files') ? { kind: 'file' as const } : activeDrag;
-    const nextHint = analysisHint ?? (drag && dropHint({ ...getInput(), drag: drag.kind === 'trace' ? { ...drag, add: event.altKey } : drag }));
+    const nextHint = analysisHint ?? (drag && dropHint({ ...getInput(), drag: drag.kind === 'trace' ? { ...drag, add: copiesTrace(event) } : drag }, copyKeyLabel));
     if (!nextHint) return false;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = nextHint.kind === 'refused' || (analysisHint && nextHint.kind === 'none') || (drag?.kind === 'trace' && nextHint.kind !== 'move') ? 'none'
-      : drag?.kind === 'file' || (drag?.kind === 'trace' && event.altKey) ? 'copy' : 'move';
+      : drag?.kind === 'file' || (drag?.kind === 'trace' && copiesTrace(event)) ? 'copy' : 'move';
     if (timer.current) clearTimeout(timer.current); transient.current = false; setHint(nextHint); return true;
   };
   const drop = (event: React.DragEvent<HTMLDivElement>) => {
@@ -51,7 +55,9 @@ export function usePaneDrag(
     if (source && source !== paneId) swap(source);
     activeDrag = null; return true;
   };
-  return { hint: hint ?? (traceDrag ? dropHint({ ...getInput(), drag: traceDrag }) : null), dragging, showRefusal, over, drop, leave: () => setHint(null),
+  // Every pane names what a drop would do; only the one under the pointer adds the second line.
+  const resting = traceDrag && dropHint({ ...getInput(), drag: traceDrag });
+  return { hint: hint ?? (resting && { ...resting, detail: undefined }), dragging, showRefusal, over, drop, leave: () => setHint(null),
     pointerDown: (event: React.PointerEvent<HTMLDivElement>) => { blocked.current = event.target instanceof Element && !!event.target.closest('button,input,select,textarea,a,[role="button"]'); },
     start: (event: React.DragEvent<HTMLDivElement>) => { if (blocked.current) { event.preventDefault(); return; } event.dataTransfer.setData('application/x-mergen-pane', paneId); event.dataTransfer.effectAllowed = 'move'; activeDrag = { kind: 'pane', paneId }; setDragging(true); },
     end: () => { activeDrag = null; setDragging(false); setHint(null); },
