@@ -69,13 +69,13 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
   const icon = (path: React.ReactNode) => <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{path}</svg>;
   // Panel toggles (Left, Analysis) show their panel: a box with the panel's side marked. They open panels, not tool groups.
   const panelIcon = (path: string) => <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>;
-  // One row, never two: the left block and Plugins + Analysis keep their size, and the tool groups take the room between
-  // them and fold when they do not fit (useFittingZones). Words marked is-wide-only show from 2020 px up.
+  // The left block and Plugins + Analysis stay on the first line; the tool groups take the room between them and wrap
+  // there. Words marked is-wide-only show from 2020 px up.
   const brandStyle = { display: 'inline-flex', alignItems: 'center', gap: '0.4em', whiteSpace: 'nowrap', fontSize: 'var(--font-title)', fontWeight: 'var(--fw-semibold)', marginRight: 8, color: 'var(--text)', textDecoration: 'none' } as const;
   const brand = <><BrandMark /><span className={embed ? undefined : "topbar-brand-name"}>Mergen <span className="topbar-brand-scope">Scope</span></span></>;
   const cluster = { display: 'flex', alignItems: 'center', gap: 4, height: 'var(--top-row-height)', flex: 'none' } as const;
   const analysisIcon = panelIcon('M3 4h18v16H3zM15 4v16');
-  return <><div className="topbar" style={{ minHeight: 'var(--top-row-height)', display: 'flex', alignItems: 'center', padding: '0 8px', background: 'var(--panel)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+  return <><div className="topbar" style={{ minHeight: 'var(--top-row-height)', display: 'flex', alignItems: 'flex-start', padding: '0 8px', background: 'var(--panel)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
     <style>{'@media (max-width: 1399px) { .topbar-action-label, .topbar-brand-name { display: none; } } @media (max-width: 2019px) { .topbar-action-label.is-wide-only { display: none; } } @media (max-width: 1499px) { .topbar-brand-name .topbar-brand-scope { display: none; } } .ui-btn.topbar-panel-toggle { height: var(--control-height); min-height: 0; gap: 5px; }'}</style>
     <div className="topbar-left" style={cluster}>
     {embed ? <a className="topbar-brand" href="/" target="_top" data-testid="topbar-brand-link" style={brandStyle}>{brand}</a> : <span className="topbar-brand" style={brandStyle}>{brand}</span>}
