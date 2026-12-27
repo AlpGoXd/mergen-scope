@@ -124,6 +124,9 @@ function RowCells({ row, p, label, small }: { row: number; p: MatrixProps; label
 }
 
 export function Info(p: InfoProps): ReactElement {
+  // A warning is read in full, in either view; the other header values stay one line each.
+  const warning = p.fields.find((f) => f.key === 'Import warning')?.value;
+  const fields = p.fields.filter((f) => f.key !== 'Import warning');
   return (
     <div className="lp-info">
       <div className="lp-info__head">
@@ -136,11 +139,12 @@ export function Info(p: InfoProps): ReactElement {
         <button type="button" className="lp-link" onClick={p.onCopy}>Copy</button>
         <button type="button" className="lp-icon-btn" aria-label="Close info" onClick={p.onClose}><CloseIcon /></button>
       </div>
+      {warning ? <p className="lp-info__warning"><strong>Import warning:</strong> {warning}</p> : null}
       {p.fields.length === 0 ? (
         <span className="lp-empty" style={{ padding: 0 }}>No header fields in this file</span>
       ) : p.mode === 'table' ? (
         <dl className="lp-info__table">
-          {p.fields.map((f) => (
+          {fields.map((f) => (
             <div key={f.key} style={{ display: 'contents' }}><dt>{f.key}</dt><dd title={f.value}>{f.value}</dd></div>
           ))}
         </dl>

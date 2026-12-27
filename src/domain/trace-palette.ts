@@ -15,6 +15,8 @@ export const CREATED_HUES = [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.
 export const TRACE_SYMBOLS = ['circle', 'square', 'triangle', 'diamond', 'triangle-down', 'plus', 'cross', 'star'] as const;
 export type TraceSymbol = (typeof TRACE_SYMBOLS)[number];
 export type SymbolSetting = 'off' | 'repeat' | 'always';
+import { parentTraceId } from './trace-parent';
+
 export type Theme = 'light' | 'dark';
 
 export interface PaletteTrace {
@@ -23,6 +25,7 @@ export interface PaletteTrace {
   readonly kind: 'raw' | 'derived';
   /** Parents, first one decides the colour neighbourhood. Only used for derived traces. */
   readonly sourceTraceIds?: readonly string[];
+  readonly parameters?: Readonly<Record<string, unknown>> | null;
 }
 
 export interface TraceColorAssignment {
@@ -98,7 +101,8 @@ export function allocateTraceColors(
     const existing = out.get(t.id);
     if (existing) return existing;
     let parentHue: number = SOURCE_HUES[0];
-    const parentId = t.sourceTraceIds?.find((id) => id !== t.id && present.has(id));
+    const named = parentTraceId(t);
+    const parentId = named !== t.id && named && present.has(named) ? named : t.sourceTraceIds?.find((id) => id !== t.id && present.has(id));
     const parent = parentId ? byId.get(parentId) : undefined;
     if (parent && !visiting.has(parent.id)) {
       visiting.add(t.id);

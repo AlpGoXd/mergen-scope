@@ -1,3 +1,4 @@
+import { parentTraceId } from '../../domain/trace-parent';
 import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
 import '../left-panel/left-panel.css';
 import { LeftPanel, DropZone, OpenButton, EMPTY_TEXT } from '../left-panel/LeftPanel';
@@ -1094,7 +1095,8 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
                     if (trace.kind === 'derived') {
                       const reason = trace.parameters?.['outputReason'];
                       if (trace.data.length === 0 && typeof reason === 'string') return reason;
-                      const [, otherSourceId] = trace.sourceTraceIds;
+                      const parent = parentTraceId(trace);
+                      const otherSourceId = trace.sourceTraceIds.find(id => id !== parent);
                       if (!otherSourceId) return undefined;
                       const otherSource = knownById.get(otherSourceId);
                       return `with ${otherSource ? otherSource.dn || otherSource.name : 'missing trace'}`;

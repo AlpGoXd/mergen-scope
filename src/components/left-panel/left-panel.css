@@ -227,6 +227,7 @@
 .lp-info__head { display: flex; align-items: center; gap: 6px; }
 .lp-info__title { font-weight: var(--fw-bold); font-size: var(--font-label); }
 .lp-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--font-caption); cursor: pointer; }
+.lp-info__warning { margin: 0; padding-left: 6px; border-left: 2px solid var(--warning-line); color: var(--warning-ink); font-size: var(--font-caption); line-height: var(--lh-caption); overflow-wrap: anywhere; }
 .lp-info__table { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 2px 8px; font-size: var(--font-caption); }
 .lp-info__table dt { color: var(--text-muted); margin: 0; }
 .lp-info__table dd { margin: 0; font-family: var(--font-mono); font-size: var(--font-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

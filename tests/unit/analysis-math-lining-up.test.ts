@@ -10,7 +10,7 @@ it('computes a new output with default alignment and keeps legacy outputs', () =
   const b = makeTestTrace({ id: 'b', data: [{ freq: 0, amp: 1 }, { freq: 1, amp: 2 }, { freq: 2, amp: 3 }] });
   const instance = createInstance('analysis-1', 'trace-math', { traceId: 'a', secondTraceId: 'b' });
   if (!instance) throw new Error('missing instance');
-  expect(instance.params).toMatchObject({ points: 'a', fill: 'linear' });
+  expect(instance.params).toMatchObject({ points: '', fill: 'linear' });
   expect(computeInstance(instance, { traces: [a, b] }).outputs).toHaveLength(1);
   expect(computeInstance({ ...instance, params: { ...instance.params, points: 'a', fill: 'linear' } }, { traces: [a, b] }).outputs).toHaveLength(1);
   expect(computeInstance({ ...instance, params: { operation: 'add' }, outputTraceId: 'derived-1' }, { traces: [a, b] }).outputs).toHaveLength(1);

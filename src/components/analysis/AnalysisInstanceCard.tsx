@@ -32,7 +32,7 @@ import { useMarkerDispatch } from '../../stores/marker-store';
 import { getAnalysisTool, toolAppliesTo } from '../../domain/analysis/tool-registry';
 import { autoOutputName, eyeCardNames, namedTraceOutputs } from '../../domain/analysis/instances';
 import { appendPaneSlot, gridLimitMessage } from '../../domain/pane-grid';
-import { DEFAULT_FILL, DEFAULT_POINTS, describeStimulus } from '../../domain/analysis/trace-math-align';
+import { DEFAULT_FILL, describeStimulus, mathRefusal, resolvePoints } from '../../domain/analysis/trace-math-align';
 import { analysisOutputIds } from '../../domain/analysis/instances';
 import { UNIT_CHOICES } from '../../domain/trace-units';
 import type { UnitAxis } from '../../domain/trace-units';
@@ -262,7 +262,9 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
     if (instance.toolId === 'trace-math' && (key === 'points' || key === 'fill')) {
       if (!stimulus || stimulus.identical || stimulus.domainMismatch || !stimulus.overlap || field.kind !== 'choice') continue;
       // A card saved without a choice computes with the default, so it shows that one.
-      const value = String(instance.params[key] || (key === 'points' ? DEFAULT_POINTS : DEFAULT_FILL));
+      const value = key === 'points' && source && second
+        ? resolvePoints(source, second, instance.params[key])
+        : String(instance.params[key] || DEFAULT_FILL);
       fields.push(
         {
           id: key,
@@ -499,7 +501,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
   const fix = refused && !refused.allowed ? refused.fix : undefined;
   // The same way out after a run that had to assume an X unit, or two traces that cannot be combined.
   const unitDoubt = !!numbers?.warnings?.some(text => /^X /.test(text))
-    || (instance.toolId === 'trace-math' && !!result.reason && !!source && !!second);
+    || (instance.toolId === 'trace-math' && !!source && !!second && mathRefusal(source, second) !== null);
   const unitFixTraces = fix?.xUnit || unitDoubt ? inputs.filter(unitEditable) : [];
   const unitFix = !isEye && !isEqualizer && (unitFixTraces.length > 0 || (fix?.fft && source)) ? (
     <CardMsg tone="info" text={fix || result.reason ? 'Fix it here:' : 'Wrong unit?'}>
@@ -665,7 +667,7 @@ export function AnalysisInstanceCard({ instance, dropTarget, dragHandle }: { ins
               stimulus.bRange[0], second.units.x, significantStep(stimulus.bRange[0], 6)
             )} to ${formatCrossingValue(
               stimulus.bRange[1], second.units.x, significantStep(stimulus.bRange[1], 6)
-            )}. Using ${({ a: "A's points", b: "B's points", both: 'the points of both' } as Record<string, string>)[String(instance.params['points'] || DEFAULT_POINTS)]} with ${String(instance.params['fill'] || DEFAULT_FILL)} fill, only where both have data.`}
+            )}. Using ${({ a: "A's points", b: "B's points", both: 'the points of both' } as Record<string, string>)[resolvePoints(source, second, instance.params['points'])]} with ${String(instance.params['fill'] || DEFAULT_FILL)} fill, only where both have data.`}
           />
           : null}
         {mathWarning ? <CardMsg tone="warning" text={mathWarning} /> : null}

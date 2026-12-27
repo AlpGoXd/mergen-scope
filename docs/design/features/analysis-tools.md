@@ -59,14 +59,14 @@ A stated X unit decides what a trace is. No unit, or an unknown one, is only a g
 ### Trace math
 
 - Same X points: computed point by point.
-- Different points: show the mismatch and use A's points with linear fill, say so, and let the user choose the points (A's, B's, both) and the fill method.
+- Different points: show the mismatch and use A's points with linear fill (B's when A has almost no points in the shared range), say so, and let the user choose the points (A's, B's, both) and the fill method.
 - Compute only where both exist, never extrapolated. Stated Hz against stated s, or no overlap, is refused; a guessed domain never refuses.
 - Units combine by one table (`trace-math-units.ts`: for example dBm − dBm = dB); other pairs are allowed with a warning and no unit.
 - Every unit written dB… is logarithmic. level ± dB keeps the level; a level or density minus the same one is dB; dB + dB is dB; dBm + dBi is dBm. Two levels or densities are never added, dBc and dBFS are never turned into an absolute level, and nothing in dB is multiplied or divided: those results have no unit, with a warning. A trace with no unit is assumed to have the other's (for × and ÷, to be a plain factor).
 
 ## Outputs
 
-A math output is a created trace nested under its first source. It goes to a pane with matching units, else a new pane, else it is "not in a pane" with the reason. Renaming it keeps the name across setting changes. If it cannot be recomputed from its inputs, it is emptied and shows the reason until it can; if an input was removed, it keeps its last samples.
+A math output is a created trace nested under the trace whose points it uses (its first source, unless the points are B's). It goes to a pane with matching units, else a new pane, else it is "not in a pane" with the reason. Renaming it keeps the name across setting changes. If it cannot be recomputed from its inputs, it is emptied and shows the reason until it can; if an input was removed, it keeps its last samples.
 
 ## Code
 

@@ -20,14 +20,14 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 - A device or plugin file with more than 16 traces opens with the first 16 plotted. The others wait as chips, and the row says `16 of 64 traces`.
 - A file with no trace plotted turns dashed and opens its Signals.
 - Section menu: Remove all files · Try a demo · Clear workspace (danger, undoable). It also removes the cards and created traces that depend on the files; **frozen** copies stay.
-- Matrix and Info open under the row. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
+- Matrix and Info open under the row. A file's `Import warning` is shown in full above Info's Table and Raw views. Unmeasured `S` cells (listed in `Not measured`) and derived families (`Mixed`, `Y`, `Z`, `ABCD`) are disabled with the reason. See [Touchstone](../features/touchstone.md) and [Devices](../features/devices.md).
 
 ## Traces
 
 - The list **shows and removes** traces; adding them is the job of Matrix and Signals. `×` takes a trace out of its panes with its markers but never out of its file, so its cell or chip can bring it back.
 - Row: visibility · swatch (with symbol when one is used) · name · interpolation · pane badges · remove.
 - Double-click or F2 renames in place; an empty name restores the automatic one, and the name is used everywhere.
-- Created traces nest under their first source, with ƒ, named by their operation. Outputs can be folded. A trace that also fed another output links to it.
+- Created traces nest under their first source (a math result that uses B's points nests under B), with ƒ, named by their operation. Outputs can be folded. A trace that also fed another output links to it.
 - An Eye diagram card appears as its own row under its source.
 - Drag to reorder within siblings, or onto a pane.
 - Interpolation: Snap to samples · Linear · Cubic · Sinc (uniform samples only) · Nearest · Previous · Next; can be applied to all traces of the file.

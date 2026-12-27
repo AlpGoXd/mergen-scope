@@ -7,7 +7,6 @@ import { isUniformDataPoints, isUniformScalarPoints, resolveComplex, resolveValu
 export type MathPoints = 'a' | 'b' | 'both';
 export type MathFill = 'linear' | 'cubic' | 'nearest' | 'previous' | 'next' | 'sinc';
 
-export const DEFAULT_POINTS: MathPoints = 'a';
 export const DEFAULT_FILL: MathFill = 'linear';
 
 /** Why two traces cannot be combined at all, and the way out. */
@@ -16,6 +15,19 @@ export function mathRefusal(a: Trace, b: Trace): string | null {
   if (description.domainMismatch) return `A has X in ${a.units.x} and B in ${b.units.x}: time and frequency have no common axis. Pick two of a kind, or change an X unit if it is wrong.`;
   if (!a.data.length || !b.data.length || (!description.overlap && !description.identical)) return 'The traces do not overlap in X, nothing to combine (values are never extrapolated). Pick traces that share an X range, or change an X unit if it is wrong.';
   return null;
+}
+
+/**
+ * Whose X samples a result uses. An explicit choice wins. Otherwise A's, unless A has at most one sample
+ * where the traces overlap and B has more (a wide, coarse sweep against a narrow capture).
+ */
+export function resolvePoints(a: Trace, b: Trace, chosen?: unknown): MathPoints {
+  if (chosen === 'a' || chosen === 'b' || chosen === 'both') return chosen;
+  const { overlap, identical } = describeStimulus(a, b);
+  if (identical || !overlap) return 'a';
+  const inside = (trace: Trace) => trace.data.reduce((n, p) => n + (p.freq >= overlap[0] && p.freq <= overlap[1] ? 1 : 0), 0);
+  const aCount = inside(a);
+  return aCount < 2 && inside(b) > aCount ? 'b' : 'a';
 }
 
 export function describeStimulus(a: Trace, b: Trace) {
@@ -72,12 +84,17 @@ function sampler(trace: Trace, fill: MathFill): (x: number) => number {
   };
 }
 
-export function alignAndCompute(a: Trace, b: Trace, operation: BinaryOp, points: MathPoints = DEFAULT_POINTS, fill: MathFill = DEFAULT_FILL): { data: DataPoint[] } | { reason: string } {
+export function alignAndCompute(a: Trace, b: Trace, operation: BinaryOp, chosen?: MathPoints, fill: MathFill = DEFAULT_FILL): { data: DataPoint[] } | { reason: string } {
   try {
   const refusal = mathRefusal(a, b);
   if (refusal) return { reason: refusal };
   const description = describeStimulus(a, b);
   const [lo, hi] = description.overlap ?? description.aRange;
+  const points = resolvePoints(a, b, chosen);
+  if (!description.identical && points !== 'both' && !(points === 'a' ? a : b).data.some(p => p.freq >= lo && p.freq <= hi)) {
+    const [empty, other] = points === 'a' ? ['A', 'B'] : ['B', 'A'];
+    return { reason: `${empty} has no points in the range the two traces share. Set Points to ${other}'s.` };
+  }
   const xs = description.identical || points === 'a' ? a.data.map(p => p.freq) : points === 'b' ? b.data.map(p => p.freq) : [...new Set([...a.data, ...b.data].map(p => p.freq))].sort((x, y) => x - y);
   const getA = sampler(a, fill), getB = sampler(b, fill);
   const data: DataPoint[] = [];

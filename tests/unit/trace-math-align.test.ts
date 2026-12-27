@@ -84,7 +84,7 @@ describe('trace math stimulus alignment', () => {
       for (const operation of ['add', 'subtract', 'multiply', 'divide'] as const) {
         const result = alignAndCompute(left, right, operation, 'a', 'linear');
         const expected = left.data.filter(p => p.freq >= Math.max(left.data[0]?.freq ?? 0, right.data[0]?.freq ?? 0) && p.freq <= Math.min(left.data[left.data.length - 1]?.freq ?? 0, right.data[right.data.length - 1]?.freq ?? 0)).map(p => p.freq);
-        if (expected.length === 0) expect(result).toEqual({ reason: expect.stringContaining('No valid points to combine') });
+        if (expected.length === 0) expect(result).toEqual({ reason: expect.stringMatching(/has no points in the range/) });
         else if ('data' in result) expect(result.data.map(p => p.freq)).toEqual(expected);
         else throw new Error(result.reason);
       }

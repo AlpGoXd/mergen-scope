@@ -1,5 +1,6 @@
 import type { Trace } from '../types/trace';
 import type { AnalysisInstance } from '../types/analysis-instance';
+import { parentTraceId } from './trace-parent';
 
 export interface TraceListGroup {
   root: Trace;
@@ -14,7 +15,7 @@ export function groupTracesForList(traces: readonly Trace[], preferred: readonly
   const orphans: Trace[] = [];
   for (const trace of traces) {
     if (trace.kind !== 'derived') { roots.push(trace); continue; }
-    const parent = trace.sourceTraceIds[0];
+    const parent = parentTraceId(trace);
     if (!parent || !ids.has(parent) || parent === trace.id) { orphans.push(trace); continue; }
     const group = children.get(parent) ?? [];
     group.push(trace);
@@ -131,7 +132,7 @@ export function frozenSiblingsById(groups: readonly OutputGroup[]): Map<string, 
     const byParent = new Map<string, string[]>();
     for (const row of group.outputs) {
       if (row.kind !== 'trace-output' || row.analysis || row.trace.kind !== 'derived') continue;
-      const parent = row.trace.sourceTraceIds[0];
+      const parent = parentTraceId(row.trace);
       if (!parent) continue;
       const siblings = byParent.get(parent) ?? [];
       siblings.push(row.trace.id);
@@ -166,8 +167,8 @@ export function secondarySourceOutputs(groups: readonly OutputGroup[]) {
   const bySource = new Map<string, { trace: Trace; parent: Trace; key: string }[]>();
   for (const group of groups) for (const row of group.outputs) {
     if (row.kind !== 'trace-output' || row.trace.kind !== 'derived') continue;
-    const [first, ...others] = row.trace.sourceTraceIds;
-    for (const id of new Set(others)) {
+    const first = parentTraceId(row.trace);
+    for (const id of new Set(row.trace.sourceTraceIds)) {
       if (id === first || id === row.trace.id) continue;
       const entries = bySource.get(id) ?? [];
       entries.push({ trace: row.trace, parent: group.root, key: traceListRowKey(row) });
