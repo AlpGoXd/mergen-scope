@@ -4,7 +4,7 @@ import { PaneTypeIcon } from '../panes/pane-type-icons';
 import { PaneTypePicker, PICKER_TILES } from '../panes/PaneTypePicker';
 import type { PickerTile } from '../panes/PaneTypePicker';
 import type { MeasureCardChoice } from '../panes/ResultsPane';
-import { usePaneDispatch } from '../../stores/pane-store';
+import { usePaneDispatch, usePaneState } from '../../stores/pane-store';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { analysisCardSourceText, analysisCardTitle, canShowInResultsPane } from '../../domain/analysis/results-pane-view';
@@ -15,6 +15,8 @@ import { emptyStateFor } from './pane-renderers';
 import { eyeCardNames } from '../../domain/analysis/instances';
 import { eyePaneSourceCapability } from '../../domain/workspace/workspace-pane-removal';
 import { Btn } from '../shared/Btn';
+import { HelpPointer } from '../help/HelpPointer';
+import { useFileState } from '../../stores/file-store';
 
 export interface EmptyChartPaneProps {
   mode?: 'files' | 'traces'; paneId?: string; compact?: boolean;
@@ -42,6 +44,9 @@ export function panePickerTiles(types: readonly PaneTypeDefinition[], measureCou
 
 export function EmptyChartPane({ mode = 'files', paneId, types, currentType, displayState, onSelectType }: EmptyChartPaneProps) {
   const paneDispatch = usePaneDispatch();
+  const { activePaneId } = usePaneState();
+  // Nothing open yet, and one pane only: the target.
+  const newHere = useFileState().files.length === 0 && mode === 'files' && paneId !== undefined && paneId === activePaneId;
   const analysisDispatch = useAnalysisDispatch();
   const { analyses } = useAnalysisState();
   const ctx = useAnalysisContext();
@@ -90,6 +95,6 @@ export function EmptyChartPane({ mode = 'files', paneId, types, currentType, dis
         onPick={id => { const type = types.find(item => item.id === id); if (type?.status === 'available') onSelectType(type); }}
         onOpenFile={open}
         onOpenFolder={openFolder}
-      >{eyeChoices}</PaneTypePicker>}
+      >{eyeChoices}{newHere && <HelpPointer />}</PaneTypePicker>}
   </div>;
 }

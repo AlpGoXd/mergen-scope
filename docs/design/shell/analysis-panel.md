@@ -19,7 +19,7 @@ The right panel holds only Analysis, closed by default. Tools themselves are in 
 ## Cards
 
 - Collapse to a one-line summary; drag to reorder.
-- Right-click anywhere on a card opens its ⋯ menu at the pointer. Typing fields and selected text keep the browser's menu.
+- Right-click anywhere on a card opens its ⋯ menu at the pointer; on the header or the empty space it opens the Add analysis list there. Typing fields, links and selected text keep the browser's menu.
 - Plugin cards share this list and its undo actions. They show plugin checks and results in the app's controls. **Add traces** captures the curves as independent data. See [plugin analyses](../plugin-system.md#73-analyses).
 - A card can be dragged onto a pane to show its results there ([results pane](../panes/table-and-results.md)); an Eye diagram card drops as its [Eye pane](../panes/eye.md).
 - Adding a card, or choosing a threshold list from a line, opens the panel and focuses the card.

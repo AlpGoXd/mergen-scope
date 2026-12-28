@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { SHORTCUTS } from '../../src/domain/shortcuts';
+import { MOUSE_HINTS, SHORTCUTS } from '../../src/domain/shortcuts';
 import type { KeyStroke, ShortcutId } from '../../src/domain/shortcuts';
 import { APP_VERSION } from '../../src/components/help/shortcuts';
 
@@ -233,12 +233,15 @@ test('Help lists every registry shortcut and the mouse hints; App settings opens
   expect(gap).toBeGreaterThan(0);
   expect(gap).toBeLessThan(12);
   await expect(sheet).not.toHaveAttribute('aria-modal', 'true');
-  const helpBody = sheet.locator('.help-sheet__body');
-  expect(await helpBody.evaluate(body => body.scrollHeight)).toBeGreaterThan(await helpBody.evaluate(body => body.clientHeight));
-  const keyboard = sheet.getByRole('list', { name: 'Keyboard' }).or(sheet.locator('dl[aria-label="Keyboard"]'));
+  for (const hint of MOUSE_HINTS) await expect(sheet.getByRole('row', { name: hint.label })).toBeVisible();
+  await expect(sheet.getByRole('row', { name: 'Zoom X' })).toContainText('Pinch');
+  // Only real keys look like keys.
+  for (const text of await sheet.locator('.kbd').allInnerTexts()) expect(['Ctrl', 'Shift']).toContain(text);
+  await sheet.getByRole('radio', { name: 'Keyboard' }).click();
+  expect(await sheet.boundingBox()).toEqual(box);
+  const keyboard = sheet.getByTestId('help-keyboard');
   for (const shortcut of SHORTCUTS) await expect(keyboard.locator(`[data-shortcut="${shortcut.id}"]`)).toContainText(shortcut.label);
-  await expect(sheet.locator('dl[aria-label="Keyboard"] .kbd').first()).toBeVisible();
-  await expect(sheet.locator('dl[aria-label="Mouse"]')).toContainText('Right-drag');
+  await expect(keyboard.locator('.kbd').first()).toBeVisible();
   for (const text of [`Mergen Scope ${APP_VERSION}`, 'About']) await expect(sheet.locator('footer')).toContainText(text);
   for (const text of ['Report a problem', 'Suggest an idea', 'Your files never leave this browser.']) await expect(sheet.locator('footer')).not.toContainText(text);
   await expect(sheet).not.toContainText('M / S / L / P');

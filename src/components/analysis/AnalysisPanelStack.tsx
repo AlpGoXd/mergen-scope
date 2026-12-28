@@ -47,7 +47,7 @@ export function AnalysisPanelStack() {
     uiDispatch({ type: 'SET', payload: { key: 'focusAnalysisId', value: null } });
   }, [focusAnalysisId, uiDispatch]);
   const ctx = useAnalysisContext();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | { x: number; y: number } | null>(null);
   const [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState<string | undefined>(undefined);
   const [recent, setRecent] = useState<string[]>(readRecent);
@@ -128,7 +128,7 @@ export function AnalysisPanelStack() {
     const index = enabled.findIndex(item => item.id === activeId);
     setActiveId(enabled[(index + delta + enabled.length) % enabled.length]?.id);
   };
-  const onAdd = (button: HTMLElement) => setAnchor(button);
+  const onAdd = (at: HTMLElement | { x: number; y: number }) => setAnchor(at);
   useEffect(() => {
     const open = () => setAnchor(document.querySelector<HTMLElement>('.an-panel__head [aria-haspopup="menu"]'));
     window.addEventListener('mergen-add-analysis', open);

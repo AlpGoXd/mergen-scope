@@ -22,14 +22,21 @@ export function KindIcon({ kind }: { kind: AnalysisKind }): ReactElement {
 export interface AnalysisPanelProps {
   count: number;
   addOpen?: boolean;
-  onAdd: (anchor: HTMLElement) => void;
+  onAdd: (at: HTMLElement | { x: number; y: number }) => void;
   /** Shown when there are no cards. */
   empty?: ReactNode;
   children?: ReactNode;
 }
 export function AnalysisPanel({ count, addOpen, onAdd, empty, children }: AnalysisPanelProps): ReactElement {
   return (
-    <section className="an-panel" aria-label="Analysis">
+    <section className="an-panel" aria-label="Analysis"
+      onContextMenu={(e) => {
+        // Outside a card, a right-click opens the same list as "+ Add analysis". Popups of the cards bubble here too.
+        const inPanel = e.target instanceof Node && e.currentTarget.contains(e.target);
+        if (!inPanel || e.defaultPrevented || keepsBrowserMenu(e.target)) return;
+        e.preventDefault();
+        onAdd({ x: e.clientX, y: e.clientY });
+      }}>
       <header className="an-panel__head">
         <span className="an-panel__title">Analysis</span>
         <span className="an-panel__count">{count}</span>

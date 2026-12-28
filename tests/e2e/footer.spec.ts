@@ -101,7 +101,7 @@ test('the buttons use line icons, not text characters', async ({ page }) => {
     expect(await icon.evaluate(el => [el.getAttribute('width'), el.getAttribute('height'), el.getAttribute('stroke-width'), el.getAttribute('stroke')])).toEqual(['16', '16', '1.75', 'currentColor']);
     expect(await button.evaluate(el => /[◊▣⚙♢]/.test(el.textContent ?? ''))).toBe(false);
   }
-  await expect(buttons.nth(3)).toHaveText('');
+  await expect(buttons.nth(3)).toHaveText('Help');
 });
 
 test('the mouse hints follow the pane type and the armed tool, and come from the registry Help uses', async ({ page }) => {
@@ -119,7 +119,7 @@ test('the mouse hints follow the pane type and the armed tool, and come from the
   await expect(page.getByTestId('footer-target')).toContainText('Pane 1');
   await expect(hints(page)).toHaveAttribute('data-context', 'chart');
   await expect(hints(page)).toHaveText(hintText('chart').join(''));
-  for (const text of ['Right-drag box zoom', 'Scroll Y scale', 'Ctrl+drag pan', 'Double-click fit']) await expect(hints(page)).toContainText(text);
+  for (const text of ['Scroll zoom Y', 'Ctrl+scroll zoom X', 'Ctrl+drag move X', 'Double-click fit']) await expect(hints(page)).toContainText(text);
   await expect(hints(page)).not.toContainText('Middle');
 
   await toolGroups(page);
@@ -133,10 +133,10 @@ test('the mouse hints follow the pane type and the armed tool, and come from the
 
   // Help lists every hint the footer shows, with the same action words.
   await page.getByRole('button', { name: 'Help', exact: true }).click();
-  const mouse = page.locator('dl[aria-label="Mouse"]');
+  const mouse = page.getByTestId('help-sheet');
   for (const hint of MOUSE_HINTS) await expect(mouse).toContainText(hint.label);
   for (const context of ['chart', 'smith', 'armed'] as const) {
-    for (const hint of footerHints(context).filter(item => item.action !== 'Esc')) await expect(mouse).toContainText(hint.action.replace('Ctrl+drag', 'drag'));
+    for (const hint of footerHints(context).filter(item => item.action !== 'Esc')) await expect(mouse).toContainText(new RegExp(hint.action.replace('Ctrl+', ''), 'i'));
   }
   await expect(mouse).not.toContainText('Middle-click');
 });
@@ -302,7 +302,7 @@ for (const width of [1024, 1280, 1440]) {
       if (fit >= 2) expect(level.hints).toBe(0);
       if (fit >= 3) expect(level.words).toBe(0);
       if (fit >= 4) expect(level.trace).toBe(0);
-      if (fit < 3) expect(level.words).toBe(3);
+      if (fit < 3) expect(level.words).toBe(4);
     }
     if (width === 1440) expect(chartFit).toBeLessThanOrEqual(1);
   });
@@ -325,7 +325,7 @@ test('items drop in order as the window narrows', async ({ page }) => {
       return { hints: visible('.footer-hint'), words: visible('.footer-word'), trace: visible('.footer-trace'), target: visible('.footer-item:not(.footer-trace)'), readout: visible('.footer-readout'), icons: visible('svg.footer-icon') };
     });
     expect(shown.hints).toBe(fit === 0 ? 3 : fit === 1 ? 2 : 0);
-    expect(shown.words).toBe(fit >= 3 ? 0 : 3);
+    expect(shown.words).toBe(fit >= 3 ? 0 : 4);
     expect(shown.trace).toBe(fit >= 4 ? 0 : 1);
     expect([shown.target, shown.readout, shown.icons]).toEqual([1, 1, 4]);
   }

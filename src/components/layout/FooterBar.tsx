@@ -22,6 +22,7 @@ import { paneName } from '../../domain/line-view';
 import { footerSentence, shortTraceName } from '../../domain/footer-state';
 import { planXLinkSelection } from '../../domain/x-link';
 import { footerHints, shortcutText } from '../../domain/shortcuts';
+import { useScrollDevice } from '../../hooks/use-scroll-device';
 import type { MouseContext } from '../../domain/shortcuts';
 import './footer-bar.css';
 
@@ -113,7 +114,7 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
   const mode = targetPane?.renderMode;
   const paneKind = mode === 'polar' || mode === 'table' || mode === 'eye' || mode === 'results' ? mode : mode === 'smith' || mode === 'smith-inverted' ? 'smith' : 'chart';
   const context: MouseContext = !hasFile ? 'empty' : sentence.tone ? 'armed' : paneKind;
-  const hints = footerHints(context);
+  const hints = footerHints(context, useScrollDevice());
 
   return <footer className="footer-bar">
     <div className="footer-row t-caption" ref={row} data-fit="0">
@@ -142,7 +143,7 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
         <button type="button" className="footer-btn t-caption" aria-label="Local only" title="Local only: your files are read in this browser and never uploaded" aria-expanded={localOnly !== null} onClick={event => { setLocalOnly(localOnly ? null : event.currentTarget); setFeedback(null); setSheet(null); }}><FooterIcon name="shield" /><span className="footer-word">Local only</span></button>
         <button type="button" className="footer-btn t-caption" aria-label="Feedback" title="Feedback: report a problem or suggest an idea" aria-haspopup="menu" aria-expanded={feedback !== null} onClick={event => { setFeedback(feedback ? null : event.currentTarget); setLocalOnly(null); setSheet(null); }}><FooterIcon name="feedback" /><span className="footer-word">Feedback</span></button>
         <button type="button" className="footer-btn t-caption" aria-label="Settings" title={`App settings (${shortcutText('settings')})`} aria-expanded={sheet === 'settings'} onClick={() => open(sheet === 'settings' ? null : 'settings')}><FooterIcon name="settings" /><span className="footer-word">Settings</span></button>
-        <button type="button" className="footer-btn t-caption" aria-label="Help" title={`Help (${shortcutText('help')})`} aria-expanded={sheet === 'help'} onClick={() => open(sheet === 'help' ? null : 'help')}><FooterIcon name="help" /></button>
+        <button type="button" className="footer-btn t-caption" aria-label="Help" title={`Help (${shortcutText('help')})`} aria-expanded={sheet === 'help'} onClick={() => open(sheet === 'help' ? null : 'help')}><FooterIcon name="help" /><span className="footer-word">Help</span></button>
       </span>
     </div>
     {localOnly && <PopoverAt label="Local only" at={localOnly} onClose={() => setLocalOnly(null)}><div className="footer-note t-caption" data-testid="footer-local-only">Your files are read in this browser and never uploaded. No cookies; settings are kept in this browser.</div></PopoverAt>}

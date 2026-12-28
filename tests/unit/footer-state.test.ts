@@ -95,11 +95,15 @@ describe('footer mouse hints', () => {
   const text = (context: Parameters<typeof footerHints>[0]) => footerHints(context).map(hint => `${hint.action} ${hint.effect}`);
 
   it('are 3–4 per pane type, and short while armed or with no file', () => {
-    expect(text('chart')).toEqual(['Right-drag box zoom', 'Scroll Y scale', 'Ctrl+drag pan', 'Double-click fit']);
+    expect(text('chart')).toEqual(['Scroll zoom Y', 'Ctrl+scroll zoom X', 'Ctrl+drag move X', 'Double-click fit']);
     expect(text('smith')).toEqual(['Scroll zoom', 'Ctrl+drag pan', 'Double-click fit']);
-    expect(text('eye')).toEqual(['Scroll Y scale', 'Ctrl+scroll UI zoom', 'Ctrl+drag pan', 'Double-click fit']);
+    expect(text('eye')).toEqual(['Scroll zoom Y', 'Ctrl+scroll UI zoom', 'Ctrl+drag pan', 'Double-click fit']);
     expect(text('armed')).toEqual(['Click place', 'Esc cancel']);
     expect(text('empty')).toEqual(['Drop files anywhere', 'Ctrl+O open']);
+  });
+
+  it('use trackpad words after a trackpad scroll', () => {
+    expect(footerHints('chart', 'trackpad').map(hint => `${hint.action} ${hint.effect}`)).toEqual(['Scroll zoom Y', 'Pinch zoom X', 'Swipe move X', 'Double-tap fit']);
   });
 
   it('never mention a middle-click fit', () => {

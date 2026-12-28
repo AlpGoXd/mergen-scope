@@ -118,6 +118,7 @@ import { copiesTrace, usePaneDrag } from './use-pane-drag';
 import { ContextMenu, MarkerContextMenu, PaneHeaderContextMenu, clickPaneHeader } from './PaneContextMenu';
 import { shortcutText } from '../../domain/shortcuts';
 import type { MenuPoint } from './PaneContextMenu';
+import { isTypingField } from '../shared/browser-menu';
 import type { MenuEntry } from '../left-panel/Menu';
 import { isApplePlatform, isPanModifier } from '../../domain/platform-keys';
 import type { PlotWheelAction } from '../../domain/chart/wheel-gesture';
@@ -1393,9 +1394,10 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     setFitEpoch(value => value + 1);
   };
 
-  // Right-click: the browser menu never appears. A line (or its label) opens its own menu first; with a tool armed it
+  // Right-click: the browser menu appears only in a field you type in. A line (or its label) opens its own menu first; with a tool armed it
   // cancels the tool, like Esc; otherwise it opens the menu of the marker, the header or the plot under the pointer.
   const handlePaneContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isTypingField(e.target)) return;
     const handledByLine = e.defaultPrevented;
     e.preventDefault();
     const press = rightPress.current;
@@ -1406,7 +1408,7 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
       markerDispatch({ type: 'ARM', payload: null });
       return;
     }
-    if (isExport || (e.target instanceof Element && e.target.closest('input, textarea'))) return;
+    if (isExport) return;
     if (latestRef.current.activePaneId !== paneId) paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
     const at = { x: e.clientX, y: e.clientY };
     if (e.target instanceof Element && e.target.closest('.ph')) { setContextMenu({ kind: 'header', at }); return; }

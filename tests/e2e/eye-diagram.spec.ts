@@ -798,7 +798,7 @@ test('Eye pane zooms Y and UI at the cursor, pans and fits', async ({ page }) =>
   await expect(eye).toHaveAttribute('data-eye-x-range', '-0.5,1.5');
   await expect(page.getByTestId('footer-hints')).toHaveAttribute('data-context', 'eye');
   await expect(page.getByTestId('footer-hints').locator('.footer-hint'))
-    .toHaveText(['Scroll Y scale', 'Ctrl+scroll UI zoom', 'Ctrl+drag pan', 'Double-click fit']);
+    .toHaveText(['Scroll zoom Y', 'Ctrl+scroll UI zoom', 'Ctrl+drag pan', 'Double-click fit']);
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -120);
   await page.keyboard.up('Control');

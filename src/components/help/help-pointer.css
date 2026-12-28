@@ -1,0 +1,13 @@
+.ptp-inner:has(> .help-pointer) { position: relative; }
+/* Out of the flow, so the tiles do not move when it goes. */
+.help-pointer { position: absolute; top: calc(100% + 40px); left: 0; white-space: nowrap; color: var(--text-muted); }
+.help-pointer .lp-link { color: var(--accent); }
+.help-pointer .lp-link:hover { text-decoration: underline; }
+/* Small panes have no room for it. */
+.ptp:is([data-size="S"], [data-size="I"]) .help-pointer { display: none; }
+@container (max-height: 500px) { .help-pointer { display: none; } }
+/* Above the panes and the bottom bar, below every menu and window; it never takes a click. */
+.help-pointer-curve { position: fixed; inset: 0; z-index: 1; width: 100vw; height: 100vh; pointer-events: none; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* The demo window covers the line it starts from. */
+body:has(.demo-chooser) .help-pointer-curve { display: none; }
+@media print { .help-pointer-curve { display: none; } }

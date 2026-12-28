@@ -199,6 +199,10 @@ test('on a Mac: ⌘ in Help and titles, ⌘+drag pans, Ctrl+click is a right-cli
   await page.keyboard.press('Backspace');
   await expect(page.getByTestId('marker-row-1')).toHaveCount(0);
   await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await expect(page.getByTestId('help-sheet')).toContainText('⌘');
+  await expect(page.getByTestId('help-sheet')).toContainText('⌥');
+  await expect(page.getByTestId('help-sheet')).not.toContainText('Ctrl');
+  await page.getByTestId('help-sheet').getByRole('radio', { name: 'Keyboard' }).click();
   await expect(page.getByTestId('help-keyboard')).toContainText('⌘');
   await expect(page.getByTestId('help-sheet')).not.toContainText('Ctrl');
 });
