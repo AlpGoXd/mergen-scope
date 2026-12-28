@@ -5,7 +5,7 @@ import type { AskFactGroup } from '../../stores/dialog-store';
 import type { PluginContextValue } from '../../stores/plugin-store';
 import { pluginContributionLabel } from '../../plugins/registry';
 import { pickPluginFiles, readPluginFile } from '../../plugins/plugin-file';
-import { isReviewedPlugin, onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
+import { onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
 import { hasPluginSettings } from '../../domain/plugin-settings';
 import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { FooterIcon } from '../layout/footer-icons';
@@ -21,39 +21,46 @@ const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins#plugins';
 
 type FactRow = AskFactGroup['rows'][number];
 
-const connections = (manifest: PluginManifest): string[] => {
+/** What it can connect to. For unreviewed code, also what that could lead to. */
+const connections = (manifest: PluginManifest, reviewed: boolean): string[] => {
   const { devices = [] } = manifest.contributes;
   const ports = new Set(devices.flatMap(({ transport }) =>
     transport.kind === 'websocket' ? [transport.defaultPort] : []));
   const serial = devices.some(({ transport }) => transport.kind === 'serial');
   return serial || ports.size ? [
-    ...(serial ? ['Uses a USB serial port that you choose'] : []),
+    ...(serial ? ['Uses a USB serial port that you choose', ...(reviewed ? [] : ['Can send any command to the device on that port'])] : []),
     ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
+    ...(ports.size && !reviewed ? ['That program may have internet access'] : []),
   ] : ['No connections'];
 };
 
 /** What the plugin can reach, from its manifest. */
-function permissions(manifest: PluginManifest): FactRow[] {
-  const { parsers = [], analyses = [], exporters = [], presets = [], modes = [] } = manifest.contributes;
+function permissions(manifest: PluginManifest, reviewed: boolean): FactRow[] {
+  const { devices = [], parsers = [], analyses = [], exporters = [], presets = [], modes = [] } = manifest.contributes;
+  const connects = devices.some(({ transport }) => transport.kind !== 'none');
   const data = [
     ...(parsers.length ? ['Reads the files you open with it'] : []),
     ...(analyses.length ? ['Reads the traces you analyse with it'] : []),
     ...(exporters.length ? ['Reads the traces you export, and saves a file'] : []),
   ];
   return [
-    { label: 'Connections', values: connections(manifest) },
+    { label: 'Connections', values: connections(manifest, reviewed), ...(connects && !reviewed ? { reviewed } : {}) },
     ...(data.length ? [{ label: 'Data', values: data }] : []),
     ...(presets.length || modes.length ? [{ label: 'Screen', values: ['Changes the layout when you choose it'] }] : []),
     { label: 'No access', values: ['Internet, your other files, the rest of the workspace'] },
   ];
 }
 
-function about(manifest: PluginManifest): FactRow[] {
+/** Anyone can type any name; only the signature vouches for it. */
+const author = (manifest: PluginManifest, reviewed: boolean) => reviewed ? manifest.author : `${manifest.author} (not verified)`;
+
+function about(manifest: PluginManifest, reviewed: boolean): FactRow[] {
   const { devices = [], parsers = [], analyses = [], exporters = [], presets = [], modes = [] } = manifest.contributes;
   const names = (label: string, items: readonly ({ readonly name: string } | { readonly title: string })[]): FactRow[] =>
     items.length ? [{ label, values: [items.map(item => ('name' in item ? item.name : item.title)).join(', ')] }] : [];
   return [
-    { label: 'Version', values: [`${manifest.version} · ${manifest.author}`] },
+    { label: 'Version', values: [manifest.version] },
+    { label: 'Author', values: [author(manifest, reviewed)] },
     ...names('Device', devices), ...names('File format', parsers), ...names('Analysis', analyses),
     ...names('Export', exporters), ...names('Preset', presets), ...names('Mode', modes),
   ];
@@ -101,9 +108,12 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     const candidate = target ? await store.prepareReload(target, source, handle) : await store.prepareInstall(source, handle);
     if (!picker.current) return;
     const { manifest, replaces, requiresConfirmation } = candidate;
-    const reviewed = await isReviewedPlugin(source);
+    const installed = replaces && store.installed.find(({ id }) => id === replaces.id)?.source;
+    const checked = await reviewedPluginSources(installed ? [installed, source] : [source]);
     if (!picker.current) return;
-    if (requiresConfirmation) {
+    const reviewed = checked.has(source);
+    const losesReview = !reviewed && !!installed && checked.has(installed);
+    if (requiresConfirmation || losesReview) {
       const answer = await ask({
         title: target ? `Reload ${target.manifest.name}?` : replaces ? `Replace ${replaces.name}?` : `Install ${manifest.name}?`,
         message: replaces
@@ -111,13 +121,15 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           : manifest.description,
         trust: reviewed
           ? { reviewed, text: 'Reviewed by Mergen Scope' }
-          : { reviewed, text: 'Not reviewed by Mergen Scope. Install it only if you trust where it came from.' },
+          : { reviewed, text: `${losesReview
+            ? 'The installed version is reviewed by Mergen Scope. This one is not.'
+            : 'Not reviewed by Mergen Scope.'} Install it only if you trust where it came from.` },
         facts: [
           { title: 'Plugin', rows: [
             ...(replaces && replaces.id !== manifest.id ? [{ label: 'Plugin ID', values: [`Changes from ${replaces.id} to ${manifest.id}`] }] : []),
-            ...about(manifest),
+            ...about(manifest, reviewed),
           ] },
-          { title: 'Permissions', rows: permissions(manifest) },
+          { title: 'Permissions', rows: permissions(manifest, reviewed) },
         ],
         confirmLabel: target ? 'Reload' : 'Install',
       });
@@ -159,7 +171,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         failed(file.name, failure);
       }
     }
-    const reviewed = await reviewedPluginSources(found.map(({ source }) => source));
+    const reviewed = await reviewedPluginSources([...store.installed, ...found].map(({ source }) => source));
     if (!picker.current) return;
     let added = 0;
     let updated = 0;
@@ -179,8 +191,10 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           label: manifest.name,
           reviewed: reviewed.has(source),
           values: [
-            `${replaces && replaces.version !== manifest.version ? `${replaces.version} → ${manifest.version}` : manifest.version} · ${manifest.author}`,
-            ...permissions(manifest).filter(({ label }) => label !== 'No access').flatMap(({ values }) => values),
+            `${replaces && replaces.version !== manifest.version ? `${replaces.version} → ${manifest.version}` : manifest.version} · ${author(manifest, reviewed.has(source))}`,
+            ...(!reviewed.has(source) && store.installed.some(record => record.id === manifest.id && reviewed.has(record.source))
+              ? ['Replaces a version reviewed by Mergen Scope'] : []),
+            ...permissions(manifest, reviewed.has(source)).filter(({ label }) => label !== 'No access').flatMap(({ values }) => values),
           ],
         })) }],
         confirmLabel: !updates ? 'Install all' : installs ? 'Install and update' : 'Update all',

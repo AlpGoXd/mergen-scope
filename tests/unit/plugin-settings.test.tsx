@@ -6,6 +6,7 @@ import { TopBar } from '../../src/components/layout/TopBar';
 import { SettingsSheet } from '../../src/components/settings/SettingsSheet';
 import { DeviceSection } from '../../src/components/sidebar/DeviceSection';
 import * as pluginStorage from '../../src/plugins/plugin-storage';
+import * as signature from '../../src/domain/plugin-signature';
 import * as sandbox from '../../src/plugins/sandbox';
 import { MAX_INSTALLED_SOURCE_BYTES } from '../../src/plugins/plugin-source';
 import {
@@ -563,7 +564,7 @@ describe('Installed plugins in Settings', () => {
     select();
     const prompt = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
     for (const detail of [
-      'Reads a bench instrument.', '1.0.0 · Example Lab', 'Bench VNA',
+      'Reads a bench instrument.', '1.0.0', 'Example Lab (not verified)', 'Bench VNA', 'That program may have internet access',
       'Connects to a program on this computer, port 8765', /^Not reviewed by Mergen Scope\./,
     ]) expect(prompt.getByText(detail)).toBeInTheDocument();
     expect(section.queryByRole('group', { name: 'Bench Bridge' })).toBeNull();
@@ -582,6 +583,41 @@ describe('Installed plugins in Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset all to defaults' }));
     expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
     expect(section.getByRole('button', { name: 'Actions for Bench Bridge' })).toBeInTheDocument();
+  });
+
+  it('warns when an unreviewed file replaces a reviewed plugin, also on Reload', async () => {
+    vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', true));
+    const { section, picker } = showSettings();
+    await section.findByText(/Plugin storage is unavailable/);
+    const signed = pluginFile();
+    signed.read.mockResolvedValue('signed');
+    const edited = pluginFile();
+    edited.read.mockResolvedValue('edited');
+    vi.spyOn(signature, 'reviewedPluginSources').mockImplementation(async sources => new Set(sources.filter(source => source === 'signed')));
+    const select = (file: File) => fireEvent.change(picker, { target: { files: [file] } });
+
+    select(signed.file);
+    const first = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
+    expect(first.getByText('Reviewed by Mergen Scope')).toBeInTheDocument();
+    expect(first.getByText('Example Lab')).toBeInTheDocument();
+    expect(first.queryByText('That program may have internet access')).toBeNull();
+    fireEvent.click(first.getByRole('button', { name: 'Install' }));
+    const actions = await section.findByRole('button', { name: 'Actions for Bench Bridge' });
+    await waitFor(() => expect(section.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
+
+    const warning = /^The installed version is reviewed by Mergen Scope\. This one is not\./;
+    select(edited.file);
+    const replace = within(await screen.findByRole('dialog', { name: 'Replace Bench Bridge?' }));
+    expect(replace.getByText(warning)).toBeInTheDocument();
+    fireEvent.click(replace.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(section.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
+
+    const openPicker = vi.spyOn(picker as HTMLInputElement, 'click');
+    pickAction(actions, 'Reload');
+    await waitFor(() => expect(openPicker).toHaveBeenCalledOnce());
+    select(edited.file);
+    const reload = within(await screen.findByRole('dialog', { name: 'Reload Bench Bridge?' }));
+    expect(reload.getByText(warning)).toBeInTheDocument();
   });
 
   it('names both replacement versions and asks before removal', async () => {
