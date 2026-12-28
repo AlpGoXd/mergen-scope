@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validatePluginManifest } from '../../src/domain/plugin-manifest';
 import {
   PLUGIN_VALUES_STORAGE_KEY,
+  STANDARD_SERIAL_BAUD_RATES,
   carryReplacedPanelValues,
   hasPluginSettings,
   linkedSettingKeys,
@@ -10,10 +11,12 @@ import {
   pickRememberedValues,
   readStoredPluginValues,
   renameStoredPlugin,
+  resolveSerialBaudRate,
   restoreFormValues,
-  serialBaudRate,
+  serialBaudRateOptions,
   startingFormValues,
   withStoredContributionValues,
+  withStoredDeviceBaudRate,
   withStoredPluginSettings,
   withoutStoredPlugin,
   writeStoredPluginValues,
@@ -391,21 +394,56 @@ describe('plugin manifest validation for settings', () => {
   });
 });
 
-describe('serialBaudRate', () => {
-  const choice = { baudRate: { kind: 'choice', title: 'Baud rate', options: ['9600', '115200'], defaultValue: '115200' } } as const;
-
-  it('takes the saved setting, and the declared speed without one', () => {
-    expect(serialBaudRate(115200, choice, { baudRate: '9600' })).toBe(9600);
-    expect(serialBaudRate(57600, choice, {})).toBe(115200);
-    expect(serialBaudRate(57600, undefined, { baudRate: '9600' })).toBe(57600);
-    expect(serialBaudRate(115200, choice, { baudRate: 'fast' })).toBe(115200);
-    expect(serialBaudRate(115200, { baudRate: { kind: 'number', title: 'Baud rate', defaultValue: 57600 } }, { baudRate: 38400 })).toBe(38400);
+describe('serial baud rate options and persistence', () => {
+  it('offers the standard speeds plus a non-standard declared speed in ascending order', () => {
+    expect(STANDARD_SERIAL_BAUD_RATES).toEqual([9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]);
+    expect(serialBaudRateOptions(115200)).toEqual(STANDARD_SERIAL_BAUD_RATES);
+    expect(serialBaudRateOptions(74880)).toEqual([9600, 19200, 38400, 57600, 74880, 115200, 230400, 460800, 921600]);
+    expect(serialBaudRateOptions(4800)[0]).toBe(4800);
+    expect(serialBaudRateOptions(2_000_000).at(-1)).toBe(2_000_000);
   });
 
-  it('keeps the declared speed when the setting is out of range, non-integer, non-numeric or another field kind', () => {
-    expect(serialBaudRate(115200, { baudRate: { kind: 'number', title: 'Baud rate', defaultValue: 5 } }, {})).toBe(115200);
-    expect(serialBaudRate(115200, { baudRate: { kind: 'number', title: 'Baud rate', defaultValue: 9600.5 } }, {})).toBe(115200);
-    expect(serialBaudRate(115200, { baudRate: { kind: 'choice', title: 'Baud rate', options: ['9600', 'fast'], defaultValue: 'fast' } }, {})).toBe(115200);
-    expect(serialBaudRate(115200, { baudRate: { kind: 'text', title: 'Baud rate', defaultValue: '9600' } }, { baudRate: '9600' })).toBe(115200);
+  it('resolves a remembered speed only when it is offered for the device, else falls back to declared', () => {
+    expect(resolveSerialBaudRate(115200, undefined)).toBe(115200);
+    expect(resolveSerialBaudRate(115200, 9600)).toBe(9600);
+    expect(resolveSerialBaudRate(74880, 74880)).toBe(74880);
+    expect(resolveSerialBaudRate(74880, 230400)).toBe(230400);
+    expect(resolveSerialBaudRate(115200, 74880)).toBe(115200);
+    expect(resolveSerialBaudRate(115200, '9600')).toBe(115200);
+    expect(resolveSerialBaudRate(115200, 9600.5)).toBe(115200);
+    expect(resolveSerialBaudRate(115200, 5)).toBe(115200);
+  });
+
+  it('stores device baud rates separately from panel values, sanitizes junk, and removes or renames them with the plugin', () => {
+    let store = withStoredDeviceBaudRate({}, 'alpha', 'd1', 57600);
+    store = withStoredContributionValues(store, 'alpha', 'devices', 'd1', { gain: 7 });
+    store = withStoredPluginSettings(store, 'alpha', { operator: 'Bench 1' });
+    expect(store['alpha']).toEqual({
+      settings: { operator: 'Bench 1' },
+      devices: { d1: { gain: 7 } },
+      deviceBaudRates: { d1: 57600 },
+    });
+
+    const parsed = parseStoredPluginValues(JSON.stringify({
+      alpha: {
+        devices: { d1: { gain: 7 } },
+        deviceBaudRates: { d1: 57600, badLow: 100, badFloat: 9600.5, badStr: '9600', __proto__: 9600 },
+      },
+    }));
+    expect(parsed).toEqual({
+      alpha: {
+        devices: { d1: { gain: 7 } },
+        deviceBaudRates: { d1: 57600 },
+      },
+    });
+
+    const renamed = renameStoredPlugin(store, 'alpha', 'alpha-v2');
+    expect(renamed['alpha-v2']?.deviceBaudRates).toEqual({ d1: 57600 });
+
+    const removed = withoutStoredPlugin(renamed, 'alpha-v2');
+    expect(removed['alpha-v2']).toBeUndefined();
+
+    const cleared = withStoredDeviceBaudRate({ only: { deviceBaudRates: { d1: 9600 } } }, 'only', 'd1', undefined);
+    expect(cleared['only']).toBeUndefined();
   });
 });

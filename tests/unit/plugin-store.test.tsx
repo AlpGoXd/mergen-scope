@@ -3,12 +3,14 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { validatePluginManifest } from '../../src/domain/plugin-manifest';
+import { PLUGIN_VALUES_STORAGE_KEY } from '../../src/domain/plugin-settings';
+import type { WebSerialPort } from '../../src/plugins/links/serial-link';
 import * as storageModule from '../../src/plugins/plugin-storage';
 import * as sandbox from '../../src/plugins/sandbox';
 import { StoreRoot } from '../../src/stores/StoreRoot';
 import { useDevice } from './device-test-helpers';
 import { PLUGIN_STORAGE_KEY, PluginProvider, usePlugins } from '../../src/stores/plugin-store';
-import type { InstalledPluginRecord } from '../../src/types/plugin';
+import type { FormValues, InstalledPluginRecord } from '../../src/types/plugin';
 
 function declaration(id: string, version = '1.0.0', websocket = false) {
   return validatePluginManifest({
@@ -403,5 +405,118 @@ describe('installed plugins', () => {
     await act(async () => { await result.current.install(candidate); });
     expect(result.current.installed[0]?.manifest.version).toBe('2.0.0');
     expect(data.get('bridge')?.manifest.version).toBe('2.0.0');
+  });
+
+  it('remembers a picked serial baud rate across reloads, reopens the same port, keeps it out of read() settings, and forgets it on removal', async () => {
+    const checked = validatePluginManifest({
+      id: 'serial-probe',
+      version: '1.0.0',
+      apiVersion: 1,
+      name: 'Serial Probe',
+      author: 'Test Author',
+      description: 'Serial test plugin',
+      contributes: {
+        devices: [{
+          id: 'meter',
+          name: 'Serial Meter',
+          transport: { kind: 'serial', baudRate: 115200 },
+          panel: {
+            points: { kind: 'number', title: 'Points', defaultValue: 10, min: 2, max: 100, integer: true },
+          },
+        }],
+      },
+    });
+    if (!checked.ok) throw new Error(checked.reason);
+    const record: InstalledPluginRecord = { id: 'serial-probe', manifest: checked.manifest, source: 'serial-probe', installedAt: 1 };
+    installStorage([record]);
+    localStorage.setItem(PLUGIN_STORAGE_KEY, JSON.stringify({ 'serial-probe': true }));
+
+    const openedBaudRates: number[] = [];
+    let closedCount = 0;
+    const seenReadSettings: FormValues[] = [];
+    let readable: ReadableStream<Uint8Array> | null = null;
+    let writable: WritableStream<Uint8Array> | null = null;
+    const port: WebSerialPort = {
+      get readable() { return readable; },
+      get writable() { return writable; },
+      getInfo: () => ({ usbVendorId: 0x303a }),
+      async open(options) {
+        openedBaudRates.push(options.baudRate);
+        readable = new ReadableStream<Uint8Array>({ start() {} });
+        writable = new WritableStream<Uint8Array>({ write() {} });
+      },
+      async close() {
+        closedCount += 1;
+        readable = null;
+        writable = null;
+      },
+    };
+    const requestPort = vi.fn(async () => port);
+    Object.defineProperty(navigator, 'serial', {
+      configurable: true,
+      value: { getPorts: async () => [port], requestPort },
+    });
+    vi.spyOn(sandbox, 'externalDevice').mockImplementation((installed, device) => ({
+      id: `${installed.id}/${device.id}`,
+      name: device.name,
+      ...(device.panel ? { panel: device.panel } : {}),
+      transport: { kind: 'serial', baudRate: 115200 },
+      connect: async () => ({
+        identify: async () => ({ model: 'Serial Meter' }),
+        read: async (settings) => {
+          seenReadSettings.push(settings);
+          return {
+            kind: 'traces' as const,
+            name: 'Serial Meter',
+            traces: [{ id: 'v', name: 'Voltage', domain: 'time' as const, x: [0, 1], y: [1, 2], yUnit: 'V' }],
+          };
+        },
+        close: async () => undefined,
+      }),
+    }));
+
+    try {
+      const first = renderHook(useStores, { wrapper: StoreRoot });
+      await waitFor(() => expect(first.result.current.device.devices).toHaveLength(1));
+      await act(async () => { await first.result.current.device.connect('serial-probe/meter'); });
+      expect(openedBaudRates).toEqual([115200]);
+      expect(requestPort).toHaveBeenCalledTimes(1);
+      expect(first.result.current.device.baudRate).toBe(115200);
+      expect(first.result.current.device.diagnostics?.transport).toBe('USB serial, 115200 baud');
+
+      await act(async () => { await first.result.current.device.readOnce(); });
+      expect(seenReadSettings).toEqual([{ points: 10 }]);
+
+      // Picking another speed reopens the same port without asking again and persists it.
+      await act(async () => { await first.result.current.device.setBaudRate(9600); });
+      expect(closedCount).toBe(1);
+      expect(openedBaudRates).toEqual([115200, 9600]);
+      expect(requestPort).toHaveBeenCalledTimes(1);
+      expect(first.result.current.device.baudRate).toBe(9600);
+      expect(first.result.current.device.diagnostics?.transport).toBe('USB serial, 9600 baud');
+      expect(JSON.parse(localStorage.getItem(PLUGIN_VALUES_STORAGE_KEY) ?? '{}')).toEqual({
+        'serial-probe': { deviceBaudRates: { meter: 9600 } },
+      });
+
+      await act(async () => { await first.result.current.device.disconnect(); });
+      first.unmount();
+
+      // Reloading restores the remembered baud rate.
+      const reloaded = renderHook(useStores, { wrapper: StoreRoot });
+      await waitFor(() => expect(reloaded.result.current.device.devices).toHaveLength(1));
+      await act(async () => { await reloaded.result.current.device.connect('serial-probe/meter'); });
+      expect(openedBaudRates).toEqual([115200, 9600, 9600]);
+      expect(reloaded.result.current.device.baudRate).toBe(9600);
+      expect(reloaded.result.current.device.diagnostics?.transport).toBe('USB serial, 9600 baud');
+
+      // Removing the plugin forgets the remembered baud rate.
+      const installedRecord = reloaded.result.current.plugins.installed[0];
+      if (!installedRecord) throw new Error('Expected installed serial plugin');
+      await act(async () => { await reloaded.result.current.plugins.remove(installedRecord); });
+      expect(localStorage.getItem(PLUGIN_VALUES_STORAGE_KEY)).toBeNull();
+      reloaded.unmount();
+    } finally {
+      delete (navigator as { serial?: unknown }).serial;
+    }
   });
 });

@@ -1453,46 +1453,73 @@ describe('built-in plugins follow the external contract', () => {
   });
 });
 
-describe('serial baudRate setting', () => {
+describe('serial baud rate option', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('passes a plugin baudRate setting to openLink for serial devices', async () => {
-    const seen: DeviceTransport[] = [];
-    const fakeSerial: SerialLink = {
-      write: async () => undefined,
-      readLine: async () => '',
-      readUntil: async () => '',
-      readBytes: async () => new Uint8Array(0),
-      clear: async () => undefined,
-      info: {},
-    };
+  const fakeSerial: SerialLink = {
+    write: async () => undefined,
+    readLine: async () => '',
+    readUntil: async () => '',
+    readBytes: async () => new Uint8Array(0),
+    clear: async () => undefined,
+    info: {},
+  };
+
+  it('passes the picked baud rate to openLink, ignores a plugin setting named baudRate, and keeps it out of read() settings', async () => {
+    const seenTransports: DeviceTransport[] = [];
+    const seenReadSettings: FormValues[] = [];
     const settingsSchema: FormSchema = {
-      baudRate: { kind: 'choice', title: 'Baud rate', options: ['9600', '115200'], defaultValue: '115200' },
+      baudRate: { kind: 'choice', title: 'Baud rate', options: ['9600', '57600', '115200'], defaultValue: '57600' },
     };
-    const runner = createDeviceRunner({
-      device: {
-        id: 'serial-dev',
-        name: 'Serial device',
-        transport: { kind: 'serial', baudRate: 115200, match: [{ usbVendorId: 0x303a }] },
-        connect: async () => ({
-          identify: async () => ({ model: 'Serial meter' }),
-          read: async () => makeReading(),
-          close: async () => undefined,
-        }),
-      },
+    const device: Extract<DeviceDefinition, { readonly transport: { readonly kind: 'serial' } }> = {
+      id: 'serial-dev',
+      name: 'Serial device',
+      transport: { kind: 'serial', baudRate: 115200, match: [{ usbVendorId: 0x303a }] },
+      panel: TEST_PANEL,
+      connect: async () => ({
+        identify: async () => ({ model: 'Serial meter' }),
+        read: async (settings) => {
+          seenReadSettings.push(settings);
+          return makeReading();
+        },
+        close: async () => undefined,
+      }),
+    };
+
+    const withPicked = createDeviceRunner({
+      device,
+      baudRate: 9600,
       pluginSettingsSchema: settingsSchema,
-      pluginSettings: { baudRate: '9600' },
+      pluginSettings: { baudRate: '57600' },
       openLink: async (transport) => {
-        seen.push(transport);
+        seenTransports.push(transport);
         return { link: fakeSerial, close: async () => undefined };
       },
       onReading: () => undefined,
       onStatus: () => undefined,
     });
 
-    await runner.connect();
-    expect(seen).toEqual([{ kind: 'serial', baudRate: 9600, match: [{ usbVendorId: 0x303a }] }]);
-    await runner.disconnect();
+    await withPicked.connect();
+    await withPicked.readOnce();
+    expect(seenTransports).toEqual([{ kind: 'serial', baudRate: 9600, match: [{ usbVendorId: 0x303a }] }]);
+    expect(seenReadSettings).toEqual([{ averages: 1 }]);
+    await withPicked.disconnect();
+
+    // Without a picked baudRate, uses transport.baudRate (not the plugin setting named baudRate).
+    const withDefault = createDeviceRunner({
+      device,
+      pluginSettingsSchema: settingsSchema,
+      pluginSettings: { baudRate: '57600' },
+      openLink: async (transport) => {
+        seenTransports.push(transport);
+        return { link: fakeSerial, close: async () => undefined };
+      },
+      onReading: () => undefined,
+      onStatus: () => undefined,
+    });
+    await withDefault.connect();
+    expect(seenTransports.at(-1)).toEqual({ kind: 'serial', baudRate: 115200, match: [{ usbVendorId: 0x303a }] });
+    await withDefault.disconnect();
   });
 });

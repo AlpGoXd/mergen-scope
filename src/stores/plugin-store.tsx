@@ -12,6 +12,7 @@ import {
   renameStoredPlugin,
   restoreFormValues,
   withStoredContributionValues,
+  withStoredDeviceBaudRate,
   withStoredPluginSettings,
   withoutStoredPlugin,
   writeStoredPluginValues,
@@ -66,6 +67,10 @@ export interface PluginContextValue {
   getDeviceValues(pluginId: string, deviceId: string): FormValues;
   /** Remember valid, non-linked panel values for a device. */
   setDeviceValues(pluginId: string, deviceId: string, panel: FormSchema, settingsSchema: FormSchema | undefined, values: FormValues): void;
+  /** Remembered serial baud rate for a device (per plugin ID + device ID), if any. */
+  getDeviceBaudRate(pluginId: string, deviceId: string): number | undefined;
+  /** Remember a serial baud rate for a device (per plugin ID + device ID). */
+  setDeviceBaudRate(pluginId: string, deviceId: string, baudRate: number): void;
   /** Remembered option values for an exporter (per plugin ID + exporter ID). */
   getExporterValues(pluginId: string, exporterId: string): FormValues;
   /** Remember valid, non-linked option values for an exporter. */
@@ -328,6 +333,18 @@ export function PluginProvider({
     mutateStoredValues((current) => withStoredContributionValues(current, pluginId, 'devices', localId, picked, linked));
   }, [mutateStoredValues]);
 
+  const getDeviceBaudRate = useCallback((pluginId: string, deviceId: string): number | undefined => {
+    const localId = localContributionId(pluginId, deviceId);
+    const current = getStoredValues();
+    const rates = Object.hasOwn(current, pluginId) ? current[pluginId]?.deviceBaudRates : undefined;
+    return rates && Object.hasOwn(rates, localId) ? rates[localId] : undefined;
+  }, [getStoredValues]);
+
+  const setDeviceBaudRate = useCallback((pluginId: string, deviceId: string, baudRate: number): void => {
+    const localId = localContributionId(pluginId, deviceId);
+    mutateStoredValues((current) => withStoredDeviceBaudRate(current, pluginId, localId, baudRate));
+  }, [mutateStoredValues]);
+
   const getExporterValues = useCallback((pluginId: string, exporterId: string): FormValues => {
     const localId = localContributionId(pluginId, exporterId);
     const current = getStoredValues();
@@ -524,12 +541,14 @@ export function PluginProvider({
       setPluginSettings,
       getDeviceValues,
       setDeviceValues,
+      getDeviceBaudRate,
+      setDeviceBaudRate,
       getExporterValues,
       setExporterValues,
     }),
     [plugins, enabled, installed, included, modeOnly, persistence, isEnabled, setEnabled, reset, prepareInstall, prepareReload, readReloadFile, install, remove,
       offeredFiles, offerFiles, takeOfferedFiles, connectablePlugins, isDeviceConnectionBlocked, onPluginDisconnect,
-      getPluginSettings, setPluginSettings, getDeviceValues, setDeviceValues, getExporterValues, setExporterValues],
+      getPluginSettings, setPluginSettings, getDeviceValues, setDeviceValues, getDeviceBaudRate, setDeviceBaudRate, getExporterValues, setExporterValues],
   );
 
   return <PluginContext.Provider value={value}>{children}</PluginContext.Provider>;

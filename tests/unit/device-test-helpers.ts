@@ -13,6 +13,7 @@ export function useDevice() {
     status: first?.status ?? IDLE,
     logs: first?.logs ?? [],
     settings: first?.settings ?? {},
+    baudRate: first?.baudRate,
     settingsErrors: first?.settingsErrors ?? {},
     settingsPending: first?.settingsPending ?? false,
     diagnostics: first?.diagnostics ?? null,
@@ -25,6 +26,7 @@ export function useDevice() {
     start: (settings?: FormValues) => { first?.start(settings); },
     pause: () => { first?.pause(); },
     setSettings: (settings: FormValues) => { first?.setSettings(settings); },
+    setBaudRate: async (baudRate: number) => { await first?.setBaudRate(baudRate); },
     action: async (...args: Parameters<ConnectedDevice['action']>) => { await first?.action(...args); },
     capture: () => { first?.capture(); },
   };

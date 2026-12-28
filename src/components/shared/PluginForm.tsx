@@ -1,4 +1,5 @@
 import { Fragment, useId } from 'react';
+import type { ReactNode } from 'react';
 import { formatEngineeringValue, parseFrequencyToken } from '../../domain/format';
 import {
   formatReadoutValue, parseFormNumberText, stepFormNumberText, visibleFormFieldIds,
@@ -18,6 +19,8 @@ export interface PluginFormProps {
   readonly actionDisabledReason?: string | null;
   /** Values for `readout` fields; a missing value shows as not available. */
   readonly readouts?: ReadoutValues;
+  /** Host-owned fields drawn in the same grid before the plugin's own fields. */
+  readonly leading?: ReactNode;
   readonly onChange: (nextValues: FormValues) => void;
   /** Receives the action ID and the values seen when it was clicked (before any confirmation). */
   readonly onAction?: (id: string, valuesAtClick: FormValues) => Promise<void> | void;
@@ -29,6 +32,7 @@ export function PluginForm({
   errors,
   actionDisabledReason,
   readouts,
+  leading,
   onChange,
   onAction,
 }: PluginFormProps) {
@@ -37,14 +41,15 @@ export function PluginForm({
   const visibleIds = visibleFormFieldIds(schema, values, errors);
   const formError = errors?.['_form'];
 
-  if (visibleIds.length === 0 && !formError) {
+  if (!leading && visibleIds.length === 0 && !formError) {
     return null;
   }
 
   return (
     <div className="plugin-form-wrap">
-      {visibleIds.length > 0 && (
+      {(leading || visibleIds.length > 0) && (
         <div className="plugin-form">
+          {leading}
           {visibleIds.map((id) => {
             const field = schema[id];
             if (!field) return null;
