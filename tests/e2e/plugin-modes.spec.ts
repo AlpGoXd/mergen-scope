@@ -100,6 +100,25 @@ for (const width of [1280, 1440]) {
   });
 }
 
+test('a mode can remove the markers and lines the user added', async ({ page }) => {
+  await page.goto('/app.html');
+  await installPreset(page);
+  await openSweep(page, 'antenna.s1p');
+  await switcher(page).click();
+  await page.getByRole('menuitem', { name: 'Enter Antenna (simple)' }).click();
+  const clear = page.getByRole('button', { name: 'Clear marks' });
+  await expect(clear).toBeDisabled();
+  await page.getByRole('button', { name: 'New Marker' }).click();
+  const chart = page.locator('.recharts-wrapper').first();
+  const box = (await chart.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.5);
+  await expect(page.getByText(/^M3 /).first()).toBeVisible();
+  await clear.click();
+  await expect(page.getByText(/^M3 /)).toHaveCount(0);
+  await expect(page.getByTestId('plugin-mode-guide')).toContainText('1.222');
+  await expect(clear).toBeDisabled();
+});
+
 test('asks which matching trace to use and undoes a preset in one step', async ({ page }) => {
   await page.goto('/app.html');
   await installPreset(page);

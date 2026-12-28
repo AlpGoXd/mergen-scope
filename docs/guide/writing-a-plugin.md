@@ -247,6 +247,8 @@ A mode names a preset from the same plugin and shows only that preset's panes. O
 
 Apply or enter from **Presets & modes**. **Full workspace** restores the previous layout and keeps data added during the visit. A save writes the full layout and latest data. Loading a workspace updates the backing layout and refreshes the mode. See the [preset and mode schema](../design/plugin-system.md#75-presets) for bounds and supported pane types.
 
+In a mode, **Clear marks** in the Mark group removes the markers and lines the user added; the mode's readout markers stay.
+
 ## Testing with the test kit
 
 Download [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js) to your working directory, then check its manifest from the terminal:
