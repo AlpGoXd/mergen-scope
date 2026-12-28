@@ -5,6 +5,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { IconOpen } from './icons';
 import { shortcutText } from '../../domain/shortcuts';
 import { CaretDownIcon, ChevronRightIcon } from '../shared/Icons';
+import { keepsBrowserMenu } from '../shared/browser-menu';
 
 export interface SectionProps {
   title: string;
@@ -37,8 +38,8 @@ export function Section(p: SectionProps): ReactElement {
   }, []);
   const empty = p.count === 0;
   return (
-    <section className="lp-section" aria-label={p.title}>
-      <div ref={headRef} className={`lp-head${stuck ? ' is-stuck' : ''}`} data-context-menu>
+    <section className="lp-section" aria-label={p.title} data-context-menu>
+      <div ref={headRef} className={`lp-head${stuck ? ' is-stuck' : ''}`}>
         <button type="button" className="lp-head__toggle" aria-expanded={!p.collapsed} title={p.collapsed ? `Show ${p.title.toLowerCase()}` : `Hide ${p.title.toLowerCase()}`} onClick={p.onToggle}>
           <span className="lp-head__chev" aria-hidden="true">{p.collapsed ? <ChevronRightIcon size={10} /> : <CaretDownIcon size={10} />}</span>
           <span className="lp-head__title">{p.title}</span>
@@ -79,12 +80,24 @@ export function DropZone({ over, onOpen, onOpenFolder, onDemo }: { over?: boolea
   );
 }
 
-export function LeftPanel({ children, width }: { children: ReactNode; width?: number }): ReactElement {
+export function LeftPanel({ children, width, onEmptyMenu }: {
+  children: ReactNode;
+  width?: number;
+  /** A right-click on the empty space below the sections. */
+  onEmptyMenu?: (at: { x: number; y: number }) => void;
+}): ReactElement {
   const fileDrag = useFileDrag();
   const [over, setOver] = useState(false);
   const isTarget = fileDrag && over;
   return (
     <aside className="lp" aria-label="Files, traces, markers and lines" style={width ? { ['--lp-width' as string]: `${width}px` } : undefined}
+      onContextMenu={event => {
+        // Popups drawn elsewhere bubble here too; a section opens its own menu.
+        if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
+        if (event.defaultPrevented || event.target.closest('[data-context-menu]') || keepsBrowserMenu(event.target)) return;
+        event.preventDefault();
+        onEmptyMenu?.({ x: event.clientX, y: event.clientY });
+      }}
       onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true); } }}
       onDropCapture={() => setOver(false)}
       onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setOver(false); }}>

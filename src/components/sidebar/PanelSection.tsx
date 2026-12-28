@@ -11,23 +11,24 @@ export type SidebarAction = { label: string; run: () => void; disabled?: boolean
 
 /**
  * The ⋯ menu of a section, file or device. A right-click anywhere in the nearest parent marked `data-context-menu`
- * opens the same menu at the pointer.
+ * opens the same menu at the pointer, unless something inside it has its own.
  */
 export function ActionMenu({ label, title, actions }: { label: string; title?: string; actions: SidebarAction[] }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const closePoint = useCallback(() => setPoint(null), []);
   useEffect(() => {
-    const host = ref.current?.closest<HTMLElement>('[data-context-menu]');
-    if (!host) return;
+    // On the document, so the rows' React handlers inside the host run first.
     const open = (event: MouseEvent) => {
-      // A host nested in this one (a device's data) has already opened its own menu.
-      if (event.defaultPrevented || keepsBrowserMenu(event.target)) return;
+      if (event.defaultPrevented || !(event.target instanceof Element) || keepsBrowserMenu(event.target)) return;
+      // Hosts nest (a file in Files, data in a device): only the innermost one opens.
+      const host = event.target.closest('[data-context-menu]');
+      if (!host || host !== ref.current?.closest('[data-context-menu]')) return;
       event.preventDefault();
       setPoint({ x: event.clientX, y: event.clientY });
     };
-    host.addEventListener('contextmenu', open);
-    return () => host.removeEventListener('contextmenu', open);
+    document.addEventListener('contextmenu', open);
+    return () => document.removeEventListener('contextmenu', open);
   }, []);
   const menu = (close: () => void) => <KitMenu
     label={label}

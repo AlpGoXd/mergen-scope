@@ -233,3 +233,33 @@ for (const type of ['Smith', 'Polar'] as const) {
     expect(await zoom() / fitted).toBeCloseTo(Math.exp(0.2) * 1.5, 3);
   });
 }
+
+test('a plain drag on an empty spot leaves the chart where it is', async ({ page }) => {
+  await openCsv(page);
+  const start = await view(page);
+  await swipe(plot(page), pointAt(start.box, 0.5, 0.4), 5, { deltaY: -10, ctrlKey: true });
+  const zoomed = await view(page);
+  const from = pointAt(zoomed.box, 0.5, 0.2);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 120, from.y + 90, { steps: 6 });
+  await page.mouse.up();
+  const after = await view(page);
+  expect(after.x).toEqual(zoomed.x);
+  expect(after.y).toEqual(zoomed.y);
+});
+
+test('the footer uses trackpad words after a trackpad scroll and mouse words after a wheel', async ({ page }) => {
+  await openCsv(page);
+  const hints = page.getByTestId('footer-hints');
+  await expect(hints).toContainText('Double-click fit');
+  const wheel = (deltaY: number, wheelDeltaY: number) => plot(page).evaluate((element, sent) => {
+    const event = new WheelEvent('wheel', { deltaY: sent.deltaY, bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'wheelDeltaY', { value: sent.wheelDeltaY });
+    element.dispatchEvent(event);
+  }, { deltaY, wheelDeltaY });
+  await wheel(6.45, -19);
+  for (const text of ['Pinch zoom X', 'Swipe move X', 'Double-tap fit']) await expect(hints).toContainText(text);
+  await wheel(100, -120);
+  await expect(hints).toContainText('Double-click fit');
+});

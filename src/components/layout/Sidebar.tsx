@@ -19,7 +19,8 @@ import { useListReorder } from '../../hooks/use-list-reorder';
 import { defaultTraceForPane } from '../../domain/default-trace';
 import { paneName } from '../../domain/line-view';
 import { canPlaceMembership } from '../../domain/pane-placement';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { shortcutText } from '../../domain/shortcuts';
 import type { KeyboardEvent } from 'react';
 import { computeLineIntersections } from '../../domain/ref-lines';
 import { getInterpolationOptionDisabledReason, getResolvedInterpolationStrategy } from '../../domain/interpolation';
@@ -49,6 +50,8 @@ import { Menu as KitMenu } from '../left-panel/Menu';
 import { Popover } from '../shared/Controls';
 import { ActionMenu, PanelSection } from '../sidebar/PanelSection';
 import type { SidebarAction } from '../sidebar/PanelSection';
+import { ContextMenu } from '../chart/PaneContextMenu';
+import type { MenuPoint } from '../chart/PaneContextMenu';
 import { SignalPicker } from '../sidebar/SignalPicker';
 import type { SignalChip } from '../sidebar/SignalPicker';
 import { TouchstoneMatrixPicker } from '../sidebar/TouchstoneMatrixPicker';
@@ -183,6 +186,8 @@ export function Sidebar({ width = 280, hidden = false, show, onOpenFiles, onOpen
   const { touchstoneStateByFileId, appendCell, setActiveFamily, setActiveView } = useTouchstoneState();
   const { selectTrace, removeTrace, toggleVisibility } = useTraceActions();
   const { clearWorkspace, canClear } = useClearWorkspace();
+  const [emptyMenu, setEmptyMenu] = useState<MenuPoint | null>(null);
+  const closeEmptyMenu = useCallback(() => setEmptyMenu(null), []);
   const traceListRef = useRef<HTMLDivElement>(null);
   const pendingOutputScroll = useRef<string | null>(null);
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
@@ -1003,7 +1008,14 @@ export function Sidebar({ width = 280, hidden = false, show, onOpenFiles, onOpen
   };
 
   return (
-    <LeftPanel width={effectiveWidth}>
+    <LeftPanel width={effectiveWidth} onEmptyMenu={setEmptyMenu}>
+        {emptyMenu && <ContextMenu label="Left panel menu" at={emptyMenu} onClose={closeEmptyMenu} entries={[
+          { label: 'Open…', aside: shortcutText('open'), onSelect: () => onOpenFiles?.() },
+          // Some plugin modes have no Connect button.
+          ...(document.querySelector('.devices-btn') ? [{ label: 'Connect…', onSelect: () => document.querySelector<HTMLElement>('.devices-btn')?.click() }] : []),
+          'separator',
+          { label: 'Clear workspace…', danger: true, disabledReason: canClear ? undefined : 'Nothing to clear', onSelect: clearWorkspace },
+        ]} />}
         <DeviceSection renderData={fileId => {
           const file = files.find(item => String(item.id) === fileId);
           return file ? renderFile(file) : null;

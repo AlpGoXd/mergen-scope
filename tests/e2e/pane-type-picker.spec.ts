@@ -19,7 +19,7 @@ test('empty picker has ordered actions and opens the chart empty state', async (
   const firstBox = boxes[0];
   if (!firstBox) throw new Error('Picker tile has no box');
   for (const box of boxes) { expect(box).not.toBeNull(); if (box) expect(Math.abs(box.width - firstBox.width)).toBeLessThanOrEqual(0.5); }
-  await expect(pane.locator('.ptp-inner > :not(.ptp-head):not(.ptp-grid):not(.ptp-open)')).toHaveCount(0);
+  await expect(pane.locator('.ptp-inner > :not(.ptp-head):not(.ptp-grid):not(.ptp-open):not(.help-pointer)')).toHaveCount(0);
   expect(new Set(boxes.map(box => box?.x)).size).toBe(3);
   expect(new Set(boxes.map(box => box?.y)).size).toBe(2);
   for (let i = 0; i < labels.length; i++) {

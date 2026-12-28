@@ -170,7 +170,7 @@ describe('Eye plot', () => {
 
   it('shows the Eye navigation gestures in the footer', () => {
     expect(footerHints('eye').map(({ action, effect }) => `${action} ${effect}`).join(' · '))
-      .toBe('Scroll Y scale · Ctrl+scroll UI zoom · Ctrl+drag pan · Double-click fit');
+      .toBe('Scroll zoom Y · Ctrl+scroll UI zoom · Ctrl+drag pan · Double-click fit');
   });
 
   it('uses half-UI ticks and shows the same positions in picoseconds', () => {

@@ -12,7 +12,13 @@
 
 ## Gestures
 
-Right-drag or Shift+drag box zoom · right-click menu · scroll Y scale (Smith, Polar: zoom) · Ctrl+scroll or pinch X zoom at the cursor (Smith, Polar: pinch zooms) · Shift+scroll Y offset · Ctrl+drag or sideways swipe pan (swipe: X only) · double-click fit.
+The basics: **scroll** zooms Y (Smith, Polar: zoom) · **Ctrl+scroll or pinch** zooms X at the cursor (Smith, Polar: pinch zooms) · **Ctrl+drag or sideways swipe** moves X · **Shift+scroll** moves Y · **double-click** fits. More: right-drag or Shift+drag box zoom · right-click menu.
+
+A plain drag never moves the chart: the left button belongs to markers and lines, and a near miss must not move the view. X and Y move separately, so a level being read stays put.
+
+The footer uses trackpad words (Pinch, Swipe, Double-tap) after a scroll that came from a trackpad, and mouse words after a mouse wheel.
+
+**Right-click.** It opens the menu of the thing under the pointer, or of the section around it. The toolbar, the bottom bar, dividers and windows have none, and there nothing opens. The browser's own menu appears only in typing fields, on links and on selected text, where Paste, Open in new tab and Copy are needed.
 
 **Trackpads.** Zoom and offset follow the scroll distance: a wheel notch is one step, a smaller delta the same fraction of a step, never more than one per event. A pinch scales as far as the fingers spread. A swipe keeps the direction it started in until a 150 ms pause, so a vertical swipe never pans and a sideways one never scales Y. A sideways swipe at the fitted view does nothing and never leaves the page.
 

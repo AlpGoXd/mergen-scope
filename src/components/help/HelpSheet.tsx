@@ -1,10 +1,12 @@
-﻿import { useLayoutEffect, useRef } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { copyKeyLabel, keyLabel } from '../../domain/platform-keys';
-import { MOUSE_HINTS, SHORTCUTS } from '../../domain/shortcuts';
+import { MOUSE_HINTS, SHORTCUTS, SHORTCUT_SCOPES } from '../../domain/shortcuts';
 import { APP_VERSION } from './shortcuts';
+import { markHelpOpened } from './HelpPointer';
 import './help-sheet.css';
 import { useSheetFocus } from '../../hooks/use-sheet-focus';
 import { useCenteredDialog } from '../../hooks/use-centered-dialog';
+import { Segmented } from '../shared/Controls';
 import { CloseIcon } from '../shared/Icons';
 
 /** Feedback destinations for the footer Feedback menu. */
@@ -13,36 +15,52 @@ export function FeedbackLinks({ menu = false }: { menu?: boolean }) {
   return <><a role={role} href="https://github.com/AlpGoXd/mergen-scope/issues/new/choose" target="_blank" rel="noopener noreferrer">Report a problem ↗</a><a role={role} href="https://github.com/AlpGoXd/mergen-scope/discussions" target="_blank" rel="noopener noreferrer">Suggest an idea ↗</a><a role={role} href="https://tally.so/r/jeoN9x" target="_blank" rel="noopener noreferrer">Feedback without a GitHub account ↗</a></>;
 }
 
-/** Key chips; alternatives separated by "/". */
-function Keys({ keys }: { keys: readonly (readonly string[])[] }) {
+/** Keys and gestures; alternatives separated by "/". Only a key you can press looks like one; a gesture is plain text. */
+function Keys({ keys, copies = false, gesture = false }: { keys: readonly (readonly string[])[]; copies?: boolean; gesture?: boolean }) {
   return <span className="help-keys">{keys.map((combo, index) => <span key={combo.join('+')} className="help-keys">
     {index > 0 ? <span className="help-keys__or t-caption">/</span> : null}
-    {combo.map(key => <kbd key={key} className="kbd t-readout">{combo.includes('drag a trace') && key === 'Ctrl' ? copyKeyLabel : keyLabel(key)}</kbd>)}
+    {combo.map(key => gesture && key !== 'Ctrl' && key !== 'Shift' ? <span key={key} className="t-label">{combo.length > 1 ? `+ ${key}` : key}</span>
+      : <kbd key={key} className="kbd t-readout">{copies && key === 'Ctrl' ? copyKeyLabel : keyLabel(key)}</kbd>)}
   </span>)}</span>;
 }
 
-function HelpList({ items, label }: { items: readonly { readonly keys: readonly (readonly string[])[]; readonly label: string; readonly id?: string }[]; label: string }) {
-  return <dl className="help-list" aria-label={label}>{items.map(item => <div key={item.id ?? item.label} className="help-list__row" data-shortcut={item.id}>
-    <dt><Keys keys={item.keys} /></dt><dd className="t-label">{item.label}</dd>
-  </div>)}</dl>;
+/** Moving the view differs by device, so it has a column for each. */
+function ViewTable() {
+  return <table className="help-table">
+    <thead><tr><th scope="col" className="t-section">On a chart</th><th scope="col" className="t-caption">Mouse</th><th scope="col" className="t-caption">Trackpad</th></tr></thead>
+    <tbody>{MOUSE_HINTS.filter(hint => hint.group === 'view').map(hint => <tr key={hint.label}>
+      <th scope="row" className="t-label">{hint.label}</th><td><Keys gesture keys={hint.keys} /></td><td><Keys gesture keys={hint.trackpadKeys ?? hint.keys} /></td>
+    </tr>)}</tbody>
+  </table>;
 }
 
-/**
- * Help: Mouse and Keyboard (both from src/domain/shortcuts.ts).
- * `focus="keyboard"` (App settings › Keyboard shortcuts) opens it scrolled to the Keyboard section.
- */
-export function HelpSheet({ onClose, onAbout, focus = 'top' }: { onClose: () => void; onAbout: () => void; focus?: 'top' | 'keyboard' }) {
+interface KeyRow { readonly keys: readonly (readonly string[])[]; readonly label: string; readonly copies?: boolean; readonly id?: string; readonly gesture?: boolean }
+
+function KeyTable({ title, rows }: { title: string; rows: readonly KeyRow[] }) {
+  return <table className="help-table is-keys">
+    <thead><tr><th scope="col" className="t-section">{title}</th><td /></tr></thead>
+    <tbody>{rows.map(row => <tr key={row.label} data-shortcut={row.id}>
+      <th scope="row" className="t-label">{row.label}</th><td><Keys keys={row.keys} copies={row.copies} gesture={row.gesture} /></td>
+    </tr>)}</tbody>
+  </table>;
+}
+
+type HelpTab = 'gestures' | 'keyboard';
+
+/** Help: gestures and keys, each row an action first. Both come from src/domain/shortcuts.ts. */
+export function HelpSheet({ onClose, onAbout, start = 'gestures' }: { onClose: () => void; onAbout: () => void; start?: HelpTab }) {
   const dialog = useSheetFocus();
-  const body = useRef<HTMLDivElement>(null);
-  const keyboard = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (focus === 'keyboard' && body.current && keyboard.current) body.current.scrollTop = keyboard.current.offsetTop - body.current.offsetTop;
-  }, [focus]);
+  useEffect(markHelpOpened, []);
+  const [tab, setTab] = useState<HelpTab>(start);
   return <div ref={dialog} className="help-sheet" role="dialog" aria-label="Help" data-testid="help-sheet" tabIndex={-1}>
     <header className="help-sheet__head"><span className="t-title">Help</span><button type="button" className="help-close" onClick={onClose} aria-label="Close help"><CloseIcon /></button></header>
-    <div className="help-sheet__body" ref={body}>
-      <section className="help-sheet__section" aria-labelledby="help-mouse"><h3 id="help-mouse" className="t-section">Mouse</h3><HelpList items={MOUSE_HINTS} label="Mouse" /></section>
-      <section className="help-sheet__section" aria-labelledby="help-keyboard" ref={keyboard} data-testid="help-keyboard"><h3 id="help-keyboard" className="t-section">Keyboard</h3><HelpList items={SHORTCUTS} label="Keyboard" /></section>
+    <div className="help-sheet__strip"><Segmented label="Help section" value={tab} onChange={setTab} options={[{ value: 'gestures', label: 'Mouse and trackpad' }, { value: 'keyboard', label: 'Keyboard' }]} /></div>
+    <div className="help-sheet__body">
+      {tab === 'gestures' ? <>
+        <ViewTable />
+        <p className="help-sheet__note t-caption">Smith and Polar: scroll or pinch zooms the whole plot. Smith: {keyLabel('Ctrl')}+drag moves it any way.</p>
+        <KeyTable title="Traces, markers and files" rows={MOUSE_HINTS.filter(hint => hint.group === 'things').map(hint => ({ ...hint, gesture: true, keys: [...hint.keys, ...hint.trackpadKeys ?? []] }))} />
+      </> : <div data-testid="help-keyboard">{SHORTCUT_SCOPES.map(scope => <KeyTable key={scope} title={scope} rows={SHORTCUTS.filter(item => item.scope === scope)} />)}</div>}
     </div>
     <footer className="help-sheet__foot t-caption">
       <span>Mergen Scope {APP_VERSION}</span><span aria-hidden="true">·</span>

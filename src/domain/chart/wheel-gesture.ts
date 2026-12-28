@@ -38,6 +38,22 @@ export function isPinchWheel(event: WheelInput, ctrlHeld: boolean): boolean {
     && event.deltaY !== 0 && Math.abs(event.deltaY) < PINCH_MAX_PX;
 }
 
+/** A wheel's legacy delta is a multiple of 120; a precise device's is -3 × its pixels. */
+function isLegacyNotch(legacy: number | undefined, delta: number): boolean {
+  const size = Math.abs(legacy ?? 0);
+  return size > 0 && size % 120 === 0 && Math.abs(size - 3 * Math.abs(delta)) > 3;
+}
+
+/** What sent a scroll, or null when this event does not tell. A mouse with a free-spinning wheel reads as a trackpad. */
+export function scrollDevice(event: WheelInput): 'mouse' | 'trackpad' | null {
+  const mode = event.deltaMode;
+  if (mode !== 0) return 'mouse';
+  const [delta, legacy] = event.deltaY ? [event.deltaY, event.wheelDeltaY] : [event.deltaX, event.wheelDeltaX];
+  if (!delta || !legacy) return null;
+  if (isLegacyNotch(legacy, delta)) return 'mouse';
+  return legacy % 120 === 0 ? null : 'trackpad';
+}
+
 /** Zoom steps that scale a span by 1 / ratio: a pinch that spreads the fingers by `ratio` magnifies as much. */
 export function pinchSteps(ratio: number): number {
   return ratio > 0 && Number.isFinite(ratio) ? -Math.log(ratio) / Math.log(ZOOM_STEP) : 0;
@@ -51,8 +67,7 @@ export function wheelSteps(event: WheelInput): number {
   if (!delta) return 0;
   if (mode !== 0) return Math.sign(delta);
   // A wheel notch can be well under 100 px (page zoom, macOS), but its legacy delta stays a multiple of 120.
-  const legacy = Math.abs((event.deltaY ? event.wheelDeltaY : event.wheelDeltaX) ?? 0);
-  if (legacy > 0 && legacy % 120 === 0 && Math.abs(legacy - 3 * Math.abs(delta)) > 3) return Math.sign(delta);
+  if (isLegacyNotch(event.deltaY ? event.wheelDeltaY : event.wheelDeltaX, delta)) return Math.sign(delta);
   return Math.max(-1, Math.min(1, delta / WHEEL_NOTCH_PX));
 }
 

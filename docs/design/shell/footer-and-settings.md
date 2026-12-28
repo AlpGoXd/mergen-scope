@@ -34,7 +34,9 @@ A side sheet over the right side, so charts stay visible and update live. Saved 
 
 ## Help
 
-Opens from the footer or Shift+/. Lists mouse gestures and keyboard shortcuts from the one registry.
+Opens from the footer or Shift+/. Two tabs, Mouse and trackpad · Keyboard, both from the one registry. Each row starts with what you want to do; gestures that move a chart have a Mouse and a Trackpad column. The window keeps one height, so the tabs do not move. Only keys you can press are drawn as keys; gestures are plain text. Rows stay one line; details belong in these docs. **Keyboard shortcuts** in App settings opens the Keyboard tab.
+
+With no file open, the empty target pane says `New here? See how to zoom and move around`, which opens Help. A dashed curve in the tint colour, with a few loops, leads from that line to the Help button. It never animates, takes no clicks, and both are left out where the pane is too small. Opening a file hides them; opening Help once removes them for good in this browser. The tiles do not move when they go.
 
 ## Code
 

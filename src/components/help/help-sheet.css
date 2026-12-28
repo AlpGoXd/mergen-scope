@@ -7,16 +7,20 @@
 /* The Help button is the last item in the padded footer row. */
 .help-sheet {
   position: absolute; right: var(--panel-padding); bottom: calc(100% + 4px); z-index: var(--z-popover);
-  width: min(520px, calc(100% - 2 * var(--panel-padding))); max-height: 70dvh;
+  width: min(520px, calc(100% - 2 * var(--panel-padding))); height: min(620px, 70dvh); /* one height for both tabs, so they stay under the pointer */
 }
 .about-panel.ui-dialog { width: min(320px, calc(100vw - 64px)); max-height: calc(100dvh - 64px); }
 .help-sheet__head, .about-panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
 .help-sheet__body { overflow: auto; padding: 0 var(--space-3) var(--space-2); flex: 1; min-height: 0; }
-.help-sheet__section { padding-top: var(--space-3); }
-.help-sheet__section .t-section { margin: 0 0 var(--space-1); }
-.help-list { display: grid; grid-template-columns: minmax(150px, max-content) 1fr; column-gap: var(--space-3); margin: 0; }
-.help-list__row { display: contents; }
-.help-list dt, .help-list dd { margin: 0; padding: var(--space-1) 0; border-top: 1px solid var(--border); }
+.help-sheet__strip { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.help-sheet__note { margin: var(--space-1) 0 0; color: var(--text-muted); }
+.help-table { width: 100%; margin-top: var(--space-2); border-collapse: collapse; table-layout: fixed; }
+.help-table th, .help-table td { padding: 3px 0; text-align: left; vertical-align: middle; }
+.help-table thead th:first-child { width: 44%; }
+.help-table.is-keys thead th { width: 56%; }
+.help-table thead th.t-caption { color: var(--text-muted); font-weight: var(--fw-regular, 400); }
+.help-table tbody th { font-weight: var(--fw-regular, 400); }
+.help-table tbody tr { border-top: 1px solid var(--border); }
 .help-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .help-keys__or { color: var(--text-muted); }
 .kbd { display: inline-block; min-width: 1.6em; padding: 0 var(--space-1); text-align: center; background: var(--panel); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: var(--radius-badge); }

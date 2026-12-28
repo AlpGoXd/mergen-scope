@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { scrollPanXDomain, wheelAxisDomain, zoomYDomain } from '../../src/domain/chart/plot-coords';
-import { AXIS_LOCK_MS, ZOOM_STEP, isPinchWheel, pinchSteps, plotWheel, wheelSteps } from '../../src/domain/chart/wheel-gesture';
+import { AXIS_LOCK_MS, ZOOM_STEP, isPinchWheel, pinchSteps, plotWheel, scrollDevice, wheelSteps } from '../../src/domain/chart/wheel-gesture';
 import type { AxisLock, PlotWheelAction, WheelInput } from '../../src/domain/chart/wheel-gesture';
 import { wheelZoomFactor } from '../../src/domain/smith/viewport';
 
@@ -75,6 +75,16 @@ describe('pinch', () => {
     expect(swipe([{ deltaY: -20, ctrlKey: true }], 16, true)[0]?.amount).toBe(-0.2);
     expect(swipe([{ deltaY: -20, metaKey: true }])[0]?.amount).toBe(-0.2);
     expect(isPinchWheel(wheel({ deltaY: 3, deltaMode: 1, ctrlKey: true }), false)).toBe(false);
+  });
+
+  it('tells a trackpad from a wheel', () => {
+    // Recorded from Firefox on a Windows precision touchpad, scrolling and pinching.
+    expect(scrollDevice(wheel({ deltaX: -8.8, deltaY: 93.6, wheelDeltaY: -281 }))).toBe('trackpad');
+    expect(scrollDevice(wheel({ deltaY: 6.45, wheelDeltaY: -19, ctrlKey: true }))).toBe('trackpad');
+    expect(scrollDevice(wheel({ deltaY: 100, wheelDeltaY: -120 }))).toBe('mouse');
+    expect(scrollDevice(wheel({ deltaY: 3, deltaMode: 1 }))).toBe('mouse');
+    expect(scrollDevice(wheel({ deltaY: 40, wheelDeltaY: -120 }))).toBeNull();
+    expect(scrollDevice(wheel())).toBeNull();
   });
 
   it('gives Smith and Polar the same scale', () => {
