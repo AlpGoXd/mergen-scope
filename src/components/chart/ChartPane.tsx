@@ -2524,7 +2524,7 @@ export const ChartPane = React.memo(function ChartPane({ paneId, hideXTicks: hid
   if (!pane) return null;
 
   const paneDisplayTitle = paneName(panes, paneId);
-  const canClose = panes.length > 1;
+  const canClose = !aggregate?.modeApplication && panes.length > 1;
   const compactEmpty = panes.length > 2;
   const isActive = activePaneId === paneId;
   const hasAggregate = aggregate !== null;

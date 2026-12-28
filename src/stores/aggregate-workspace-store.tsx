@@ -22,6 +22,7 @@ import type { WorkspaceMemento } from './workspace/workspace-memento';
 import { initialWorkspaceEngine, workspaceEngineReducer } from './workspace/workspace-engine';
 import type { WorkspaceEngine, WorkspaceEngineAction } from './workspace/workspace-engine';
 import { LayoutModeProvider } from './layout-mode-store';
+import { fullWorkspaceState } from './workspace/workspace-mode';
 
 // Re-exports keep existing workspace imports working.
 export { initialWorkspaceState } from './workspace/workspace-state';
@@ -40,6 +41,8 @@ export type { WorkspaceEngine, WorkspaceEngineAction } from './workspace/workspa
 
 const WorkspaceContext = createContext<{
   state: WorkspaceState;
+  portableState: WorkspaceState;
+  modeApplication?: NonNullable<WorkspaceEngine['mode']>['application'];
   dispatch: React.Dispatch<WorkspaceAction>;
   history: TransactionHistory<WorkspaceMemento>;
   historyNotice: WorkspaceEngine['historyNotice'];
@@ -111,6 +114,8 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
     historyDispatch({ type: 'clear-notice' });
   }, [engine.historyNotice, engine.toastMessage, engine.history, engine.paneSessionUndo, show]);
   const state = engine.present;
+  const mode = engine.mode;
+  const portableState = useMemo(() => mode ? fullWorkspaceState(state, mode.full, mode.application) : state, [state, mode]);
   const dispatch = useCallback<React.Dispatch<WorkspaceAction>>(command => historyDispatch({ type: 'change', command }), []);
   const paneLimit = usePaneLimitPreference();
   const { maxGrid } = paneLimit;
@@ -126,6 +131,8 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
   const paneLimitValue = useMemo(() => paneLimit, [paneLimit.maxGrid, paneLimit.setMaxGrid]);
   return <WorkspaceContext.Provider value={{
     state,
+    portableState,
+    modeApplication: mode?.application,
     dispatch,
     history: engine.history,
     historyNotice: engine.historyNotice,

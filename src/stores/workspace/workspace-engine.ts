@@ -21,6 +21,8 @@ import type { RawFileRecord } from '../../types/file';
 import { PLUGIN_TRACES_FORMAT } from '../../domain/plugin-conversion';
 import { traceReducer } from '../trace-store';
 import { paneName } from '../../domain/line-view';
+import { fillModeScreen, fullWorkspaceState, modeSourceOrder, openModeScreen } from './workspace-mode';
+import type { PresetApplication } from '../../domain/workspace/workspace-preset';
 
 export interface WorkspaceEngine {
   readonly present: WorkspaceState;
@@ -35,6 +37,12 @@ export interface WorkspaceEngine {
   /** The last reading of every file a device wrote. History entries hold older ones. */
   readonly deviceData?: readonly DeviceData[];
   readonly paneSessionUndo?: { readonly before: LayoutSession; readonly after: LayoutSession; readonly entry: TransactionHistory<WorkspaceMemento>['past'][number] };
+  readonly mode?: {
+    readonly application: PresetApplication;
+    readonly full: WorkspaceState;
+    readonly fullHistory: TransactionHistory<WorkspaceMemento>;
+    readonly fullDeviceData?: readonly DeviceData[];
+  };
 }
 
 export interface ToastFollowUp { readonly label: string; readonly command: WorkspaceAction }
@@ -53,6 +61,8 @@ interface PaneSession {
 }
 
 export type WorkspaceEngineAction =
+  | { type: 'enter-mode' | 'update-mode'; application: PresetApplication }
+  | { type: 'leave-mode' }
   | { type: 'change'; command: WorkspaceAction; record?: boolean; toastMessage?: string; toastKind?: ToastKind; toastFollowUp?: ToastFollowUp }
   | { type: 'commit-gesture'; toastMessage?: string }
   | { type: 'begin-layout' | 'finish-layout' | 'cancel-layout' | 'finish-link-x' | 'cancel-link-x' | 'finish-pane-session' }
@@ -101,6 +111,12 @@ function noteDeviceData(engine: WorkspaceEngine): WorkspaceEngine {
     next = [...next.filter(item => item !== known), { workspace, file }];
   }
   return next === deviceData ? engine : { ...engine, deviceData: next };
+}
+
+function modeDeviceData(engine: WorkspaceEngine, prior: readonly DeviceData[] = []): readonly DeviceData[] {
+  const { deviceData = [] } = noteDeviceData(engine);
+  return [...prior.filter(item => !deviceData.some(current =>
+    current.workspace === item.workspace && current.file.id === item.file.id)), ...deviceData];
 }
 
 /** Forget readings that no history entry can bring back. */
@@ -203,6 +219,43 @@ function revealNewOutputs(previous: WorkspaceState, next: WorkspaceState): Works
 }
 
 export function workspaceEngineReducer(engine: WorkspaceEngine, action: WorkspaceEngineAction): WorkspaceEngine {
+  const { mode } = engine;
+  if (action.type === 'enter-mode') {
+    if (mode) return engine;
+    const ready = workspaceEngineReducer(finishPaneSession(engine), { type: 'commit-gesture' });
+    const application = { ...action.application, sourceOrder: modeSourceOrder(ready.present, action.application) };
+    return {
+      ...ready, present: openModeScreen(ready.present, application),
+      history: createTransactionHistory(ready.history.limits),
+      mode: { application, full: ready.present, fullHistory: ready.history, fullDeviceData: ready.deviceData },
+      toastMessage: undefined, toastFollowUp: undefined, paneSessionUndo: undefined,
+    };
+  }
+  if (action.type === 'update-mode') {
+    if (!mode || mode.application.key !== action.application.key) return engine;
+    const { updateInputs, ...input } = action.application;
+    const application = { ...input, sourceOrder: mode.application.sourceOrder };
+    const present = updateInputs
+      ? reducePresetApplication(engine.present, { slice: 'plugin-preset', application: action.application }).state
+      : fillModeScreen(engine.present, application);
+    return { ...engine, present, mode: { ...mode, application } };
+  }
+  if (action.type === 'leave-mode') {
+    if (!mode) return engine;
+    const { full, application, fullHistory, fullDeviceData } = mode;
+    const present = fullWorkspaceState(engine.present, full, application);
+    const history = recordTransaction(fullHistory, captureWorkspace(full), captureWorkspace(present), sameValue).history;
+    return {
+      ...engine, present, history, mode: undefined, gesture: null, paneSession: null,
+      deviceData: pruneDeviceData(modeDeviceData(engine, fullDeviceData), history),
+      toastMessage: undefined, toastFollowUp: undefined, paneSessionUndo: undefined,
+    };
+  }
+  if (mode && action.type === 'begin-layout') return engine;
+  return reduceWorkspaceEngine(engine, action);
+}
+
+function reduceWorkspaceEngine(engine: WorkspaceEngine, action: WorkspaceEngineAction): WorkspaceEngine {
   if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined, toastWithoutUndo: undefined, toastFollowUp: undefined, paneSessionUndo: undefined };
   if (action.type === 'begin-layout') return beginPaneSession(engine, 'layout');
   if (action.type === 'begin-link-x') return beginPaneSession(engine, 'link-x', action.selection);
@@ -245,9 +298,10 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     const moved = action.type === 'undo'
       ? undoTransaction(engine.history, captureWorkspace(current))
       : redoTransaction(engine.history, captureWorkspace(current));
+    const restored = moved.state ? restoreKeepingReadings({ ...engine, present: current }, moved.state) : current;
     return {
       ...engine,
-      present: moved.state ? restoreKeepingReadings({ ...engine, present: current }, moved.state) : current,
+      present: engine.mode && moved.state ? fillModeScreen(restored, engine.mode.application) : restored,
       history: moved.history,
       gesture: null,
       historyNotice: moved.outcome === 'moved-pruned' ? 'pruned' : null,
@@ -257,7 +311,10 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     };
   }
   if (action.type !== 'change') return engine;
-  const { command } = action;
+  let { mode } = engine;
+  const command = mode && action.command.slice === 'open-data'
+    ? { ...action.command, targetPaneId: null } : action.command;
+  if (mode && (command.slice === 'layout' || command.slice === 'remove-pane' || command.slice === 'plugin-preset')) return engine;
   if (isPluginRunCommand(command)) {
     const present = workspaceReducer(engine.present, command);
     return present === engine.present ? engine : { ...engine, present };
@@ -265,7 +322,37 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   if (engine.paneSession && (armsPlacementTool(command) || command.slice === 'plugin-preset')) engine = finishPaneSession(engine);
   const maxGrid = workspaceLoadLimit(engine.present, command);
   const preset = command.slice === 'plugin-preset' ? reducePresetApplication(engine.present, command) : undefined;
-  const changed = preset?.state ?? workspaceReducer(engine.present, command);
+  let changed = preset?.state ?? workspaceReducer(engine.present, command);
+  if (mode && changed.workspaceIdentity !== engine.present.workspaceIdentity) {
+    // Loading replaces the backing workspace while keeping the selected tool open.
+    const input = { ...mode.application, bindings: {}, sourceOrder: undefined };
+    const application = { ...input, sourceOrder: modeSourceOrder(changed, input) };
+    const present = openModeScreen(changed, application);
+    const full = fullWorkspaceState(present, changed, application);
+    const beforeLoad = captureWorkspace(fullWorkspaceState(engine.present, mode.full, mode.application));
+    const beforeHistory = recordTransaction(mode.fullHistory, captureWorkspace(mode.full), beforeLoad, sameValue).history;
+    const fullHistory = recordTransaction(beforeHistory, beforeLoad, captureWorkspace(full), sameValue).history;
+    return {
+      ...engine, present,
+      history: createTransactionHistory(engine.history.limits),
+      mode: { ...mode, application, full, fullHistory, fullDeviceData: modeDeviceData(engine, mode.fullDeviceData) },
+      gesture: null, paneSession: null, toastMessage: 'Opened workspace',
+      toastWithoutUndo: true, toastFollowUp: undefined, paneSessionUndo: undefined,
+    };
+  }
+  if (mode) {
+    const paneOrderChanged = !sameValue(changed.layout.paneOrder, engine.present.layout.paneOrder);
+    const dataChanged = changed.files.files !== engine.present.files.files
+      || changed.traces.derivedTraces !== engine.present.traces.derivedTraces;
+    if (paneOrderChanged && !dataChanged) return engine;
+    if (paneOrderChanged) changed = { ...changed, panes: engine.present.panes, layout: engine.present.layout };
+    if (dataChanged) {
+      const application = { ...mode.application, sourceOrder: modeSourceOrder(changed, mode.application) };
+      mode = { ...mode, application };
+      engine = { ...engine, mode };
+      changed = fillModeScreen(changed, application);
+    }
+  }
   const reduced = maxGrid || command.slice === 'restore' ? changed : revealNewOutputs(engine.present, changed);
   const slots = Object.fromEntries(allocateColourBlindCreated(
     traceView(reduced.files, reduced.traces).allKnownTraces,
@@ -310,27 +397,27 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     const added = next.files.files.filter(file => !before.has(String(file.id)) && !file.error);
     const warnings = importWarnings(added);
     const openedOnly = engine.present.files.wizardQueue.some(entry => entry.targetPaneId === null && !next.files.wizardQueue.includes(entry));
-    if (openedOnly && added.length) {
+    if (!mode && openedOnly && added.length) {
       toastMessage = openedOnlyMessage(added);
       toastFollowUp = plotFollowUp(next, added, command.maxGrid ?? 4);
     }
     if (warnings.length) toastMessage = [toastMessage ?? openedMessage(undefined, added.length), ...warnings].join('. ');
   }
-  if (action.command.slice === 'open-data') {
-    const ids = new Set(action.command.inputs.map(input => input.id));
+  if (command.slice === 'open-data') {
+    const ids = new Set(command.inputs.map(input => input.id));
     const added = next.files.files.filter(file => ids.has(String(file.id)) && !file.error);
     const opened = added.length;
     const failed = Math.max(0, next.files.importErrors.length - engine.present.files.importErrors.length);
-    toastMessage = opened || failed || action.command.workspace
+    toastMessage = opened || failed || command.workspace
       ? [
-        action.command.workspace ? 'Opened workspace' : '',
-        opened ? action.command.targetPaneId === null ? openedOnlyMessage(added) : openedMessage(action.command.source, opened) : '',
+        command.workspace ? 'Opened workspace' : '',
+        opened ? !mode && command.targetPaneId === null ? openedOnlyMessage(added) : openedMessage(command.source, opened) : '',
         failed ? `${failed} failed` : '',
       ].filter(Boolean).join(' - ') || undefined
       : undefined;
-    if (opened && action.command.targetPaneId === null) toastFollowUp = plotFollowUp(next, added, action.command.maxGrid);
+    if (opened && !mode && command.targetPaneId === null) toastFollowUp = plotFollowUp(next, added, command.maxGrid);
     // A live device reports in its own card.
-    const warnings = action.command.source === 'device' ? [] : importWarnings(added);
+    const warnings = command.source === 'device' ? [] : importWarnings(added);
     if (warnings.length) toastMessage = [toastMessage, ...warnings].filter(Boolean).join('. ');
   }
   if (command.slice === 'remove-pane') {
@@ -348,6 +435,7 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const nextToast = result.outcome === 'noop' ? undefined : toastMessage;
   return {
     present: next,
+    mode,
     history: result.history,
     deviceData: pruneDeviceData(engine.deviceData, result.history),
     gesture: null,

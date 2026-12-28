@@ -134,7 +134,7 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
           <SegmentRow label="Trace symbols" value={prefs.traceSymbols} options={[['off', 'Off'], ['repeat', 'Repeat'], ['always', 'Always']]}
             onChange={traceSymbols => update({ ...prefs, traceSymbols })} caption="Repeat shows symbols when colours repeat." />
         </section>
-        {pluginStore && <PluginsSection store={pluginStore} place="settings" />}
+        {pluginStore && !pluginStore.modeOnly && <PluginsSection store={pluginStore} place="settings" />}
         <section className="ss-section">
           <h3 className="t-section">Experimental</h3>
           <SegmentRow label="Larger grids" value={String(maxGrid)} options={largerGrids}

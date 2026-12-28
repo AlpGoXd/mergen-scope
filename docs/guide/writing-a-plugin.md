@@ -241,11 +241,11 @@ Declare `id`, `title`, `fileExtension` (leading dot), optional `options` (no `re
 
 ## Presets and modes
 
-Use [Antenna check](../../examples/plugins/antenna-check.plugin.js) as a starting point. A preset declares input fields, trace requirements, a pane grid and markers. The app prompts for a source when several traces match and shows a warning when a trace is missing. Applying a preset is one Undo step.
+Use [Antenna check](../../examples/plugins/antenna-check.plugin.js) as a starting point. A preset declares input fields, trace requirements, a pane grid and markers. Pane coordinates are zero-based. Optional `span: [rows, columns]` defaults to `[1, 1]`. Spans must fit the grid without overlapping other panes. When applying a preset, the app prompts for a source when several traces match and shows a warning when a trace is missing. Applying a preset is one Undo step.
 
-A mode names a preset from the same plugin, sets which regions and tool groups appear, and lists which marker labels to show in the guide. An input change moves markers that use that input. The guide displays the marker's actual X position when the preset uses `snap: 'nearest-sample'`.
+A mode names a preset from the same plugin and shows only that preset's panes. Opened and dropped files and incoming device data fill the panes and markers automatically. If several sources match, the guide uses the newest and offers a selector. An input change moves the markers that use it without adding an Undo step. With `snap: 'nearest-sample'`, the guide shows the marker's actual X position.
 
-Apply or enter from **Presets & modes**. **Full workspace** restores the previous toolbar and app regions. The host uses declarations from the validated manifest when applying either contribution. See the [preset and mode schema](../design/plugin-system.md#75-presets) for bounds and supported pane types.
+Apply or enter from **Presets & modes**. **Full workspace** restores the previous layout and keeps data added during the visit. A save writes the full layout and latest data. Loading a workspace updates the backing layout and refreshes the mode. See the [preset and mode schema](../design/plugin-system.md#75-presets) for bounds and supported pane types.
 
 ## Testing with the test kit
 
@@ -293,6 +293,12 @@ To bundle plugins into a standalone `app.html` copy (after `npm run build`, with
 
 ```sh
 npm run bundle:plugins -- dist/app.html dist/custom-scope.html examples/plugins/bridge-vna.plugin.js
+```
+
+To make a copy that opens directly as the antenna tool, choose its mode ID. Add `--full-workspace` if the built app should offer a **Full workspace** button.
+
+```sh
+npm run bundle:plugins -- dist/app.html dist/antenna.html examples/plugins/antenna-check.plugin.js --mode antenna-simple
 ```
 
 Bundled plugins appear as **Included** and start **On**. Keep the output HTML beside `lazy/` if you need PDF export.

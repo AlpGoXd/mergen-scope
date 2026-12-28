@@ -526,10 +526,11 @@ Presets are **data only**. The plugin registers the declaration during install. 
     "s11": { "kind": "network", "parameter": "S11" }
   },
   "layout": {
-    "grid": { "rows": 1, "cols": 2 },
+    "grid": { "rows": 2, "cols": 2 },
     "panes": [
       { "cell": [0, 0], "type": "chart", "traces": ["s11"], "view": "swr" },
-      { "cell": [0, 1], "type": "smith", "traces": ["s11"] }
+      { "cell": [0, 1], "type": "smith", "traces": ["s11"] },
+      { "cell": [1, 0], "span": [1, 2], "type": "chart", "traces": ["s11"] }
     ]
   },
   "markers": [
@@ -544,6 +545,7 @@ Presets are **data only**. The plugin registers the declaration during install. 
 - `at` can be a number (Hz or s), an input, `"min"` or `"max"`.
 - Up to 24 markers can have distinct labels. `"snap": "nearest-sample"` puts the marker on the nearest measured point. The readout shows that point's actual X position.
 - Presets use a grid up to 4 × 4 with zero-based `[row, column]` cells. Supported pane types are `chart`, `table`, `smith`, `smith-inverted` and `polar`. A chart can use `view: "swr"` for reflection slots, and an optional fixed Y range.
+- A pane can occupy multiple cells with `span: [rows, columns]`. The default is `[1, 1]`. Each positive integer span starts at the pane's cell and must fit inside the grid without overlapping another pane.
 - Apply from **Presets & modes**. The preset can use the empty starting pane or add its grid alongside existing panes. If there is no room at the current grid limit, the app warns and keeps the existing layout. A single Undo restores the workspace before the preset was applied.
 
 ### 7.6 Commands (scripts), later
@@ -582,7 +584,7 @@ definePlugin({
 
 ### 7.7 Modes and configured panes
 
-A **mode** changes what the app shows around the panes. It is data only (JSON), like a preset. This is how a beginner-friendly app lives inside the real workspace instead of beside it.
+A **mode** has its own screen with the panes its preset declares. It is data only (JSON), like a preset.
 
 ```json
 "modes": [{
@@ -603,10 +605,11 @@ A **mode** changes what the app shows around the panes. It is data only (JSON), 
 }]
 ```
 
-- `show` sets sidebar, Analysis panel and footer visibility. Toolbar groups are `markers` (Mark), `search`, `pane`, `zoom` (Focus), `fit` (Fit all) and `connect`. Open, Connect and the exit remain available. Connect can bring the left panel back to show a device card.
-- Enter a mode from **Presets & modes**. Its `preset` must belong to the same plugin and is applied as a normal undoable workspace edit.
-- `guide` sits below the toolbar. It shows the preset inputs by default. An optional `fields` object lists input definitions copied from the preset. Editing an input moves the preset markers that use it. Up to 12 distinct `readouts` bind to marker labels and show the marker's value and X position. If data was missing on entry, open a measurement and use **Apply preset** in the guide to populate the panes.
-- **Full workspace** is one click away while a mode is active. It restores the previous shell visibility and toolbar fold state. The preset's workspace edit can be undone through workspace history.
+- `show` sets sidebar, Analysis panel and footer visibility. Toolbar groups are `markers` (Mark), `search`, `pane`, `zoom` (Focus), `fit` (Fit all) and `connect`. Open is always available. Connect can bring the left panel back to show a device card.
+- Enter a mode from **Presets & modes**. Its `preset` must belong to the same plugin. Only the declared panes appear, including spans. Unused cells have no pane.
+- `guide` sits below the toolbar. It shows the preset inputs by default. An optional `fields` object lists input definitions copied from the preset. Editing an input moves the preset markers that use it without adding Undo steps. Up to 12 distinct `readouts` bind to marker labels and show the marker's value and X position.
+- Opening or dropping a file or getting device data automatically fills matching panes and markers. A missing source prompts the user to open a file or connect a device. Multiple matches default to the newest source and offer a guide selector.
+- **Full workspace** restores the earlier panes, contents, merges, weights, zooms, active pane and X links. Data added during the visit stays available. Undo and Redo work within the current screen. After leaving a mode, work done during the visit can be undone as one workspace edit. Saving writes the full layout with the latest data. Loading replaces the backing workspace and refreshes the mode against the loaded data.
 
 A **configured pane** is an existing renderer with fixed settings, used by presets and modes:
 
@@ -729,6 +732,7 @@ Included plugins start on and remember the user's choice. Reset turns them on ag
 - **Built-in:** the simulated devices of the development version (`npm run dev`), listed in Settings → Plugins and off at first. The published app has none; their IDs stay reserved.
 - **Local file.** IndexedDB (`mergen-plugins`) holds up to 20 installed plugins of up to 1 MiB each, with their source, validated manifest, install time and optional file handle. The app revalidates stored records and skips invalid ones on load. If IndexedDB is unavailable, the current page can still install plugins and Settings identifies the session-only storage. The enable choice is stored separately in local storage. Plugin installations and choices do not go into workspace files or undo history.
 - **Bundle.** `npm run bundle:plugins` validates plugins and writes their manifests and source as inert JSON into a new copy of a built `app.html`. The total UTF-8 source limit is 20 MiB, separate from the installed file limits. At startup the app validates the entries and skips invalid ones without running plugin code. Devices use the same sandbox as installed plugins. An included ID takes precedence over an installed copy in shared storage and leaves the installed record and its choice intact.
+- Add `--mode <modeId>` to start the built app in a mode declared by exactly one included plugin. The page uses the mode name as its title. The mode-only build hides plugin management and keeps its startup plugin enabled. Add `--full-workspace` to provide an exit. A broken mode bundle opens Full workspace and shows a warning.
 - **Planned reviewed list:** a separate repository with an `index.json` of id, name, version, apiVersion, permissions, file URL and a SHA-256 hash. Contributions would include the plugin file, documentation and tests.
 
 ### Reviewed mark

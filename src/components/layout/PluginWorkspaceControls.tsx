@@ -1,11 +1,10 @@
 import type { usePluginWorkspaceMode } from '../../hooks/use-plugin-workspace-mode';
 import { formatAdaptiveXAxisValue, formatWithUnit } from '../../domain/format';
 import { validateFormValues } from '../../domain/plugin-form';
-import { presetCandidates, presetMarkerId } from '../../domain/workspace/workspace-preset';
+import { presetBindings, presetCandidates, presetMarkerId } from '../../domain/workspace/workspace-preset';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useMarkerState } from '../../stores/marker-store';
 import { useTraceState } from '../../stores/trace-store';
-import { Btn } from '../shared/Btn';
 import { Dialog, MessageBar, Select } from '../shared/Controls';
 import { PluginForm } from '../shared/PluginForm';
 import './plugin-workspace.css';
@@ -16,14 +15,14 @@ export function PresetDialog({ controls }: { controls: WorkspaceMode }) {
   const { state } = useAggregateWorkspace();
   const { pending, setPending, apply } = controls;
   if (!pending) return null;
-  const { preset, mode, values, bindings } = pending;
+  const { preset, values, bindings } = pending;
   const options = presetCandidates(state, preset);
   const checked = validateFormValues(preset.inputs ?? {}, values);
   const unresolved = Object.entries(options).some(([slot, items]) =>
     items.length > 1 && !items.some(item => item.id === bindings[slot]));
   const missing = Object.entries(options).filter(([, items]) => !items.length)
     .map(([slot]) => requirementName(preset, slot));
-  return <Dialog open title={mode?.name ?? preset.name} confirmLabel={mode && !pending.retry ? 'Enter mode' : 'Apply preset'}
+  return <Dialog open title={preset.name} confirmLabel="Apply preset"
     confirmDisabled={!checked.ok || unresolved} onConfirm={() => apply(pending)} onClose={() => setPending(undefined)}>
     <div className="app-dialog__body preset-dialog">
       <p className="t-label">{preset.description}</p>
@@ -56,22 +55,21 @@ function requirementName(preset: NonNullable<WorkspaceMode['pending']>['preset']
 export function ModeGuide({ controls }: { controls: WorkspaceMode }) {
   const { markers } = useMarkerState();
   const { allKnownTraces } = useTraceState();
-  const { state } = useAggregateWorkspace();
+  const { state, modeApplication } = useAggregateWorkspace();
   const active = controls.active;
-  if (!active) return null;
+  if (!active || !modeApplication) return null;
   const { choice, values, key } = active;
+  const { bindings, sourceOrder } = modeApplication;
   const { mode, preset } = choice;
   const fields = mode.guide.fields ?? preset.inputs ?? {};
   const result = validateFormValues(preset.inputs ?? {}, values);
-  const options = presetCandidates(state, preset);
+  const options = presetCandidates(state, preset, sourceOrder);
   const missing = Object.entries(options).filter(([, items]) => !items.length)
     .map(([slot]) => requirementName(preset, slot));
   const byId = new Map(markers.map(marker => [marker.id, marker]));
   const definitions = new Map(preset.markers?.map((marker, index) => [marker.label, presetMarkerId(key, index)]));
-  const availableMarkers = mode.guide.readouts.some(label => byId.has(definitions.get(label) ?? ''));
-  const newMatches = Object.entries(options).some(([slot, items]) =>
-    items.length > 0 && !items.some(candidate => candidate.id === active.bindings[slot]));
-  const needsApply = newMatches || mode.guide.readouts.some(label => !byId.has(definitions.get(label) ?? ''));
+  const multiple = Object.entries(options).filter(([, items]) => items.length > 1);
+  const selected = presetBindings(options, bindings, true);
   return <section className="plugin-mode-guide" aria-label={mode.guide.title} data-testid="plugin-mode-guide">
     <div className="plugin-mode-guide__inputs">
       <h2 className="t-title">{mode.guide.title}</h2>
@@ -98,11 +96,21 @@ export function ModeGuide({ controls }: { controls: WorkspaceMode }) {
         </div>;
       })}
     </dl>}
-    {(missing.length > 0 || needsApply) && <div className="plugin-mode-guide__status">
+    {(missing.length > 0 || multiple.length > 0) && <div className="plugin-mode-guide__status">
       {missing.length > 0 && <MessageBar status="warning">Missing traces · {missing.join(', ')}. Open a file or connect a device.</MessageBar>}
-      {needsApply && (newMatches || missing.length === 0) && <Btn onClick={() => controls.open(choice, true)}>
-        {availableMarkers ? 'Update preset' : 'Apply preset'}
-      </Btn>}
+      {multiple.length > 0 && <MessageBar status="warning">Multiple traces match. Choose a source or use the newest.</MessageBar>}
+      {multiple.map(([slot, items]) => (
+        <label className="preset-dialog__choice" key={slot}>
+          <span className="t-label">{requirementName(preset, slot)}</span>
+          <Select value={selected[slot] === bindings[slot] ? selected[slot] : ''}
+            onChange={event => controls.chooseTrace(slot, event.target.value)}>
+            <option value="">Newest · {items.at(-1)?.label}</option>
+            {items.map((item, index) => <option key={item.id} value={item.id}>
+              {item.label}{items.filter(candidate => candidate.label === item.label).length > 1 ? ` (${index + 1})` : ''}
+            </option>)}
+          </Select>
+        </label>
+      ))}
     </div>}
   </section>;
 }
