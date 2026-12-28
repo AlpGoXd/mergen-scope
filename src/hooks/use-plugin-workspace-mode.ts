@@ -23,11 +23,12 @@ interface PendingPreset extends PresetChoice {
 
 const noPlugins: readonly PluginDefinition[] = [];
 
-function presetCards({ plugin, preset }: PresetChoice) {
+function presetCards({ plugin, preset }: PresetChoice, settings: FormValues | undefined) {
   return (preset.analyses ?? []).flatMap(({ analysis, trace }) => {
     const definition = plugin.contributes.analyses?.find(item => item.id === analysis);
     return definition ? [{ slot: trace, toolId: `${plugin.id}/${analysis}`, title: definition.title,
-      pluginName: plugin.name, params: defaultFormValues(definition.params ?? {}) }] : [];
+      pluginName: plugin.name,
+      params: startingFormValues(definition.params ?? {}, { settingsSchema: plugin.settings, settings }) }] : [];
   });
 }
 
@@ -92,7 +93,7 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     priorView.current = { focused, sidebar: showSidebar, rightPanel: showRightPanel, searchDirection };
     setFocused(false);
     historyDispatch({ type: 'enter-mode', application: {
-      preset, values: checked.values, bindings, maxGrid, key, cards: presetCards(choice),
+      preset, values: checked.values, bindings, maxGrid, key, cards: presetCards(choice, plugins?.getPluginSettings(plugin)),
     } });
     setActive({ choice, key, values: checked.values, validValues: checked.values });
     return true;
@@ -115,7 +116,7 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     setPending(undefined);
     historyDispatch({ type: 'finish-pane-session' });
     setFocused(false);
-    const cards = presetCards({ plugin, preset });
+    const cards = presetCards({ plugin, preset }, plugins?.getPluginSettings(plugin));
     dispatch({ slice: 'plugin-preset', application: {
       preset, values: checked.values, bindings, maxGrid, key: `${plugin.id}-${preset.id}`, cards,
     } });

@@ -233,9 +233,13 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
             <span className="pl-row__head">
               <span className="pl-row__name t-label">{plugin.name}</span>
               {reviewed !== undefined && (
-                <span className={`pl-row__mark t-caption${reviewed ? ' is-reviewed' : ''}`} title={reviewed ? 'Reviewed by Mergen Scope' : 'Not reviewed by Mergen Scope. It still works.'}>
-                  {reviewed ? '✓ Reviewed' : 'Not reviewed'}
-                </span>
+                reviewed ? (
+                  <span className="pl-row__mark t-caption is-reviewed" title="Reviewed by Mergen Scope">✓ Reviewed</span>
+                ) : (
+                  <span className="pl-row__mark t-caption" title="Mergen Scope has not reviewed this plugin. It still works; install only what you trust.">
+                    <span className="pl-row__warn" aria-hidden="true">!</span>Not reviewed by Mergen Scope
+                  </span>
+                )
               )}
             </span>
             <div className="ss-seg" role="group" aria-label={plugin.name}>

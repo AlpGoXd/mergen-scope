@@ -74,10 +74,11 @@
 .ss-plugins .ui-btn { align-self: flex-start; }
 .pl-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 28px; gap: 2px var(--space-2); align-items: center; padding: var(--space-2) 0; }
 .pl-row + .pl-row { border-top: 1px solid var(--border); }
-.pl-row__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.pl-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
 .pl-row .pl-row__name { font-weight: var(--fw-semibold); }
-.pl-row__mark { flex: none; padding: 0 var(--space-1); border: 1px solid var(--warning-line); border-radius: var(--radius-badge); color: var(--warning-ink); }
-.pl-row__mark.is-reviewed { border-color: var(--success-line); color: var(--success-ink); }
+.pl-row__mark { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--warning-ink); }
+.pl-row__mark.is-reviewed { padding: 0 var(--space-1); border: 1px solid var(--success-line); border-radius: var(--radius-badge); color: var(--success-ink); }
+.pl-row__warn { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--warning-badge); color: var(--warning-badge-ink); font-weight: var(--fw-bold); line-height: 1; }
 /* Off and On are one small control, so the plugin's name is what stands out. */
 .pl-row .ss-seg { gap: 0; }
 .pl-row .ss-seg > button + button { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
