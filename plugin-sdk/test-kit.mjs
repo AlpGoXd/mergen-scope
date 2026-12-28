@@ -970,6 +970,13 @@ function isSafeKey(key) {
 function isValueField(field) {
   return field.kind !== "readout" && field.kind !== "action" && field.kind !== "section";
 }
+function serialBaudRate(declared, schema, saved) {
+  if (!schema || !Object.hasOwn(schema, "baudRate")) return declared;
+  const field = schema["baudRate"];
+  if (field?.kind !== "number" && field?.kind !== "choice") return declared;
+  const value = Number(restoreFormValues({ baudRate: field }, saved)["baudRate"]);
+  return Number.isInteger(value) && value >= 300 && value <= 12e6 ? value : declared;
+}
 function restoreFormValues(schema, saved) {
   const values = defaultFormValues(schema);
   if (!isPlainRecord(saved)) return values;
@@ -2140,7 +2147,9 @@ function createDeviceRunner(options) {
       };
       let step = "connection";
       try {
-        const opened = await options.openLink(options.device.transport, onLost, signal);
+        const declared = options.device.transport;
+        const transport = declared.kind === "serial" ? { ...declared, baudRate: serialBaudRate(declared.baudRate, options.pluginSettingsSchema, resolvedPluginSettings) } : declared;
+        const opened = await options.openLink(transport, onLost, signal);
         localLink = opened;
         if (myEpoch !== epoch || signal.aborted || getPhase() === "error") {
           await closeLinkTargetOnce(opened);

@@ -21,7 +21,6 @@
   --radius-control: 6px; --radius-card: 8px; --radius-input: 5px; --radius-badge: 4px;
   --danger-hue: 25; --danger-color: oklch(0.50 0.0799 25);
   --warning-hue: 85; --warning-color: oklch(0.50 0.0799 85);
-  --warning-badge: oklch(0.84 0.17 90); --warning-badge-ink: oklch(0.22 0.04 90); /* one yellow ! in every tint */
   --success-hue: 150; --success-color: oklch(0.50 0.0799 150);
   --info-hue: 245; --info-color: oklch(0.50 0.0799 245);
 
