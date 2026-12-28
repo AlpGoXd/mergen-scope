@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BUNDLED_PLUGINS_ID, bundledPluginBlock, readBundledPlugins } from '../../src/plugins/bundled-plugins';
+import {
+  BUNDLED_MODE_ID, BUNDLED_PLUGINS_ID, bundledPluginBlock, readBundledMode, readBundledPlugins, selectBundledMode,
+} from '../../src/plugins/bundled-plugins';
 import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES } from '../../src/plugins/plugin-source';
 import { BUILTIN_PLUGINS, externalPluginDefinition } from '../../src/plugins/registry';
 import type { PluginSource } from '../../src/types/plugin';
@@ -58,6 +60,19 @@ describe('included plugin data', () => {
     if (!entry) throw new Error('Expected the valid included plugin.');
     expect(externalPluginDefinition(entry, MAX_BUNDLED_SOURCE_BYTES).contributes).toMatchObject({ presets: [preset], modes: [mode] });
     expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Mode "mode"'));
+    for (const fullWorkspace of [false, true]) {
+      const startup = selectBundledMode([included], 'mode', fullWorkspace);
+      const doc = new DOMParser().parseFromString(bundledPluginBlock([included], startup), 'text/html');
+      expect(readBundledMode(doc, entries)).toEqual({ mode: { pluginId: 'guide', modeId: 'mode', fullWorkspace }, title: 'Mode' });
+      expect(readBundledMode(doc, [])).toMatchObject({ error: expect.stringContaining('Full workspace is open') });
+      const block = doc.getElementById(BUNDLED_MODE_ID);
+      if (!block) throw new Error('Expected startup metadata.');
+      block.textContent = JSON.stringify({ ...startup, fullWorkspace: 'false' });
+      expect(readBundledMode(doc, entries)).toMatchObject({ error: expect.stringContaining('could not start') });
+    }
+    expect(() => selectBundledMode([included], 'other', false)).toThrow('Unknown mode "other"');
+    const duplicate = { ...included, manifest: { ...included.manifest, id: 'second-guide' } };
+    expect(() => selectBundledMode([included, duplicate], 'mode', false)).toThrow('Ambiguous mode "mode"');
   });
 
   it('skips a malformed entry, duplicate ID and built-in ID while keeping its good neighbors', () => {

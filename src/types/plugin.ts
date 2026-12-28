@@ -438,6 +438,8 @@ export type PresetTrace =
   | { readonly kind: 'spectrum' | 'waveform' };
 
 export interface PresetPane {
+  /** Number of rows and columns occupied from cell. Defaults to [1, 1]. */
+  readonly span?: readonly [number, number];
   /** Zero-based row and column. */
   readonly cell: readonly [number, number];
   readonly type: 'chart' | 'table' | 'smith' | 'smith-inverted' | 'polar';

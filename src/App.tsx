@@ -27,6 +27,8 @@ import { useOptionalWorkGuard } from './stores/work-guard-store';
 import { DialogBoundary, PartBoundary } from './components/shared/ErrorBoundary';
 import { ModeGuide, PresetDialog } from './components/layout/PluginWorkspaceControls';
 import { usePluginWorkspaceMode } from './hooks/use-plugin-workspace-mode';
+import type { BundledMode } from './plugins/bundled-plugins';
+import { MessageBar } from './components/shared/Controls';
 
 
 function clampLeftPanelWidth(width: number, viewportWidth: number) {
@@ -41,7 +43,7 @@ function clampRightPanelWidth(width: number, viewportWidth: number) {
  * Main application shell.
  * Store providers are mounted in main.tsx.
  */
-export function App() {
+export function App({ bundledMode, bundledModeError }: { bundledMode?: BundledMode; bundledModeError?: string } = {}) {
   // Activate global keyboard shortcuts
   useKeyboard();
 
@@ -60,8 +62,10 @@ export function App() {
   const guard = useOptionalWorkGuard();
   const spectreActions = useOptionalSpectreImportActions();
   const { state: workspaceState, dispatch: workspaceDispatch, layoutSession, linkSession } = useAggregateWorkspace();
-  const modeControls = usePluginWorkspaceMode();
+  const modeControls = usePluginWorkspaceMode(bundledMode);
   const mode = modeControls.active?.choice.mode;
+  const modeOnly = !!mode && bundledMode?.fullWorkspace === false;
+  const startupError = bundledModeError ?? (modeControls.startupError ? 'The bundled mode could not start. Full workspace is open.' : undefined);
   const modeSidebar = mode ? modeControls.deviceSidebarOpen ?? mode.show.sidebar : undefined;
   const visibleSidebar = modeSidebar ?? showSidebar;
   const visibleRightPanel = mode?.show.rightPanel ?? showRightPanel;
@@ -115,7 +119,8 @@ export function App() {
     }
   }, [guard, importFiles, uiDispatch, workspaceDispatch]);
   // ?embed=1: the landing page frames the app. Read once; it hides the side panels, toasts and Help.
-  const [embed] = useState(() => typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('embed') === '1');
+  const [embed] = useState(() => !bundledMode && !bundledModeError
+    && typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('embed') === '1');
   useEffect(() => {
     if (!embed) return;
     document.documentElement.classList.add('app-embed');
@@ -254,13 +259,14 @@ export function App() {
       <ExportImageProvider shortcutsOff={embed}>
       <PartBoundary what="The toolbar" style={{ flexShrink: 0 }}>
         <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()}
-          modeTools={mode?.show.toolbar} onFullWorkspace={mode && modeControls.leave}
+          modeTools={mode?.show.toolbar} onFullWorkspace={mode && !modeOnly ? modeControls.leave : undefined}
           modeSidebarOpen={modeSidebar} modeSidebarDeclared={mode?.show.sidebar} onModeSidebar={mode && modeControls.setDeviceSidebarOpen}
           modeMenu={modeControls.choices.map(choice => ({
             label: choice.mode ? `Enter ${choice.mode.name}` : `Apply ${choice.preset.name}`,
             onSelect: () => modeControls.open(choice),
           }))} />
       </PartBoundary>
+      {startupError && <MessageBar status="warning">{startupError}</MessageBar>}
       {mode && <PartBoundary what="The mode guide"><ModeGuide controls={modeControls} /></PartBoundary>}
 
       <LineCrossingsContext.Provider value={{ listCrossings }}>

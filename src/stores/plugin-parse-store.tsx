@@ -95,7 +95,7 @@ function createPluginParseStore(): InternalStore {
       return listParsers(pluginStore?.connectablePlugins() ?? []);
     },
     offerPluginFiles(files) {
-      if (!pluginStore) return false;
+      if (!pluginStore || pluginStore.modeOnly) return false;
       pluginStore.offerFiles(files);
       return true;
     },

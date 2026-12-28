@@ -1,7 +1,8 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { answerAppDialog } from './workspace-helpers';
+import { setGrid } from './pane-grid-helpers';
 
 const sweep = '# MHz S RI R 50\n26 0.55 0\n27 0.35 0\n28 0.1 0\n29 0.3 0\n30 0.5 0\n';
 const picker = (page: Page) => page.getByTestId('app-open-input');
@@ -15,13 +16,13 @@ async function installPreset(page: Page) {
   await expect(switcher(page)).toBeVisible();
 }
 
-async function openSweep(page: Page, name: string) {
-  await picker(page).setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(sweep) });
+async function openSweep(page: Page, name: string, source = sweep) {
+  await picker(page).setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(source) });
 }
 
 async function capture(page: Page, name: string) {
   if (!process.env.PW_MODE_SCREENSHOTS) return;
-  const directory = '.scratch/plugin-modes';
+  const directory = '.scratch/mode-screens';
   await mkdir(directory, { recursive: true });
   await page.screenshot({ path: `${directory}/${name}.png`, animations: 'disabled' });
 }
@@ -31,12 +32,18 @@ for (const width of [1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/app.html');
     await installPreset(page);
+    const panes = page.locator('.pane-layout-cell');
+    await setGrid(page, 2, 2);
+    await expect(panes).toHaveCount(4);
+    const originalIds = await panes.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-pane-id')));
     const mark = page.getByRole('button', { name: 'Mark', exact: true });
     await mark.click();
     await expect(mark).toHaveAttribute('aria-expanded', 'false');
     await switcher(page).click();
     await page.getByRole('menuitem', { name: 'Enter Antenna (simple)' }).click();
     const guide = page.getByTestId('plugin-mode-guide');
+    await expect(panes).toHaveCount(3);
+    await expect(panes.nth(2)).toHaveCSS('grid-column-end', '4');
     await expect(guide).toContainText('Missing traces');
     await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
@@ -45,10 +52,20 @@ for (const width of [1280, 1440]) {
     await expect(mark).toHaveAttribute('aria-expanded', 'true');
 
     await openSweep(page, 'antenna.s1p');
-    await guide.getByRole('button', { name: 'Apply preset' }).click();
     await expect(guide).toContainText('1.222');
     await expect(guide).toContainText('28 MHz');
     await expect(page.getByTestId('smith-plot')).toBeVisible();
+    const dataTransfer = await page.evaluateHandle(source => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([source], 'second.s1p', { type: 'text/plain' }));
+      return transfer;
+    }, sweep.replace('28 0.1', '28 0.2'));
+    await page.getByTestId('app-root').dispatchEvent('drop', { dataTransfer });
+    await expect(guide).toContainText('1.5');
+    const source = guide.getByRole('combobox', { name: 'S11' });
+    await expect(source).toContainText('Newest · second.s1p');
+    await source.selectOption({ label: 'antenna.s1p' });
+    await expect(guide).toContainText('1.222');
     const planned = guide.getByText('Planned', { exact: true }).locator('..');
     await guide.getByRole('button', { name: 'Planned frequency' }).click();
     const input = guide.getByRole('textbox', { name: 'Planned frequency' });
@@ -65,10 +82,21 @@ for (const width of [1280, 1440]) {
 
     await page.getByRole('button', { name: 'Full workspace', exact: true }).click();
     await expect(guide).toHaveCount(0);
+    await expect(panes).toHaveCount(4);
+    expect(await panes.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-pane-id')))).toEqual(originalIds);
     await expect(page.locator('.footer-bar')).toBeVisible();
-    await expect(page.locator('.lp-file')).toContainText('antenna.s1p');
+    await expect(page.locator('.lp-file')).toHaveCount(2);
+    await expect(page.locator('.lp-file').first()).toContainText('antenna.s1p');
     await expect(mark).toHaveAttribute('aria-expanded', 'false');
     await capture(page, `mode-off-${width}`);
+    await switcher(page).click();
+    await page.getByRole('menuitem', { name: 'Enter Antenna (simple)' }).click();
+    await expect(panes).toHaveCount(3);
+    await expect(guide).toContainText('1.5');
+    await page.getByRole('button', { name: 'Full workspace', exact: true }).click();
+    await expect(panes).toHaveCount(4);
+    expect(await panes.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-pane-id')))).toEqual(originalIds);
+    await expect(page.locator('.lp-file')).toHaveCount(2);
   });
 }
 
@@ -94,6 +122,40 @@ test('asks which matching trace to use and undoes a preset in one step', async (
   await expect(page.getByTestId('smith-plot')).toHaveCount(1);
   await page.getByTestId('toast-undo').click();
   await expect(page.getByTestId('smith-plot')).toHaveCount(0);
+  await expect(page.locator('.lp-file')).toHaveCount(2);
+});
+
+test('saves the full layout and loads a workspace without leaving the mode', async ({ page }) => {
+  await page.goto('/app.html');
+  await installPreset(page);
+  await setGrid(page, 2, 2);
+  await switcher(page).click();
+  await page.getByRole('menuitem', { name: 'Enter Antenna (simple)' }).click();
+  const guide = page.getByTestId('plugin-mode-guide');
+  const panes = page.locator('.pane-layout-cell');
+  await openSweep(page, 'first.s1p');
+  await expect(guide).toContainText('1.222');
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const path = await (await saving).path();
+  const buffer = await readFile(path);
+  expect(JSON.parse(buffer.toString('utf8'))).toMatchObject({ snapshot: {
+    layout: { paneOrder: ['pane-1', 'pane-2', 'pane-3', 'pane-4'] },
+    files: [{ fileName: 'first.s1p' }],
+    markers: [],
+  } });
+  await openSweep(page, 'second.s1p', sweep.replace('28 0.1', '28 0.2'));
+  await expect(guide).toContainText('1.5');
+  await picker(page).setInputFiles({ name: 'saved.json', mimeType: 'application/json', buffer });
+  await answerAppDialog(page, 'Replace');
+  await expect(guide).toContainText('1.222');
+  await expect(panes).toHaveCount(3);
+  await page.getByRole('button', { name: 'Full workspace', exact: true }).click();
+  await expect(panes).toHaveCount(4);
+  await expect(page.locator('.lp-file')).toHaveCount(1);
+  await expect(page.locator('.lp-file')).toContainText('first.s1p');
+  await page.keyboard.press('Control+z');
+  await expect(panes).toHaveCount(4);
   await expect(page.locator('.lp-file')).toHaveCount(2);
 });
 

@@ -195,7 +195,7 @@ export function ToolGroups({ modeTools }: { modeTools?: readonly ModeToolbarGrou
       <Btn small className="zone-tool" title="Change search direction" onClick={() => uiDispatch({ type: 'SET', payload: { key: 'searchDirection', value: searchDirection === 'right' ? 'left' : 'right' } })}>{searchDirection === 'right' ? 'Dir L → R' : 'Dir L ← R'}</Btn>
     </ToolZone>}
     {(showAllPaneTools || showZoom || showFit) && <ToolZone label="Pane" {...zone('pane', 'showPaneTools', showPaneTools)}>
-      {aggregate && showAllPaneTools && <>
+      {aggregate && showAllPaneTools && !modeTools && <>
         <Btn small className="zone-tool" variant="armed" active={layoutArmed} aria-pressed={layoutArmed}
           title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}
           data-testid="layout-mode-button" onClick={toggleLayout}>

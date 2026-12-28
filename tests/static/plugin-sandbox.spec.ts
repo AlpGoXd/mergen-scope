@@ -160,6 +160,60 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
         await openApp(output);
       });
     });
+
+    for (const fullWorkspace of [false, true]) {
+      test(`starts a bundled mode ${fullWorkspace ? 'with' : 'without'} a Full workspace button`, async ({ page, scratch, openApp }) => {
+        test.setTimeout(60_000);
+        const example = resolve('examples/plugins/antenna-check.plugin.js');
+        const output = join(scratch, 'antenna.html');
+        // Store another version under the same ID before opening the built tool.
+        await page.getByTestId('app-open-input').setInputFiles({
+          name: 'old-antenna.plugin.js', mimeType: 'text/javascript',
+          buffer: Buffer.from((await readFile(example, 'utf8')).replace('Antenna (simple)', 'Installed antenna')),
+        });
+        await page.getByRole('button', { name: 'Install', exact: true }).click();
+        await page.getByRole('button', { name: 'Close plugins', exact: true }).click();
+        await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({
+          'included:antenna-check': false, 'antenna-check': true,
+        })));
+        await bundle(appFile, output, [example, '--mode', 'antenna-simple', ...(fullWorkspace ? ['--full-workspace'] : [])]);
+        await openApp(output);
+        await expect(page).toHaveTitle('Antenna (simple)');
+        await expect(page.getByTestId('plugin-mode-guide')).toBeVisible();
+        await expect(page.locator('.pane-layout-cell')).toHaveCount(3);
+        const exit = page.getByRole('button', { name: 'Full workspace', exact: true });
+        if (fullWorkspace) {
+          await exit.click();
+          await expect(page.locator('.pane-layout-cell')).toHaveCount(1);
+          await expect(page.getByRole('button', { name: 'Presets & modes', exact: true })).toBeVisible();
+        } else {
+          await expect(exit).toHaveCount(0);
+          await expect(page.getByRole('button', { name: 'Plugins', exact: true })).toHaveCount(0);
+          await expect(page.getByRole('button', { name: 'Presets & modes', exact: true })).toHaveCount(0);
+          await page.keyboard.press('Control+,');
+          await page.keyboard.press('Control+z');
+          await expect(page.getByRole('dialog', { name: 'App settings' })).toHaveCount(0);
+          await page.getByRole('button', { name: 'Connect', exact: true }).click();
+          await expect(page.getByRole('menuitem', { name: 'Install a plugin…' })).toHaveCount(0);
+          await page.keyboard.press('Escape');
+          await page.getByTestId('app-open-input').setInputFiles({
+            name: 'antenna.s1p', mimeType: 'text/plain', buffer: Buffer.from('# MHz S RI R 50\n27 0.4 0\n28 0.1 0\n29 0.3 0\n'),
+          });
+          await expect(page.getByTestId('plugin-mode-guide')).toContainText('1.222');
+        }
+      });
+    }
+
+    test('shows the normal app with a warning for a damaged mode bundle', async ({ page, scratch, openApp }) => {
+      const output = join(scratch, 'damaged.html');
+      await bundle(appFile, output, [resolve('examples/plugins/antenna-check.plugin.js'), '--mode', 'antenna-simple']);
+      const html = await readFile(output, 'utf8');
+      await writeFile(output, html.replace('"modeId":"antenna-simple"', '"modeId":"missing"'));
+      await openApp(output);
+      await expect(page.getByText('The bundled mode could not start. Full workspace is open.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Plugins', exact: true })).toBeVisible();
+      await expect(page.locator('.pane-layout-cell')).toHaveCount(1);
+    });
   });
 }
 
@@ -179,15 +233,18 @@ test('the published app has no simulated devices', async ({ openApp, page }) => 
 test('bundle command refuses invalid inputs without changing the original or writing partial output', async ({ scratch }) => {
   test.setTimeout(60_000);
   const example = resolve('examples/plugins/bridge-vna.plugin.js');
+  const antenna = resolve('examples/plugins/antenna-check.plugin.js');
   const original = await readFile(appFile);
   const output = join(scratch, 'included.html');
   const invalid = join(scratch, 'invalid.plugin.js');
   const builtIn = join(scratch, 'built-in.plugin.js');
   const foreign = join(scratch, 'foreign.html');
   const alreadyBundled = join(scratch, 'already-bundled.html');
+  const duplicateMode = join(scratch, 'duplicate-mode.plugin.js');
   await writeFile(invalid, 'const broken = ;');
   await writeFile(builtIn, fixturePluginSource('return null;').replace('test-plugin', 'builtin-simulated-vna'));
   await writeFile(foreign, '<!doctype html><html><body>Other app</body></html>');
+  await writeFile(duplicateMode, (await readFile(antenna, 'utf8')).replace("id: 'antenna-check'", "id: 'other-antenna'"));
   await bundle(appFile, alreadyBundled, [example]);
   const bundledBytes = await readFile(alreadyBundled);
   const cases = [
@@ -197,6 +254,9 @@ test('bundle command refuses invalid inputs without changing the original or wri
     { input: appFile, target: output, plugins: [example, invalid], error: /invalid\.plugin\.js: .*Unexpected token/ },
     { input: appFile, target: output, plugins: [example, example], error: /bridge-vna\.plugin\.js: Duplicate or built-in plugin ID/ },
     { input: appFile, target: output, plugins: [builtIn], error: /built-in\.plugin\.js: Duplicate or built-in plugin ID "builtin-simulated-vna"/ },
+    { input: appFile, target: output, plugins: [antenna, '--mode', 'missing'], error: /Unknown mode "missing"/ },
+    { input: appFile, target: output, plugins: [antenna, duplicateMode, '--mode', 'antenna-simple'], error: /Ambiguous mode "antenna-simple"/ },
+    { input: appFile, target: output, plugins: [antenna, '--full-workspace'], error: /--full-workspace requires --mode/ },
   ];
   for (const { input, target, plugins, error } of cases) {
     await expect(bundle(input, target, plugins)).rejects.toMatchObject({ code: 1, stderr: expect.stringMatching(error) });

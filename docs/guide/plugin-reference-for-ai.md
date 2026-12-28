@@ -480,6 +480,8 @@ export type PresetTrace =
   | { readonly kind: 'spectrum' | 'waveform' };
 
 export interface PresetPane {
+  /** Number of rows and columns occupied from cell. Defaults to [1, 1]. */
+  readonly span?: readonly [number, number];
   /** Zero-based row and column. */
   readonly cell: readonly [number, number];
   readonly type: 'chart' | 'table' | 'smith' | 'smith-inverted' | 'polar';
@@ -981,9 +983,9 @@ definePlugin({
 
 ### Preset and mode
 
-Use the [Antenna check example](../../examples/plugins/antenna-check.plugin.js) as a template. Keep both contributions JSON-compatible. A preset uses numbered grid cells starting at `[0, 0]`, names required trace slots and assigns them to panes. Marker positions can use a number, an input reference, `'min'` or `'max'`. A mode must name a preset in its own plugin, and each guide readout must match a label in that preset's markers.
+Use the [Antenna check example](../../examples/plugins/antenna-check.plugin.js) as a template. Keep both contributions JSON-compatible. A preset uses numbered grid cells starting at `[0, 0]`, names required trace slots and assigns them to panes. An optional `span: [rows, columns]` has two positive integers and starts at the pane's cell. Spans must stay inside the grid and must not overlap. Marker positions can use a number, an input reference, `'min'` or `'max'`. A mode must name a preset in its own plugin, and each guide readout must match a label in that preset's markers.
 
-Validate the declaration with `node plugin-sdk/test-kit.mjs examples/plugins/antenna-check.plugin.js`. In the app, install the example, open an S1P measurement and choose **Presets & modes** to apply the preset or enter the mode.
+Validate the declaration with `node plugin-sdk/test-kit.mjs examples/plugins/antenna-check.plugin.js`. In the app, install the example and choose **Presets & modes**. An applied preset edits the workspace. An active mode shows its own panes and automatically binds opened, dropped or live data. The newest source wins when several match until the user selects one in the guide.
 
 ## Errors you may see
 
@@ -1049,6 +1051,8 @@ With several devices, parsers, analyses or exporters in one file, name one with 
 > **Security note:** `plugin-sdk/test-kit.mjs` executes plugin code in Node using `node:vm`, which is **not a security boundary**. Never run untrusted plugins with it.
 
 Install the `.plugin.js` file in **App settings → Plugins → Install from file…** and iterate with **Reload**. To include plugins in a built copy of `app.html`, run `npm run build` and `npm run bundle:plugins -- dist/app.html output.html my.plugin.js`.
+
+Append `--mode <modeId>` to start in a mode from the bundled plugins. The ID must match exactly one mode. Append `--full-workspace` to let users leave the startup mode.
 
 ## Checklist for the AI
 

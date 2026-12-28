@@ -13,16 +13,17 @@ definePlugin({
     presets: [{
       id: 'antenna-check',
       name: 'Antenna check',
-      description: 'Show SWR and a Smith chart for S11, with markers for best match and your planned frequency.',
+      description: 'Show SWR, a Smith chart and S11 in dB, with markers for best match and your planned frequency.',
       inputs: {
         planned: { kind: 'frequency', title: 'Planned frequency', defaultValue: 28_074_000 },
       },
       requires: { s11: { kind: 'network', parameter: 'S11' } },
       layout: {
-        grid: { rows: 1, cols: 2 },
+        grid: { rows: 2, cols: 2 },
         panes: [
           { cell: [0, 0], type: 'chart', traces: ['s11'], view: 'swr' },
           { cell: [0, 1], type: 'smith', traces: ['s11'] },
+          { cell: [1, 0], span: [1, 2], type: 'chart', traces: ['s11'] },
         ],
       },
       markers: [

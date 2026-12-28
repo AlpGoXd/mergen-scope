@@ -9,6 +9,7 @@ import { stopPluginRunners } from '../plugins/plugin-runner';
 import { readPluginManifest } from '../plugins/sandbox';
 import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES } from '../plugins/plugin-source';
 import { readRememberedPluginFile } from '../plugins/plugin-file';
+import type { BundledMode } from '../plugins/bundled-plugins';
 
 export const PLUGIN_STORAGE_KEY = 'mergen-plugins';
 
@@ -23,6 +24,7 @@ export interface PluginContextValue {
   readonly enabled: readonly PluginDefinition[];
   readonly installed: readonly InstalledPluginRecord[];
   readonly included: ReadonlySet<string>;
+  readonly modeOnly: boolean;
   readonly persistence: 'loading' | 'persistent' | 'session';
   isEnabled(id: string): boolean;
   setEnabled(id: string, on: boolean): void;
@@ -107,12 +109,18 @@ export function PluginProvider({
   children,
   plugins: builtins = BUILTIN_PLUGINS,
   bundled = NO_INCLUDED_PLUGINS,
+  bundledMode,
 }: {
   children: React.ReactNode;
   plugins?: readonly PluginDefinition[];
   bundled?: readonly PluginSource[];
+  bundledMode?: BundledMode;
 }) {
-  const [choices, setChoices] = useState<PluginChoices>(readPluginChoices);
+  const modeOnly = bundledMode?.fullWorkspace === false;
+  const [choices, setChoices] = useState<PluginChoices>(() => {
+    const saved = readPluginChoices();
+    return bundledMode ? { ...saved, [`included:${bundledMode.pluginId}`]: true } : saved;
+  });
   const choicesRef = useRef(choices);
   const [entries, setEntries] = useState<readonly Installation[]>([]);
   const entriesRef = useRef(entries);
@@ -140,9 +148,10 @@ export function PluginProvider({
   const [offeredFiles, setOfferedFiles] = useState<readonly File[]>([]);
   const offeredRef = useRef(offeredFiles);
   const offerFiles = useCallback((files: readonly File[]) => {
+    if (modeOnly) return;
     offeredRef.current = [...offeredRef.current, ...files];
     setOfferedFiles(offeredRef.current);
-  }, []);
+  }, [modeOnly]);
   const takeOfferedFiles = useCallback(() => {
     const files = offeredRef.current;
     offeredRef.current = [];
@@ -244,14 +253,15 @@ export function PluginProvider({
   const isEnabled = useCallback((id: string) => pluginIsEnabled(id, choices, included), [choices, included]);
 
   const setEnabled = useCallback((id: string, on: boolean): void => {
-    if (id === '__proto__') return;
+    if (modeOnly || id === '__proto__') return;
     choiceRevisions.current.set(id, (choiceRevisions.current.get(id) ?? 0) + 1);
     const key = pluginChoiceKey(id, catalog.current.included);
     if (choicesRef.current[key] !== on) publishChoices([[key, on]]);
     if (!on) void disconnectPlugin(id, 'disabled');
-  }, [disconnectPlugin, publishChoices]);
+  }, [disconnectPlugin, modeOnly, publishChoices]);
 
   const reset = useCallback((): void => {
+    if (modeOnly) return;
     resetRevision.current += 1;
     const { included } = catalog.current;
     const turningOff = enabledNow().filter(({ id }) => !included.has(id) && !DEFAULT_ENABLED_PLUGIN_IDS.includes(id));
@@ -260,7 +270,7 @@ export function PluginProvider({
     const includedKeys = [...included].map((id) => pluginChoiceKey(id, included));
     publishChoices([...installedKeys, ...includedKeys].map((key) => [key, undefined]));
     for (const { id } of turningOff) void disconnectPlugin(id, 'disabled');
-  }, [disconnectPlugin, enabledNow, publishChoices]);
+  }, [disconnectPlugin, enabledNow, modeOnly, publishChoices]);
 
   const prepare = useCallback(async (source: string, fileHandle?: PluginFileHandle, reloading?: InstalledPluginRecord):
     Promise<PluginInstallCandidate> => {
@@ -394,6 +404,7 @@ export function PluginProvider({
       enabled,
       installed,
       included,
+      modeOnly,
       persistence,
       isEnabled,
       setEnabled,
@@ -410,7 +421,7 @@ export function PluginProvider({
       isDeviceConnectionBlocked,
       onPluginDisconnect,
     }),
-    [plugins, enabled, installed, included, persistence, isEnabled, setEnabled, reset, prepareInstall, prepareReload, readReloadFile, install, remove,
+    [plugins, enabled, installed, included, modeOnly, persistence, isEnabled, setEnabled, reset, prepareInstall, prepareReload, readReloadFile, install, remove,
       offeredFiles, offerFiles, takeOfferedFiles, connectablePlugins, isDeviceConnectionBlocked, onPluginDisconnect],
   );
 
