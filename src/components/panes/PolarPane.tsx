@@ -15,7 +15,8 @@ import { polarCrosshair, polarPlotModel, polarRadius, polarReadout, polarSampleD
 import { linkedPeers, paneXUnits } from '../../domain/x-link';
 import { smithLinkedBand, smithLinkedPaneLabel, smithMarkerFrequency } from '../../domain/smith-pane-model';
 import { gammaAtFrequency, nearestSample, nearestTracePoint } from '../../domain/smith/hit';
-import { pointToGamma, gammaToPoint, panBy, wheelZoomFactor, zoomRelativeAt } from '../../domain/smith/viewport';
+import { pointToGamma, gammaToPoint, panBy, zoomRelativeAt } from '../../domain/smith/viewport';
+import { listenCircleZoom } from '../../hooks/wheel-gestures';
 import { BURST_MS, MAX_STEPS } from '../../domain/zoom-history';
 import { samplesPath } from '../../domain/smith/band';
 import { SmithRangeBar } from '../smith/SmithRangeBar';
@@ -117,20 +118,16 @@ export function PolarPane({ paneId, exportView, fitRequest = 0 }: { paneId: stri
   useEffect(() => {
     const plot = plotRef.current;
     if (exportView || !plot) return;
-    const wheel = (event: WheelEvent) => {
-      if (!event.deltaY) return;
-      event.preventDefault();
+    return listenCircleZoom(plot, (factor, clientX, clientY) => {
       const rect = plot.getBoundingClientRect();
       const next = zoomRelativeAt(atView(fitted, currentView.current), fitted.scale,
-        { x: event.clientX - rect.left, y: event.clientY - rect.top }, wheelZoomFactor(event.deltaY, event.deltaMode));
+        { x: clientX - rect.left, y: clientY - rect.top }, factor);
       if (!next) return;
       paneDispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
       const now = performance.now();
       updateView({ center: next.center, zoom: next.scale / fitted.scale }, now - lastWheel.current > BURST_MS);
       lastWheel.current = now;
-    };
-    plot.addEventListener('wheel', wheel, { passive: false });
-    return () => plot.removeEventListener('wheel', wheel);
+    });
   }, [paneId, paneDispatch, exportView, fitted, updateView]);
   const sampleDots = useMemo(() => pane?.settings.showSampleDots
     ? plots.map(trace => ({ trace: trace.trace, dots: [...polarSampleDots(trace.runs, viewport)] })) : [],

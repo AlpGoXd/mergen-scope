@@ -129,9 +129,9 @@ export function validEyeRange(range: AxisRange): boolean {
   return span > 0 && Number.isFinite(span);
 }
 
-export function zoomEyeRange(range: AxisRange, direction: -1 | 1, anchor: number, minSpan: number, maxSpan: number): AxisRange {
+export function zoomEyeRange(range: AxisRange, direction: number, anchor: number, minSpan: number, maxSpan: number): AxisRange {
   const span = range.max - range.min;
-  const nextSpan = Math.max(minSpan, Math.min(maxSpan, span * (direction > 0 ? 1.08 : 1 / 1.08)));
+  const nextSpan = Math.max(minSpan, Math.min(maxSpan, span * 1.08 ** direction));
   if (nextSpan === span) return range;
   const min = anchor - (anchor - range.min) / span * nextSpan;
   return { min, max: min + nextSpan };

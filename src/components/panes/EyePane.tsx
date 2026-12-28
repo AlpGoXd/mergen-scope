@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { isPanModifier, isZoomXModifier, wheelDelta } from '../../domain/platform-keys';
+import { isPanModifier } from '../../domain/platform-keys';
+import type { PlotWheelAction } from '../../domain/chart/wheel-gesture';
+import { listenPlotWheel } from '../../hooks/wheel-gestures';
 import type { ReactNode } from 'react';
 import { eyeResultOf, useCachedAnalysisResult } from '../../hooks/use-analysis-cache';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
@@ -11,7 +13,7 @@ import { usePaneDispatch, usePaneState } from '../../stores/pane-store';
 import { useUiState } from '../../stores/ui-store';
 import { formatAxisBound } from '../../domain/chart/axis-range';
 import type { AxisRange } from '../../domain/chart/axis-range';
-import { axisValueToPixel, panXDomain, pixelToAxisValue } from '../../domain/chart/plot-coords';
+import { axisValueToPixel, panXDomain, pixelToAxisValue, scrollPanXDomain } from '../../domain/chart/plot-coords';
 import { oklchHue } from '../../domain/color-hue';
 import { exportTraceName } from '../../domain/export-plot';
 import { formatCount, formatScalarWithUnit, makeYAxisTickFormatter } from '../../domain/format';
@@ -265,32 +267,37 @@ function EyePlot({ pane, fold, rasterEye, view, levelSpan, xTicks, yTicks, unit,
     if (validEyeRange(next)) dispatch({ type: 'SET_PANE_Y_ZOOM', payload: { paneId, zoom: next } });
   };
   const inside = (x: number, y: number) => x >= left && x <= right && y >= top && y <= bottom;
-  const onWheel = useRef<(event: WheelEvent) => void>(null);
-  onWheel.current = event => {
+  const applyWheel = (actions: readonly PlotWheelAction[]) => {
     const box = root.current?.getBoundingClientRect();
     if (!box) return;
-    const x = event.clientX - box.left, y = event.clientY - box.top;
-    const delta = wheelDelta(event);
-    if (delta === 0 || (event.target instanceof Element && event.target.closest('button'))) return;
-    // The axes also accept the wheel. Pixel conversion pins their anchor to the nearest plot edge.
-    event.preventDefault();
-    const direction = delta > 0 ? 1 : -1;
-    if (isZoomXModifier(event)) {
-      const anchor = dataX(x);
-      if (anchor !== null) setX(zoomEyeRange(view.x, direction, anchor, 0.1, fold.xSpanUI[1] - fold.xSpanUI[0]));
-    } else {
-      const anchor = dataY(y);
-      const span = levelSpan > 0 ? levelSpan : fold.ySpanV[1] - fold.ySpanV[0];
-      if (anchor !== null) setY(zoomEyeRange(view.y, direction, anchor, 0.01 * span, 4 * span));
+    let nextX = view.x, nextY = view.y;
+    for (const action of actions) {
+      // The axes also accept the wheel. Pixel conversion pins their anchor to the nearest plot edge.
+      if (action.kind === 'zoom-x') {
+        const anchor = pixelToAxisValue(action.clientX - box.left, left, plotWidth, nextX.min, nextX.max);
+        if (anchor !== null) nextX = zoomEyeRange(nextX, action.amount, anchor, 0.1, fold.xSpanUI[1] - fold.xSpanUI[0]);
+      } else if (action.kind === 'pan-x') {
+        const [min, max] = fold.xSpanUI;
+        const next = scrollPanXDomain({ left: nextX.min, right: nextX.max }, action.amount / plotWidth, { min, max });
+        if (next) nextX = { min: next.left, max: next.right };
+      } else {
+        // Shift+scroll has no offset here: it scales the levels, as scroll does.
+        const anchor = pixelToAxisValue(action.clientY - box.top, top, plotHeight, nextY.min, nextY.max, true);
+        const span = levelSpan > 0 ? levelSpan : fold.ySpanV[1] - fold.ySpanV[0];
+        if (anchor !== null) nextY = zoomEyeRange(nextY, action.amount, anchor, 0.01 * span, 4 * span);
+      }
     }
+    if (nextX !== view.x) setX(nextX);
+    if (nextY !== view.y) setY(nextY);
     dispatch({ type: 'SET_ACTIVE_PANE', payload: paneId });
   };
+  const applyWheelRef = useRef(applyWheel);
+  applyWheelRef.current = applyWheel;
   useEffect(() => {
     const el = root.current;
     if (!el || exportView || !draw) return;
-    const wheel = (event: WheelEvent) => onWheel.current?.(event);
-    el.addEventListener('wheel', wheel, { passive: false });
-    return () => el.removeEventListener('wheel', wheel);
+    return listenPlotWheel(el, actions => applyWheelRef.current(actions),
+      target => target instanceof Element && target.closest('button') !== null);
   }, [draw, exportView]);
 
   const formatYTick = makeYAxisTickFormatter(view.y, unit);
