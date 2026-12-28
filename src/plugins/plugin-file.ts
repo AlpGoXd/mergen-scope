@@ -5,6 +5,7 @@ type PickerWindow = Window & {
   showOpenFilePicker?(options: {
     types: { description: string; accept: Record<string, string[]> }[];
     excludeAcceptAllOption: boolean;
+    multiple?: boolean;
   }): Promise<PluginFileHandle[]>;
 };
 
@@ -24,14 +25,14 @@ export async function readPluginFile(file: File): Promise<string> {
   }
 }
 
-export async function pickPluginFile(win: PickerWindow): Promise<PluginFileHandle | 'fallback' | undefined> {
+export async function pickPluginFiles(win: PickerWindow, multiple: boolean): Promise<PluginFileHandle[] | 'fallback' | undefined> {
   if (!win.showOpenFilePicker) return 'fallback';
   try {
-    const [handle] = await win.showOpenFilePicker({
+    return await win.showOpenFilePicker({
+      multiple,
       types: [{ description: 'Plugin JavaScript', accept: { 'text/javascript': ['.js'] } }],
       excludeAcceptAllOption: true,
     });
-    return handle;
   } catch (error) {
     if (error instanceof DOMException) {
       if (error.name === 'AbortError') return undefined;

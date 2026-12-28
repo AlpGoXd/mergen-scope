@@ -11,6 +11,8 @@ export interface AskOptions {
   readonly message: string;
   /** Optional list under the message (traces that move, what gets removed). */
   readonly details?: readonly string[];
+  /** A caution under the list, marked with the yellow ⚠. */
+  readonly warning?: string;
   readonly confirmLabel: string;
   readonly secondaryLabel?: string;
   readonly danger?: boolean;
@@ -41,6 +43,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
       <div className="app-dialog__body" data-testid="app-dialog-body">
         <p className="t-label">{options.message}</p>
         {options.details?.length ? <ul className="app-dialog__details t-caption">{options.details.map(item => <li key={item}>{item}</li>)}</ul> : null}
+        {options.warning ? <p className="app-dialog__warning t-label"><span className="warn-mark" aria-hidden="true">{'\u26A0\uFE0E'}</span><span>{options.warning}</span></p> : null}
       </div>
     </Dialog>}
   </DialogContext.Provider>;

@@ -3,7 +3,7 @@ import type { ChangeEvent } from 'react';
 import { useAsk } from '../../stores/dialog-store';
 import type { PluginContextValue } from '../../stores/plugin-store';
 import { pluginContributionLabel } from '../../plugins/registry';
-import { pickPluginFile, readPluginFile } from '../../plugins/plugin-file';
+import { pickPluginFiles, readPluginFile } from '../../plugins/plugin-file';
 import { isReviewedPlugin, onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
 import { hasPluginSettings } from '../../domain/plugin-settings';
 import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
@@ -17,20 +17,28 @@ import { PluginSettingsWindow } from './PluginSettingsWindow';
 
 const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins#plugins';
 
-function installDetails(manifest: PluginManifest, reviewed: boolean): string[] {
-  const { devices = [], presets = [], modes = [] } = manifest.contributes;
+const UNREVIEWED_ADVICE = 'Mergen Scope has not read this code. Install it only if you trust where it came from.';
+
+function accessDetails(manifest: PluginManifest): string[] {
+  const { devices = [] } = manifest.contributes;
   const ports = new Set(devices.flatMap(({ transport }) =>
     transport.kind === 'websocket' ? [transport.defaultPort] : []));
-  const serial = devices.some(({ transport }) => transport.kind === 'serial');
+  return [
+    ...(devices.some(({ transport }) => transport.kind === 'serial') ? ['Uses a USB serial port that you choose'] : []),
+    ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
+  ];
+}
+
+function installDetails(manifest: PluginManifest, reviewed: boolean): string[] {
+  const { devices = [], presets = [], modes = [] } = manifest.contributes;
+  const access = accessDetails(manifest);
   return [
     `Version ${manifest.version} · ${manifest.author}`,
     ...(devices.length ? [`${devices.length} ${devices.length === 1 ? 'device' : 'devices'}: ${devices.map(device => device.name).join(', ')}`] : []),
     ...(presets.length ? [`Presets · ${presets.map(preset => preset.name).join(', ')}`] : []),
     ...(modes.length ? [`Modes · ${modes.map(mode => mode.name).join(', ')}`] : []),
-    ...(serial ? ['Uses a USB serial port that you choose'] : []),
-    ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
-    ...(serial || ports.size ? [] : ['No connections']),
-    reviewed ? 'Reviewed by Mergen Scope' : 'Not reviewed by Mergen Scope',
+    ...(access.length ? access : ['No connections']),
+    ...(reviewed ? ['Reviewed by Mergen Scope'] : []),
   ];
 }
 
@@ -88,6 +96,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           ...(replaces && replaces.id !== manifest.id ? [`Plugin ID changes from ${replaces.id} to ${manifest.id}.`] : []),
           ...installDetails(manifest, reviewed),
         ],
+        ...(reviewed ? {} : { warning: `Not reviewed by Mergen Scope. ${UNREVIEWED_ADVICE}` }),
         confirmLabel: target ? 'Reload' : 'Install',
       });
       if (answer !== 'confirm' || !picker.current) return;
@@ -101,22 +110,79 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     });
   };
 
-  // Plugin files opened or dropped in the app: ask about each one in turn.
+  // Several files (a whole folder of plugins, say) are asked about once, and unchanged ones are left alone.
+  const applyFiles = async (files: readonly { file: File; handle?: PluginFileHandle }[], nameFailure = false) => {
+    const [first] = files;
+    if (!first) return;
+    if (files.length === 1) {
+      try {
+        await applyFile(first.file, undefined, first.handle);
+      } catch (failure) {
+        if (!nameFailure || !(failure instanceof Error)) throw failure;
+        throw new Error(`${first.file.name}: ${failure.message}`);
+      }
+      return;
+    }
+    const failures: string[] = [];
+    const failed = (name: string, failure: unknown) =>
+      failures.push(`${name}: ${failure instanceof Error && failure.message ? failure.message : 'Could not install the plugin.'}`);
+    const found = [];
+    let current = 0;
+    for (const { file, handle } of files) {
+      try {
+        const source = await readPluginFile(file);
+        if (store.installed.some(record => record.source === source)) current++;
+        else found.push({ file, source, candidate: await store.prepareInstall(source, handle) });
+      } catch (failure) {
+        failed(file.name, failure);
+      }
+    }
+    const reviewed = await reviewedPluginSources(found.map(({ source }) => source));
+    if (!picker.current) return;
+    let added = 0;
+    let updated = 0;
+    if (found.length) {
+      const updates = found.filter(({ candidate }) => candidate.replaces).length;
+      const installs = found.length - updates;
+      const unreviewed = found.filter(({ source }) => !reviewed.has(source)).map(({ candidate }) => candidate.manifest.name);
+      const what = [installs ? `Install ${installs}` : '', updates ? `${installs ? 'update' : 'Update'} ${updates}` : '']
+        .filter(Boolean).join(' and ');
+      const answer = await ask({
+        title: `${what} ${found.length === 1 ? 'plugin' : 'plugins'}?`,
+        message: updates ? 'Updating disconnects any connected device of that plugin.' : 'These plugins will be added to Mergen Scope.',
+        details: found.map(({ candidate: { manifest, replaces } }) => [
+          manifest.name,
+          replaces && replaces.version !== manifest.version ? `${replaces.version} → ${manifest.version}` : `v${manifest.version}`,
+          ...(replaces ? [] : ['new']),
+          manifest.author,
+          ...accessDetails(manifest),
+        ].join(' · ')),
+        ...(unreviewed.length ? { warning: `Not reviewed by Mergen Scope: ${unreviewed.join(', ')}. ${UNREVIEWED_ADVICE}` } : {}),
+        confirmLabel: !updates ? 'Install all' : installs ? 'Install and update' : 'Update all',
+      });
+      if (answer !== 'confirm' || !picker.current) return;
+      for (const { file, candidate } of found) {
+        try {
+          await store.install(candidate);
+          if (candidate.replaces) updated++;
+          else added++;
+        } catch (failure) {
+          failed(file.name, failure);
+        }
+      }
+    }
+    const done = [added ? `Installed ${added}.` : '', updated ? `Updated ${updated}.` : '', current ? `${current} already up to date.` : '']
+      .filter(Boolean).join(' ');
+    if (done) setStatus({ message: done, sequence: ++reloadSequence.current });
+    if (failures.length) throw new Error(failures.join(' '));
+  };
+
+  // Plugin files opened or dropped in the app.
   const offered = !inSettings && !loading && !busy && store.offeredFiles.length > 0;
   useEffect(() => {
     if (!offered) return;
     const files = store.takeOfferedFiles();
-    void run(async () => {
-      const failures: string[] = [];
-      for (const file of files) {
-        try {
-          await applyFile(file);
-        } catch (failure) {
-          failures.push(`${file.name}: ${failure instanceof Error && failure.message ? failure.message : 'Could not install the plugin.'}`);
-        }
-      }
-      if (failures.length) throw new Error(failures.join(' '));
-    }, 'Could not install the plugin.');
+    void run(() => applyFiles(files.map(file => ({ file })), true), 'Could not install the plugin.');
   }, [offered]);
 
   const selectFile = (target?: InstalledPluginRecord) => {
@@ -129,24 +195,28 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         }
       }
       if (!picker.current) return;
-      const picked = await pickPluginFile(window);
+      const picked = await pickPluginFiles(window, !target);
       if (picked === 'fallback') {
         reloadTarget.current = target;
+        if (picker.current) picker.current.multiple = !target;
         picker.current?.click();
       } else if (picked && picker.current) {
-        await applyFile(await picked.getFile(), target, picked);
+        const files = await Promise.all(picked.map(async handle => ({ file: await handle.getFile(), handle })));
+        if (target && files[0]) await applyFile(files[0].file, target, files[0].handle);
+        else await applyFiles(files);
       }
     }, target ? 'Could not reload the plugin.' : 'Could not install the plugin.', target);
   };
 
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
-    const file = input.files?.[0];
+    const files = Array.from(input.files ?? []);
+    const [file] = files;
     input.value = ''; // Let the user retry the same file after an error or cancellation.
     const target = reloadTarget.current;
     reloadTarget.current = undefined;
     if (file) {
-      void run(() => applyFile(file, target), target ? 'Could not reload the plugin.' : 'Could not install the plugin.', target);
+      void run(() => (target ? applyFile(file, target) : applyFiles(files.map(item => ({ file: item })))), target ? 'Could not reload the plugin.' : 'Could not install the plugin.', target);
     }
   };
 
@@ -190,7 +260,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
 
   const installedById = new Map(store.installed.map(record => [record.id, record]));
   const installButton = (
-    <Btn small title="Choose a plugin's .js file" aria-disabled={busy || loading} onClick={() => selectFile()}>
+    <Btn small title="Choose one or more plugin .js files; installed ones are updated" aria-disabled={busy || loading} onClick={() => selectFile()}>
       Install from file…
     </Btn>
   );
@@ -205,7 +275,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         <div className="ss-plugins__install">
           {installButton}
           {storeLink}
-          <span className="t-caption">or drop a plugin's .js file on the app</span>
+          <span className="t-caption">or drop plugin .js files on the app</span>
         </div>
       )}
       {[...store.plugins].sort((a, b) => a.name.localeCompare(b.name, 'en')).map(plugin => {
@@ -238,7 +308,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
                   <span className="pl-row__mark t-caption is-reviewed" title="Reviewed by Mergen Scope">✓ Reviewed</span>
                 ) : (
                   <span className="pl-row__mark t-caption" title="Mergen Scope has not reviewed this plugin. It still works; install only what you trust.">
-                    <span className="pl-row__warn" aria-hidden="true">{'\u26A0\uFE0E'}</span>Not reviewed by Mergen Scope
+                    <span className="warn-mark" aria-hidden="true">{'\u26A0\uFE0E'}</span>Not reviewed by Mergen Scope
                   </span>
                 )
               )}

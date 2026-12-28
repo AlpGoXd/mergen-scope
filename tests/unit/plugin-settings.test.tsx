@@ -564,7 +564,7 @@ describe('Installed plugins in Settings', () => {
     const prompt = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
     for (const detail of [
       'Reads a bench instrument.', 'Version 1.0.0 · Example Lab', '1 device: Bench VNA',
-      'Connects to a program on this computer, port 8765', 'Not reviewed by Mergen Scope',
+      'Connects to a program on this computer, port 8765', /^Not reviewed by Mergen Scope\./,
     ]) expect(prompt.getByText(detail)).toBeInTheDocument();
     expect(section.queryByRole('group', { name: 'Bench Bridge' })).toBeNull();
     fireEvent.keyDown(prompt.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
