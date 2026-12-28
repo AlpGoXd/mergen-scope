@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 import { deviceData } from '../support/plugin-fixtures';
 import { addAnalysis } from './analysis-helpers';
 import { setGrid } from './pane-grid-helpers';
@@ -293,3 +294,40 @@ for (const { id, name, scope } of [
     await expect(page.locator('.live-mark--live, .live-mark--paused')).toHaveCount(0);
   });
 }
+
+test('a right-click anywhere on a device card opens its menu, and its data keeps its own', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-vna': true })));
+  await page.goto('/app.html');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Simulated VNA/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated VNA', exact: true });
+  const popover = page.locator('.ui-popover');
+  const deviceMenu = async (target: Locator, position?: { x: number; y: number }) => {
+    // Forced: the Capture button under test is disabled.
+    await target.click({ button: 'right', position, force: true });
+    await expect(popover).toHaveCount(1);
+    await expect(popover.getByRole('menuitem')).toHaveText(['Log', 'Disconnect']);
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+  };
+  const capture = device.getByRole('button', { name: 'Capture', exact: true });
+  await expect(capture).toBeDisabled();
+  await deviceMenu(capture);
+  await deviceMenu(device.locator('.device-section__actions'), { x: 2, y: 2 });
+
+  await device.getByRole('button', { name: 'Read', exact: true }).click();
+  const data = deviceData(page, 'Simulated VNA');
+  await expect(data).toBeVisible();
+  await deviceMenu(device.locator('.device-section__actions'), { x: 2, y: 2 });
+  await data.click({ button: 'right' });
+  await expect(popover).toHaveCount(1);
+  await expect(popover.getByRole('menuitem', { name: 'Info', exact: true })).toBeVisible();
+  await expect(popover.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
+  await expect(popover.getByRole('menuitem', { name: 'Remove data…' })).toBeVisible();
+  await expect(popover.getByRole('menuitem', { name: 'Disconnect' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await device.getByLabel('Sweep time', { exact: true }).click();
+  await device.getByRole('textbox', { name: 'Sweep time', exact: true }).click({ button: 'right' });
+  await expect(popover).toHaveCount(0);
+});

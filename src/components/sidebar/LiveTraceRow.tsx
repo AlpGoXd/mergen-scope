@@ -15,6 +15,7 @@ import { useUiState } from '../../stores/ui-store';
 import { forcesHollowTraceSymbol } from '../../domain/trace-colors';
 import { allocateTraceColors, traceWidth } from '../../domain/trace-palette';
 import { cssColorToHex } from '../../domain/color-hue';
+import { keepsBrowserMenu } from '../shared/browser-menu';
 
 export function TraceRow(props: {
   trace: Trace;
@@ -129,7 +130,7 @@ export function TraceRow(props: {
     tabIndex={props.tabIndex} aria-level={props.child ? 2 : 1} aria-expanded={props.outputs ? !props.outputs.folded : undefined}
     onKeyDown={event => { if (event.key === 'F2' && !editing) { event.preventDefault(); event.stopPropagation(); setEditing(true); } }} draggable={!editing} onDragStart={startDrag}
     onContextMenu={event => {
-      if (event.target instanceof HTMLInputElement && event.target.type === 'text') return; // the name field keeps the browser's menu
+      if (keepsBrowserMenu(event.target)) return;
       event.preventDefault();
       setPopup({ x: event.clientX, y: event.clientY });
     }} onDragEnd={() => { clearDragBlock(); setDragging(false); props.onDragEnd(); }}

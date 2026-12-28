@@ -3,13 +3,11 @@ import type { ReactNode } from 'react';
 import { Section } from '../left-panel/LeftPanel';
 import { Menu as KitMenu } from '../left-panel/Menu';
 import type { MenuEntry } from '../left-panel/Menu';
+import { keepsBrowserMenu } from '../shared/browser-menu';
 import { Popover, PopoverAt } from '../shared/Controls';
 
 /** `reason` replaces the generic tooltip of a disabled action; `separatorBefore` draws a line above it. */
 export type SidebarAction = { label: string; run: () => void; disabled?: boolean; reason?: string; note?: string; danger?: boolean; separatorBefore?: boolean };
-
-/** Parts that keep the browser's own menu: fields to paste into and file text to copy. */
-const BROWSER_MENU = 'input:not([type=checkbox]), textarea, select, .lp-info';
 
 /**
  * The ⋯ menu of a section, file or device. A right-click anywhere in the nearest parent marked `data-context-menu`
@@ -23,7 +21,8 @@ export function ActionMenu({ label, title, actions }: { label: string; title?: s
     const host = ref.current?.closest<HTMLElement>('[data-context-menu]');
     if (!host) return;
     const open = (event: MouseEvent) => {
-      if (event.defaultPrevented || (event.target instanceof Element && event.target.closest(BROWSER_MENU))) return;
+      // A host nested in this one (a device's data) has already opened its own menu.
+      if (event.defaultPrevented || keepsBrowserMenu(event.target)) return;
       event.preventDefault();
       setPoint({ x: event.clientX, y: event.clientY });
     };
