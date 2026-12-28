@@ -40,7 +40,6 @@ export function usePluginWorkspaceMode() {
   const priorView = useRef<{
     focused: boolean; sidebar: boolean; rightPanel: boolean; paneId: string | null; searchDirection: typeof searchDirection;
   }>(undefined);
-  const priorApplications = useRef(new WeakMap<ModeDefinition, { identity: object | undefined; key: string }>());
 
   const choices = useMemo(() => enabled.flatMap(plugin =>
     (plugin.contributes.presets ?? []).flatMap((preset): PresetChoice[] => [
@@ -75,14 +74,13 @@ export function usePluginWorkspaceMode() {
     const checked = validateFormValues(preset.inputs ?? {}, values);
     if (!checked.ok) return;
     setPending(undefined);
-    const previous = mode && priorApplications.current.get(mode);
-    const key = previous && previous.identity === state.workspaceIdentity ? previous.key : crypto.randomUUID();
+    // The same preset always gets the same pane and marker IDs, so applying it again reuses them.
+    const key = `${plugin.id}-${preset.id}`;
     const resolved = presetBindings(presetCandidates(state, preset), bindings);
     if (mode) {
       if (!active) priorView.current = {
         focused, sidebar: showSidebar, rightPanel: showRightPanel, paneId: state.panes.activePaneId, searchDirection,
       };
-      priorApplications.current.set(mode, { identity: state.workspaceIdentity, key });
       setActive({ choice: { plugin, preset, mode }, key, values: checked.values, bindings: resolved });
     }
     historyDispatch({ type: 'finish-pane-session' });

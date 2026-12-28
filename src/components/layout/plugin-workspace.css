@@ -59,3 +59,5 @@
 .plugin-mode-guide__status {
   align-self: center;
 }
+
+.plugin-mode-guide__outside { display: block; color: var(--danger-ink); }

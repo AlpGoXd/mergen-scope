@@ -83,12 +83,17 @@ export function ModeGuide({ controls }: { controls: WorkspaceMode }) {
         const trace = marker && allKnownTraces.find(item => item.name === marker.trace);
         const y = !marker ? '' : trace?.units.y === 'VSWR' ? `${formatWithUnit(marker.amp, null)} : 1`
           : formatWithUnit(marker.amp, trace?.units.y);
+        const at = preset.markers?.find(item => item.label === label)?.at;
+        const asked = typeof at === 'object' ? values[at.input] : at;
+        const outside = trace && typeof asked === 'number' && trace.data.length > 0
+          && (asked < (trace.data[0]?.freq ?? asked) || asked > (trace.data[trace.data.length - 1]?.freq ?? asked));
         return <div key={label}>
           <dt className="t-label">{label}</dt>
           <dd><span className="t-readout plugin-mode-guide__value">{marker && trace ? y : '—'}</span>
             {marker && trace && <span className="t-caption">{formatAdaptiveXAxisValue(marker.freq, Math.abs(marker.freq),
               { domain: trace.domain, unit: trace.units.x })}
               {marker.interpolated ? ' · Interpolated' : ''}</span>}
+            {marker && outside && <span className="t-caption plugin-mode-guide__outside">Outside the data · showing the nearest end</span>}
           </dd>
         </div>;
       })}

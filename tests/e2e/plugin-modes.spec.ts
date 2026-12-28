@@ -55,6 +55,11 @@ for (const width of [1280, 1440]) {
     await input.fill('28.8 MHz');
     await input.press('Enter');
     await expect(planned).toContainText('29 MHz');
+    await expect(planned).not.toContainText('Outside the data');
+    await guide.getByRole('button', { name: 'Planned frequency' }).click();
+    await input.fill('100 MHz');
+    await input.press('Enter');
+    await expect(planned).toContainText('Outside the data');
     await page.locator('.ui-toast').waitFor({ state: 'hidden' });
     await capture(page, `mode-on-${width}`);
 
@@ -81,6 +86,12 @@ test('asks which matching trace to use and undoes a preset in one step', async (
   await dialog.getByRole('combobox', { name: 'S11' }).selectOption({ label: 'second.s1p' });
   await dialog.getByRole('button', { name: 'Apply preset' }).click();
   await expect(page.getByTestId('smith-plot')).toBeVisible();
+  // Applying again reuses the preset's panes instead of adding two more.
+  await switcher(page).click();
+  await page.getByRole('menuitem', { name: 'Apply Antenna check' }).click();
+  await dialog.getByRole('combobox', { name: 'S11' }).selectOption({ label: 'second.s1p' });
+  await dialog.getByRole('button', { name: 'Apply preset' }).click();
+  await expect(page.getByTestId('smith-plot')).toHaveCount(1);
   await page.getByTestId('toast-undo').click();
   await expect(page.getByTestId('smith-plot')).toHaveCount(0);
   await expect(page.locator('.lp-file')).toHaveCount(2);
