@@ -1,95 +1,147 @@
-// Landing page: theme switch, the live app frame with 6-demo switcher (wide screens only) and the shortened LaTeX export.
+// Landing page: theme switch, phone menu, the six examples (live plots over a picture, wide screens only) and the full LaTeX export.
 (() => {
   const THEME_KEY = "mergen-theme-preference";
-  const DEFAULT_DEMO = "vna";
+  const DARK_QUERY = "(prefers-color-scheme: dark)";
+  const READY_LIMIT_MS = 20000;
+  // Only the plots: with its toolbar and footer, the frame was mistaken for the app itself.
+  const PLOTS_ONLY_CSS = ".topbar, .footer-bar { display: none !important; }";
   const root = document.documentElement;
   root.classList.remove("no-js");
 
-  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+  const systemDark = window.matchMedia(DARK_QUERY);
   const wide = window.matchMedia("(min-width: 1024px)");
-  const effectiveTheme = () => root.dataset.theme === "light" || root.dataset.theme === "dark" ? root.dataset.theme : (systemDark.matches ? "dark" : "light");
-  const store = (theme) => { try { localStorage.setItem(THEME_KEY, theme); } catch { /* storage unavailable: the frame follows the system */ } };
-  const embedUrl = (demo) => demo === DEFAULT_DEMO ? "app.html?demo=1&embed=1" : `app.html?demo=${encodeURIComponent(demo)}&embed=1`;
+  const chosenTheme = () => root.dataset.theme === "light" || root.dataset.theme === "dark" ? root.dataset.theme : null;
+  const effectiveTheme = () => chosenTheme() ?? (systemDark.matches ? "dark" : "light");
 
   function start() {
     const themeSwitch = document.querySelector("[data-theme-switch]");
-    const frame = document.querySelector("[data-live-frame]");
+    const menu = document.querySelector("[data-menu]");
+    const nav = document.getElementById("site-nav");
+    const stage = document.querySelector("[data-stage]");
     const tabs = Array.from(document.querySelectorAll("[data-demo-tab]"));
-    const openLink = document.querySelector("[data-live-open]");
-    const caption = document.querySelector("[data-live-caption]");
+    const darkSources = Array.from(document.querySelectorAll("picture source")).filter((source) => source.media.includes(DARK_QUERY));
+    const darkMedia = darkSources.map((source) => source.media);
 
-    let activeDemo = DEFAULT_DEMO;
+    let active = tabs.find((tab) => tab.getAttribute("aria-selected") === "true") ?? tabs[0];
+    let live = false;
     let iframe = null;
+    let timer = 0;
 
-    function syncControls() {
-      for (const tab of tabs) {
-        const selected = tab.dataset.demoTab === activeDemo;
-        tab.setAttribute("aria-selected", selected ? "true" : "false");
-        tab.tabIndex = selected ? 0 : -1;
-        if (selected && caption && tab.dataset.demoHint) {
-          caption.textContent = tab.dataset.demoHint;
-        }
-      }
-      if (openLink) openLink.href = `app.html?demo=${encodeURIComponent(activeDemo)}`;
-    }
-
-    // The live frame: the real app running the selected demo. Its theme is the landing theme, passed through the
-    // app's own stored preference (same origin). Narrow screens keep only the poster.
-    function insertFrame() {
-      if (!frame || iframe || !wide.matches) return;
-      store(effectiveTheme());
-      frame.classList.remove("is-loaded");
-      iframe = document.createElement("iframe");
-      iframe.title = "Mergen Scope demo";
-      iframe.src = embedUrl(activeDemo);
-      iframe.addEventListener("load", () => frame.classList.add("is-loaded"), { once: true });
-      frame.append(iframe);
-    }
     function removeFrame() {
+      window.clearTimeout(timer);
       iframe?.remove();
       iframe = null;
-      frame?.classList.remove("is-loaded");
+      stage.classList.remove("is-live");
     }
-    function selectDemo(demo) {
-      if (!demo || demo === activeDemo) return;
-      activeDemo = demo;
-      syncControls();
-      if (iframe) {
-        removeFrame();
-        insertFrame();
+    function placeFrame() {
+      if (!iframe) return;
+      const box = document.querySelector(".demo-panel:not([hidden]) .poster").getBoundingClientRect();
+      const origin = stage.getBoundingClientRect();
+      Object.assign(iframe.style, { left: `${box.left - origin.left}px`, top: `${box.top - origin.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+    }
+    // Same-origin frame. From file:// its document cannot be read: then the picture simply stays.
+    function prepare(frame) {
+      const page = frame.contentDocument;
+      if (!page?.head || page.URL === "about:blank" || page.querySelector("[data-landing]")) return;
+      const style = page.createElement("style");
+      style.dataset.landing = "";
+      style.textContent = PLOTS_ONLY_CSS;
+      page.head.append(style);
+      // The wheel scrolls this page, as it does over everything else here; the app would zoom the plot.
+      frame.contentWindow.addEventListener("wheel", (event) => {
+        event.stopImmediatePropagation();
+        if (event.ctrlKey) return;
+        event.preventDefault();
+        window.scrollBy(event.deltaX, event.deltaY * (event.deltaMode === 1 ? 32 : 1));
+      }, { capture: true, passive: false });
+    }
+    function loadFrame() {
+      removeFrame();
+      if (!live || !wide.matches) return;
+      const tab = active;
+      const frame = document.createElement("iframe");
+      frame.title = `Live example: ${tab.querySelector(".demo-name").firstChild.textContent.trim()}`;
+      frame.src = `app.html?demo=${encodeURIComponent(tab.dataset.demoTab)}&embed=1`;
+      // Keyboard users reach the example through its link instead of tabbing through every control in the plots.
+      frame.tabIndex = -1;
+      iframe = frame;
+      stage.append(frame);
+      placeFrame();
+      const deadline = Date.now() + READY_LIMIT_MS;
+      const check = () => {
+        if (iframe !== frame) return;
+        try {
+          prepare(frame);
+          if (frame.contentDocument.querySelectorAll(tab.dataset.ready).length >= Number(tab.dataset.readyCount)) {
+            // One more moment to paint. The bars are hidden from the start, so the plots already have their size.
+            timer = window.setTimeout(() => stage.classList.add("is-live"), 60);
+            return;
+          }
+        } catch { removeFrame(); return; }
+        if (Date.now() < deadline) timer = window.setTimeout(check, 50); else removeFrame();
+      };
+      check();
+    }
+
+    function selectDemo(tab, delay) {
+      if (tab === active) return;
+      active = tab;
+      for (const other of tabs) {
+        const selected = other === active;
+        other.setAttribute("aria-selected", String(selected));
+        other.tabIndex = selected ? 0 : -1;
+        document.getElementById(other.getAttribute("aria-controls")).hidden = !selected;
       }
+      // Arrow keys step through the examples: load only the one they stop on.
+      removeFrame();
+      timer = window.setTimeout(loadFrame, delay);
     }
-
-    for (let i = 0; i < tabs.length; i += 1) {
-      const tab = tabs[i];
-      tab.addEventListener("click", () => selectDemo(tab.dataset.demoTab));
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => selectDemo(tab, 0));
       tab.addEventListener("keydown", (event) => {
-        let nextIndex = -1;
-        if (event.key === "ArrowRight") nextIndex = (i + 1) % tabs.length;
-        else if (event.key === "ArrowLeft") nextIndex = (i - 1 + tabs.length) % tabs.length;
-        else if (event.key === "Home") nextIndex = 0;
-        else if (event.key === "End") nextIndex = tabs.length - 1;
-        if (nextIndex >= 0) {
-          event.preventDefault();
-          tabs[nextIndex].focus();
-          selectDemo(tabs[nextIndex].dataset.demoTab);
-        }
+        const next = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        tabs[next].focus();
+        selectDemo(tabs[next], 200);
       });
+    });
+
+    // The app is large, so it loads after this page is complete, and not for a visitor who asked to save data.
+    const goLive = () => { live = navigator.connection?.saveData !== true; loadFrame(); };
+    if (document.readyState === "complete") goLive(); else window.addEventListener("load", goLive, { once: true });
+    wide.addEventListener("change", loadFrame);
+    window.addEventListener("resize", placeFrame);
+
+    // The pictures follow the system theme by themselves; a chosen theme overrides their media queries.
+    function applyTheme() {
+      const chosen = chosenTheme();
+      darkSources.forEach((source, index) => {
+        const media = darkMedia[index];
+        source.media = chosen === null ? media : media.replace(DARK_QUERY, chosen === "dark" ? "(min-width: 0px)" : "(max-width: 0px)");
+      });
+      const other = effectiveTheme() === "dark" ? "Light" : "Dark";
+      themeSwitch.textContent = other;
+      themeSwitch.setAttribute("aria-label", `${other} theme`);
     }
-
-    syncControls();
-    wide.addEventListener("change", () => { if (wide.matches) insertFrame(); else removeFrame(); });
-    insertFrame();
-
-    function labelSwitch() { if (themeSwitch) themeSwitch.textContent = effectiveTheme() === "dark" ? "Light" : "Dark"; }
-    labelSwitch();
-    systemDark.addEventListener("change", () => { labelSwitch(); if (iframe && !root.dataset.theme) { removeFrame(); insertFrame(); } });
-    themeSwitch?.addEventListener("click", () => {
+    applyTheme();
+    systemDark.addEventListener("change", applyTheme);
+    themeSwitch.addEventListener("click", () => {
       const next = effectiveTheme() === "dark" ? "light" : "dark";
       root.dataset.theme = next;
-      store(next);
-      labelSwitch();
-      if (iframe) { removeFrame(); insertFrame(); }
+      try { localStorage.setItem(THEME_KEY, next); } catch { /* storage unavailable: the choice lasts for this page */ }
+      applyTheme();
+      loadFrame();
+    });
+
+    function setMenu(open) {
+      nav.classList.toggle("is-open", open);
+      menu.setAttribute("aria-expanded", String(open));
+    }
+    menu.addEventListener("click", () => setMenu(!nav.classList.contains("is-open")));
+    nav.addEventListener("click", (event) => { if (event.target.closest("a")) setMenu(false); });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && nav.classList.contains("is-open")) { setMenu(false); menu.focus(); }
     });
 
     // Load the full Copy as LaTeX output into the scrollable code box.

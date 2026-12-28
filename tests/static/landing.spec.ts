@@ -12,22 +12,40 @@ function watchOrigins(page: Page) {
   return external;
 }
 
-test('at 1440 wide the landing frames the live demo, with no request to another origin', async ({ page }) => {
+const visiblePoster = (page: Page) => page.locator('.poster:visible');
+const posterFile = (page: Page) => visiblePoster(page).evaluate((img: HTMLImageElement) => img.currentSrc.split('?')[0]?.split('/').pop());
+
+test('at 1440 wide the landing shows a live example on the first screen, without the bars of the app', async ({ page }) => {
   const external = watchOrigins(page);
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  const frame = page.locator('[data-live-frame] iframe');
-  await expect(frame).toHaveAttribute('title', 'Mergen Scope demo');
-  await expect(frame).toHaveAttribute('src', 'app.html?demo=1&embed=1');
-  await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
-  const app = page.frameLocator('[data-live-frame] iframe');
-  await expect(app.locator('[data-testid^="chart-pane-pane-"]').nth(2).locator('.recharts-line').first()).toBeVisible();
-  await expect(app.locator('aside')).toHaveCount(0);
+  await page.waitForLoadState('networkidle');
+  await expect(visiblePoster(page)).toHaveCount(1);
+  expect(await posterFile(page)).toBe('demo-vna-light.webp');
+  expect((await visiblePoster(page).boundingBox())!.y).toBeLessThan(500);
+  const stage = page.locator('[data-stage]');
+  await expect(stage).toHaveClass(/is-live/, { timeout: 15_000 });
+  const app = page.frameLocator('[data-stage] iframe');
+  await expect(app.locator('.topbar')).toBeHidden();
+  await expect(app.locator('.footer-bar')).toBeHidden();
+  const picture = (await visiblePoster(page).boundingBox())!;
+  const frame = (await stage.locator('iframe').boundingBox())!;
+  for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(frame[side] - picture[side]), side).toBeLessThan(1.5);
+  // The wheel over a plot scrolls the page and leaves the plot as it was.
+  const ticks = app.getByTestId('chart-plot-pane-1').locator('.recharts-yAxis');
+  const before = await ticks.first().textContent();
+  await page.mouse.move(frame.x + frame.width / 2, frame.y + 150);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(200);
+  expect(await ticks.first().textContent()).toBe(before);
+  await expect(page.getByRole('link', { name: 'Open the app' }).first()).toHaveAttribute('href', 'app.html');
+
   const tikz = page.locator('.tex');
   await expect(tikz).toContainText('\\begin{tikzpicture}');
   await expect(tikz).toContainText('\\addplot');
   await expect(tikz).toContainText('\\end{tikzpicture}');
-  await expect(page.locator('[data-version]')).toHaveText([`v${version}`, `v${version}`]);
+  await expect(page.locator('[data-version]')).toHaveText([`v${version}`]);
   const svg = page.locator('#export .paper img');
   await svg.scrollIntoViewIfNeeded();
   await svg.evaluate(async (img: HTMLImageElement) => img.decode());
@@ -35,50 +53,91 @@ test('at 1440 wide the landing frames the live demo, with no request to another 
   expect(external).toEqual([]);
 });
 
-test('at 390 wide the landing shows only the poster, without horizontal scroll', async ({ page }) => {
+test('at 390 wide the landing offers phone pictures and a folded menu, without horizontal scroll', async ({ page }) => {
   const external = watchOrigins(page);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   await page.waitForLoadState('networkidle');
   await expect(page.locator('iframe')).toHaveCount(0);
-  await expect(page.locator('.poster:visible')).toHaveCount(1);
-  await expect(page.getByText('Open it on a laptop or desktop to try it')).toBeVisible();
+  await expect.poll(() => posterFile(page)).toBe('demo-vna-dark-phone.webp');
+  await page.locator('[data-demo-tab="eye"]').click();
+  await expect.poll(() => posterFile(page)).toBe('demo-eye-dark-phone.webp');
+  await expect(page.getByRole('link', { name: 'See examples' })).toHaveAttribute('href', '#examples');
+
+  const menu = page.getByRole('button', { name: 'Menu' });
+  const files = page.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Files' });
+  await expect(files).toBeHidden();
+  await menu.click();
+  await expect(files).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(files).toBeHidden();
+  await expect(menu).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(external).toEqual([]);
 });
 
-test('the theme switch reloads the frame in the new theme', async ({ page }) => {
+test('the theme follows the system until it is switched, then the pictures follow the switch', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
+  // A visit must not store a theme nobody chose: the app reads the same key.
+  expect(await page.evaluate(() => localStorage.getItem('mergen-theme-preference'))).toBeNull();
   await page.locator('[data-theme-switch]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await page.evaluate(() => localStorage.getItem('mergen-theme-preference'))).toBe('dark');
-  await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
-  await expect(page.frameLocator('[data-live-frame] iframe').getByTestId('app-root')).toHaveClass(/theme-dark/);
+  await expect.poll(() => posterFile(page)).toBe('demo-vna-dark.webp');
+  await expect(page.locator('[data-stage]')).toHaveClass(/is-live/, { timeout: 15_000 });
+  await expect(page.frameLocator('[data-stage] iframe').getByTestId('app-root')).toHaveClass(/theme-dark/);
 });
 
-test('the demo switcher swaps the live frame and full-screen link', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+for (const demo of ['vna', 'eye', 's-matrix', 'spectrum', 'scope', 'antenna']) {
+  test(`the ${demo} example has its picture, goes live once drawn and opens in the app`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    const tab = page.locator(`[data-demo-tab="${demo}"]`);
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveCount(1);
+    await expect(page.locator('[role="tabpanel"]:visible')).toHaveAttribute('id', `panel-${demo}`);
+    await expect.poll(() => posterFile(page)).toBe(`demo-${demo}-light.webp`);
+    await expect(page.locator('[data-stage] iframe')).toHaveAttribute('src', `app.html?demo=${demo}&embed=1`);
+    // Under the script's own 20 s limit, after which it keeps the picture.
+    await expect(page.locator('[data-stage]')).toHaveClass(/is-live/, { timeout: 15_000 });
+    await page.locator(`#panel-${demo}`).getByRole('link', { name: 'Open this example in the app' }).click();
+    await expect(page).toHaveURL(new RegExp(`/app\\.html\\?demo=${demo}$`));
+    await expect(page.locator('.recharts-line, .polar-pane svg').first()).toBeAttached();
+  });
+}
+
+test('the live device picture moves, and stands still for visitors who asked for less motion', async ({ page }) => {
+  const picture = page.locator('.device img');
+  const file = () => picture.evaluate((img: HTMLImageElement) => img.currentSrc.split('?')[0]?.split('/').pop());
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
   await page.goto('/');
-  await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
-  const eyeTab = page.locator('[data-demo-tab="eye"]');
-  await eyeTab.click();
-  await expect(eyeTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('[data-demo-tab="vna"]')).toHaveAttribute('aria-selected', 'false');
-  await expect(page.locator('[data-live-open]')).toHaveAttribute('href', 'app.html?demo=eye');
-  const frame = page.locator('[data-live-frame] iframe');
-  await expect(frame).toHaveAttribute('src', 'app.html?demo=eye&embed=1');
-  await expect(page.locator('[data-live-frame]')).toHaveClass(/is-loaded/);
+  await picture.scrollIntoViewIfNeeded();
+  await expect.poll(file).toBe('live-device-light-moving.webp');
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await expect.poll(file).toBe('live-device-dark.webp');
+});
+
+test('arrow keys move through the demos', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-demo-tab="vna"]').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('[data-demo-tab="antenna"]')).toBeFocused();
+  await expect(page.locator('#panel-antenna')).toBeVisible();
+  await page.keyboard.press('Home');
+  await expect(page.locator('#panel-vna')).toBeVisible();
 });
 
 test('the landing uses content-versioned URLs for its cacheable assets', async ({ page }) => {
   await page.goto('/');
   const assets = await page.locator(
-    'link[href^="landing-assets/landing.css"], script[src^="landing-assets/landing.js"], img[src^="landing-assets/img/"], [data-tex]',
-  ).evaluateAll(nodes => nodes.map(node => node.getAttribute('src') ?? node.getAttribute('href') ?? node.getAttribute('data-tex')!));
-  expect(assets).toHaveLength(6);
+    'link[href^="landing-assets/landing.css"], script[src^="landing-assets/landing.js"], img[src^="landing-assets/img/"], source[srcset^="landing-assets/img/"], [data-tex]',
+  ).evaluateAll(nodes => nodes.map(node => node.getAttribute('src') ?? node.getAttribute('srcset') ?? node.getAttribute('href') ?? node.getAttribute('data-tex')!));
+  expect(assets).toHaveLength(32);
   for (const asset of assets) {
     const url = new URL(asset, ORIGIN);
     const contents = readFileSync(new URL(`../../dist${url.pathname}`, import.meta.url));
@@ -95,11 +154,11 @@ test('structured FAQ matches the visible questions and answers', async ({ page }
   const structured = blocks.map(block => JSON.parse(block) as { '@type': string; mainEntity?: { name: string; acceptedAnswer: { text: string } }[] });
   const faq = structured.find(block => block['@type'] === 'FAQPage');
   expect(faq?.mainEntity).toBeDefined();
-  const visible = await page.locator('#faq .pfacts > div').evaluateAll(items => items.map(item => ({
+  const visible = await page.locator('#faq details').evaluateAll(items => items.map(item => ({
     name: item.querySelector('h3')?.textContent?.trim(),
     answer: item.querySelector('p')?.textContent?.trim(),
   })));
-  expect(visible.length).toBeGreaterThanOrEqual(6);
+  expect(visible.length).toBe(4);
   expect(visible).toEqual(faq?.mainEntity?.map(item => ({ name: item.name, answer: item.acceptedAnswer.text })));
 });
 

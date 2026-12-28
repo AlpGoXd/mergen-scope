@@ -731,7 +731,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <h2 id="flows/workspaces-and-history:kept-in-the-browser">Kept in the browser</h2>
 <p>Theme and appearance, pane-grid limit, export options, recent analyses, collapsed panel sections, saved eye masks.</p>
 <h2 id="flows/workspaces-and-history:demos">Demos</h2>
-<p>Demos are ordinary workspaces built from sample files, so they exercise the real open path. <code>?demo=&lt;id&gt;</code> opens one; <code>?embed=1</code> is the landing page's frame (no side panels, toasts or Help).</p>
+<p>Demos are ordinary workspaces built from sample files, so they exercise the real open path. <code>?demo=&lt;id&gt;</code> opens one; <code>?embed=1</code> is the landing page's frame (no side panels, toasts or Help). The landing page also hides the toolbar and footer in that frame, because visitors mistook the framed example for the app itself.</p>
 <h2 id="flows/workspaces-and-history:code">Code</h2>
 <p><code>src/hooks/use-workspace-v5.ts</code>, <code>src/types/workspace-v5.ts</code>, <code>src/domain/workspace-migrate-v5.ts</code>, <code>workspace-migrate-v4.ts</code>, <code>transaction-history.ts</code>; <code>src/stores/workspace/</code>; <code>src/stores/work-guard-store.tsx</code>, <code>src/components/shared/ErrorBoundary.tsx</code>, <code>CrashScreen.tsx</code>; <code>src/demo/</code></p>
 <h2 id="flows/workspaces-and-history:tests">Tests</h2>
