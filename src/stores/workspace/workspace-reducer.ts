@@ -36,7 +36,27 @@ import { applyWorkspacePreset } from '../../domain/workspace/workspace-preset';
 
 export function reducePresetApplication(state: WorkspaceState, command: Extract<WorkspaceAction, { slice: 'plugin-preset' }>) {
   const result = applyWorkspacePreset(state, command.application);
-  return { ...result, state: finishChange(state, result.state, command) };
+  let next = result.state;
+  for (const { slot, toolId, title, pluginName, params } of command.application.cards ?? []) {
+    const traceId = result.cardTraces?.[slot];
+    if (!traceId) continue;
+    // A mode screen keeps its own card and points it at the newest source; it leaves the user's cards alone.
+    const screen = command.application.screen === true;
+    const existing = next.analysis.analyses.find(card => card.toolId === toolId
+      && (screen ? card.modeCard === true : card.source.traceId === traceId));
+    if (existing) {
+      if (existing.source.traceId !== traceId) next = { ...next, analysis: analysisReducer(next.analysis, {
+        type: 'SET_ANALYSIS_SOURCE', payload: { id: existing.id, source: { traceId } },
+      }) };
+      continue;
+    }
+    const analysis = analysisReducer(next.analysis, {
+      type: 'ADD_PLUGIN_ANALYSIS', payload: { toolId, source: { traceId }, plugin: { name: pluginName, title }, params },
+    });
+    next = { ...next, analysis: screen ? { ...analysis, analyses: analysis.analyses.map((card, index) =>
+      index === analysis.analyses.length - 1 ? { ...card, modeCard: true } : card) } : analysis };
+  }
+  return { ...result, state: finishChange(state, next, command) };
 }
 
 function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = false, preferred?: string, clearedIndex?: number): WorkspaceState {

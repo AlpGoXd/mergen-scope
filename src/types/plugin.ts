@@ -468,6 +468,15 @@ export interface PresetDefinition {
     readonly panes: readonly PresetPane[];
   };
   readonly markers?: readonly PresetMarker[];
+  /** Analysis cards of the same plugin, each opened on a slot's trace. A mode shows their checks in its guide. */
+  readonly analyses?: readonly PresetAnalysis[];
+}
+
+export interface PresetAnalysis {
+  /** ID of an analysis in the same plugin. */
+  readonly analysis: string;
+  /** A slot named in requires. */
+  readonly trace: string;
 }
 
 export type ModeToolbarGroup = 'markers' | 'search' | 'pane' | 'zoom' | 'fit' | 'connect';

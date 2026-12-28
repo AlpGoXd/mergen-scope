@@ -27,7 +27,7 @@ export function openModeScreen(state: WorkspaceState, application: PresetApplica
   }, application);
 }
 
-/** Rejoin the saved layout with the current data. Mode-only placements and guide markers are temporary. */
+/** Rejoin the saved layout with the current data. Mode-only placements, guide markers and cards are temporary. */
 export function fullWorkspaceState(screen: WorkspaceState, full: WorkspaceState, application: PresetApplication): WorkspaceState {
   const now = traceView(screen.files, screen.traces).allKnownTraces;
   const names = new Set(now.map(trace => trace.name));
@@ -54,7 +54,7 @@ export function fullWorkspaceState(screen: WorkspaceState, full: WorkspaceState,
     traces: { ...screen.traces, vis },
     markers: { ...full.markers, armed: null, selectedMkrIdx: -1, markers: [...markers.values()] },
     lines: full.lines,
-    analysis: { ...screen.analysis, analyses: screen.analysis.analyses.map(item => {
+    analysis: { ...screen.analysis, analyses: screen.analysis.analyses.filter(item => !item.modeCard).map(item => {
       const ownedPaneId = owners.get(item.id);
       return ownedPaneId && ownedPaneId !== item.ownedPaneId ? { ...item, ownedPaneId } : item;
     }) },
