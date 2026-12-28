@@ -22,7 +22,7 @@ import type {
 } from '../types/plugin';
 import { defaultFormValues, makeDeviceSettingsCopy, readoutFieldIds, validateFormValues, validateReadoutValues } from './plugin-form';
 import type { ReadoutValues } from './plugin-form';
-import { carryReplacedPanelValues, pickRememberedValues, restoreFormValues, serialBaudRate, startingFormValues } from './plugin-settings';
+import { carryReplacedPanelValues, pickRememberedValues, resolveSerialBaudRate, restoreFormValues, startingFormValues } from './plugin-settings';
 import { validateFormSchema } from './plugin-manifest';
 import { skippedReading, validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
 import type { NormalizedPluginData } from './plugin-reading';
@@ -85,6 +85,8 @@ export interface DeviceRunnerOptions {
   readonly onSettings?: (values: FormValues) => void;
   /** Settings of an earlier connection to this device. Those that still fit the form replace its defaults. */
   readonly earlierSettings?: FormValues;
+  /** Serial baud rate picked by the user in the device box. Overrides `device.transport.baudRate` when valid. */
+  readonly baudRate?: number;
   /** Top-level `settings` schema of the owning plugin (used for declarative linking and `ctx.settings`). */
   readonly pluginSettingsSchema?: FormSchema;
   /** Current plugin settings passed as read-only `ctx.settings` and used for linked panel fields. */
@@ -932,7 +934,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       try {
         const declared = options.device.transport;
         const transport = declared.kind === 'serial'
-          ? { ...declared, baudRate: serialBaudRate(declared.baudRate, options.pluginSettingsSchema, resolvedPluginSettings) }
+          ? { ...declared, baudRate: resolveSerialBaudRate(declared.baudRate, options.baudRate) }
           : declared;
         const opened = await options.openLink(transport, onLost, signal);
         localLink = opened;

@@ -16,7 +16,7 @@ export const MAX_CONNECTED_DEVICES = 4;
 
 /** A connected device as shown now, with its controls. A new object whenever its state changes. */
 export interface ConnectedDevice extends DeviceConnectionState, Pick<DeviceConnection,
-  'device' | 'diagnostics' | 'getLive' | 'subscribeLive' | 'readOnce' | 'start' | 'pause' | 'setSettings' | 'action' | 'capture'> {}
+  'device' | 'diagnostics' | 'getLive' | 'subscribeLive' | 'readOnce' | 'start' | 'pause' | 'setSettings' | 'setBaudRate' | 'action' | 'capture'> {}
 
 export interface DevicesContextValue {
   /** Every device the enabled plugins offer. */
@@ -83,7 +83,7 @@ export function DeviceProvider({
   /** Disconnected devices whose session is still closing. */
   const closingRef = useRef(new Map<string, { readonly pluginId: string | null; readonly done: Promise<unknown> }>());
   /** Settings and data of disconnected devices, until the page closes, so a later connection goes on with them. */
-  const earlierRef = useRef(new Map<string, { readonly pluginId: string | null; readonly settings: FormValues; readonly data: DeviceData | null }>());
+  const earlierRef = useRef(new Map<string, { readonly pluginId: string | null; readonly settings: FormValues; readonly baudRate?: number; readonly data: DeviceData | null }>());
   const fileCounterRef = useRef(0);
   const pendingNamesRef = useRef<Set<string>>(new Set());
   const [previews] = useState(createLivePreviewStore);
@@ -95,8 +95,8 @@ export function DeviceProvider({
         const shown = previous.find((item) => item.getLive === connection.getLive);
         if (shown && shown.diagnostics === connection.diagnostics
           && (Object.keys(state) as (keyof DeviceConnectionState)[]).every((key) => shown[key] === state[key])) return shown;
-        const { device, diagnostics, getLive, subscribeLive, readOnce, start, pause, setSettings, action, capture } = connection;
-        return { ...state, device, diagnostics, getLive, subscribeLive, readOnce, start, pause, setSettings, action, capture };
+        const { device, diagnostics, getLive, subscribeLive, readOnce, start, pause, setSettings, setBaudRate, action, capture } = connection;
+        return { ...state, device, diagnostics, getLive, subscribeLive, readOnce, start, pause, setSettings, setBaudRate, action, capture };
       });
       return next.length === previous.length && next.every((item, index) => item === previous[index]) ? previous : next;
     });
@@ -106,7 +106,12 @@ export function DeviceProvider({
     const connection = openRef.current.get(deviceId);
     if (!connection) return closingRef.current.get(deviceId)?.done;
     openRef.current.delete(deviceId);
-    earlierRef.current.set(deviceId, { pluginId: connection.pluginId, settings: connection.getState().settings, data: connection.getData() });
+    earlierRef.current.set(deviceId, {
+      pluginId: connection.pluginId,
+      settings: connection.getState().settings,
+      baudRate: connection.getState().baudRate,
+      data: connection.getData(),
+    });
     const closing = {
       pluginId: connection.pluginId,
       done: Promise.all([closingRef.current.get(deviceId)?.done, connection.close()]),
@@ -142,6 +147,9 @@ export function DeviceProvider({
       const rememberedSettings = store && owner
         ? store.getDeviceValues(owner.id, deviceId)
         : earlierRef.current.get(deviceId)?.settings ?? {};
+      const rememberedBaudRate = store && owner
+        ? store.getDeviceBaudRate(owner.id, deviceId)
+        : earlierRef.current.get(deviceId)?.baudRate;
       const created = createDeviceConnection(device, owner, {
         workspace: () => workspaceRef.current,
         maxGrid: () => maxGridRef.current,
@@ -154,12 +162,16 @@ export function DeviceProvider({
         pendingNames: pendingNamesRef.current,
         previews,
         earlierSettings: rememberedSettings,
+        earlierBaudRate: rememberedBaudRate,
         earlierData: earlierRef.current.get(deviceId)?.data ?? null,
         ...(store && owner ? {
           getPluginSettings: () => pluginStoreRef.current?.getPluginSettings(owner) ?? {},
           getRememberedSettings: () => pluginStoreRef.current?.getDeviceValues(owner.id, deviceId) ?? {},
           onRememberSettings: (panel, values) => {
             pluginStoreRef.current?.setDeviceValues(owner.id, deviceId, panel, owner.settings, values);
+          },
+          onRememberBaudRate: (baudRate) => {
+            pluginStoreRef.current?.setDeviceBaudRate(owner.id, deviceId, baudRate);
           },
         } : {}),
         isAvailable: (item) => findDevice(available(), item.id) === item,
@@ -197,10 +209,11 @@ export function DeviceProvider({
   useEffect(() => {
     for (const connection of openRef.current.values()) connection.syncWorkspace();
     // A file that was removed or belongs to another workspace cannot be continued, so do not hold its samples.
-    for (const [deviceId, { pluginId, settings, data }] of earlierRef.current) {
+    for (const [deviceId, entry] of earlierRef.current) {
+      const { data } = entry;
       const kept = data?.tracker.workspace === workspace.state.workspaceIdentity
         && workspace.state.files.files.some((file) => String(file.id) === data?.tracker.fileId);
-      if (data && !kept) earlierRef.current.set(deviceId, { pluginId, settings, data: null });
+      if (data && !kept) earlierRef.current.set(deviceId, { ...entry, data: null });
     }
   }, [
     workspace.state.files.files,

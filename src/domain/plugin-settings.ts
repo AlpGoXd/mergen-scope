@@ -19,7 +19,31 @@ export const PLUGIN_VALUES_STORAGE_KEY = 'mergen-plugin-values';
 export interface StoredPluginEntry {
   readonly settings?: Readonly<Record<string, FormValue>>;
   readonly devices?: Readonly<Record<string, Readonly<Record<string, FormValue>>>>;
+  readonly deviceBaudRates?: Readonly<Record<string, number>>;
   readonly exporters?: Readonly<Record<string, Readonly<Record<string, FormValue>>>>;
+}
+
+/** Standard baud rates offered in the device card for every serial device. */
+export const STANDARD_SERIAL_BAUD_RATES: readonly number[] = [
+  9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600,
+];
+
+export function isValidSerialBaudRate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 300 && value <= 12_000_000;
+}
+
+/** Allowed baud rates for a serial device: the standard list plus its declared speed if different, sorted ascending. */
+export function serialBaudRateOptions(declared: number): readonly number[] {
+  if (!isValidSerialBaudRate(declared) || STANDARD_SERIAL_BAUD_RATES.includes(declared)) {
+    return STANDARD_SERIAL_BAUD_RATES;
+  }
+  return [...STANDARD_SERIAL_BAUD_RATES, declared].sort((a, b) => a - b);
+}
+
+/** Resolve a remembered or picked serial baud rate against the choices for `declared`, falling back to `declared`. */
+export function resolveSerialBaudRate(declared: number, saved: unknown): number {
+  const options = serialBaudRateOptions(declared);
+  return isValidSerialBaudRate(saved) && options.includes(saved) ? saved : declared;
 }
 
 export type StoredPluginValues = Readonly<Record<string, StoredPluginEntry>>;
@@ -79,13 +103,24 @@ function cleanNestedValueMap(raw: unknown): Record<string, Readonly<Record<strin
   return hasAny ? clean : undefined;
 }
 
-/** A plugin setting named `baudRate` (a number or a choice) sets the speed its serial devices open the port with. */
-export function serialBaudRate(declared: number, schema: FormSchema | undefined, saved: unknown): number {
-  if (!schema || !Object.hasOwn(schema, 'baudRate')) return declared;
-  const field = schema['baudRate'];
-  if (field?.kind !== 'number' && field?.kind !== 'choice') return declared;
-  const value = Number(restoreFormValues({ baudRate: field }, saved)['baudRate']);
-  return Number.isInteger(value) && value >= 300 && value <= 12_000_000 ? value : declared;
+function cleanBaudRateMap(raw: unknown): Record<string, number> | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const clean: Record<string, number> = {};
+  let hasAny = false;
+  for (const key of Object.keys(raw)) {
+    if (!isSafeKey(key)) continue;
+    let value: unknown;
+    try {
+      value = dataField(raw, key);
+    } catch {
+      continue;
+    }
+    if (isValidSerialBaudRate(value)) {
+      clean[key] = value;
+      hasAny = true;
+    }
+  }
+  return hasAny ? clean : undefined;
 }
 
 /** True when a plugin declares at least one editable setting field. */
@@ -279,21 +314,25 @@ export function parseStoredPluginValues(raw: string | null): StoredPluginValues 
     if (!isPlainRecord(rawEntry)) continue;
     let rawSettings: unknown;
     let rawDevices: unknown;
+    let rawDeviceBaudRates: unknown;
     let rawExporters: unknown;
     try {
       rawSettings = dataField(rawEntry, 'settings');
       rawDevices = dataField(rawEntry, 'devices');
+      rawDeviceBaudRates = dataField(rawEntry, 'deviceBaudRates');
       rawExporters = dataField(rawEntry, 'exporters');
     } catch {
       continue;
     }
     const settings = cleanValueMap(rawSettings);
     const devices = cleanNestedValueMap(rawDevices);
+    const deviceBaudRates = cleanBaudRateMap(rawDeviceBaudRates);
     const exporters = cleanNestedValueMap(rawExporters);
-    if (settings || devices || exporters) {
+    if (settings || devices || deviceBaudRates || exporters) {
       clean[pluginId] = {
         ...(settings ? { settings } : {}),
         ...(devices ? { devices } : {}),
+        ...(deviceBaudRates ? { deviceBaudRates } : {}),
         ...(exporters ? { exporters } : {}),
       };
     }
@@ -333,10 +372,11 @@ export function withStoredPluginSettings(
   const existing = Object.hasOwn(store, pluginId) ? store[pluginId] : undefined;
   const nextEntry: StoredPluginEntry = {
     ...(existing?.devices ? { devices: existing.devices } : {}),
+    ...(existing?.deviceBaudRates ? { deviceBaudRates: existing.deviceBaudRates } : {}),
     ...(existing?.exporters ? { exporters: existing.exporters } : {}),
     ...(clean ? { settings: clean } : {}),
   };
-  if (!nextEntry.settings && !nextEntry.devices && !nextEntry.exporters) {
+  if (!nextEntry.settings && !nextEntry.devices && !nextEntry.deviceBaudRates && !nextEntry.exporters) {
     return withoutStoredPlugin(store, pluginId);
   }
   return { ...store, [pluginId]: nextEntry };
@@ -379,6 +419,7 @@ export function withStoredContributionValues(
   const hasBucket = Object.keys(nextBucket).length > 0;
   const nextEntry: StoredPluginEntry = {
     ...(existing?.settings ? { settings: existing.settings } : {}),
+    ...(existing?.deviceBaudRates ? { deviceBaudRates: existing.deviceBaudRates } : {}),
     ...(bucket === 'devices'
       ? {
           ...(hasBucket ? { devices: nextBucket } : {}),
@@ -389,7 +430,34 @@ export function withStoredContributionValues(
           ...(hasBucket ? { exporters: nextBucket } : {}),
         }),
   };
-  if (!nextEntry.settings && !nextEntry.devices && !nextEntry.exporters) {
+  if (!nextEntry.settings && !nextEntry.devices && !nextEntry.deviceBaudRates && !nextEntry.exporters) {
+    return withoutStoredPlugin(store, pluginId);
+  }
+  return { ...store, [pluginId]: nextEntry };
+}
+
+export function withStoredDeviceBaudRate(
+  store: StoredPluginValues,
+  pluginId: string,
+  deviceId: string,
+  baudRate: number | undefined,
+): StoredPluginValues {
+  if (!isSafeKey(pluginId) || !isSafeKey(deviceId)) return store;
+  const existing = Object.hasOwn(store, pluginId) ? store[pluginId] : undefined;
+  const nextRates: Record<string, number> = { ...existing?.deviceBaudRates };
+  if (isValidSerialBaudRate(baudRate)) {
+    nextRates[deviceId] = baudRate;
+  } else {
+    delete nextRates[deviceId];
+  }
+  const hasRates = Object.keys(nextRates).length > 0;
+  const nextEntry: StoredPluginEntry = {
+    ...(existing?.settings ? { settings: existing.settings } : {}),
+    ...(existing?.devices ? { devices: existing.devices } : {}),
+    ...(hasRates ? { deviceBaudRates: nextRates } : {}),
+    ...(existing?.exporters ? { exporters: existing.exporters } : {}),
+  };
+  if (!nextEntry.settings && !nextEntry.devices && !nextEntry.deviceBaudRates && !nextEntry.exporters) {
     return withoutStoredPlugin(store, pluginId);
   }
   return { ...store, [pluginId]: nextEntry };

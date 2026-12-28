@@ -12,7 +12,7 @@ import { pluginTracesToFile } from '../domain/plugin-conversion';
 import { metadataFromReading, networkFromReading, continuesReading, readingShape } from '../domain/plugin-reading';
 import type { NormalizedPluginData, ReadingShape } from '../domain/plugin-reading';
 import { openLink } from '../plugins/links/open-link';
-import { serialBaudRate } from '../domain/plugin-settings';
+import { resolveSerialBaudRate } from '../domain/plugin-settings';
 import { PortNotChosen } from '../plugins/links/serial-link';
 import type { SerialChoice } from '../plugins/links/serial-link';
 import type { useAggregateWorkspace } from './aggregate-workspace-store';
@@ -34,6 +34,8 @@ export interface DeviceConnectionState {
   readonly status: DeviceStatus;
   readonly logs: readonly string[];
   readonly settings: FormValues;
+  /** Selected serial speed for serial devices; undefined for other transports. */
+  readonly baudRate?: number;
   readonly settingsErrors: Readonly<Record<string, string>>;
   /** True while an asynchronous settings check for the visible settings is running. */
   readonly settingsPending: boolean;
@@ -74,6 +76,8 @@ export interface DeviceConnection {
   start(settings?: FormValues): void;
   pause(): void;
   setSettings(settings: FormValues): void;
+  /** Pick another serial speed. Reconnects on the same port when active; on the error card, applies on the next Reconnect. */
+  setBaudRate(baudRate: number): Promise<void>;
   /**
    * Run a panel action with the visible settings. Pass the settings seen when the user clicked
    * to refuse the action if they changed while a confirmation was open.
@@ -94,12 +98,16 @@ export interface DeviceConnectionHost {
   readonly earlierData: DeviceData | null;
   /** The settings of an earlier connection to this device, if any. */
   readonly earlierSettings: FormValues;
+  /** Remembered serial baud rate for this device, if any. */
+  readonly earlierBaudRate?: number;
   /** Current plugin settings for the owning plugin, read on each connect. */
   readonly getPluginSettings?: () => FormValues;
   /** Latest remembered panel values for this device, read on each connect. */
   readonly getRememberedSettings?: () => FormValues;
   /** Persist valid, non-linked panel values for this device. */
   readonly onRememberSettings?: (panel: FormSchema, values: FormValues) => void;
+  /** Persist a picked serial baud rate for this device. */
+  readonly onRememberBaudRate?: (baudRate: number) => void;
   /** False once the device was turned off, removed or replaced. */
   isAvailable(device: DeviceDefinition): boolean;
   onChange(): void;
@@ -145,10 +153,10 @@ function sameValues(a: FormValues, b: FormValues): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
 }
 
-function transportLabel(device: DeviceDefinition, settingsSchema?: FormSchema, settings?: FormValues): string {
+function transportLabel(device: DeviceDefinition, baudRate?: number): string {
   switch (device.transport.kind) {
     case 'none': return 'No connection';
-    case 'serial': return `USB serial, ${serialBaudRate(device.transport.baudRate, settingsSchema, settings)} baud`;
+    case 'serial': return `USB serial, ${resolveSerialBaudRate(device.transport.baudRate, baudRate)} baud`;
     case 'websocket': return `ws://127.0.0.1:${device.transport.defaultPort}/`;
   }
 }
@@ -180,8 +188,13 @@ export function createDeviceConnection(
   host: DeviceConnectionHost,
 ): DeviceConnection {
   let tracker = resumedTracker(host.earlierData, host.workspace());
+  const initialBaudRate = device.transport.kind === 'serial'
+    ? resolveSerialBaudRate(device.transport.baudRate, host.earlierBaudRate)
+    : undefined;
   let state: DeviceConnectionState = {
-    status: { phase: 'connecting' }, logs: [], settings: host.earlierSettings, settingsErrors: {}, settingsPending: false,
+    status: { phase: 'connecting' }, logs: [], settings: host.earlierSettings,
+    ...(initialBaudRate !== undefined ? { baudRate: initialBaudRate } : {}),
+    settingsErrors: {}, settingsPending: false,
     liveFileId: tracker?.fileId ?? null, hasReading: !!tracker?.lastReading, drawing: false,
   };
   let live = EMPTY_DEVICE_LIVE;
@@ -197,13 +210,13 @@ export function createDeviceConnection(
   const serialChoice: SerialChoice = {};
   let wasReady = false;
 
-  function makeDiagnostics(pluginSettings?: FormValues): DeviceDiagnostics {
+  function makeDiagnostics(baudRate?: number): DeviceDiagnostics {
     return {
       ...(owner ? { pluginName: owner.name, pluginVersion: owner.version, apiVersion: owner.apiVersion } : {}),
-      transport: transportLabel(device, owner?.settings, pluginSettings),
+      transport: transportLabel(device, baudRate),
     };
   }
-  let diagnostics: DeviceDiagnostics = makeDiagnostics(host.getPluginSettings?.());
+  let diagnostics: DeviceDiagnostics = makeDiagnostics(initialBaudRate);
 
   function update(patch: Partial<DeviceConnectionState>): void {
     state = { ...state, ...patch };
@@ -378,9 +391,11 @@ export function createDeviceConnection(
       if (runner === created) handle(...args);
     };
     const pluginSettings = host.getPluginSettings?.();
-    diagnostics = makeDiagnostics(pluginSettings);
+    const activeBaudRate = state.baudRate;
+    diagnostics = makeDiagnostics(activeBaudRate);
     const created: DeviceRunner = createDeviceRunner({
       device,
+      ...(activeBaudRate !== undefined ? { baudRate: activeBaudRate } : {}),
       pluginSettingsSchema: owner?.settings,
       pluginSettings,
       async openLink(transport, onLost, signal) {
@@ -451,6 +466,23 @@ export function createDeviceConnection(
     });
   }
 
+  async function openConnection(earlier: Promise<unknown> | undefined): Promise<void> {
+    const run = ++sequence;
+    pausedByMissingFile = false;
+    pendingNotice = null;
+    detachLiveFile();
+    updateLive(null);
+    update({ status: { phase: 'connecting' }, settingsErrors: {}, settingsPending: false, drawing: false });
+    await Promise.all([closeRunner(), earlier]);
+    if (run !== sequence) return;
+    if (!host.isAvailable(device)) {
+      host.onEnded();
+      return;
+    }
+    runner = createRunner();
+    await runner.connect();
+  }
+
   return {
     device,
     pluginId: owner?.id ?? null,
@@ -463,22 +495,7 @@ export function createDeviceConnection(
       liveListeners.add(listener);
       return () => { liveListeners.delete(listener); };
     },
-    async open(earlier) {
-      const run = ++sequence;
-      pausedByMissingFile = false;
-      pendingNotice = null;
-      detachLiveFile();
-      updateLive(null);
-      update({ status: { phase: 'connecting' }, settingsErrors: {}, settingsPending: false, drawing: false });
-      await Promise.all([closeRunner(), earlier]);
-      if (run !== sequence) return;
-      if (!host.isAvailable(device)) {
-        host.onEnded();
-        return;
-      }
-      runner = createRunner();
-      await runner.connect();
-    },
+    open: openConnection,
     getData() {
       const { state: workspace } = host.workspace();
       const file = tracker && workspace.files.files.find((item) => String(item.id) === tracker?.fileId);
@@ -526,6 +543,16 @@ export function createDeviceConnection(
       host.onRememberSettings?.(state.status.panel ?? device.panel ?? {}, settings);
       update({ settings, settingsErrors: {} });
       runner?.updateSettings(settings);
+    },
+    async setBaudRate(baudRate) {
+      if (device.transport.kind !== 'serial') return;
+      const resolved = resolveSerialBaudRate(device.transport.baudRate, baudRate);
+      if (resolved === state.baudRate) return;
+      host.onRememberBaudRate?.(resolved);
+      update({ baudRate: resolved });
+      if (state.status.phase !== 'error' && state.status.phase !== 'idle') {
+        await openConnection(undefined);
+      }
     },
     async action(id, settingsAtClick, statusAtClick) {
       if (!runner) return;

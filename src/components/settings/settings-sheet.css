@@ -72,7 +72,7 @@
 
 .ss-plugins { overflow-wrap: anywhere; }
 .ss-plugins .ui-btn { align-self: flex-start; }
-.pl-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px var(--control-height) var(--control-height); gap: 2px var(--space-2); align-items: center; padding: var(--space-2) 0; }
+.pl-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px var(--control-sm-height) var(--control-sm-height); gap: 2px var(--space-2); align-items: center; padding: var(--space-2) 0; }
 .pl-row + .pl-row { border-top: 1px solid var(--border); }
 .pl-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
 .pl-row .pl-row__name { font-weight: var(--fw-semibold); }
@@ -80,9 +80,11 @@
 .pl-row__mark.is-reviewed { padding: 0 var(--space-1); border: 1px solid var(--success-line); border-radius: var(--radius-badge); color: var(--success-ink); }
 .pl-row__mark svg { flex: none; color: var(--warning-ink); }
 .pl-row__settings, .pl-row__more { display: inline-flex; align-items: center; justify-content: center; }
-.pl-row .pl-row__settings-btn, .pl-row .pl-row__more .ui-menu-root > button { width: var(--control-height); height: var(--control-height); padding: 0; }
+.pl-row .pl-row__settings-btn, .pl-row .pl-row__more .ui-menu-root > button { width: var(--control-sm-height); height: var(--control-sm-height); min-height: var(--control-sm-height); padding: 0; }
+.pl-row .pl-row__settings-btn svg { width: 14px; height: 14px; }
 /* Off and On are one small control, so the plugin's name is what stands out. */
 .pl-row .ss-seg { gap: 0; }
+.pl-row .ss-seg > button { height: var(--control-sm-height); display: inline-flex; align-items: center; justify-content: center; }
 .pl-row .ss-seg > button + button { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .pl-row .ss-seg > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .pl-row__about { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

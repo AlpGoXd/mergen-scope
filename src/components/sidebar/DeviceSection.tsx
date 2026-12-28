@@ -2,11 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DeviceErrorKind } from '../../domain/device-runner';
 import type { PluginProgress } from '../../domain/plugin-results';
+import { resolveSerialBaudRate, serialBaudRateOptions } from '../../domain/plugin-settings';
 import type { DeviceDiagnostics } from '../../stores/device-connection';
 import { useDeviceLive, useOptionalDevices } from '../../stores/device-store';
 import type { ConnectedDevice } from '../../stores/device-store';
 import { Btn } from '../shared/Btn';
-import { MessageBar, Tooltip } from '../shared/Controls';
+import { MessageBar, Select, Tooltip } from '../shared/Controls';
 import { CaretDownIcon } from '../shared/Icons';
 import { PluginForm } from '../shared/PluginForm';
 import { ActionMenu, PanelSection } from './PanelSection';
@@ -139,17 +140,48 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
   readonly onDisconnect: () => void;
 }) {
   const {
-    device, status, logs, settings, settingsErrors, settingsPending, diagnostics, liveFileId, hasReading,
-    readOnce, start, pause, setSettings, action, capture,
+    device, status, logs, settings, baudRate, settingsErrors, settingsPending, diagnostics, liveFileId, hasReading,
+    readOnce, start, pause, setSettings, setBaudRate, action, capture,
   } = connection;
   const { readouts, lastReadMs, noReading, progress } = useDeviceLive(connection);
   const settingsId = useId();
+  const baudRateId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
   const [showLog, setShowLog] = useState(false);
   const [showSettings, setShowSettings] = useState(true);
   const { phase } = status;
   const showReadingStatus = useLasting(phase === 'reading' || phase === 'action', 300);
   const showStopping = useLasting(status.stopping === true, 150);
+
+  const baudRateOptions = device.transport.kind === 'serial'
+    ? serialBaudRateOptions(device.transport.baudRate)
+    : null;
+  const activeBaudRate = device.transport.kind === 'serial'
+    ? resolveSerialBaudRate(device.transport.baudRate, baudRate)
+    : null;
+  const baudRateHelp = phase === 'error'
+    ? "Serial speed in bits per second. Pick the instrument's speed and press Reconnect."
+    : 'Serial speed in bits per second. Changing it reconnects to this port.';
+  const baudRateField = baudRateOptions !== null && activeBaudRate !== null ? (
+    <>
+      <label className="plugin-form__label t-label" htmlFor={baudRateId} title={baudRateHelp}>
+        Baud rate
+      </label>
+      <div className="plugin-form__control">
+        <Select
+          id={baudRateId}
+          aria-label="Baud rate"
+          title={baudRateHelp}
+          value={String(activeBaudRate)}
+          onChange={(event) => { void setBaudRate(Number(event.target.value)); }}
+        >
+          {baudRateOptions.map((rate) => (
+            <option key={rate} value={String(rate)}>{rate}</option>
+          ))}
+        </Select>
+      </div>
+    </>
+  ) : null;
 
   useEffect(() => {
     if (focusSequence > 0) cardRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -179,6 +211,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
         </div>
         <MessageBar status="danger">{status.error || 'Device error.'}</MessageBar>
         {showLog && <DeviceLog logs={logs} diagnostics={diagnostics} phase={phase} lastReadMs={lastReadMs} />}
+        {baudRateField ? <div className="plugin-form">{baudRateField}</div> : null}
         <div className="device-section__actions">
           <Btn variant="solid" small title="Connect again and continue the same data" onClick={onReconnect}>Reconnect</Btn>
           <Btn small title={liveFileId ? 'Remove this device; its data moves to Files' : 'Remove this device'} onClick={onDisconnect}>Disconnect</Btn>
@@ -196,7 +229,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
   const hasSettingsErrors = settingsErrorValues.length > 0;
   const firstSettingsError = settingsErrorValues[0] ?? null;
   const schema = status.panel ?? device.panel ?? {};
-  const hasSettings = Object.keys(schema).length > 0;
+  const hasSettings = baudRateField !== null || Object.keys(schema).length > 0;
   // A refused setting must stay visible, because it blocks reading.
   const settingsOpen = showSettings || hasSettingsErrors;
   const runningAction = isActing && status.action !== undefined ? schema[status.action] : undefined;
@@ -303,6 +336,7 @@ function DeviceCard({ connection, focusSequence, data, onReconnect, onDisconnect
           errors={settingsErrors}
           actionDisabledReason={actionDisabledReason}
           readouts={readouts}
+          leading={baudRateField}
           onChange={setSettings}
           onAction={(id, values) => action(id, values, status)}
         />
