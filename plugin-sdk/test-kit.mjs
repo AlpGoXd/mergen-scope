@@ -964,18 +964,34 @@ function validatePluginManifest(value) {
     return { ok: false, reason: pluginValidationError(error, "Invalid plugin definition.") };
   }
 }
+const STANDARD_SERIAL_BAUD_RATES = [
+  9600,
+  19200,
+  38400,
+  57600,
+  115200,
+  230400,
+  460800,
+  921600
+];
+function isValidSerialBaudRate(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 300 && value <= 12e6;
+}
+function serialBaudRateOptions(declared) {
+  if (!isValidSerialBaudRate(declared) || STANDARD_SERIAL_BAUD_RATES.includes(declared)) {
+    return STANDARD_SERIAL_BAUD_RATES;
+  }
+  return [...STANDARD_SERIAL_BAUD_RATES, declared].sort((a, b) => a - b);
+}
+function resolveSerialBaudRate(declared, saved) {
+  const options = serialBaudRateOptions(declared);
+  return isValidSerialBaudRate(saved) && options.includes(saved) ? saved : declared;
+}
 function isSafeKey(key) {
   return key.length > 0 && key !== "__proto__" && key !== "constructor" && key !== "prototype";
 }
 function isValueField(field) {
   return field.kind !== "readout" && field.kind !== "action" && field.kind !== "section";
-}
-function serialBaudRate(declared, schema, saved) {
-  if (!schema || !Object.hasOwn(schema, "baudRate")) return declared;
-  const field = schema["baudRate"];
-  if (field?.kind !== "number" && field?.kind !== "choice") return declared;
-  const value = Number(restoreFormValues({ baudRate: field }, saved)["baudRate"]);
-  return Number.isInteger(value) && value >= 300 && value <= 12e6 ? value : declared;
 }
 function restoreFormValues(schema, saved) {
   const values = defaultFormValues(schema);
@@ -2148,7 +2164,7 @@ function createDeviceRunner(options) {
       let step = "connection";
       try {
         const declared = options.device.transport;
-        const transport = declared.kind === "serial" ? { ...declared, baudRate: serialBaudRate(declared.baudRate, options.pluginSettingsSchema, resolvedPluginSettings) } : declared;
+        const transport = declared.kind === "serial" ? { ...declared, baudRate: resolveSerialBaudRate(declared.baudRate, options.baudRate) } : declared;
         const opened = await options.openLink(transport, onLost, signal);
         localLink = opened;
         if (myEpoch !== epoch || signal.aborted || getPhase() === "error") {
