@@ -2,7 +2,7 @@
 
 ### 👉 [Open the plugin reference for AI](../docs/guide/plugin-reference-for-ai.md)
 
-Use the manifest checker for data-only presets and modes. The [Antenna check example](../examples/plugins/antenna-check.plugin.js) contains one of each.
+Use the manifest checker for data-only presets and modes. The [Antenna check template](../docs/guide/plugin-reference-for-ai.md#preset-and-mode) contains one of each.
 
 Give it to your AI assistant and say what you want to build. Or copy this link into the chat:
 
@@ -10,7 +10,7 @@ Give it to your AI assistant and say what you want to build. Or copy this link i
 https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-reference-for-ai.md
 ```
 
-Writing it yourself? Read [Writing a plugin](../docs/guide/writing-a-plugin.md) and start from [`examples/plugins/`](../examples/plugins/).
+Writing it yourself? Read [Writing a plugin](../docs/guide/writing-a-plugin.md) and start from [a plugin in the store](https://github.com/AlpGoXd/mergen-plugins#plugins).
 
 | File | What it is for |
 |---|---|

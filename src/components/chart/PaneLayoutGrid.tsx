@@ -31,6 +31,7 @@ import { analysisCardTitle } from '../../domain/analysis/results-pane-view';
 import { getLastKnownAnalysisCardTitle } from '../panes/ResultsPaneContainer';
 import { ResultsNewPaneStrip, ResultsPaneDropOverlay } from '../panes/ResultsDragOverlay';
 import { useActiveAnalysisDrag } from '../panes/results-drag';
+import { presetPaneRects } from '../../domain/workspace/workspace-preset';
 import './pane-layout.css';
 
 // Keep the same track list shape so CSS can interpolate through inserts and deletes.
@@ -52,7 +53,8 @@ const PaneContent = memo(function PaneContent({ id, hideXTicks, editing, onHeade
 });
 
 export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
-  const { state, dispatch, historyDispatch, layoutSession, linkSession } = useAggregateWorkspace();
+  const { state, dispatch, historyDispatch, layoutSession, linkSession, modeApplication } = useAggregateWorkspace();
+  const modePreset = modeApplication?.preset;
   const layoutArmed = !!layoutSession;
   const linkArmed = !!linkSession;
   const { maxGrid } = usePaneLimit();
@@ -63,7 +65,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const [live, setLive] = useState<{ saved: PaneGrid; grid: PaneGrid } | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const grid = live?.saved === saved ? live.grid : saved;
-  const rects = useMemo(() => paneRects(saved), [saved]);
+  const rects = useMemo(() => modePreset ? presetPaneRects(modePreset) : paneRects(saved), [saved, modePreset]);
   const segments = useMemo(() => gapSegments(saved), [saved]);
   const colMin = useMemo(() => gridTrackMinimums(saved, 'column'), [saved]);
   const rowMin = useMemo(() => gridTrackMinimums(saved, 'row'), [saved]);
@@ -71,7 +73,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const hidden = useMemo(() => xTickHidden(saved, panes.map(pane => ({
     xUnit: pane.renderMode === 'cartesian' ? units[pane.id] ?? null : null,
     xLinkGroup: pane.xLinkGroup ?? null,
-  }))), [saved, panes, units]);
+  })), rects), [saved, panes, units, rects]);
   const selected = layoutArmed ? selection.filter(id => paneIds.includes(id)) : [];
   const indices = selected.map(id => paneIds.indexOf(id));
   const bounds = layoutArmed ? paneSelection(saved, rects, indices) : null;
@@ -141,7 +143,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
   const tooSmall = layoutArmed && viewport.width > 0 && viewport.height > 0 && (minWidth > viewport.width || minHeight > viewport.height);
   const smallest = tooSmall ? smallestPaneSize(grid, viewport.width, viewport.height) : undefined;
   const activeAnalysisDrag = useActiveAnalysisDrag();
-  const showResultsDrag = !layoutArmed && !linkArmed && activeAnalysisDrag?.kind === 'results';
+  const showResultsDrag = !modePreset && !layoutArmed && !linkArmed && activeAnalysisDrag?.kind === 'results';
   const newResultsOutcome = showResultsDrag ? newResultsPaneOutcome(saved, maxGrid) : null;
   return <div ref={regionRef} className="pane-layout-region">
     <LayoutFocusHandler gridRef={gridRef} layoutArmed={layoutArmed} linkArmed={linkArmed} onHistoryDispatch={historyDispatch} />
@@ -206,7 +208,7 @@ export function PaneLayoutGrid({ paneIds }: { paneIds: string[] }) {
         })()}
       </div>;
     })}
-    {!focusId && !linkArmed && segments.map(segment => {
+    {!modePreset && !focusId && !linkArmed && segments.map(segment => {
       const { axis, boundary, start } = segment;
       const vertical = axis === 'column';
       const minima = vertical ? colMin : rowMin;

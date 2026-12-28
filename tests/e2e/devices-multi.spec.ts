@@ -13,12 +13,12 @@ test('streams two devices side by side and moves each one\'s data to Files when 
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await connectMenu.getByRole('menuitem', { name: /Simulated VNA/ }).click();
   await page.getByRole('button', { name: 'Connect, Simulated VNA', exact: true }).click();
-  await connectMenu.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
+  await connectMenu.getByRole('menuitem', { name: /Simulated oscilloscope/ }).click();
   await expect(page.getByRole('button', { name: 'Connect, 2 devices', exact: true })).toBeVisible();
 
   const devices = page.getByRole('region', { name: 'Devices', exact: true });
   const vna = devices.getByRole('group', { name: 'Simulated VNA', exact: true });
-  const scope = devices.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  const scope = devices.getByRole('group', { name: 'Simulated oscilloscope', exact: true });
   await vna.getByRole('button', { name: 'Continuous', exact: true }).click();
   await scope.getByRole('button', { name: 'Continuous', exact: true }).click();
   await expect(vna.locator('.live-mark--live')).toHaveText('Live');

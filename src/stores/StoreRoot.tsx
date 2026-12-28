@@ -20,6 +20,7 @@ import { useAnalysisContext } from '../hooks/use-analysis-context';
 import { eyeResultOf, useCachedAnalysisResult } from '../hooks/use-analysis-cache';
 import type { AnalysisInstance } from '../types/analysis-instance';
 import type { PluginSource } from '../types/plugin';
+import type { BundledMode } from '../plugins/bundled-plugins';
 import { usePluginAnalysisCompute } from '../hooks/use-plugin-analysis-compute';
 import { WorkGuardRecorder } from './work-guard-store';
 import { PluginParseToast } from '../components/shared/PluginParseToast';
@@ -89,7 +90,9 @@ function PaneViewOutputSync() {
   return null;
 }
 
-export function StoreRoot({ children, bundled }: { children: React.ReactNode; bundled?: readonly PluginSource[] }) {
+export function StoreRoot({ children, bundled, bundledMode }: {
+  children: React.ReactNode; bundled?: readonly PluginSource[]; bundledMode?: BundledMode;
+}) {
   return (
     <ToastProvider>
       <DialogProvider>
@@ -100,7 +103,7 @@ export function StoreRoot({ children, bundled }: { children: React.ReactNode; bu
                 <AggregateWorkspaceProvider>
                   <WorkGuardRecorder />
                   <SpectreImportProvider>
-                    <PluginProvider bundled={bundled}>
+                    <PluginProvider bundled={bundled} bundledMode={bundledMode}>
                       <PluginParseProvider>
                         <DeviceProvider>
                           <AnalysisCacheProvider>

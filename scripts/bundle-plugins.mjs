@@ -57,7 +57,7 @@ async function validationScript() {
   return chunk.code;
 }
 
-async function readPlugins(filenames) {
+async function readPlugins(filenames, modeId, fullWorkspace) {
   const script = await validationScript();
   let browser;
   try {
@@ -98,17 +98,45 @@ async function readPlugins(filenames) {
         throw new Error(`${filename}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    const block = await page.evaluate((plugins) => window.MergenPluginBundler.bundledPluginBlock(plugins),
-      accepted.map(({ source, manifest }) => ({ source, manifest })));
+    const { block, error } = await page.evaluate(({ plugins, modeId, fullWorkspace }) => {
+      try {
+        const { bundledPluginBlock, selectBundledMode } = window.MergenPluginBundler;
+        const mode = modeId === undefined ? undefined : selectBundledMode(plugins, modeId, fullWorkspace);
+        return { block: bundledPluginBlock(plugins, mode) };
+      } catch (error) {
+        return { error: error.message };
+      }
+    }, { plugins: accepted.map(({ source, manifest }) => ({ source, manifest })), modeId, fullWorkspace });
+    if (error) throw new Error(error);
     return { block, accepted };
   } finally {
     await browser.close();
   }
 }
 
-async function main([input, output, ...plugins]) {
+async function main([input, output, ...args]) {
+  const plugins = [];
+  let modeId;
+  let fullWorkspace = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === '--mode') {
+      if (modeId !== undefined) throw new Error('Specify --mode only once.');
+      const id = args[++index];
+      if (!id || id.startsWith('--')) throw new Error('--mode requires a mode ID.');
+      modeId = id;
+    } else if (arg === '--full-workspace') {
+      if (fullWorkspace) throw new Error('Specify --full-workspace only once.');
+      fullWorkspace = true;
+    } else if (arg.startsWith('--')) {
+      throw new Error(`Unknown option "${arg}".`);
+    } else {
+      plugins.push(arg);
+    }
+  }
+  if (fullWorkspace && !modeId) throw new Error('--full-workspace requires --mode.');
   if (!input || !output || plugins.length === 0) {
-    throw new Error('Usage: node scripts/bundle-plugins.mjs <input.html> <output.html> <plugin.js> [<plugin.js> …]');
+    throw new Error('Usage: npm run bundle:plugins -- <input.html> <output.html> <plugin.js> [...] [--mode <modeId> [--full-workspace]]');
   }
   const inputStat = await stat(input, { bigint: true });
   const outputStat = await stat(output, { bigint: true }).catch((error) => {
@@ -120,7 +148,8 @@ async function main([input, output, ...plugins]) {
   }
   const html = await readFile(input, 'utf8');
   const offset = bodyEnd(html);
-  const { block, accepted } = await readPlugins(plugins);
+  if (modeId && !html.includes('mergen-bundled-mode')) throw new Error('This app build does not support bundled modes. Run npm run build first.');
+  const { block, accepted } = await readPlugins(plugins, modeId, fullWorkspace);
   const result = `${html.slice(0, offset)}${block}\n${html.slice(offset)}`;
   const temporary = join(dirname(output), `.mergen-bundle-${randomUUID()}.tmp`);
   try {

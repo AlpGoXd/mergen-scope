@@ -9,8 +9,8 @@ test('draws a long capture from left to right over the previous one without movi
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  await page.getByRole('menuitem', { name: /Simulated oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated oscilloscope', exact: true });
   for (const [label, value] of [['Sample rate', '10k'], ['Record length', '15000']] as const) {
     await device.getByLabel(label, { exact: true }).click();
     const box = device.getByRole('textbox', { name: label, exact: true });
@@ -33,7 +33,7 @@ test('draws a long capture from left to right over the previous one without movi
   await expect(cursor).toHaveCount(0);
 
   // In Continuous the bar stays between captures, so what is below it does not move.
-  const top = async () => Math.round((await deviceData(page, 'Simulated Oscilloscope').boundingBox())?.y ?? 0);
+  const top = async () => Math.round((await deviceData(page, 'Simulated oscilloscope').boundingBox())?.y ?? 0);
   const before = await top();
   await device.getByRole('button', { name: 'Continuous', exact: true }).click();
   await expect(previous).toBeVisible();
@@ -50,8 +50,8 @@ test('draws a long capture from left to right over the previous one without movi
 
 for (const { id, name, traces, cell } of [
   { id: 'simulated-vna', name: 'Simulated VNA', traces: 2, cell: /^Add S11/ },
-  { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer', traces: 1, cell: /^Show Spectrum/ },
-  { id: 'simulated-oscilloscope', name: 'Simulated Oscilloscope', traces: 2, cell: /^Show Channel 1 / },
+  { id: 'simulated-spectrum-analyzer', name: 'Simulated spectrum analyzer', traces: 1, cell: /^Show Spectrum/ },
+  { id: 'simulated-oscilloscope', name: 'Simulated oscilloscope', traces: 2, cell: /^Show Channel 1 / },
 ]) {
   test(`${name}: a closed trace comes back from its cell or by reading again`, async ({ page }) => {
     await page.addInitScript(pluginId => {
@@ -96,8 +96,8 @@ test('a scope with 64 channels plots 16, adds the rest on request and drops them
   await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
   await page.goto('/app.html');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  await page.getByRole('menuitem', { name: /Simulated oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated oscilloscope', exact: true });
   const curves = page.locator('.recharts-line-curve');
   const read = async (channels: string) => {
     await device.getByLabel('Channels', { exact: true }).click();
@@ -124,8 +124,8 @@ test('channel chips show and hide a channel in the target pane only', async ({ p
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app.html');
   await page.locator('.devices-btn').click();
-  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  await page.getByRole('menuitem', { name: /Simulated oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated oscilloscope', exact: true });
   await device.getByRole('button', { name: 'Read', exact: true }).click();
   const chips = device.getByRole('group', { name: 'Signals' }).getByRole('button');
   const curves = (pane: number) => page.getByTestId(`chart-plot-pane-${pane}`).locator('.recharts-line-curve');
@@ -154,11 +154,11 @@ test('trigger marks move time zero and the level by dragging and by keyboard', a
   await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
   await page.goto('/app.html');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  await page.getByRole('menuitem', { name: /Simulated oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated oscilloscope', exact: true });
   const read = device.getByRole('button', { name: 'Read', exact: true });
-  const position = page.getByRole('slider', { name: 'Trigger position, Simulated Oscilloscope' });
-  const level = page.getByRole('slider', { name: 'Trigger level, Simulated Oscilloscope' });
+  const position = page.getByRole('slider', { name: 'Trigger position, Simulated oscilloscope' });
+  const level = page.getByRole('slider', { name: 'Trigger level, Simulated oscilloscope' });
   await expect(position).toHaveCount(0);
   await read.click();
   await expect(position).toHaveAttribute('aria-valuetext', '50 %');
@@ -218,7 +218,7 @@ test('trigger marks move time zero and the level by dragging and by keyboard', a
 
 for (const { id, name } of [
   { id: 'simulated-vna', name: 'Simulated VNA' },
-  { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer' },
+  { id: 'simulated-spectrum-analyzer', name: 'Simulated spectrum analyzer' },
 ]) {
   test(`${name} draws a slow sweep with a cursor`, async ({ page }) => {
     await page.addInitScript(pluginId => {
@@ -246,8 +246,8 @@ for (const { id, name } of [
 }
 
 for (const { id, name, scope } of [
-  { id: 'simulated-spectrum-analyzer', name: 'Simulated Spectrum Analyzer', scope: false },
-  { id: 'simulated-oscilloscope', name: 'Simulated Oscilloscope', scope: true },
+  { id: 'simulated-spectrum-analyzer', name: 'Simulated spectrum analyzer', scope: false },
+  { id: 'simulated-oscilloscope', name: 'Simulated oscilloscope', scope: true },
 ]) {
   test(`${name} reads, streams, captures, pauses and disconnects`, async ({ page }) => {
     await page.addInitScript(pluginId => {

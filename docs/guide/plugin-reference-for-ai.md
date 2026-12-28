@@ -7,15 +7,17 @@ Ask the assistant to save its answer as `<name>.plugin.js`.
 Install it in **App settings → Plugins → Install from file…** and use **Reload** while you edit it.
 Paste this raw link into a chat: https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-reference-for-ai.md
 
+Browse the [Mergen Scope plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) for ready-to-install plugins.
+
 ## Which kind do I need?
 
 | What you want to add | Plugin kind (`contributes.<kind>`) | Example to start from |
 | --- | --- | --- |
-| Live or simulated instrument | `devices` | [`bridge-vna.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/bridge-vna.plugin.js), [`simulated-spectrum.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/simulated-spectrum.plugin.js), [`simulated-scope.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/simulated-scope.plugin.js) |
-| Custom file format to open | `parsers` | [`text-log-parser.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/text-log-parser.plugin.js) |
-| Calculation, check or overlay on traces | `analyses` | [`antenna-swr-bandwidth.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/antenna-swr-bandwidth.plugin.js) |
-| Custom download / report format | `exporters` | [`csv-report-exporter.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/csv-report-exporter.plugin.js) |
-| Set up panes and markers or simplify the workspace | `presets`, `modes` | [`antenna-check.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/antenna-check.plugin.js) |
+| Live or simulated instrument | `devices` | [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js), [`simulated-spectrum-analyzer.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-spectrum-analyzer/simulated-spectrum-analyzer.plugin.js), [`simulated-oscilloscope.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-oscilloscope/simulated-oscilloscope.plugin.js) |
+| Custom file format to open | `parsers` | [`mlog-import.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/mlog-import/mlog-import.plugin.js) |
+| Calculation, check or overlay on traces | `analyses` | [`antenna-swr-bandwidth.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/antenna-swr-bandwidth/antenna-swr-bandwidth.plugin.js) |
+| Custom download / report format | `exporters` | [`csv-report-export.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/csv-report-export/csv-report-export.plugin.js) |
+| Set up panes and markers or simplify the workspace | `presets`, `modes` | [Antenna check template](#preset-and-mode) |
 
 ### What is not a plugin kind yet
 
@@ -480,6 +482,8 @@ export type PresetTrace =
   | { readonly kind: 'spectrum' | 'waveform' };
 
 export interface PresetPane {
+  /** Number of rows and columns occupied from cell. Defaults to [1, 1]. */
+  readonly span?: readonly [number, number];
   /** Zero-based row and column. */
   readonly cell: readonly [number, number];
   readonly type: 'chart' | 'table' | 'smith' | 'smith-inverted' | 'polar';
@@ -764,7 +768,7 @@ Use `transport: { kind: 'serial', baudRate: 115200 }` (**experimental**: it may 
 - Pass the `signal` from `read` to each serial read. When it aborts, tell the instrument to stop, and call `clear()` before the next request, so an old answer is not taken for a new one.
 - One serial read at a time. Set `timeoutMs` to what the instrument needs.
 
-[`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/esp32-voltage.plugin.js) is a complete example with the program for the board.
+[`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/esp32-voltage/esp32-voltage.plugin.js) shows how a plugin talks to an ESP32 over USB serial.
 
 ```js
 /// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
@@ -813,7 +817,7 @@ definePlugin({
   id: 'example-bridge', name: 'Example bridge device', version: '1.0.0',
   apiVersion: 1, author: 'Example', description: 'A local JSON bridge device.',
   contributes: { devices: [{
-    id: 'bridge-vna', name: 'Bridge VNA', transport: { kind: 'websocket', defaultPort: 8765 },
+    id: 'vna-bridge', name: 'VNA bridge', transport: { kind: 'websocket', defaultPort: 8765 },
     panel: { points: { kind: 'number', title: 'Points', defaultValue: 101, min: 2, max: 20001, integer: true } },
     /** @param {DeviceContext<MessageLink>} ctx @returns {Promise<DeviceSession>} */
     async connect(ctx) {
@@ -981,9 +985,56 @@ definePlugin({
 
 ### Preset and mode
 
-Use the [Antenna check example](../../examples/plugins/antenna-check.plugin.js) as a template. Keep both contributions JSON-compatible. A preset uses numbered grid cells starting at `[0, 0]`, names required trace slots and assigns them to panes. Marker positions can use a number, an input reference, `'min'` or `'max'`. A mode must name a preset in its own plugin, and each guide readout must match a label in that preset's markers.
+Keep both contributions JSON-compatible. A preset uses numbered grid cells starting at `[0, 0]`, names required trace slots and assigns them to panes. An optional `span: [rows, columns]` has two positive integers and starts at the pane's cell. Spans must stay inside the grid and must not overlap. Marker positions can use a number, an input reference, `'min'` or `'max'`. A mode must name a preset in its own plugin, and each guide readout must match a label in that preset's markers.
 
-Validate the declaration with `node plugin-sdk/test-kit.mjs examples/plugins/antenna-check.plugin.js`. In the app, install the example, open an S1P measurement and choose **Presets & modes** to apply the preset or enter the mode.
+Save this template as `antenna-check.plugin.js` and adjust the reference path to point to your local copy of `mergen-plugin.d.ts`.
+
+```js
+/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+// @ts-check
+
+definePlugin({
+  id: 'antenna-check',
+  minAppVersion: '0.8.0',
+  name: 'Antenna check',
+  version: '1.0.0',
+  apiVersion: 1,
+  author: 'Mergen Scope',
+  description: 'Compare the lowest SWR with the SWR at your planned frequency.',
+  contributes: {
+    presets: [{
+      id: 'antenna-check',
+      name: 'Antenna check',
+      description: 'Show SWR, a Smith chart and S11 in dB, with markers for best match and your planned frequency.',
+      inputs: {
+        planned: { kind: 'frequency', title: 'Planned frequency', defaultValue: 28_074_000 },
+      },
+      requires: { s11: { kind: 'network', parameter: 'S11' } },
+      layout: {
+        grid: { rows: 2, cols: 2 },
+        panes: [
+          { cell: [0, 0], type: 'chart', traces: ['s11'], view: 'swr' },
+          { cell: [0, 1], type: 'smith', traces: ['s11'] },
+          { cell: [1, 0], span: [1, 2], type: 'chart', traces: ['s11'] },
+        ],
+      },
+      markers: [
+        { trace: 's11', at: 'min', label: 'Best match' },
+        { trace: 's11', at: { input: 'planned' }, snap: 'nearest-sample', label: 'Planned' },
+      ],
+    }],
+    modes: [{
+      id: 'antenna-simple',
+      name: 'Antenna (simple)',
+      show: { sidebar: false, rightPanel: false, footer: false, toolbar: ['markers', 'zoom', 'fit', 'connect'] },
+      preset: 'antenna-check',
+      guide: { title: 'Antenna check', readouts: ['Best match', 'Planned'] },
+    }],
+  },
+});
+```
+
+Validate the declaration with `node plugin-sdk/test-kit.mjs antenna-check.plugin.js`. In the app, install the example and choose **Presets & modes**. An applied preset edits the workspace. An active mode shows its own panes and automatically binds opened, dropped or live data. The newest source wins when several match until the user selects one in the guide.
 
 ## Errors you may see
 
@@ -1049,6 +1100,8 @@ With several devices, parsers, analyses or exporters in one file, name one with 
 > **Security note:** `plugin-sdk/test-kit.mjs` executes plugin code in Node using `node:vm`, which is **not a security boundary**. Never run untrusted plugins with it.
 
 Install the `.plugin.js` file in **App settings → Plugins → Install from file…** and iterate with **Reload**. To include plugins in a built copy of `app.html`, run `npm run build` and `npm run bundle:plugins -- dist/app.html output.html my.plugin.js`.
+
+Append `--mode <modeId>` to start in a mode from the bundled plugins. The ID must match exactly one mode. Append `--full-workspace` to let users leave the startup mode.
 
 ## Checklist for the AI
 

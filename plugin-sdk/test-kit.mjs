@@ -433,11 +433,22 @@ function cleanPreset(raw, id, validate) {
   const grid = record$1(layout.grid, "grid", ["rows", "cols"]);
   const rows = integer(grid.rows, 1, 4, "Rows");
   const cols = integer(grid.cols, 1, 4, "Columns");
+  const occupied = /* @__PURE__ */ new Set();
   const panes = list$1(layout.panes, rows * cols, "Panes").map((value) => {
-    const { cell: cell2, type, traces, view, y } = record$1(value, "pane", ["cell", "type", "traces", "view", "y"]);
+    const { cell: cell2, span, type, traces, view, y } = record$1(value, "pane", ["cell", "span", "type", "traces", "view", "y"]);
     const position = list$1(cell2, 2, "Pane cell");
     const r = integer(position[0], 0, rows - 1, "Cell row");
     const c = integer(position[1], 0, cols - 1, "Cell column");
+    const size = span === void 0 ? [1, 1] : list$1(span, 2, "Pane span");
+    const height = integer(size[0], 1, rows - r, "Pane span rows");
+    const width = integer(size[1], 1, cols - c, "Pane span columns");
+    for (let row = r; row < r + height; row++) {
+      for (let col = c; col < c + width; col++) {
+        const key = `${row},${col}`;
+        if (occupied.has(key)) return invalid$1("Preset panes must not overlap.");
+        occupied.add(key);
+      }
+    }
     if (type !== "chart" && type !== "table" && type !== "smith" && type !== "smith-inverted" && type !== "polar") {
       return invalid$1("Unsupported preset pane type.");
     }
@@ -448,15 +459,21 @@ function cleanPreset(raw, id, validate) {
       const [row, col] = networkParameterPorts(entry.parameter);
       return row !== col;
     }))) return invalid$1("The swr view needs a chart with reflection trace slots.");
-    if (y === void 0) return { cell: [r, c], type, traces: refs, ...view ? { view } : {} };
+    const base = {
+      cell: [r, c],
+      type,
+      traces: refs,
+      ...view ? { view } : {},
+      ...span === void 0 ? {} : { span: [height, width] }
+    };
+    if (y === void 0) return base;
     const range = record$1(y, "Y range", ["min", "max", "scale"]);
     const min = number(range.min, "Y minimum");
     const max = number(range.max, "Y maximum");
     if (type !== "chart" || range.scale !== "fixed" || min >= max) return invalid$1("Fixed Y range needs a chart and min below max.");
-    return { cell: [r, c], type, traces: refs, ...view ? { view } : {}, y: { min, max, scale: "fixed" } };
+    return { ...base, y: { min, max, scale: "fixed" } };
   });
   if (!panes.length) return invalid$1("A preset needs at least one pane.");
-  distinct(panes.map((pane) => pane.cell.join(",")), "Pane cells");
   const markers = preset.markers === void 0 ? void 0 : list$1(preset.markers, 24, "Markers").map((value) => {
     const { trace, at, snap, label } = record$1(value, "marker", ["trace", "at", "snap", "label"]);
     if (snap !== void 0 && snap !== "nearest-sample") return invalid$1("Unsupported marker snap.");

@@ -35,7 +35,7 @@ export function WorkGuardProvider({ embed = false, children }: { embed?: boolean
 /** Must be the first child of the workspace provider: it then sees a state before anything that may fail on it. */
 export function WorkGuardRecorder() {
   const guard = useOptionalWorkGuard();
-  const state = useOptionalAggregateWorkspace()?.state;
+  const state = useOptionalAggregateWorkspace()?.portableState;
   // Written during render on purpose; recording the same state twice changes nothing.
   if (guard && state) guard.record(state);
   useLayoutEffect(() => { if (guard && state) guard.committed = state; }, [guard, state]);

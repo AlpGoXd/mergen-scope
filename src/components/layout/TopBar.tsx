@@ -60,6 +60,7 @@ export function TopBar({
   const deviceHub = useOptionalDevices();
   const connections = deviceHub?.connections ?? [];
   const plugins = useOptionalPlugins();
+  const showPlugins = !plugins?.modeOnly;
   const [pluginsOpen, setPluginsOpen] = React.useState(false);
   // A plugin file opened or dropped in the app opens the window, which asks before it installs.
   const offered = (plugins?.offeredFiles.length ?? 0) > 0;
@@ -91,16 +92,16 @@ export function TopBar({
     {embed ? <a className="topbar-brand" href="/" target="_top" data-testid="topbar-brand-link" style={brandStyle}>{brand}</a> : <span className="topbar-brand" style={brandStyle}>{brand}</span>}
     {/* Embed mode keeps the brand and the tool groups only: the panels and file actions do nothing in the landing frame. */}
     {!embed && <>
-    {(!onFullWorkspace || modeSidebarOpen || modeSidebarDeclared) && <Btn variant="chip" active={modeSidebarOpen ?? ui.showSidebar} className="topbar-panel-toggle" title="Toggle left panel" onClick={() => {
+    {(!modeTools || modeSidebarOpen || modeSidebarDeclared) && <Btn variant="chip" active={modeSidebarOpen ?? ui.showSidebar} className="topbar-panel-toggle" title="Toggle left panel" onClick={() => {
       if (onModeSidebar) onModeSidebar(!modeSidebarOpen);
       else toggle('showSidebar', ui.showSidebar);
     }}>{panelIcon('M3 4h18v16H3zM9 4v16')}Left</Btn>}
     <span aria-hidden="true" style={{ height: 20, borderLeft: '1px solid var(--border)', margin: '0 4px' }} />
     <input data-testid="topbar-workspace-input" type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".json" onChange={e => { if (e.target.files?.[0]) loadFromFile(e.target.files[0]); e.target.value = ''; }} />
     <Btn title={onOpen ? `Open files, a workspace or a plugin (${shortcutText('open')})` : 'Load Workspace JSON'} aria-label="Open" onClick={onOpen ?? (() => fileInputRef.current?.click())}>{icon(<path d="M3 19V5h7l2 3h9v11z" />)}<span className="topbar-action-label">Open</span></Btn>
-    {deviceHub && <DevicesButton ref={connectButton} connections={connections} open={connectMenu !== null} onClick={button => setConnectMenu(connectMenu ? null : button)} />}
+    {deviceHub && (!modeTools || modeTools.includes('connect')) && <DevicesButton ref={connectButton} connections={connections} open={connectMenu !== null} onClick={button => setConnectMenu(connectMenu ? null : button)} />}
     {connectMenu && <PopoverAt label="Connect" at={connectMenu} onClose={() => setConnectMenu(null)}>
-      <ConnectMenu onClose={() => setConnectMenu(null)} onPlugins={() => setPluginsOpen(true)} onShowSidebar={onModeSidebar && (() => onModeSidebar(true))} />
+      <ConnectMenu onClose={() => setConnectMenu(null)} onPlugins={showPlugins ? () => setPluginsOpen(true) : undefined} onShowSidebar={onModeSidebar && (() => onModeSidebar(true))} />
     </PopoverAt>}
     <span aria-hidden="true" style={{ height: 20, borderLeft: '1px solid var(--border)', margin: '0 4px' }} />
     <SaveSplitButton icon={icon(<><path d="M4 3h14l3 3v15H4z"/><path d="M8 3v6h9V3M8 21v-8h9v8"/></>)} onOpenWorkspace={() => fileInputRef.current?.click()} />
@@ -113,11 +114,11 @@ export function TopBar({
     <ToolGroups modeTools={modeTools} />
     {!embed && <div className="topbar-analysis" style={{ ...cluster, marginLeft: 8 }}>
       {onFullWorkspace ? <Btn onClick={onFullWorkspace}>Full workspace</Btn>
-        : modeMenu?.length ? <Menu label="Presets & modes" items={modeMenu} /> : null}
-      {plugins && <Btn title="Install plugins and turn them on or off" aria-label="Plugins" aria-haspopup="dialog" onClick={() => setPluginsOpen(true)}>{icon(<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" />)}<span className="topbar-action-label">Plugins</span></Btn>}
-      {!onFullWorkspace && <Btn variant="chip" active={ui.showRightPanel} className="topbar-panel-toggle" title={ui.showRightPanel ? 'Hide the Analysis panel' : 'Show the Analysis panel'} onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{analysisIcon}Analysis</Btn>}
+        : !modeTools && modeMenu?.length ? <Menu label="Presets & modes" items={modeMenu} /> : null}
+      {plugins && showPlugins && <Btn title="Install plugins and turn them on or off" aria-label="Plugins" aria-haspopup="dialog" onClick={() => setPluginsOpen(true)}>{icon(<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" />)}<span className="topbar-action-label">Plugins</span></Btn>}
+      {!modeTools && <Btn variant="chip" active={ui.showRightPanel} className="topbar-panel-toggle" title={ui.showRightPanel ? 'Hide the Analysis panel' : 'Show the Analysis panel'} onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{analysisIcon}Analysis</Btn>}
     </div>}
   </div>
-  {!embed && plugins && pluginsOpen && <PluginsWindow store={plugins} onClose={() => setPluginsOpen(false)} />}
+  {!embed && plugins && showPlugins && pluginsOpen && <PluginsWindow store={plugins} onClose={() => setPluginsOpen(false)} />}
   </>;
 }

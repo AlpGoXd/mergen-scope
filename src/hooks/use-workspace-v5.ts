@@ -25,7 +25,7 @@ export function downloadWorkspaceState(state: WorkspaceState, name?: string): vo
 
 /** Portable workspace operations backed by the aggregate transaction reducer. */
 export function useWorkspaceV5() {
-  const {state,dispatch} = useAggregateWorkspace(); const importFiles = useFileImport();
+  const {portableState: state,dispatch} = useAggregateWorkspace(); const importFiles = useFileImport();
   const showToast = useOptionalToast()?.show;
   const getSnapshot = useCallback(() => snapshotFromWorkspace(state),[state]);
   const restore = useCallback((snapshot: WorkspaceSnapshotV5, legacy = false) => {

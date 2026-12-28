@@ -1,4 +1,4 @@
-/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+/// <reference path="../../../plugin-sdk/mergen-plugin.d.ts" />
 // @ts-check
 /*
  * CSV report exporter plugin example.
@@ -36,7 +36,7 @@
 
   definePlugin({
     id: 'example-csv-report-exporter',
-    name: 'Example CSV Report Exporter',
+    name: 'CSV Report Exporter',
     version: '1.0.0',
     apiVersion: 1,
     author: 'Mergen Scope',

@@ -15,6 +15,7 @@ import { MarkerSplitButton } from './MarkerSplitButton';
 import { useOptionalAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useLayoutModeView } from '../../stores/layout-mode-store';
 import { GridSizeMenu } from '../chart/GridSizeMenu';
+import { presetMarkerId } from '../../domain/workspace/workspace-preset';
 import { ChainIcon } from '../chart/XLinkChip';
 import './tool-zones.css';
 
@@ -97,7 +98,7 @@ export function ToolGroups({ modeTools }: { modeTools?: readonly ModeToolbarGrou
   const aggregate = useOptionalAggregateWorkspace();
   const { markers, selectedMkrIdx } = useMarkerState();
   const { activePaneId, tracePaneMap } = usePaneState();
-  const { refMode } = useRefLineState();
+  const { refMode, refLines } = useRefLineState();
   const refDispatch = useRefLineDispatch();
 
   const uiDispatch = useUiDispatch();
@@ -126,6 +127,21 @@ export function ToolGroups({ modeTools }: { modeTools?: readonly ModeToolbarGrou
 
   const { trace: activeTr, markerIdx } = searchTarget(allTraces, markers, selectedMkrIdx,
     defaultTraceForPane(allTraces, selectedTraceName, activePaneId, tracePaneMap, vis));
+
+  // A mode hides the lists that hold the × buttons, so it needs its own way to remove what the user added.
+  // The mode's own readout markers stay.
+  const application = aggregate?.modeApplication;
+  const guideIds = new Set(application?.preset.markers?.map((_, index) => presetMarkerId(application.key, index)));
+  const keptMarkers = markers.filter(marker => guideIds.has(marker.id));
+  const hasAddedMarks = markers.length > keptMarkers.length || refLines.length > 0;
+  const clearMarks = () => {
+    if (!aggregate) return;
+    finishPaneSession();
+    aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions: [
+      { slice: 'markers', action: { type: 'RESTORE', payload: { ...aggregate.state.markers, markers: keptMarkers, armed: null, selectedMkrIdx: -1 } } },
+      ...refLines.map(line => ({ slice: 'lines' as const, action: { type: 'REMOVE_LINE' as const, payload: line.id } })),
+    ] } });
+  };
 
   // --- Peak/Min search handlers ---
   const moveOrPlace = (freq: number, amp: number) => {
@@ -186,6 +202,8 @@ export function ToolGroups({ modeTools }: { modeTools?: readonly ModeToolbarGrou
       <MarkerSplitButton />
       <Btn small className="zone-tool" variant="armed" active={refMode === 'v'} aria-pressed={refMode === 'v'} aria-label="V-Line" title="Place vertical line" onClick={() => toggleRefPlacement('v')}>V line</Btn>
       <Btn small className="zone-tool" variant="armed" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
+      {modeTools && <Btn small className="zone-tool" disabled={!hasAddedMarks} onClick={clearMarks}
+        title={hasAddedMarks ? 'Remove the markers and lines you added. Right-click one to remove just that one.' : 'No markers or lines of your own yet'}>Clear marks</Btn>}
     </ToolZone>}
     {(!modeTools || modeTools.includes('search')) && <ToolZone label="Search" {...zone('search', 'showSearchTools', showSearchTools)}>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find peak' : 'Select a trace with data'} onClick={handlePeak}>Peak</Btn>
@@ -195,7 +213,7 @@ export function ToolGroups({ modeTools }: { modeTools?: readonly ModeToolbarGrou
       <Btn small className="zone-tool" title="Change search direction" onClick={() => uiDispatch({ type: 'SET', payload: { key: 'searchDirection', value: searchDirection === 'right' ? 'left' : 'right' } })}>{searchDirection === 'right' ? 'Dir L → R' : 'Dir L ← R'}</Btn>
     </ToolZone>}
     {(showAllPaneTools || showZoom || showFit) && <ToolZone label="Pane" {...zone('pane', 'showPaneTools', showPaneTools)}>
-      {aggregate && showAllPaneTools && <>
+      {aggregate && showAllPaneTools && !modeTools && <>
         <Btn small className="zone-tool" variant="armed" active={layoutArmed} aria-pressed={layoutArmed}
           title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}
           data-testid="layout-mode-button" onClick={toggleLayout}>

@@ -2,7 +2,7 @@ import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, For
 import { MAX_PLUGIN_TRACE_POINTS } from '../../domain/plugin-reading';
 import { measureOverTime } from './measure-over-time';
 
-const NAME = 'Simulated Spectrum Analyzer';
+const NAME = 'Simulated spectrum analyzer';
 const CARRIER_HZ = 75e6;
 const PANEL = {
   start: { kind: 'frequency', title: 'Start', help: 'First frequency of the sweep.', defaultValue: 50e6, min: 0, max: 6e9 },

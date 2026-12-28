@@ -11,7 +11,7 @@ const PLUGIN_GUIDE_URL = 'https://github.com/AlpGoXd/mergen-scope/blob/main/docs
 
 /** Connected devices first, then the ones that can be added, then the way to more of them. */
 export function ConnectMenu({ onClose, onPlugins, onShowSidebar }: {
-  onClose: () => void; onPlugins: () => void; onShowSidebar?: () => void;
+  onClose: () => void; onPlugins?: () => void; onShowSidebar?: () => void;
 }) {
   const hub = useOptionalDevices();
   const uiDispatch = useUiDispatch();
@@ -96,13 +96,13 @@ export function ConnectMenu({ onClose, onPlugins, onShowSidebar }: {
         <div className="xm-empty" role="none">
           <span className="t-section">No devices yet</span>
           <span className="t-caption">A plugin connects Mergen Scope to your instrument.</span>
-        </div>
-      ) : <div className="xm-sep" role="separator" />}
-      <div className="xm-foot" role="none">
+      </div>
+      ) : onPlugins && <div className="xm-sep" role="separator" />}
+      {onPlugins && <div className="xm-foot" role="none">
         <button type="button" role="menuitem" className="ui-btn" onClick={() => { onClose(); onPlugins(); }}>Install a plugin…</button>
         <span className="t-caption">No plugin for your instrument?</span>
         <a role="menuitem" className="xm-link" href={PLUGIN_GUIDE_URL} target="_blank" rel="noopener noreferrer" title="Opens the plugin guide on GitHub" onClick={onClose}>Vibecode one yourself ↗</a>
-      </div>
+      </div>}
     </div>
   );
 }

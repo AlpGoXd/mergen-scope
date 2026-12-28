@@ -1,4 +1,4 @@
-/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+/// <reference path="../../../plugin-sdk/mergen-plugin.d.ts" />
 // @ts-check
 /*
  * Simulated two-channel oscilloscope plugin example.
@@ -28,7 +28,7 @@
 
   definePlugin({
     id: 'example-simulated-scope',
-    name: 'Example Oscilloscope',
+    name: 'Simulated Oscilloscope',
     version: '1.0.0',
     apiVersion: 1,
     author: 'Mergen Scope',
@@ -66,7 +66,7 @@
             async identify() {
               ctx.signal.throwIfAborted();
               ctx.setReadouts({ channels: CHANNELS });
-              return { model: 'Example Oscilloscope', firmware: '1.0' };
+              return { model: 'Simulated Oscilloscope', firmware: '1.0' };
             },
             check: checkSettings,
             async read(settings) {
@@ -105,7 +105,7 @@
 
               return {
                 kind: 'traces',
-                name: 'Example Oscilloscope',
+                name: 'Simulated Oscilloscope',
                 traces,
                 meta: {
                   'Sample rate': `${sampleRate} Hz`,
@@ -115,7 +115,7 @@
               };
             },
             async close() {
-              ctx.log('Disconnected Example Oscilloscope.');
+              ctx.log('Disconnected Simulated Oscilloscope.');
             },
           };
         },

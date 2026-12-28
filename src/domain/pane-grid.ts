@@ -382,8 +382,11 @@ export function gapSegments(grid: PaneGrid): GapSegment[] {
   return segments;
 }
 
-export function xTickHidden(grid: PaneGrid, panes: readonly { xUnit: string | null; xLinkGroup: string | null }[]): boolean[] {
-  const rects = paneRects(grid);
+export function xTickHidden(
+  grid: PaneGrid,
+  panes: readonly { xUnit: string | null; xLinkGroup: string | null }[],
+  rects: readonly GridRect[] = paneRects(grid),
+): boolean[] {
   return rects.map((rect, index) => {
     const pane = panes[index];
     if (!pane?.xUnit || !pane.xLinkGroup) return false;

@@ -10,7 +10,7 @@ import { Btn } from '../shared/Btn';
 import { MessageBar } from '../shared/Controls';
 import { ActionMenu } from '../sidebar/PanelSection';
 
-const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins';
+const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins#plugins';
 
 function installDetails(manifest: PluginManifest, reviewed: boolean): string[] {
   const { devices = [], presets = [], modes = [] } = manifest.contributes;
@@ -178,7 +178,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     </Btn>
   );
   const storeLink = (
-    <a className="ui-btn is-small" href={PLUGIN_STORE_URL} target="_blank" rel="noopener noreferrer" title="Opens the plugin list on GitHub">
+    <a className="ui-btn is-small" href={PLUGIN_STORE_URL} target="_blank" rel="noopener noreferrer" title="Opens the plugin store on GitHub">
       Get plugins ↗
     </a>
   );
