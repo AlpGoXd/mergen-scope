@@ -4,7 +4,7 @@
 
 Give this file to your AI assistant with what you want to build: a device plugin (simulated, USB serial or through a local WebSocket bridge), a file parser, an analysis card, or an exporter.
 Ask the assistant to save its answer as `<name>.plugin.js`.
-Install it in **App settings → Plugins → Install from file…** and use **Reload** while you edit it.
+Install it in **Plugins → Install from file…** and use **Reload** while you edit it.
 Paste this raw link into a chat: https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-reference-for-ai.md
 
 Browse the [Mergen Scope plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) for ready-to-install plugins.
@@ -41,7 +41,7 @@ Before writing code, ask for missing details rather than guessing:
 4. **Parsers** run automatically from **Open** (`Ctrl+O`) or drag-and-drop after built-in formats, for enabled parsers whose `extensions` match (in install order), before the import wizard. Optional `detect({ fileName, head }, ctx)` inspects up to 64 KiB; `parse({ fileName, bytes }, ctx)` returns `PluginData` (`network` or `traces`).
 5. **Analyses** appear in **+ Add analysis** with the plugin name as a caption. `compute(input, params, ctx)` returns values, a table, marks, shaded bands, pass/fail/unknown checks, derived traces (added via **Add traces**), and a note. On live sources the card samples at most once a second (**Updates every 1 s**).
 6. **Exporters** appear under **Export… → Plugin formats** and export **This pane** (visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**. `export(input, options, ctx)` returns `{ data, fileName? }`.
-7. **Plugin settings & remembered values:** a plugin may declare top-level `settings?: FormSchema` next to `contributes` (same field kinds as analysis/exporter forms — no `readout`, `action` or `marker`). Users edit them from **⋯ → Settings…** (or right-click) in **Plugins** or **App settings → Plugins**. Code contributions receive the current saved values as read-only `ctx.settings`. Any preset input, analysis parameter, device panel field or exporter option in the same plugin with the same key and field kind starts from the setting's value (when valid for that field) and is not remembered separately. Non-linked device panel values and exporter options are remembered across reloads in browser storage; saved values that no longer validate are dropped silently, and removing the plugin deletes both its settings and remembered values (reloading keeps them). Changes to plugin settings apply to the next connect, read of defaults, analysis run or export.
+7. **Plugin settings & remembered values:** a plugin may declare top-level `settings?: FormSchema` next to `contributes` (same field kinds as analysis/exporter forms — no `readout`, `action` or `marker`). Users edit them from **⋯ → Settings…** (or right-click) in **Plugins** or **Plugins** (in the top bar). Code contributions receive the current saved values as read-only `ctx.settings`. Any preset input, analysis parameter, device panel field or exporter option in the same plugin with the same key and field kind starts from the setting's value (when valid for that field) and is not remembered separately. Non-linked device panel values and exporter options are remembered across reloads in browser storage; saved values that no longer validate are dropped silently, and removing the plugin deletes both its settings and remembered values (reloading keeps them). Changes to plugin settings apply to the next connect, read of defaults, analysis run or export.
 
 Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `boolean`, `text`, `section`, plus `readout` and `action` (device panels only). Give every field and action a one-line `help` (up to 200 characters): it is the explanation shown on hover. Any field may set `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form.
 
@@ -1115,7 +1115,7 @@ With several devices, parsers, analyses or exporters in one file, name one with 
 
 > **Security note:** `plugin-sdk/test-kit.mjs` executes plugin code in Node using `node:vm`, which is **not a security boundary**. Never run untrusted plugins with it.
 
-Install the `.plugin.js` file in **App settings → Plugins → Install from file…** and iterate with **Reload**. To include plugins in a built copy of `app.html`, run `npm run build` and `npm run bundle:plugins -- dist/app.html output.html my.plugin.js`.
+Install the `.plugin.js` file in **Plugins → Install from file…** and iterate with **Reload**. To include plugins in a built copy of `app.html`, run `npm run build` and `npm run bundle:plugins -- dist/app.html output.html my.plugin.js`.
 
 Append `--mode <modeId>` to start in a mode from the bundled plugins. The ID must match exactly one mode. Append `--full-workspace` to let users leave the startup mode.
 

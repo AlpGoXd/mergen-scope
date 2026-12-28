@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choosePlugin, settingsSheet, test } from '../support/plugin-fixtures';
+import { choosePlugin, test, closePlugins } from '../support/plugin-fixtures';
 import { answerAppDialog } from './workspace-helpers';
 
 const failingSource = `
@@ -21,7 +21,7 @@ test('the devices button keeps its size and place, and shows a failed device nex
   await page.goto('/app.html');
   await choosePlugin(page, failingSource, 'failing.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   const button = page.locator('.devices-btn');
   const mark = page.locator('.devices-btn__mark');

@@ -48,10 +48,10 @@ function KeyTable({ title, rows }: { title: string; rows: readonly KeyRow[] }) {
 type HelpTab = 'gestures' | 'keyboard';
 
 /** Help: gestures and keys, each row an action first. Both come from src/domain/shortcuts.ts. */
-export function HelpSheet({ onClose, onAbout, start = 'gestures' }: { onClose: () => void; onAbout: () => void; start?: HelpTab }) {
+export function HelpSheet({ onClose, onAbout }: { onClose: () => void; onAbout: () => void }) {
   const dialog = useSheetFocus();
   useEffect(markHelpOpened, []);
-  const [tab, setTab] = useState<HelpTab>(start);
+  const [tab, setTab] = useState<HelpTab>('gestures');
   return <div ref={dialog} className="help-sheet" role="dialog" aria-label="Help" data-testid="help-sheet" tabIndex={-1}>
     <header className="help-sheet__head"><span className="t-title">Help</span><button type="button" className="help-close" onClick={onClose} aria-label="Close help"><CloseIcon /></button></header>
     <div className="help-sheet__strip"><Segmented label="Help section" value={tab} onChange={setTab} options={[{ value: 'gestures', label: 'Mouse and trackpad' }, { value: 'keyboard', label: 'Keyboard' }]} /></div>

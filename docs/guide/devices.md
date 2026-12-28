@@ -2,17 +2,17 @@
 
 Mergen Scope can connect to live measurement devices, stream sweeps into the workspace, and capture snapshots for comparison. A device can stream **S-parameter networks**, **frequency-domain spectrum traces**, or **time-domain waveforms**. Every device comes from a plugin, so first [install one](#installing-a-plugin) for your instrument, or [write one](writing-a-plugin.md).
 
-> **No instrument at hand?** Download a simulated VNA, oscilloscope or spectrum analyzer from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#simulated-instruments) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated spectrum analyzer** and a **Simulated oscilloscope** under **App settings → Plugins**, switched off at first. The published app does not.
+> **No instrument at hand?** Download a simulated VNA, oscilloscope or spectrum analyzer from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#simulated-instruments) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated spectrum analyzer** and a **Simulated oscilloscope** under **Plugins** (in the top bar), switched off at first. The published app does not.
 
 The **Plugins** window has a **Get plugins** link to the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins). Download a plugin there, then use **Install from file…**. The app itself downloads nothing.
 
 ## Connecting to a device
 
-1. Install a device plugin, or switch an installed one to **On** in **App settings → Plugins** (from the **Settings** button in the footer). Your choice is saved in this browser, and the device is then listed under **Connect** in the top bar.
+1. Install a device plugin, or switch an installed one to **On** in **Plugins** (in the top bar) (opened from the top bar). Your choice is saved in this browser, and the device is then listed under **Connect** in the top bar.
 2. Click **Connect** in the top bar and pick a device.
 3. The **Device** section opens at the top of the left panel, and the links of the chain in the top bar join. An outline means a device is measuring, a number counts several devices, and a red **!** means one failed.
 4. To add another device, open the same button again. Up to four devices can be connected at once. Each has its own card with its own settings, readouts and data, and works on its own: pausing or losing one does not affect the others. The arrow beside a device's name hides its settings to save space.
-5. **Disconnect** is in the Connect menu and in each card's **⋯** menu. The device's last data then moves to **Files**, so nothing is lost, and undo keeps it. Connecting the device again takes its settings and data back into its card, and the next reading updates that data, so you never get a second copy. To keep the old data for comparison, use **Capture**, or rename the file in **Files** before you connect. This works until you close the page. Turning a plugin off in **App settings → Plugins** does the same.
+5. **Disconnect** is in the Connect menu and in each card's **⋯** menu. The device's last data then moves to **Files**, so nothing is lost, and undo keeps it. Connecting the device again takes its settings and data back into its card, and the next reading updates that data, so you never get a second copy. To keep the old data for comparison, use **Capture**, or rename the file in **Files** before you connect. This works until you close the page. Turning a plugin off in **Plugins** (in the top bar) does the same.
 
 ## Installing a plugin
 

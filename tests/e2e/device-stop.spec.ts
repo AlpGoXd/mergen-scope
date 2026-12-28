@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choosePlugin, connectDevice, deviceData, settingsSheet, test } from '../support/plugin-fixtures';
+import { choosePlugin, connectDevice, deviceData, test, closePlugins } from '../support/plugin-fixtures';
 import { answerAppDialog } from './workspace-helpers';
 
 /** Every reading takes 20 s unless it is stopped. "Obeys" decides whether the plugin listens to the signal. */
@@ -42,7 +42,7 @@ test('a slow device can be stopped and paused, a missing trigger is no error, an
   await page.goto('/app.html');
   await choosePlugin(page, SLOW_SCOPE, 'slow-scope.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   const panel = await connectDevice(page, 'Slow scope');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const mode = panel.getByRole('combobox', { name: 'Mode' });

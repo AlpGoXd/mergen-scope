@@ -4,8 +4,9 @@ import type { Locator, Page } from '@playwright/test';
 import { appDialog } from '../e2e/workspace-helpers';
 import { startLoopbackWebSocket } from './plugin-loopback';
 
-export const settingsButton = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true });
-export const settingsSheet = (page: Page) => page.getByRole('dialog', { name: 'App settings' });
+export const pluginsButton = (page: Page) => page.getByRole('button', { name: 'Plugins', exact: true });
+export const pluginsWindow = (page: Page) => page.getByRole('dialog', { name: 'Plugins', exact: true });
+export const closePlugins = (page: Page) => pluginsWindow(page).getByRole('button', { name: 'Close plugins', exact: true }).click();
 export const pluginActions = (scope: Locator, name: string) => scope.getByRole('button', { name: `Actions for ${name}`, exact: true });
 
 /** Opens a plugin's ⋯ menu and picks Settings, Reload or Remove. */
@@ -14,7 +15,7 @@ export async function pluginAction(scope: Locator, name: string, action: 'Settin
   await scope.page().getByRole('menuitem', { name: new RegExp(`^${action}`) }).click();
 }
 
-export const pluginSettings = (page: Page) => settingsSheet(page).getByRole('region', { name: 'Plugins' });
+export const pluginSettings = (page: Page) => pluginsWindow(page).getByRole('region', { name: 'Plugins' });
 export const connectButton = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
 export const devicePanel = (page: Page) => page.getByRole('region', { name: 'Device', exact: true });
 
@@ -42,7 +43,7 @@ export async function choosePlugin(page: Page, source: string, name = 'fixture.p
       },
     });
   }, { localFile, name, source });
-  await settingsButton(page).click();
+  await pluginsButton(page).click();
   await pluginSettings(page).getByRole('button', { name: 'Install from file…' }).click();
 }
 
@@ -50,7 +51,7 @@ export async function choosePluginWithInput(page: Page, source: string, name = '
   await page.evaluate(() => {
     Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined });
   });
-  await settingsButton(page).click();
+  await pluginsButton(page).click();
   const chooser = page.waitForEvent('filechooser');
   await pluginSettings(page).getByRole('button', { name: 'Install from file…' }).click();
   await (await chooser).setFiles({ name, mimeType: 'text/javascript', buffer: Buffer.from(source) });
@@ -63,7 +64,7 @@ async function installChosenPlugin(page: Page, name: string, reach: string) {
   await expect(dialog).toContainText('Not reviewed by Mergen Scope');
   await dialog.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(pluginActions(pluginSettings(page), name)).toBeEnabled();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 }
 
 export async function examplePluginSource(port: number) {

@@ -7,11 +7,9 @@ import { useAppHighContrast } from '../../hooks/use-app-high-contrast';
 import { useTheme } from '../../hooks/use-theme';
 import { useSheetFocus } from '../../hooks/use-sheet-focus';
 import { usePaneLimit } from '../../stores/pane-store';
-import { useOptionalPlugins } from '../../stores/plugin-store';
 import { useThemePreference, useUiDispatch } from '../../stores/ui-store';
 import { FooterIcon } from '../layout/footer-icons';
 import { ChevronRightIcon, CloseIcon } from '../shared/Icons';
-import { PluginsSection } from './PluginsSection';
 import { SegmentRow, SettingsRow } from './SettingsRows';
 import { applyAppSize } from './app-size';
 import { appNeutralLabels, appNeutrals, appPreferencesKey, applyAppAppearance, defaultAppPreferences, readAppPreferences } from './app-preferences';
@@ -71,9 +69,8 @@ function PaletteCards({ value, onChange }: {
 /** App-wide display and export preferences, stored in this browser. */
 const largerGrids = [['4', 'Off (4 × 4)'], ['6', '6 × 6'], ['8', '8 × 8']] as const;
 
-export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferencesChange }: {
+export function SettingsSheet({ onClose, onAbout, onPreferencesChange }: {
   onClose: () => void;
-  onShowShortcuts?: () => void;
   onAbout?: () => void;
   onPreferencesChange?: (preferences: AppPreferences) => void;
 }) {
@@ -81,7 +78,6 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
   const [prefs, setPrefs] = useState(readAppPreferences);
   const { preference, setPreference } = useThemePreference();
   const { maxGrid, setMaxGrid } = usePaneLimit();
-  const pluginStore = useOptionalPlugins();
   const uiDispatch = useUiDispatch();
 
   const update = (next: AppPreferences) => {
@@ -102,7 +98,6 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
     update(defaultAppPreferences);
     setPreference('system');
     setMaxGrid(4);
-    pluginStore?.reset();
   };
 
   return (
@@ -134,7 +129,6 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
           <SegmentRow label="Trace symbols" value={prefs.traceSymbols} options={[['off', 'Off'], ['repeat', 'Repeat'], ['always', 'Always']]}
             onChange={traceSymbols => update({ ...prefs, traceSymbols })} caption="Repeat shows symbols when colours repeat." />
         </section>
-        {pluginStore && !pluginStore.modeOnly && <PluginsSection store={pluginStore} place="settings" />}
         <section className="ss-section">
           <h3 className="t-section">Experimental</h3>
           <SegmentRow label="Larger grids" value={String(maxGrid)} options={largerGrids}
@@ -142,9 +136,7 @@ export function SettingsSheet({ onClose, onShowShortcuts, onAbout, onPreferences
             caption="Not tested for speed above 4 × 4." />
         </section>
         <div className="ss-divider" aria-hidden="true" />
-        <button type="button" className="ss-link t-label" onClick={onShowShortcuts}>Keyboard shortcuts <ChevronRightIcon /></button>
         <button type="button" className="ss-link t-label" onClick={onAbout}>About <ChevronRightIcon /></button>
-        <p className="ss-hint t-caption">Grid, markers, lines and Smith options are set per pane, with the sliders button in each pane header.</p>
       </div>
       <footer className="ss-foot">
         <button type="button" className="t-label" onClick={reset}>Reset all to defaults</button>

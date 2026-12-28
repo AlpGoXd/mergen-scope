@@ -22,7 +22,7 @@ One plugin can contribute any mix of four kinds:
   ```
   For a device's `connect`, add `/** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */` (or `DeviceContext<MessageLink>` for WebSocket) so TypeScript narrows `ctx.link` and checks `read()` return shapes in JavaScript.
 - Test kit: [`plugin-sdk/test-kit.mjs`](../../plugin-sdk/test-kit.mjs) (zero dependencies, Node 20+). Validate a manifest from the command line or drive devices, parsers, analyses and exporters from tests.
-- Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated spectrum analyzer** or **Simulated oscilloscope** in **App settings → Plugins** (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)).
+- Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated spectrum analyzer** or **Simulated oscilloscope** in **Plugins** (in the top bar) (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)).
 - Example of a device behind a companion program: [`bridge-vna.plugin.js`](../../tests/fixtures/plugins/bridge-vna.plugin.js) talks to a VNA over a local WebSocket bridge. The messages the bridge must answer are at the top of the file.
 - Complete plugins from the [Mergen Scope plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins):
   - [`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/esp32-voltage/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial
@@ -74,7 +74,7 @@ definePlugin({
 });
 ```
 
-Open **App settings → Plugins → Install from file…**, pick the file, review the details and click **Install**. Close Settings, choose **Demo sweep** from **Connect** in the top bar, and click **Read** in the **Device** section. Installation works offline. See [Live devices](devices.md) for **Continuous**, **Capture**, and removal.
+Open **Plugins → Install from file…**, pick the file, review the details and click **Install**. Close the window, choose **Demo sweep** from **Connect** in the top bar, and click **Read** in the **Device** section. Installation works offline. See [Live devices](devices.md) for **Continuous**, **Capture**, and removal.
 
 ## Forms
 
@@ -108,7 +108,7 @@ The first public plugin API is Mergen Scope **0.7.0**, and everything on this pa
 
 Add an optional `settings?: FormSchema` next to `contributes` in `definePlugin` to let users configure plugin-wide defaults (same field kinds and validation as analysis and exporter forms — no `readout`, `action` or `marker`).
 
-- Plugins that declare settings show **Settings…** at the top of their **⋯** and right-click menus in **Plugins** and **App settings → Plugins** (including bundled plugins).
+- Plugins that declare settings show **Settings…** at the top of their **⋯** and right-click menus in **Plugins** (including bundled plugins).
 - Code contributions (devices, parsers, analyses and exporters) receive the saved values as read-only `ctx.settings`.
 - **Declarative link:** if a preset input, analysis parameter, device panel field or exporter option in the same plugin has the same key and the same field kind as a setting, it starts from that setting's value (whenever it validates for that field) instead of its own `defaultValue`.
 - **Remembered values:** non-linked device panel values (per plugin + device) and exporter options (per plugin + exporter) are remembered across browser reloads automatically. Linked fields are not remembered separately — they always start from the setting. Any saved value that no longer validates after a plugin update is dropped silently (including when `ctx.setPanel` replaces a panel at run time).
@@ -300,7 +300,7 @@ import {
 
 ## Editing, reloading and bundling
 
-Save changes and choose **Reload** from your plugin's **⋯** menu in **App settings → Plugins**. Browsers with the file picker can remember the file across reloads; otherwise choose it again. Changes to the plugin ID, transports or ports ask for confirmation.
+Save changes and choose **Reload** from your plugin's **⋯** menu in **Plugins** (in the top bar). Browsers with the file picker can remember the file across reloads; otherwise choose it again. Changes to the plugin ID, transports or ports ask for confirmation.
 
 To bundle plugins into a standalone `app.html` copy (after `npm run build`, with Playwright Chromium installed):
 
