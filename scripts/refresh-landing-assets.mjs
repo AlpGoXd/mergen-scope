@@ -184,6 +184,50 @@ async function openPaneSettings(page) {
   return page.locator('.ui-popover').filter({ has: page.getByRole('button', { name: 'Download SVG', exact: true }) });
 }
 
+/** The export figure: S11 and S21 of the demo filter around its passband, without markers, so it stays readable in one column. */
+async function captureExport(context) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(20_000);
+  await page.goto(`${base}/app.html`);
+  await page.getByTestId('app-open-input').setInputFiles(resolve(root, 'demo-assets/vna/ZX75BP-1450.s2p'));
+  await page.locator('.recharts-line').nth(1).waitFor({ state: 'attached' });
+  for (const name of ['S11', 'S21']) {
+    await page.getByRole('button', { name: `Settings of ZX75BP-1450.s2p ${name} magnitude-db` }).click();
+    await page.locator('.ui-popover').getByText('Rename', { exact: true }).click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(name);
+    await page.keyboard.press('Enter');
+  }
+  await page.locator('.ph-scale').first().click();
+  for (const [name, value] of [['X min', '1 GHz'], ['X max', '2 GHz'], ['Y min', '-60'], ['Y max', '10']]) {
+    await page.getByRole('button', { name, exact: true }).click();
+    const field = page.getByRole('textbox', { name, exact: true });
+    await field.fill(value);
+    await field.press('Enter');
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+
+  const settings = await openPaneSettings(page);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    settings.getByRole('button', { name: 'Download SVG', exact: true }).click(),
+  ]);
+  const svg = await readFile(await download.path(), 'utf8');
+  if (!svg.includes('<svg')) throw new Error('Download SVG did not produce an SVG file');
+  writeFileSync(resolve(outDir, 'export-pane1.svg'), svg, 'utf8');
+  console.log('wrote export-pane1.svg');
+
+  if (!(await settings.isVisible())) await openPaneSettings(page);
+  await settings.getByRole('button', { name: 'Copy as LaTeX', exact: true }).click();
+  await page.locator('.ui-toast').filter({ hasText: 'copied as LaTeX' }).waitFor();
+  const tex = await page.evaluate(() => navigator.clipboard.readText());
+  if (!tex.includes('\\begin{tikzpicture}')) throw new Error('Copy as LaTeX did not produce a TikZ figure');
+  writeFileSync(resolve(outDir, 'export-pane1.tex'), tex.replace(/\r\n/g, '\n'), 'utf8');
+  console.log('wrote export-pane1.tex');
+  await page.close();
+}
+
 try {
   await waitFor(`${base}/app.html`, 60_000);
   mkdirSync(outDir, { recursive: true });
@@ -225,27 +269,7 @@ try {
   writeFileSync(readmeImg, workspacePng);
   console.log(`wrote ${readmeImg}`);
 
-  // Focus Pane 1 so the exported IEEE-column SVG has a clean publication aspect ratio instead of a 2x1 banner strip.
-  await page.getByRole('button', { name: 'Focus', exact: true }).click();
-  await page.waitForTimeout(300);
-
-  const settings = await openPaneSettings(page);
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    settings.getByRole('button', { name: 'Download SVG', exact: true }).click(),
-  ]);
-  const svg = await readFile(await download.path(), 'utf8');
-  if (!svg.includes('<svg')) throw new Error('Download SVG did not produce an SVG file');
-  writeFileSync(resolve(outDir, 'export-pane1.svg'), svg, 'utf8');
-  console.log('wrote export-pane1.svg');
-
-  if (!(await settings.isVisible())) await openPaneSettings(page);
-  await settings.getByRole('button', { name: 'Copy as LaTeX', exact: true }).click();
-  await page.locator('.ui-toast').filter({ hasText: 'copied as LaTeX' }).waitFor();
-  const tex = await page.evaluate(() => navigator.clipboard.readText());
-  if (!tex.includes('\\begin{tikzpicture}')) throw new Error('Copy as LaTeX did not produce a TikZ figure');
-  writeFileSync(resolve(outDir, 'export-pane1.tex'), tex.replace(/\r\n/g, '\n'), 'utf8');
-  console.log('wrote export-pane1.tex');
+  await captureExport(context);
 
   // Capture screenshots of the remaining 5 demos for README.md (same 1440×900 light theme, Analysis panel closed).
   const extraDemos = [
