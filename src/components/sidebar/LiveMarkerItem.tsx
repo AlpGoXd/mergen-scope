@@ -6,6 +6,7 @@ import { MarkerItem as KitMarker } from '../left-panel/Rows';
 import { Menu } from '../shared/Controls';
 import { MarkerContextMenu } from '../chart/PaneContextMenu';
 import type { MenuPoint } from '../chart/PaneContextMenu';
+import { keepsBrowserMenu } from '../shared/browser-menu';
 
 export function MarkerItem(props: {
   marker: Marker;
@@ -42,7 +43,7 @@ export function MarkerItem(props: {
       ]} /></span>
     : undefined;
   return <><div data-testid={`marker-row-${index + 1}`} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)}
-    onContextMenu={event => { if (event.target instanceof HTMLInputElement) return; event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); }} style={{ opacity: isVisible ? 1 : .45 }}>
+    onContextMenu={event => { if (keepsBrowserMenu(event.target)) return; event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); }} style={{ opacity: isVisible ? 1 : .45 }}>
     <KitMarker key={`${marker.id}:${x}`} label={marker.label ?? `${marker.type === 'delta' ? 'D' : 'M'}${index + 1}`} hue={270} color={traceColor} x={x} y={trace && trace.data.length === 0 ? '\u2014' : formatTraceYValue(marker.amp, trace)} traceName={trace?.dn ?? marker.trace}
       panes={(paneNumbers?.length ? paneNumbers : [paneNumber]).map(n => `P${n}`)} mode={marker.interpolated ? 'interp' : 'snap'} selected={isSelected} related={isRelated} referenceControl={referenceControl} {...(roleControl ? { roleControl } : {})}
       delta={marker.type === 'delta' ? { from: refMarker?.label ?? 'M', fromHue: 270, at: refMarker ? formatTraceXValue(refMarker.freq, trace, xSpan, props.uiPsFactor) : '\u2014', onChangeRef: () => {} } : undefined}

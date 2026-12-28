@@ -130,3 +130,43 @@ test('a right-click opens the same menu as ⋯ on files, section headers and ana
   await expect(popover).toHaveCount(0);
   await expect(page.locator('.lp-info')).toBeVisible();
 });
+
+test('right-click works on the whole analysis card and on Info; fields and selected text keep the browser menu', async ({ page }) => {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
+  await rows(page).first().locator('.lp-name').click();
+  const card = await addAnalysis(page, 'Bandwidth');
+  const popover = page.locator('.ui-popover');
+  const unselect = () => page.evaluate(() => window.getSelection()?.removeAllRanges());
+  const keepsBrowserMenu = async (target: Locator) => {
+    const prevented = page.evaluate(() => new Promise<boolean>(done => {
+      document.addEventListener('contextmenu', event => setTimeout(() => done(event.defaultPrevented), 0), { once: true });
+    }));
+    await target.click({ button: 'right' });
+    expect(await prevented).toBe(false);
+    await expect(popover).toHaveCount(0);
+  };
+
+  const body = card.locator('.an-card__body');
+  await body.click({ button: 'right', position: { x: 4, y: 4 } });
+  await expect(popover.getByRole('menuitem', { name: 'Remove', exact: false }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await keepsBrowserMenu(body.locator('input').first());
+  const label = body.locator('.an-params__label').first();
+  // selectText() would go to the label's field, so select the words themselves.
+  await label.evaluate(element => window.getSelection()?.selectAllChildren(element));
+  await keepsBrowserMenu(label);
+  await unselect();
+
+  await page.getByRole('button', { name: 'Actions for cascaded chain.s2p' }).click();
+  await popover.getByRole('menuitem', { name: 'Info', exact: true }).click();
+  const value = page.locator('.lp-info__table dd').first();
+  await value.click({ button: 'right' });
+  await expect(popover.getByRole('menuitem', { name: 'Info', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await value.selectText();
+  await keepsBrowserMenu(value);
+  // A selection elsewhere does not take the card's menu away.
+  await page.locator('.lp-file .lp-row').click({ button: 'right', position: { x: 4, y: 4 } });
+  await expect(popover.getByRole('menuitem', { name: 'Info', exact: true })).toBeVisible();
+});

@@ -264,8 +264,8 @@
 .lp-trace-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 1px 4px; }
 .lp-trace-filter__input { flex: 1 1 110px; min-width: 0; height: var(--control-sm-height); box-sizing: border-box; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--raised); color: var(--text); font: inherit; }
 .lp-trace-filter__count { flex: none; font-size: var(--font-caption); color: var(--text-muted); }
-/* One line per trace, always: a list of 50 traces has to stay readable. No box at rest; a small gap keeps the pane badges and a selected row apart. */
-.lp-trace { box-sizing: border-box; height: calc(var(--row-height) - 4px); border: 1px solid transparent; border-radius: var(--radius-control); padding: 0 6px; }
+/* One line per trace, always: a list of 50 traces has to stay readable. The same box as markers and lines, only shorter. */
+.lp-trace { box-sizing: border-box; height: calc(var(--row-height) - 4px); border: 1px solid transparent; border-color: var(--border); border-radius: var(--radius-control); background: var(--raised); padding: 0 6px; }
 /* Only the flexible name track absorbs the card inset. */
 .lp-trace--inset { margin-left: 14px; }
 .lp-trace-group.is-flat .lp-trace--inset { margin-left: 0; }
@@ -281,7 +281,7 @@
 .lp-trace-preview { position: fixed; top: -100px; left: 0; display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font-size: var(--font-caption); pointer-events: none; }
 .lp-trace.is-hidden { opacity: 0.6; }
 .lp-trace.is-unplaced:not(.lp-selected) { border-style: dashed; border-color: var(--border-strong); }
-.lp-trace:hover:not(.lp-selected, .is-active) { background: color-mix(in oklch, var(--on-fill) 60%, var(--panel)); border-color: var(--border-strong); }
+.lp-trace:hover:not(.lp-selected, .is-active) { background: color-mix(in oklch, var(--on-fill) 70%, var(--raised)); border-color: var(--border-strong); }
 :root[data-contrast="high"] .lp-trace:hover:not(.lp-selected, .is-active) { background: color-mix(in oklch, var(--accent) 15%, var(--panel)); }
 .lp-trace__check { flex: none; width: 12px; height: 12px; margin: 0; accent-color: var(--accent); }
 .lp-swatch { flex: none; width: 12px; height: 12px; border-radius: 2px; background: var(--trace); }

@@ -15,6 +15,7 @@ import { formatAdaptiveXAxisValue } from '../../domain/format';
 import { LineRow, lineContextEntries, lineShowInEntries } from '../lines/Lines';
 import { Menu } from '../left-panel/Menu';
 import { PopoverAt } from '../shared/Controls';
+import { keepsBrowserMenu } from '../shared/browser-menu';
 
 export function LiveLineRow({ refLine, panes, entries, intersections, paneViews, selectedTrace, xSpan, lit, selected, onSelect, onHover, onList, changeLine }: {
   refLine: RefLine; panes: readonly PlacementPane[]; entries: readonly PlacementTrace[];
@@ -42,7 +43,7 @@ export function LiveLineRow({ refLine, panes, entries, intersections, paneViews,
   const remove = () => changeLine({ type: 'REMOVE_LINE', payload: refLine.id }, `Removed ${label}${suffix}`, 'delete');
   const showIn = <Menu label="Show in" title="Show in" checklist style={{ width: 220 }} entries={lineShowInEntries(choices, toggle)} />;
   return <div ref={rowRef} data-testid={`ref-line-row-${label}`} data-value={refLine.value} onClick={event => { if (!(event.target instanceof Element) || !event.target.closest('button')) onSelect(); }}
-    onContextMenu={event => { if (event.target instanceof HTMLInputElement) return; event.preventDefault(); setMenu({ at: { x: event.clientX, y: event.clientY }, mode: 'main' }); }}>
+    onContextMenu={event => { if (keepsBrowserMenu(event.target)) return; event.preventDefault(); setMenu({ at: { x: event.clientX, y: event.clientY }, mode: 'main' }); }}>
     <LineRow key={`${refLine.id}:${value}`} label={label} kind={refLine.type} {...view} lit={lit} selected={selected} menuOpen={!!anchor} onHover={onHover}
       onValue={text => { let result = savedUnit ? parseEngInput(text, { baseUnit: savedUnit }) : null; if (result && !result.ok && result.reason === 'unknown-unit' && savedUnit && text.trim().endsWith(savedUnit)) result = parseEngInput(text.trim().slice(0, -savedUnit.length)); const parsed = result ? (result.ok ? result.value : null) : parseEngineeringInput(text, selectedTrace); if (parsed == null || !Number.isFinite(parsed)) return `Not a value. Try ${value}`; changeLine({ type: 'UPDATE_LINE', payload: { id: refLine.id, updates: { value: parsed } } }, 'Moved line'); return null; }}
       onPanes={element => { if (refLine.type === 'v') setAnchor(element); }} onListCrossings={onList} onRemove={remove} />
