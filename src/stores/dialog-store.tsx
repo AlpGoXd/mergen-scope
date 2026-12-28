@@ -11,8 +11,13 @@ export interface AskOptions {
   readonly message: string;
   /** Optional list under the message (traces that move, what gets removed). */
   readonly details?: readonly string[];
-  /** A caution under the list, marked with the yellow ⚠. */
-  readonly warning?: string;
+  /** A trust strip above the message: green ✔ when checked, yellow ⚠ when not. */
+  readonly badge?: { readonly ok: boolean; readonly title: string; readonly text: string };
+  /** Short facts under the message, one per line. */
+  readonly meta?: readonly string[];
+  readonly detailsTitle?: string;
+  /** A closing line under the list. */
+  readonly footnote?: string;
   readonly confirmLabel: string;
   readonly secondaryLabel?: string;
   readonly danger?: boolean;
@@ -41,9 +46,16 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
       onConfirm={() => settle('confirm')} onClose={() => settle('cancel')}
       {...(options.secondaryLabel ? { secondary: { label: options.secondaryLabel, onClick: () => settle('secondary') } } : {})}>
       <div className="app-dialog__body" data-testid="app-dialog-body">
+        {options.badge ? <div className={`app-dialog__badge${options.badge.ok ? ' is-ok' : ''}`}>
+          <span className={options.badge.ok ? 'ok-mark' : 'warn-mark'} aria-hidden="true">{options.badge.ok ? '\u2714\uFE0E' : '\u26A0\uFE0E'}</span>
+          <span className="t-label">{options.badge.title}</span>
+          <span className="app-dialog__badge-text t-caption">{options.badge.text}</span>
+        </div> : null}
         <p className="t-label">{options.message}</p>
+        {options.meta?.map(line => <p key={line} className="app-dialog__meta t-caption">{line}</p>)}
+        {options.detailsTitle ? <p className="t-section">{options.detailsTitle}</p> : null}
         {options.details?.length ? <ul className="app-dialog__details t-caption">{options.details.map(item => <li key={item}>{item}</li>)}</ul> : null}
-        {options.warning ? <p className="app-dialog__warning t-label"><span className="warn-mark" aria-hidden="true">{'\u26A0\uFE0E'}</span><span>{options.warning}</span></p> : null}
+        {options.footnote ? <p className="app-dialog__meta t-caption">{options.footnote}</p> : null}
       </div>
     </Dialog>}
   </DialogContext.Provider>;

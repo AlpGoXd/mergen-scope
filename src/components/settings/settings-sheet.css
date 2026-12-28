@@ -77,7 +77,7 @@
 .pl-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }
 .pl-row .pl-row__name { font-weight: var(--fw-semibold); }
 .pl-row__mark { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--warning-ink); }
-.pl-row__mark.is-reviewed { padding: 0 var(--space-1); border: 1px solid var(--success-line); border-radius: var(--radius-badge); color: var(--success-ink); }
+.pl-row__mark.is-reviewed { color: var(--success-ink); }
 .pl-row__settings, .pl-row__more { display: inline-flex; align-items: center; justify-content: center; }
 .pl-row .pl-row__settings-btn, .pl-row .pl-row__more .ui-menu-root > button { width: var(--control-sm-height); height: var(--control-sm-height); min-height: var(--control-sm-height); padding: 0; }
 .pl-row .pl-row__settings-btn svg { width: 14px; height: 14px; }
