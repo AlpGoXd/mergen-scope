@@ -435,12 +435,69 @@ interface ExportResult {
   readonly fileName?: string;
 }
 
+/** A named slot resolved against traces already available in the workspace. */
+type PresetTrace =
+  | { readonly kind: 'network'; readonly parameter: string }
+  | { readonly kind: 'spectrum' | 'waveform' };
+
+interface PresetPane {
+  /** Zero-based row and column. */
+  readonly cell: readonly [number, number];
+  readonly type: 'chart' | 'table' | 'smith' | 'smith-inverted' | 'polar';
+  readonly traces: readonly string[];
+  readonly view?: 'swr';
+  readonly y?: { readonly min: number; readonly max: number; readonly scale: 'fixed' };
+}
+
+interface PresetMarker {
+  readonly trace: string;
+  readonly at: number | 'min' | 'max' | { readonly input: string };
+  readonly snap?: 'nearest-sample';
+  readonly label: string;
+}
+
+interface PresetDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly inputs?: FormSchema;
+  readonly requires: Readonly<Record<string, PresetTrace>>;
+  readonly layout: {
+    readonly grid: { readonly rows: number; readonly cols: number };
+    readonly panes: readonly PresetPane[];
+  };
+  readonly markers?: readonly PresetMarker[];
+}
+
+type ModeToolbarGroup = 'markers' | 'search' | 'pane' | 'zoom' | 'fit' | 'connect';
+
+interface ModeDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly show: {
+    readonly sidebar: boolean;
+    readonly rightPanel: boolean;
+    readonly footer: boolean;
+    readonly toolbar: readonly ModeToolbarGroup[];
+  };
+  /** ID of a preset in the same plugin. */
+  readonly preset: string;
+  readonly guide: {
+    readonly title: string;
+    /** If omitted, show every input from the preset. */
+    readonly fields?: FormSchema;
+    readonly readouts: readonly string[];
+  };
+}
+
 /** Capabilities contributed by a plugin. */
 interface PluginContributions {
   readonly devices?: readonly DeviceDefinition[];
   readonly parsers?: readonly ParserDefinition[];
   readonly analyses?: readonly AnalysisDefinition[];
   readonly exporters?: readonly ExporterDefinition[];
+  readonly presets?: readonly PresetDefinition[];
+  readonly modes?: readonly ModeDefinition[];
 }
 
 /** Top-level plugin manifest and contribution entry point. */
@@ -481,6 +538,8 @@ interface PluginManifestContributions {
   readonly parsers?: readonly PluginManifestParser[];
   readonly analyses?: readonly PluginManifestAnalysis[];
   readonly exporters?: readonly PluginManifestExporter[];
+  readonly presets?: readonly PresetDefinition[];
+  readonly modes?: readonly ModeDefinition[];
 }
 
 /** Data-only copy of the supported external plugin declaration. */

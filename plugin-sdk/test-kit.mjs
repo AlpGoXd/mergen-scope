@@ -12,8 +12,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
-const APP_VERSION = "0.7.0";
-const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings", "trigger-markers", "skipped-readings", "stop-reading", "serial"];
+const APP_VERSION = "0.8.0";
+const PLUGIN_FEATURES = ["traces", "readouts", "settings", "panel", "progress", "binary-messages", "parsers", "analyses", "exporters", "partial-readings", "trigger-markers", "skipped-readings", "stop-reading", "serial", "presets", "modes"];
 const DEVICE_UPDATE_INTERVAL_MS = 100;
 const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
 function makeDeviceUpdateLimit(interval, capacity) {
@@ -33,7 +33,7 @@ function makeDeviceUpdateLimit(interval, capacity) {
 function hasPluginFeature(feature) {
   return PLUGIN_FEATURES.some((available) => available === feature);
 }
-const PLUGIN_CONTRIBUTION_LIMITS = { devices: 8, parsers: 8, analyses: 16, exporters: 8 };
+const PLUGIN_CONTRIBUTION_LIMITS = { devices: 8, parsers: 8, analyses: 16, exporters: 8, presets: 8, modes: 8 };
 function makePluginVersionChecks(appVersion) {
   const { apply } = Reflect;
   const exec = RegExp.prototype.exec;
@@ -355,6 +355,160 @@ function validateReadoutValues(value, schema) {
   }
   return { ok: true, values: clean };
 }
+function invalid$1(message) {
+  throw new Error(message);
+}
+function record$1(value, label, fields) {
+  const data = dataRecord(value);
+  if (!data) return invalid$1(`${label} must be an object.`);
+  const unknown = fields && Object.keys(data).find((key) => !fields.includes(key));
+  if (unknown !== void 0) return invalid$1(`Unknown ${label} field "${unknown.slice(0, 64)}".`);
+  return data;
+}
+function title(value, label, max = 60) {
+  if (typeof value !== "string" || !value.trim() || value.length > max) {
+    return invalid$1(`${label} must contain 1 to ${max} characters.`);
+  }
+  return value;
+}
+function integer(value, min, max, label) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    return invalid$1(`${label} must be an integer from ${min} to ${max}.`);
+  }
+  return value;
+}
+function number(value, label) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return invalid$1(`${label} must be finite.`);
+  return value;
+}
+function list$1(value, max, label) {
+  return dataList(value, max) ?? invalid$1(`${label} must be a list of at most ${max} items.`);
+}
+function distinct(values, label) {
+  if (new Set(values).size !== values.length) return invalid$1(`${label} must be distinct.`);
+  return values;
+}
+const inputKeys = {
+  frequency: ["defaultValue", "min", "max"],
+  number: ["defaultValue", "min", "max", "step", "unit", "integer"],
+  choice: ["defaultValue", "options"],
+  boolean: ["defaultValue"],
+  text: ["defaultValue", "maxLength"],
+  section: []
+};
+function cleanInputs(value, validate) {
+  const inputs = record$1(value, "inputs");
+  if (Object.keys(inputs).length > 12) return invalid$1("A preset may have at most 12 inputs.");
+  for (const [id, value2] of Object.entries(inputs)) {
+    const field = record$1(value2, `input "${id}"`);
+    const kind = field.kind;
+    if (typeof kind !== "string" || !Object.hasOwn(inputKeys, kind)) return invalid$1(`Unsupported preset input kind for "${id}".`);
+    record$1(field, `input "${id}"`, ["kind", "title", "help", "shownWhen", ...inputKeys[kind]]);
+    if (field.shownWhen !== void 0) record$1(field.shownWhen, "shownWhen", ["field", "values"]);
+  }
+  return validate(inputs, "preset inputs");
+}
+function cleanPreset(raw, id, validate) {
+  const preset = record$1(raw, "preset", ["id", "name", "description", "inputs", "requires", "layout", "markers"]);
+  const name = title(preset.name, "Name");
+  const description = title(preset.description, "Description", 200);
+  const inputs = preset.inputs === void 0 ? void 0 : cleanInputs(preset.inputs, validate);
+  const requires = /* @__PURE__ */ Object.create(null);
+  const slots = record$1(preset.requires, "requires");
+  if (Object.keys(slots).length > 16) return invalid$1("A preset may require at most 16 traces.");
+  for (const [slot, value] of Object.entries(slots)) {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(slot)) return invalid$1("Invalid required trace ID.");
+    const { kind, parameter } = record$1(value, "trace requirement", ["kind", "parameter"]);
+    if (kind === "network" && typeof parameter === "string" && /^S(?:[1-9]{2}|[1-9]\d?, ?[1-9]\d?)$/.test(parameter)) {
+      requires[slot] = { kind, parameter };
+    } else if ((kind === "spectrum" || kind === "waveform") && parameter === void 0) {
+      requires[slot] = { kind };
+    } else return invalid$1(`Invalid trace requirement "${slot}".`);
+  }
+  const traceSlot = (value) => {
+    if (typeof value !== "string" || !Object.hasOwn(requires, value)) return invalid$1("Trace must name a slot in requires.");
+    return value;
+  };
+  const layout = record$1(preset.layout, "layout", ["grid", "panes"]);
+  const grid = record$1(layout.grid, "grid", ["rows", "cols"]);
+  const rows = integer(grid.rows, 1, 4, "Rows");
+  const cols = integer(grid.cols, 1, 4, "Columns");
+  const panes = list$1(layout.panes, rows * cols, "Panes").map((value) => {
+    const { cell: cell2, type, traces, view, y } = record$1(value, "pane", ["cell", "type", "traces", "view", "y"]);
+    const position = list$1(cell2, 2, "Pane cell");
+    const r = integer(position[0], 0, rows - 1, "Cell row");
+    const c = integer(position[1], 0, cols - 1, "Cell column");
+    if (type !== "chart" && type !== "table" && type !== "smith" && type !== "smith-inverted" && type !== "polar") {
+      return invalid$1("Unsupported preset pane type.");
+    }
+    const refs = distinct(list$1(traces, 16, "Pane traces").map(traceSlot), "Pane traces");
+    if (view !== void 0 && (view !== "swr" || type !== "chart" || refs.some((ref) => {
+      const entry = requires[ref];
+      if (entry?.kind !== "network") return true;
+      const [row, col] = networkParameterPorts(entry.parameter);
+      return row !== col;
+    }))) return invalid$1("The swr view needs a chart with reflection trace slots.");
+    if (y === void 0) return { cell: [r, c], type, traces: refs, ...view ? { view } : {} };
+    const range = record$1(y, "Y range", ["min", "max", "scale"]);
+    const min = number(range.min, "Y minimum");
+    const max = number(range.max, "Y maximum");
+    if (type !== "chart" || range.scale !== "fixed" || min >= max) return invalid$1("Fixed Y range needs a chart and min below max.");
+    return { cell: [r, c], type, traces: refs, ...view ? { view } : {}, y: { min, max, scale: "fixed" } };
+  });
+  if (!panes.length) return invalid$1("A preset needs at least one pane.");
+  distinct(panes.map((pane) => pane.cell.join(",")), "Pane cells");
+  const markers = preset.markers === void 0 ? void 0 : list$1(preset.markers, 24, "Markers").map((value) => {
+    const { trace, at, snap, label } = record$1(value, "marker", ["trace", "at", "snap", "label"]);
+    if (snap !== void 0 && snap !== "nearest-sample") return invalid$1("Unsupported marker snap.");
+    const base = { trace: traceSlot(trace), label: title(label, "Marker label"), ...snap === "nearest-sample" ? { snap } : {} };
+    if (at === "min" || at === "max") return { ...base, at };
+    if (typeof at === "number") return { ...base, at: number(at, "Marker position") };
+    const { input } = record$1(at, "marker position", ["input"]);
+    const field = typeof input === "string" && inputs && Object.hasOwn(inputs, input) ? inputs[input] : void 0;
+    if (typeof input !== "string" || field?.kind !== "number" && field?.kind !== "frequency") {
+      return invalid$1("Marker position must name a number or frequency input.");
+    }
+    return { ...base, at: { input } };
+  });
+  if (markers) distinct(markers.map((marker) => marker.label), "Marker labels");
+  return { id, name, description, ...inputs ? { inputs } : {}, requires, layout: { grid: { rows, cols }, panes }, ...markers ? { markers } : {} };
+}
+function networkParameterPorts(parameter) {
+  const ports = parameter.slice(1);
+  const [row, col] = ports.includes(",") ? ports.split(",") : ports.split("");
+  return [Number(row) - 1, Number(col) - 1];
+}
+const toolbarGroups = ["markers", "search", "pane", "zoom", "fit", "connect"];
+function cleanMode(raw, id, presets, validate) {
+  const mode = record$1(raw, "mode", ["id", "name", "show", "preset", "guide"]);
+  const name = title(mode.name, "Name");
+  const preset = presets.find((item) => item.id === mode.preset);
+  if (!preset) return invalid$1("Mode must name a preset in this plugin.");
+  const { sidebar, rightPanel, footer, toolbar } = record$1(mode.show, "show", ["sidebar", "rightPanel", "footer", "toolbar"]);
+  if (typeof sidebar !== "boolean" || typeof rightPanel !== "boolean" || typeof footer !== "boolean") {
+    return invalid$1("Sidebar, rightPanel and footer must each be true or false.");
+  }
+  const groups = distinct(list$1(toolbar, toolbarGroups.length, "Toolbar groups").map((value) => toolbarGroups.find((group) => value === group) ?? invalid$1("Unknown toolbar group.")), "Toolbar groups");
+  const guide = record$1(mode.guide, "guide", ["title", "fields", "readouts"]);
+  const fields = guide.fields === void 0 ? void 0 : cleanInputs(guide.fields, validate);
+  for (const [key, field] of Object.entries(fields ?? {})) {
+    const input = preset.inputs && Object.hasOwn(preset.inputs, key) ? preset.inputs[key] : void 0;
+    if (!input || JSON.stringify(input) !== JSON.stringify(field)) return invalid$1(`Guide field "${key}" must match a preset input.`);
+  }
+  const readouts = distinct(list$1(guide.readouts, 12, "Guide readouts").map((label) => {
+    if (typeof label !== "string" || !preset.markers?.some((marker) => marker.label === label)) {
+      return invalid$1("Guide readout must name a marker label in the preset.");
+    }
+    return label;
+  }), "Guide readouts");
+  return {
+    id,
+    name,
+    show: { sidebar, rightPanel, footer, toolbar: groups },
+    preset: preset.id,
+    guide: { title: title(guide.title, "Guide title"), ...fields ? { fields } : {}, readouts }
+  };
+}
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FIELD_ID = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/;
 const RESERVED_FIELDS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype", "_form"]);
@@ -382,8 +536,8 @@ const KNOWN_KINDS = "number, frequency, choice, boolean, text, section, readout 
 function cleanField(value) {
   const record2 = dataRecord(value);
   if (!record2) return { reason: "must be an object." };
-  const { kind, title, help, defaultValue, unit, min, max, step, integer, options, danger, maxLength, marker } = record2;
-  if (!text$1(title, 60)) return { reason: "title must contain 1 to 60 characters." };
+  const { kind, title: title2, help, defaultValue, unit, min, max, step, integer: integer2, options, danger, maxLength, marker } = record2;
+  if (!text$1(title2, 60)) return { reason: "title must contain 1 to 60 characters." };
   if (!optionalText(help, 200)) return { reason: "help may contain at most 200 characters." };
   let shownWhen;
   if (record2.shownWhen !== void 0) {
@@ -394,7 +548,7 @@ function cleanField(value) {
     }
     shownWhen = { field: condition.field, values };
   }
-  const common = { title, ...help !== void 0 ? { help } : {}, ...shownWhen ? { shownWhen } : {} };
+  const common = { title: title2, ...help !== void 0 ? { help } : {}, ...shownWhen ? { shownWhen } : {} };
   if (kind !== "number" && step !== void 0) return { reason: "step is only supported for number fields." };
   if (kind !== "number" && marker !== void 0) return { reason: "marker is only supported for number fields." };
   switch (kind) {
@@ -416,8 +570,8 @@ function cleanField(value) {
       }
       if (!optionalText(unit, 40)) return { reason: "unit may contain at most 40 characters." };
       if (!optionalFinite(step) || step !== void 0 && step <= 0) return { reason: "step must be a positive number." };
-      if (!optionalBoolean(integer)) return { reason: "integer must be true or false." };
-      if (integer && !Number.isInteger(defaultValue)) return { reason: "defaultValue must be an integer." };
+      if (!optionalBoolean(integer2)) return { reason: "integer must be true or false." };
+      if (integer2 && !Number.isInteger(defaultValue)) return { reason: "defaultValue must be an integer." };
       if (marker !== void 0 && marker !== "trigger-position" && marker !== "trigger-level") {
         return { reason: "marker must be 'trigger-position' or 'trigger-level'." };
       }
@@ -431,7 +585,7 @@ function cleanField(value) {
           ...range,
           ...unit !== void 0 ? { unit } : {},
           ...step !== void 0 ? { step } : {},
-          ...integer !== void 0 ? { integer } : {},
+          ...integer2 !== void 0 ? { integer: integer2 } : {},
           ...marker !== void 0 ? { marker } : {}
         }
       };
@@ -481,11 +635,11 @@ function validateFormSchema(value, form = "device panel") {
   }
 }
 function cleanFormSchema(value, form) {
-  const title = form === "device panel" ? "Device panel" : "Form";
-  if (!isPlainRecord(value)) return { ok: false, reason: `${title} must be an object.` };
+  const title2 = form === "device panel" ? "Device panel" : "Form";
+  if (!isPlainRecord(value)) return { ok: false, reason: `${title2} must be an object.` };
   const schema = {};
   const ids = Object.keys(value);
-  if (ids.length > 40) return { ok: false, reason: `${title} may contain at most 40 fields.` };
+  if (ids.length > 40) return { ok: false, reason: `${title2} may contain at most 40 fields.` };
   const markers = /* @__PURE__ */ new Set();
   const fieldError = (id, reason) => ({ ok: false, reason: `Invalid ${form} field "${id}": ${reason}` });
   for (const id of ids) {
@@ -668,8 +822,8 @@ function cleanParser(parser, id) {
   return { id, name, extensions: canonical, ...detect !== void 0 ? { detect } : {} };
 }
 function cleanAnalysis(analysis, id) {
-  const { title, description, secondTrace, params } = analysis;
-  if (!text$1(title, 60)) return reject("Title must contain 1 to 60 characters.");
+  const { title: title2, description, secondTrace, params } = analysis;
+  if (!text$1(title2, 60)) return reject("Title must contain 1 to 60 characters.");
   if (!text$1(description, 200)) return reject("Description must contain 1 to 200 characters.");
   const accepts = dataList(analysis.accepts, 3);
   if (!accepts?.length || !accepts.every((entry) => entry === "spectrum" || entry === "waveform" || entry === "network") || new Set(accepts).size !== accepts.length) return reject("Accepts must list distinct spectrum, waveform or network kinds.");
@@ -679,7 +833,7 @@ function cleanAnalysis(analysis, id) {
   if (checked && !checked.ok) return reject(checked.reason);
   return {
     id,
-    title,
+    title: title2,
     description,
     accepts,
     ...typeof secondTitle === "string" ? { secondTrace: { title: secondTitle } } : {},
@@ -687,14 +841,14 @@ function cleanAnalysis(analysis, id) {
   };
 }
 function cleanExporter(exporter, id) {
-  const { title, fileExtension, options } = exporter;
-  if (!text$1(title, 60)) return reject("Title must contain 1 to 60 characters.");
+  const { title: title2, fileExtension, options } = exporter;
+  if (!text$1(title2, 60)) return reject("Title must contain 1 to 60 characters.");
   if (typeof fileExtension !== "string" || !EXTENSION.test(fileExtension)) return reject("Invalid file extension.");
   const extension = fileExtension.toLowerCase();
   if (BLOCKED_EXTENSIONS.has(extension)) return reject(`File extension "${fileExtension}" is not allowed.`);
   const checked = options === void 0 ? void 0 : validateFormSchema(options, "export option");
   if (checked && !checked.ok) return reject(checked.reason);
-  return { id, title, fileExtension: extension, ...checked ? { options: checked.schema } : {} };
+  return { id, title: title2, fileExtension: extension, ...checked ? { options: checked.schema } : {} };
 }
 function cleanContributions(value, kind, label, clean) {
   if (value === void 0) return void 0;
@@ -745,7 +899,13 @@ function validatePluginManifest(value) {
     const parsers = cleanContributions(lists.parsers, "parsers", "Parser", cleanParser);
     const analyses = cleanContributions(lists.analyses, "analyses", "Analysis", cleanAnalysis);
     const exporters = cleanContributions(lists.exporters, "exporters", "Exporter", cleanExporter);
-    if (!devices?.length && !parsers?.length && !analyses?.length && !exporters?.length) {
+    const validateInputs = (value2, label) => {
+      const result = validateFormSchema(value2, label);
+      return result.ok ? result.schema : reject(result.reason);
+    };
+    const presets = cleanContributions(lists.presets, "presets", "Preset", (entry, id2) => cleanPreset(entry, id2, validateInputs));
+    const modes = cleanContributions(lists.modes, "modes", "Mode", (entry, id2) => cleanMode(entry, id2, presets ?? [], validateInputs));
+    if (!devices?.length && !parsers?.length && !analyses?.length && !exporters?.length && !presets?.length && !modes?.length) {
       return reject("A plugin must provide at least one contribution.");
     }
     return { ok: true, manifest: {
@@ -760,7 +920,9 @@ function validatePluginManifest(value) {
         ...devices ? { devices } : {},
         ...parsers ? { parsers } : {},
         ...analyses ? { analyses } : {},
-        ...exporters ? { exporters } : {}
+        ...exporters ? { exporters } : {},
+        ...presets ? { presets } : {},
+        ...modes ? { modes } : {}
       }
     } };
   } catch (error) {
@@ -1754,7 +1916,7 @@ function createDeviceRunner(options) {
       }
     }
   }
-  async function executeAction(id, title, settingsSnapshot, myEpoch, signal) {
+  async function executeAction(id, title2, settingsSnapshot, myEpoch, signal) {
     const handler = session?.action;
     if (!session || !handler || myEpoch !== epoch || signal.aborted) return;
     const timeoutMs = options.device.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS;
@@ -1765,7 +1927,7 @@ function createDeviceRunner(options) {
       running.catch(() => void 0);
       const timeout = new Promise((_resolve, reject2) => {
         timeoutId = setTimeout(
-          () => reject2(new Error(`Device action "${title}" timed out after ${timeoutMs} ms.`)),
+          () => reject2(new Error(`Device action "${title2}" timed out after ${timeoutMs} ms.`)),
           timeoutMs
         );
       });
@@ -2531,7 +2693,7 @@ function evaluatePluginSource(source, fileName, options = {}) {
   const functions = {};
   const projectedContributes = {};
   for (const key of Object.keys(contributesRaw)) {
-    if (key !== "devices" && key !== "parsers" && key !== "analyses" && key !== "exporters") {
+    if (key !== "devices" && key !== "parsers" && key !== "analyses" && key !== "exporters" && key !== "presets" && key !== "modes") {
       throw new Error(`Unsupported plugin contribution "${key.slice(0, 120)}".`);
     }
     const entries = readOwnField(contributesRaw, key);
@@ -2546,6 +2708,10 @@ function evaluatePluginSource(source, fileName, options = {}) {
     const list2 = [];
     for (let i = 0; i < length; i += 1) {
       const entry = readOwnField(entries, i);
+      if (key === "presets" || key === "modes") {
+        list2.push(fromVm(entry, realm));
+        continue;
+      }
       if (!isVmPlainObject(entry, realm)) {
         list2.push(fromVm(entry, realm));
         continue;
@@ -3527,6 +3693,12 @@ function formatManifestSummary(manifest) {
   for (const exporter of manifest.contributes.exporters ?? []) {
     const opts = Object.keys(exporter.options ?? {}).length;
     lines.push(`  exporter: ${exporter.id} ("${exporter.title}", ${exporter.fileExtension}, ${opts} ${opts === 1 ? "option" : "options"})`);
+  }
+  for (const preset of manifest.contributes.presets ?? []) {
+    lines.push(`  preset: ${preset.id} ("${preset.name}")`);
+  }
+  for (const mode of manifest.contributes.modes ?? []) {
+    lines.push(`  mode: ${mode.id} ("${mode.name}", preset: ${mode.preset})`);
   }
   return lines.join("\n");
 }

@@ -3,7 +3,7 @@ import { APP_VERSION } from '../components/help/shortcuts';
 export { APP_VERSION };
 
 /** Features available in both built-in and sandboxed plugin contexts. */
-export const PLUGIN_FEATURES = ['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages', 'parsers', 'analyses', 'exporters', 'partial-readings', 'trigger-markers', 'skipped-readings', 'stop-reading', 'serial'] as const;
+export const PLUGIN_FEATURES = ['traces', 'readouts', 'settings', 'panel', 'progress', 'binary-messages', 'parsers', 'analyses', 'exporters', 'partial-readings', 'trigger-markers', 'skipped-readings', 'stop-reading', 'serial', 'presets', 'modes'] as const;
 
 export const DEVICE_UPDATE_INTERVAL_MS = 100;
 export const DEVICE_SETTINGS_WIRE_BYTES = 48 * 1024;
@@ -30,7 +30,7 @@ export function hasPluginFeature(feature: string): boolean {
   return PLUGIN_FEATURES.some((available) => available === feature);
 }
 
-export const PLUGIN_CONTRIBUTION_LIMITS = { devices: 8, parsers: 8, analyses: 16, exporters: 8 } as const;
+export const PLUGIN_CONTRIBUTION_LIMITS = { devices: 8, parsers: 8, analyses: 16, exporters: 8, presets: 8, modes: 8 } as const;
 
 /** Instantiated before running external code. Compares decimal components without rounding. */
 export function makePluginVersionChecks(appVersion: string) {

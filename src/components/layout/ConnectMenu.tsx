@@ -10,13 +10,16 @@ import './connect-menu.css';
 const PLUGIN_GUIDE_URL = 'https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md';
 
 /** Connected devices first, then the ones that can be added, then the way to more of them. */
-export function ConnectMenu({ onClose, onPlugins }: { onClose: () => void; onPlugins: () => void }) {
+export function ConnectMenu({ onClose, onPlugins, onShowSidebar }: {
+  onClose: () => void; onPlugins: () => void; onShowSidebar?: () => void;
+}) {
   const hub = useOptionalDevices();
   const uiDispatch = useUiDispatch();
 
   if (!hub) {
     return null;
   }
+  const showSidebar = onShowSidebar ?? (() => uiDispatch({ type: 'SET', payload: { key: 'showSidebar', value: true } }));
 
   const { devices, connections, connect, disconnect, requestFocus } = hub;
   const available = devices.filter((item) => !connections.some(({ device }) => device.id === item.id));
@@ -40,7 +43,7 @@ export function ConnectMenu({ onClose, onPlugins }: { onClose: () => void; onPlu
               title={failed ? status.error : 'Show its card in the left panel'}
               onClick={() => {
                 onClose();
-                uiDispatch({ type: 'SET', payload: { key: 'showSidebar', value: true } });
+                showSidebar();
                 requestFocus(device.id);
               }}
             >
@@ -54,7 +57,7 @@ export function ConnectMenu({ onClose, onPlugins }: { onClose: () => void; onPlu
             {status.phase === 'continuous' || drawing ? <LiveMark state="live" /> : null}
             {failed ? (
               <button type="button" role="menuitem" className="ui-btn is-small" aria-label={`Reconnect ${device.name}`} title="Connect again and continue the same data"
-                onClick={() => { onClose(); void connect(device.id); }}>Reconnect</button>
+                onClick={() => { onClose(); onShowSidebar?.(); void connect(device.id); }}>Reconnect</button>
             ) : null}
             <button type="button" role="menuitem" className="ui-btn is-small" aria-label={`${end} ${device.name}`}
               title={end === 'Cancel' ? 'Stop connecting' : 'Disconnect; its data moves to Files'}
@@ -78,7 +81,7 @@ export function ConnectMenu({ onClose, onPlugins }: { onClose: () => void; onPlu
           title={fullReason}
           onClick={fullReason ? undefined : () => {
             onClose();
-            uiDispatch({ type: 'SET', payload: { key: 'showSidebar', value: true } });
+            showSidebar();
             void connect(item.id);
           }}
         >

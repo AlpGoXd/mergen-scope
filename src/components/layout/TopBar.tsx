@@ -6,7 +6,9 @@ import { Btn } from '../shared/Btn';
 import { useTraceState } from '../../stores/trace-store';
 import { tracesToCSV } from '../../domain/export';
 import { BrandMark } from './BrandMark';
-import { PopoverAt } from '../shared/Controls';
+import { Menu, PopoverAt } from '../shared/Controls';
+import type { MenuItem } from '../shared/Controls';
+import type { ModeToolbarGroup } from '../../types/plugin';
 import { ConnectMenu } from './ConnectMenu';
 import { DevicesButton } from './DevicesButton';
 import { ExportMenu } from './ExportMenu';
@@ -32,9 +34,17 @@ interface TopBarProps {
   embed?: boolean;
   onOpen?: () => void;
   onExport?: () => void;
+  modeTools?: readonly ModeToolbarGroup[];
+  modeMenu?: readonly MenuItem[];
+  onFullWorkspace?: () => void;
+  modeSidebarOpen?: boolean;
+  modeSidebarDeclared?: boolean;
+  onModeSidebar?: (open: boolean) => void;
 }
 
-export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
+export function TopBar({
+  embed = false, onOpen, onExport, modeTools, modeMenu, onFullWorkspace, modeSidebarOpen, modeSidebarDeclared, onModeSidebar,
+}: TopBarProps = {}) {
   const ui = useUiState();
   const dispatch = useUiDispatch();
   const { loadFromFile } = useWorkspace();
@@ -81,13 +91,16 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
     {embed ? <a className="topbar-brand" href="/" target="_top" data-testid="topbar-brand-link" style={brandStyle}>{brand}</a> : <span className="topbar-brand" style={brandStyle}>{brand}</span>}
     {/* Embed mode keeps the brand and the tool groups only: the panels and file actions do nothing in the landing frame. */}
     {!embed && <>
-    <Btn variant="chip" active={ui.showSidebar} className="topbar-panel-toggle" title="Toggle left panel" onClick={() => toggle('showSidebar', ui.showSidebar)}>{panelIcon('M3 4h18v16H3zM9 4v16')}Left</Btn>
+    {(!onFullWorkspace || modeSidebarOpen || modeSidebarDeclared) && <Btn variant="chip" active={modeSidebarOpen ?? ui.showSidebar} className="topbar-panel-toggle" title="Toggle left panel" onClick={() => {
+      if (onModeSidebar) onModeSidebar(!modeSidebarOpen);
+      else toggle('showSidebar', ui.showSidebar);
+    }}>{panelIcon('M3 4h18v16H3zM9 4v16')}Left</Btn>}
     <span aria-hidden="true" style={{ height: 20, borderLeft: '1px solid var(--border)', margin: '0 4px' }} />
     <input data-testid="topbar-workspace-input" type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".json" onChange={e => { if (e.target.files?.[0]) loadFromFile(e.target.files[0]); e.target.value = ''; }} />
     <Btn title={onOpen ? `Open files, a workspace or a plugin (${shortcutText('open')})` : 'Load Workspace JSON'} aria-label="Open" onClick={onOpen ?? (() => fileInputRef.current?.click())}>{icon(<path d="M3 19V5h7l2 3h9v11z" />)}<span className="topbar-action-label">Open</span></Btn>
     {deviceHub && <DevicesButton ref={connectButton} connections={connections} open={connectMenu !== null} onClick={button => setConnectMenu(connectMenu ? null : button)} />}
     {connectMenu && <PopoverAt label="Connect" at={connectMenu} onClose={() => setConnectMenu(null)}>
-      <ConnectMenu onClose={() => setConnectMenu(null)} onPlugins={() => setPluginsOpen(true)} />
+      <ConnectMenu onClose={() => setConnectMenu(null)} onPlugins={() => setPluginsOpen(true)} onShowSidebar={onModeSidebar && (() => onModeSidebar(true))} />
     </PopoverAt>}
     <span aria-hidden="true" style={{ height: 20, borderLeft: '1px solid var(--border)', margin: '0 4px' }} />
     <SaveSplitButton icon={icon(<><path d="M4 3h14l3 3v15H4z"/><path d="M8 3v6h9V3M8 21v-8h9v8"/></>)} onOpenWorkspace={() => fileInputRef.current?.click()} />
@@ -97,10 +110,12 @@ export function TopBar({ embed = false, onOpen, onExport }: TopBarProps = {}) {
     </>}
     <span data-testid="topbar-groups-divider" aria-hidden="true" style={{ flex: 'none', height: 20, borderLeft: '1px solid var(--border)', margin: '0 8px 0 4px' }} />
     </div>
-    <ToolGroups />
+    <ToolGroups modeTools={modeTools} />
     {!embed && <div className="topbar-analysis" style={{ ...cluster, marginLeft: 8 }}>
+      {onFullWorkspace ? <Btn onClick={onFullWorkspace}>Full workspace</Btn>
+        : modeMenu?.length ? <Menu label="Presets & modes" items={modeMenu} /> : null}
       {plugins && <Btn title="Install plugins and turn them on or off" aria-label="Plugins" aria-haspopup="dialog" onClick={() => setPluginsOpen(true)}>{icon(<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" />)}<span className="topbar-action-label">Plugins</span></Btn>}
-      <Btn variant="chip" active={ui.showRightPanel} className="topbar-panel-toggle" title={ui.showRightPanel ? 'Hide the Analysis panel' : 'Show the Analysis panel'} onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{analysisIcon}Analysis</Btn>
+      {!onFullWorkspace && <Btn variant="chip" active={ui.showRightPanel} className="topbar-panel-toggle" title={ui.showRightPanel ? 'Hide the Analysis panel' : 'Show the Analysis panel'} onClick={() => toggle('showRightPanel', ui.showRightPanel)}>{analysisIcon}Analysis</Btn>}
     </div>}
   </div>
   {!embed && plugins && pluginsOpen && <PluginsWindow store={plugins} onClose={() => setPluginsOpen(false)} />}

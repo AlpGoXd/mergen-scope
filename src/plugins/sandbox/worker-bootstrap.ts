@@ -157,7 +157,7 @@ function workerBootstrap(
     return projected;
   }
 
-  function projectContribution(raw: object, kind: keyof typeof limits, id: string, table: typeof functions[string]): unknown {
+  function projectContribution(raw: object, kind: Exclude<keyof typeof limits, 'presets' | 'modes'>, id: string, table: typeof functions[string]): unknown {
     let method: string;
     let data: Record<string, unknown>;
     let detect: unknown;
@@ -214,7 +214,7 @@ function workerBootstrap(
       const projected = create(null) as Record<string, unknown>;
       for (let i = 0; i < contributionKeys.length; i += 1) {
         const key = contributionKeys[i];
-        if (key !== 'devices' && key !== 'parsers' && key !== 'analyses' && key !== 'exporters') {
+        if (key !== 'devices' && key !== 'parsers' && key !== 'analyses' && key !== 'exporters' && key !== 'presets' && key !== 'modes') {
           throw new WasError(`Unsupported plugin contribution "${apply(slice, key ?? '', [0, 120])}".`);
         }
         const entries = field(contributes, key);
@@ -232,10 +232,10 @@ function workerBootstrap(
           let item: unknown = { id };
           if (record(entry) && typeof id === 'string') {
             try {
-              item = projectContribution(entry, key, id, table);
+              item = key === 'presets' || key === 'modes' ? copyPanel(entry, true) : projectContribution(entry, key, id, table);
             } catch (error) {
               const kind = key === 'devices' ? 'Device' : key === 'parsers' ? 'Parser'
-                : key === 'analyses' ? 'Analysis' : 'Exporter';
+                : key === 'analyses' ? 'Analysis' : key === 'exporters' ? 'Exporter' : key === 'presets' ? 'Preset' : 'Mode';
               throw new WasError(`${kind} "${apply(slice, id, [0, 64])}": ${errorText(error)}`);
             }
           }

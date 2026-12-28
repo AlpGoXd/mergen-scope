@@ -33,8 +33,8 @@ describe('external plugin manifest', () => {
     expect(validatePluginManifest({ ...manifest, apiVersion: 2 })).toEqual({
       ok: false, reason: 'This plugin needs a newer Mergen Scope.',
     });
-    expect(validatePluginManifest({ ...manifest, contributes: { ...manifest.contributes, presets: [] } }))
-      .toMatchObject({ ok: false, reason: expect.stringContaining('presets') });
+    expect(validatePluginManifest({ ...manifest, contributes: { ...manifest.contributes, commands: [] } }))
+      .toMatchObject({ ok: false, reason: expect.stringContaining('commands') });
   });
 
   it.each([

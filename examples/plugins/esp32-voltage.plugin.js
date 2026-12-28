@@ -15,7 +15,7 @@
     name: 'ESP32 voltage',
     version: '1.0.0',
     apiVersion: 1,
-    minAppVersion: '0.7.0',
+    minAppVersion: '0.8.0',
     author: 'Mergen Scope',
     description: 'Voltage on an ESP32 pin over USB serial. Needs the example program on the board.',
     contributes: {

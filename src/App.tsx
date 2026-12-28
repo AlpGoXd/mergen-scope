@@ -25,6 +25,8 @@ import { useShortcut } from './stores/shortcut-store';
 import { useWorkspace } from './hooks/use-workspace';
 import { useOptionalWorkGuard } from './stores/work-guard-store';
 import { DialogBoundary, PartBoundary } from './components/shared/ErrorBoundary';
+import { ModeGuide, PresetDialog } from './components/layout/PluginWorkspaceControls';
+import { usePluginWorkspaceMode } from './hooks/use-plugin-workspace-mode';
 
 
 function clampLeftPanelWidth(width: number, viewportWidth: number) {
@@ -57,7 +59,12 @@ export function App() {
   const importFiles = useFileImport();
   const guard = useOptionalWorkGuard();
   const spectreActions = useOptionalSpectreImportActions();
-  const { state: workspaceState, dispatch: workspaceDispatch } = useAggregateWorkspace();
+  const { state: workspaceState, dispatch: workspaceDispatch, layoutSession, linkSession } = useAggregateWorkspace();
+  const modeControls = usePluginWorkspaceMode();
+  const mode = modeControls.active?.choice.mode;
+  const modeSidebar = mode ? modeControls.deviceSidebarOpen ?? mode.show.sidebar : undefined;
+  const visibleSidebar = modeSidebar ?? showSidebar;
+  const visibleRightPanel = mode?.show.rightPanel ?? showRightPanel;
   const workspaceStateRef = useRef(workspaceState);
   workspaceStateRef.current = workspaceState;
   const [showDemoChooser, setShowDemoChooser] = useState(false);
@@ -214,9 +221,9 @@ export function App() {
     if (captured.files.length > 0 || captured.directories.length > 0) {
       // The left panel only opens a file; a pane or the rest of the window plots it too.
       const onLeftPanel = e.target instanceof Element && e.target.closest('.lp') !== null;
-      void importFiles(captured.files, onLeftPanel ? null : undefined, false, false, captured.directories);
+      void importFiles(captured.files, onLeftPanel || mode ? null : undefined, false, false, captured.directories);
     }
-  }, [importFiles]);
+  }, [importFiles, mode]);
 
   // A line's List... adds its "V1 crossings" card (or shows the existing one) and opens the right panel.
   const listCrossings = (lineId: number) => {
@@ -246,18 +253,25 @@ export function App() {
     >
       <ExportImageProvider shortcutsOff={embed}>
       <PartBoundary what="The toolbar" style={{ flexShrink: 0 }}>
-        <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()} />
+        <TopBar embed={embed} onOpen={() => sidebarFileInput.current?.click()}
+          modeTools={mode?.show.toolbar} onFullWorkspace={mode && modeControls.leave}
+          modeSidebarOpen={modeSidebar} modeSidebarDeclared={mode?.show.sidebar} onModeSidebar={mode && modeControls.setDeviceSidebarOpen}
+          modeMenu={modeControls.choices.map(choice => ({
+            label: choice.mode ? `Enter ${choice.mode.name}` : `Apply ${choice.preset.name}`,
+            onSelect: () => modeControls.open(choice),
+          }))} />
       </PartBoundary>
+      {mode && <PartBoundary what="The mode guide"><ModeGuide controls={modeControls} /></PartBoundary>}
 
       <LineCrossingsContext.Provider value={{ listCrossings }}>
       <div ref={workspaceRef} style={{ position: 'relative', flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
         {/* Always mounted (renders nothing when hidden): it owns the Touchstone trace reconciliation. */}
-        <OpenFileInput inputRef={sidebarFileInput} onFiles={files => void importFiles(files)} />
+        <OpenFileInput inputRef={sidebarFileInput} onFiles={files => void importFiles(files, mode ? null : undefined)} />
         <input data-testid="app-open-folder-input" ref={setFolderInputRef} type="file" multiple hidden onChange={event => { if (event.target.files?.length && spectreActions) void spectreActions.openSpectreFolderInput(event.target.files); event.target.value = ''; }} />
-        <PartBoundary what="The left panel" hidden={embed || !showSidebar} style={{ width: leftPanelWidth, flexShrink: 0 }}>
-        <Sidebar hidden={embed} width={leftPanelWidth} onLoadDemo={() => { setDemoLoadError(null); setShowDemoChooser(true); }} onOpenFiles={() => sidebarFileInput.current?.click()} onOpenFolder={() => folderFileInput.current?.click()} onThresholdCrossings={listCrossings} />
+        <PartBoundary what="The left panel" hidden={embed || !visibleSidebar} style={{ width: leftPanelWidth, flexShrink: 0 }}>
+        <Sidebar hidden={embed} show={modeSidebar} width={leftPanelWidth} onLoadDemo={() => { setDemoLoadError(null); setShowDemoChooser(true); }} onOpenFiles={() => sidebarFileInput.current?.click()} onOpenFolder={() => folderFileInput.current?.click()} onThresholdCrossings={listCrossings} />
         </PartBoundary>
-        {showSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
+        {visibleSidebar && !embed && <PanelResizeHandle side="left" onMouseDown={startResize('left')} />}
         <div style={{ position: 'relative', flex: 1, display: 'flex', minWidth: 0, overflow: 'hidden' }}>
           <PartBoundary what="The chart area" style={{ flex: 1 }}>
             <ChartWorkspace />
@@ -282,18 +296,21 @@ export function App() {
           )}
           </DialogBoundary>
         </div>
-        {showRightPanel && !embed && <PanelResizeHandle side="right" onMouseDown={startResize('right')} />}
-        <PartBoundary what="The Analysis panel" hidden={embed || !showRightPanel} style={{ width: rightPanelWidth, flexShrink: 0 }}>
-          {!embed && <RightPanelStack width={rightPanelWidth} />}
+        {visibleRightPanel && !embed && <PanelResizeHandle side="right" onMouseDown={startResize('right')} />}
+        <PartBoundary what="The Analysis panel" hidden={embed || !visibleRightPanel} style={{ width: rightPanelWidth, flexShrink: 0 }}>
+          {!embed && <RightPanelStack width={rightPanelWidth} show={mode?.show.rightPanel} />}
         </PartBoundary>
       </div>
       </LineCrossingsContext.Provider>
 
-      <PartBoundary what="The footer" style={{ flexShrink: 0 }}>
+      {(!mode || mode.show.footer || layoutSession || linkSession) && <PartBoundary what="The footer" style={{ flexShrink: 0 }}>
         <FooterBar workspaceRef={workspaceRef} />
-      </PartBoundary>
+      </PartBoundary>}
       </ExportImageProvider>
 
+      {!embed && modeControls.pending && <DialogBoundary what="The preset dialog" onClose={() => modeControls.setPending(undefined)}>
+        <PresetDialog controls={modeControls} />
+      </DialogBoundary>}
       <DialogBoundary what="The import wizard" onClose={() => {
         const entry = workspaceStateRef.current.files.wizardQueue[0];
         if (entry) workspaceDispatch({ slice: 'files', action: { type: 'SKIP_WIZARD', payload: { id: entry.id } } });

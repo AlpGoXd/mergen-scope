@@ -2,6 +2,8 @@
 
 One row: brand · Left | Open · Connect | Save ▾ · Export… | tool groups | Plugins · Analysis.
 
+Enabled preset or mode plugins add **Presets & modes** next to **Plugins**. It becomes a **Full workspace** button while a mode is active. A mode may filter the tool groups and show a guide below the toolbar. Open and Connect stay available. Returning to Full workspace restores the shell view and group folding from before the mode.
+
 ## Rules
 
 - Three groups in a fixed order: **Mark · Search · Pane**. Mark and Pane are open at first, Search is folded. Each is one bordered strip: a label cell, and when open its tools as square cells split by dividers. No per-group colour.

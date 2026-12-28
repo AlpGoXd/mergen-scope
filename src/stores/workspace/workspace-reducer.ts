@@ -32,6 +32,12 @@ import { sameValue } from './workspace-memento';
 import { openData } from './workspace-open-data';
 import { MAX_AUTO_PLOTTED_TRACES, pluginTracesToFile } from '../../domain/plugin-conversion';
 import { analysisView, placeOnOwnAxis, refreshAnalysisOutputs, refreshRestoredEyeOutputs } from './workspace-analysis';
+import { applyWorkspacePreset } from '../../domain/workspace/workspace-preset';
+
+export function reducePresetApplication(state: WorkspaceState, command: Extract<WorkspaceAction, { slice: 'plugin-preset' }>) {
+  const result = applyWorkspacePreset(state, command.application);
+  return { ...result, state: finishChange(state, result.state, command) };
+}
 
 function applyGridChange(state: WorkspaceState, change: PaneChange, confirmed = false, preferred?: string, clearedIndex?: number): WorkspaceState {
   if (clearedIndex === undefined && !change.added.length && !change.removed.length && sameValue(state.layout.grid, change.grid)) return state;
@@ -210,6 +216,7 @@ function withoutMemberships(panes: WorkspaceState['panes'], traceName: string): 
 }
 
 export function workspaceReducer(state: WorkspaceState, command: WorkspaceAction): WorkspaceState {
+  if (command.slice === 'plugin-preset') return reducePresetApplication(state, command).state;
   if (command.slice === 'eye-output-result') {
     if (!state.deferLargeEyes || !state.analysis.analyses.includes(command.instance)) return state;
     const traces = traceView(state.files, state.traces).allKnownTraces;

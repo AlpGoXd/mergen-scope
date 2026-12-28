@@ -35,7 +35,7 @@ export async function buildSimulatedPlugins() {
         resolveId: (request) => (request === 'simulated-plugin' ? entry : undefined),
         load: (request) => (request === entry ? [
           `import { ${name} as plugin } from ${JSON.stringify(resolve(root, 'src/plugins/builtin', source))};`,
-          `definePlugin({ ...plugin, id: ${JSON.stringify(id)}, minAppVersion: '0.7.0' });`,
+          `definePlugin({ ...plugin, id: ${JSON.stringify(id)}, minAppVersion: '0.8.0' });`,
         ].join('\n') : undefined),
       }],
       build: {

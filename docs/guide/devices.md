@@ -4,6 +4,8 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 
 > **No instrument at hand?** Download a simulated VNA, oscilloscope or spectrum analyzer from the [latest release](https://github.com/AlpGoXd/mergen-scope/releases/latest) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated Spectrum Analyzer** and a **Simulated Oscilloscope** under **App settings → Plugins**, switched off at first. The published app does not.
 
+The **Plugins** window has a **Get plugins** link to the [plugin list on GitHub](https://github.com/AlpGoXd/mergen-plugins). Download a plugin there, then use **Install from file…**. The app itself downloads nothing.
+
 ## Connecting to a device
 
 1. Install a device plugin, or switch an installed one to **On** in **App settings → Plugins** (from the **Settings** button in the footer). Your choice is saved in this browser, and the device is then listed under **Connect** in the top bar.

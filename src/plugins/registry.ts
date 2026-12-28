@@ -50,6 +50,8 @@ export function externalPluginDefinition(record: PluginSource, maxBytes: number)
   const definition: PluginDefinition = {
     ...manifest,
     contributes: {
+      presets: manifest.contributes.presets,
+      modes: manifest.contributes.modes,
       devices: manifest.contributes.devices?.map((device) => externalDevice(record, device, maxBytes)),
       parsers: manifest.contributes.parsers?.map(({ detect, ...parser }) => ({
         ...parser,
@@ -93,6 +95,8 @@ export function pluginContributionLabel(plugin: PluginDefinition): string {
   if (plugin.contributes.parsers?.length) kinds.push('Parser');
   if (plugin.contributes.analyses?.length) kinds.push('Analysis');
   if (plugin.contributes.exporters?.length) kinds.push('Exporter');
+  if (plugin.contributes.presets?.length) kinds.push('Preset');
+  if (plugin.contributes.modes?.length) kinds.push('Mode');
   return kinds.join(', ');
 }
 

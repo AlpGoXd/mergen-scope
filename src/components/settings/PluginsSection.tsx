@@ -10,14 +10,18 @@ import { Btn } from '../shared/Btn';
 import { MessageBar } from '../shared/Controls';
 import { SegmentRow } from './SettingsRows';
 
+const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins';
+
 function installDetails(manifest: PluginManifest, reviewed: boolean): string[] {
-  const { devices = [] } = manifest.contributes;
+  const { devices = [], presets = [], modes = [] } = manifest.contributes;
   const ports = new Set(devices.flatMap(({ transport }) =>
     transport.kind === 'websocket' ? [transport.defaultPort] : []));
   const serial = devices.some(({ transport }) => transport.kind === 'serial');
   return [
     `Version ${manifest.version} · ${manifest.author}`,
     ...(devices.length ? [`${devices.length} ${devices.length === 1 ? 'device' : 'devices'}: ${devices.map(device => device.name).join(', ')}`] : []),
+    ...(presets.length ? [`Presets · ${presets.map(preset => preset.name).join(', ')}`] : []),
+    ...(modes.length ? [`Modes · ${modes.map(mode => mode.name).join(', ')}`] : []),
     ...(serial ? ['Uses a USB serial port that you choose'] : []),
     ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
     ...(serial || ports.size ? [] : ['No connections']),
@@ -173,11 +177,17 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
       Install from file…
     </Btn>
   );
+  const storeLink = (
+    <a className="ui-btn is-small" href={PLUGIN_STORE_URL} target="_blank" rel="noopener noreferrer" title="Opens the plugin list on GitHub">
+      Get plugins ↗
+    </a>
+  );
   return (
     <section className="ss-section ss-plugins" aria-label="Plugins">
       {inSettings ? <h3 className="t-section">Plugins</h3> : (
         <div className="ss-plugins__install">
           {installButton}
+          {storeLink}
           <span className="t-caption">or drop a plugin's .js file on the app</span>
         </div>
       )}
@@ -213,7 +223,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           : <div className="ss-plugins__none"><span className="t-section">No plugins installed</span><span className="t-caption">A plugin can add devices, file formats, analyses and export formats.</span></div>
       )}
       <input ref={picker} type="file" accept=".js" aria-label="Plugin file" hidden onChange={chooseFile} />
-      {inSettings && installButton}
+      {inSettings && <div className="ss-plugins__install">{installButton}{storeLink}</div>}
       {loading && <p className="ss-caption t-caption" role="status">Loading installed plugins…</p>}
       {store.persistence === 'session' && (
         <MessageBar status="info">Plugin storage is unavailable. Installations last until this page closes.</MessageBar>
