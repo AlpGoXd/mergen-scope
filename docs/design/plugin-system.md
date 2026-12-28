@@ -546,7 +546,9 @@ Presets are **data only**. The plugin registers the declaration during install. 
 - Up to 24 markers can have distinct labels. `"snap": "nearest-sample"` puts the marker on the nearest measured point. The readout shows that point's actual X position.
 - Presets use a grid up to 4 × 4 with zero-based `[row, column]` cells. Supported pane types are `chart`, `table`, `smith`, `smith-inverted` and `polar`. A chart can use `view: "swr"` for reflection slots, and an optional fixed Y range.
 - A pane can occupy multiple cells with `span: [rows, columns]`. The default is `[1, 1]`. Each positive integer span starts at the pane's cell and must fit inside the grid without overlapping another pane.
-- Apply from **Presets & modes**. The preset can use the empty starting pane or add its grid alongside existing panes. If there is no room at the current grid limit, the app warns and keeps the existing layout. A single Undo restores the workspace before the preset was applied.
+- `analyses` opens up to 4 of the plugin's own analysis cards, each on a slot's trace: `{ "analysis": "bandwidth", "trace": "s21" }`. The Analysis panel opens, and one Undo removes the cards with the layout. A card already on that trace is not added twice.
+- A mode computes its preset's analyses too: marks and bands draw on the chart, and the guide shows each result's checks with their detail. The mode keeps its own card, points it at the newest source, and drops it at **Full workspace**, so it never changes the user's cards.
+- Apply from **Presets & modes**. The preset takes over the starting pane when it is empty or holds only the traces the preset lays out itself (a just-opened file). Otherwise it adds its grid alongside the existing panes. If there is no room at the current grid limit, the app warns and keeps the existing layout. A single Undo restores the workspace before the preset was applied.
 
 ### 7.6 Commands (scripts), later
 
@@ -842,8 +844,7 @@ Asked before the first release. Answers still help with the NanoVNA plugin and p
 
 ## 18. Open questions (host side)
 
-1. Do presets also add analysis cards, or only panes, traces and markers?
-2. Prerelease channel for testers: a GitHub prerelease with `app.html` attached, or a preview deploy.
+1. Prerelease channel for testers: a GitHub prerelease with `app.html` attached, or a preview deploy.
 
 ---
 

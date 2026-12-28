@@ -26,6 +26,16 @@ export interface PresetApplication {
   readonly updateInputs?: boolean;
   readonly screen?: boolean;
   readonly sourceOrder?: Readonly<Record<string, readonly string[]>>;
+  /** The preset's analysis cards, resolved against its plugin. */
+  readonly cards?: readonly PresetCard[];
+}
+
+export interface PresetCard {
+  readonly slot: string;
+  readonly toolId: string;
+  readonly title: string;
+  readonly pluginName: string;
+  readonly params: FormValues;
 }
 
 export interface PresetCandidate { readonly id: string; readonly label: string }
@@ -127,14 +137,23 @@ function updateInputMarkers(state: WorkspaceState, application: PresetApplicatio
   return changed ? { ...state, markers: { ...state.markers, markers } } : state;
 }
 
+/** True when the panes hold nothing but traces the preset is about to lay out itself (or nothing). */
+function onlySources(state: WorkspaceState, sources: ReadonlySet<string>): boolean {
+  const traces = new Map(traceView(state.files, state.traces).allTraces.map(trace => [trace.name, trace]));
+  return Object.entries(state.panes.tracePaneMap).every(([name, paneIds]) => {
+    const trace = traces.get(name);
+    return !paneIds.length || (trace !== undefined && (sources.has(trace.id) || (trace.kind === 'raw' && sources.has(String(trace.fileId)))));
+  });
+}
+
 function presetGrid(
-  state: WorkspaceState, preset: PresetDefinition, maxGrid: MaxGrid,
+  state: WorkspaceState, preset: PresetDefinition, maxGrid: MaxGrid, sources: ReadonlySet<string>,
 ): { grid: PaneGrid; existing: ReadonlyMap<string, Pane> } | undefined {
   const { rows, cols } = preset.layout.grid;
   const before = state.layout.grid;
   const original = state.panes.panes[0];
   const pristine = original && before.rows === 1 && before.cols === 1
-    && !original.typed && !original.customTitle && !Object.values(state.panes.tracePaneMap).some(ids => ids.length)
+    && (!original.typed || original.renderMode === 'cartesian') && !original.customTitle && onlySources(state, sources)
     && !state.lines.refLines.length && !state.panes.paneXZooms[original.id] && !state.panes.paneYZooms[original.id]
     && !state.analysis.analyses.some(item => item.ownedPaneId === original.id);
   if (pristine) {
@@ -170,7 +189,7 @@ export const presetCapacityWarning = 'The preset grid does not fit beside the ex
 /** Build a normal workspace edit. The history engine captures it as one transaction. */
 export function applyWorkspacePreset(
   state: WorkspaceState, application: PresetApplication,
-): { state: WorkspaceState; warnings: readonly string[] } {
+): { state: WorkspaceState; warnings: readonly string[]; cardTraces?: Readonly<Record<string, string>> } {
   const { preset, values, bindings, key, maxGrid, screen } = application;
   if (application.updateInputs) return { state: updateInputMarkers(state, application), warnings: [] };
   const warnings = new Set<string>();
@@ -228,7 +247,7 @@ export function applyWorkspacePreset(
       const pane = state.panes.panes[index];
       return pane ? [[`${rect.r0},${rect.c0}`, pane] as const] : [];
     })),
-  } : presetGrid(state, preset, maxGrid);
+  } : presetGrid(state, preset, maxGrid, new Set(Object.values(resolved)));
   let panes = state.panes;
   let layout = state.layout;
   if (!placement) warnings.add(presetCapacityWarning);
@@ -236,8 +255,11 @@ export function applyWorkspacePreset(
     const { grid, existing } = placement;
     const issued = new Set(panes.issuedPaneIds);
     const source = panes.panes[0];
-    const tracePaneMap = screen ? {} : { ...panes.tracePaneMap };
-    const paneActiveTraceMap = screen ? {} : { ...panes.paneActiveTraceMap };
+    // A preset that takes over the only pane starts it empty.
+    const fresh = screen || (!existingPresetPanes && grid.rows === preset.layout.grid.rows && grid.cols === preset.layout.grid.cols
+      && existing.size === 1);
+    const tracePaneMap: Record<string, string[]> = fresh ? {} : { ...panes.tracePaneMap };
+    const paneActiveTraceMap = fresh ? {} : { ...panes.paneActiveTraceMap };
     const paneYZooms = screen && !existingPresetPanes ? {} : { ...panes.paneYZooms };
     let activePaneId = panes.activePaneId;
     let firstConfigured: string | undefined;
@@ -312,5 +334,9 @@ export function applyWorkspacePreset(
   const visChanged = Object.entries(visible).some(([name, isVisible]) => state.traces.vis[name] !== isVisible);
   const traces = visChanged ? { ...state.traces, vis: visible } : state.traces;
   const changed = files !== state.files || panes !== state.panes || markers !== state.markers || traces !== state.traces;
-  return { state: changed ? { ...state, files, layout, panes, markers, traces } : state, warnings: [...warnings] };
+  const cardTraces = Object.fromEntries((application.cards ?? []).flatMap(({ slot }) => {
+    const trace = markerTraces.get(slot) ?? slotTrace(slot, swrSlots.has(slot));
+    return trace ? [[slot, trace.id]] : [];
+  }));
+  return { state: changed ? { ...state, files, layout, panes, markers, traces } : state, warnings: [...warnings], cardTraces };
 }

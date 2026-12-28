@@ -510,6 +510,15 @@ export interface PresetDefinition {
     readonly panes: readonly PresetPane[];
   };
   readonly markers?: readonly PresetMarker[];
+  /** Analysis cards of the same plugin, each opened on a slot's trace. A mode shows their checks in its guide. */
+  readonly analyses?: readonly PresetAnalysis[];
+}
+
+export interface PresetAnalysis {
+  /** ID of an analysis in the same plugin. */
+  readonly analysis: string;
+  /** A slot named in requires. */
+  readonly trace: string;
 }
 
 export type ModeToolbarGroup = 'markers' | 'search' | 'pane' | 'zoom' | 'fit' | 'connect';
@@ -985,7 +994,7 @@ definePlugin({
 
 ### Preset and mode
 
-Keep both contributions JSON-compatible. A preset uses numbered grid cells starting at `[0, 0]`, names required trace slots and assigns them to panes. An optional `span: [rows, columns]` has two positive integers and starts at the pane's cell. Spans must stay inside the grid and must not overlap. Marker positions can use a number, an input reference, `'min'` or `'max'`. A mode must name a preset in its own plugin, and each guide readout must match a label in that preset's markers.
+Keep both contributions JSON-compatible. A preset uses numbered grid cells starting at `[0, 0]`, names required trace slots and assigns them to panes. An optional `span: [rows, columns]` has two positive integers and starts at the pane's cell. Spans must stay inside the grid and must not overlap. Marker positions can use a number, an input reference, `'min'` or `'max'`. A mode must name a preset in its own plugin, and each guide readout must match a label in that preset's markers. A preset may open up to 4 analysis cards of its own plugin with `analyses: [{ analysis, trace }]`, where `trace` is a slot in `requires`. A mode draws their marks and bands and shows their `checks` in its guide.
 
 Save this template as `antenna-check.plugin.js` and adjust the reference path to point to your local copy of `mergen-plugin.d.ts`.
 

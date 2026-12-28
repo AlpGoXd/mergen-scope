@@ -2,6 +2,7 @@ import type { usePluginWorkspaceMode } from '../../hooks/use-plugin-workspace-mo
 import { formatAdaptiveXAxisValue, formatWithUnit } from '../../domain/format';
 import { validateFormValues } from '../../domain/plugin-form';
 import { presetBindings, presetCandidates, presetMarkerId } from '../../domain/workspace/workspace-preset';
+import { useAnalysisState } from '../../stores/analysis-store';
 import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
 import { useMarkerState } from '../../stores/marker-store';
 import { useTraceState } from '../../stores/trace-store';
@@ -10,6 +11,8 @@ import { PluginForm } from '../shared/PluginForm';
 import './plugin-workspace.css';
 
 type WorkspaceMode = ReturnType<typeof usePluginWorkspaceMode>;
+
+const CHECK_MARKS = { pass: '✓ Pass', fail: '× Fail', unknown: '? Unknown' };
 
 export function PresetDialog({ controls }: { controls: WorkspaceMode }) {
   const { state } = useAggregateWorkspace();
@@ -55,6 +58,7 @@ function requirementName(preset: NonNullable<WorkspaceMode['pending']>['preset']
 export function ModeGuide({ controls }: { controls: WorkspaceMode }) {
   const { markers } = useMarkerState();
   const { allKnownTraces } = useTraceState();
+  const { analyses } = useAnalysisState();
   const { state, modeApplication } = useAggregateWorkspace();
   const active = controls.active;
   if (!active || !modeApplication) return null;
@@ -70,6 +74,8 @@ export function ModeGuide({ controls }: { controls: WorkspaceMode }) {
   const definitions = new Map(preset.markers?.map((marker, index) => [marker.label, presetMarkerId(key, index)]));
   const multiple = Object.entries(options).filter(([, items]) => items.length > 1);
   const selected = presetBindings(options, bindings, true);
+  // A mode has no Analysis panel: its cards report through their checks, in the plugin's own words.
+  const checks = analyses.filter(card => card.modeCard).flatMap(card => card.plugin?.result?.checks ?? []);
   return <section className="plugin-mode-guide" aria-label={mode.guide.title} data-testid="plugin-mode-guide">
     <div className="plugin-mode-guide__inputs">
       <h2 className="t-title">{mode.guide.title}</h2>
@@ -96,6 +102,12 @@ export function ModeGuide({ controls }: { controls: WorkspaceMode }) {
         </div>;
       })}
     </dl>}
+    {checks.length > 0 && <ul className="plugin-mode-guide__checks">
+      {checks.map((check, index) => <li key={index}>
+        <span className="t-label">{CHECK_MARKS[check.status]} · {check.label}</span>
+        {check.detail && <span className="t-caption">{check.detail}</span>}
+      </li>)}
+    </ul>}
     {(missing.length > 0 || multiple.length > 0) && <div className="plugin-mode-guide__status">
       {missing.length > 0 && <MessageBar status="warning">Missing traces · {missing.join(', ')}. Open a file or connect a device.</MessageBar>}
       {multiple.length > 0 && <MessageBar status="warning">Multiple traces match. Choose a source or use the newest.</MessageBar>}

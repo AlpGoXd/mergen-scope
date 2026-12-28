@@ -241,7 +241,7 @@ Declare `id`, `title`, `fileExtension` (leading dot), optional `options` (no `re
 
 ## Presets and modes
 
-Use [the Antenna check template](plugin-reference-for-ai.md#preset-and-mode) as a starting point. A preset declares input fields, trace requirements, a pane grid and markers. Pane coordinates are zero-based. Optional `span: [rows, columns]` defaults to `[1, 1]`. Spans must fit the grid without overlapping other panes. When applying a preset, the app prompts for a source when several traces match and shows a warning when a trace is missing. Applying a preset is one Undo step.
+Use [the Antenna check template](plugin-reference-for-ai.md#preset-and-mode) as a starting point. A preset declares input fields, trace requirements, a pane grid and markers, and can open the plugin's own analysis cards with `analyses: [{ analysis: 'bandwidth', trace: 's21' }]`. Pane coordinates are zero-based. Optional `span: [rows, columns]` defaults to `[1, 1]`. Spans must fit the grid without overlapping other panes. When applying a preset, the app prompts for a source when several traces match and shows a warning when a trace is missing. Applying a preset is one Undo step.
 
 A mode names a preset from the same plugin and shows only that preset's panes. Opened and dropped files and incoming device data fill the panes and markers automatically. If several sources match, the guide uses the newest and offers a selector. An input change moves the markers that use it without adding an Undo step. With `snap: 'nearest-sample'`, the guide shows the marker's actual X position.
 

@@ -379,7 +379,8 @@ export function validatePluginManifest(value: unknown): PluginManifestResult {
       const result = validateFormSchema(value, label);
       return result.ok ? result.schema : reject(result.reason);
     };
-    const presets = cleanContributions(lists.presets, 'presets', 'Preset', (entry, id) => cleanPreset(entry, id, validateInputs));
+    const presets = cleanContributions(lists.presets, 'presets', 'Preset', (entry, id) => 
+      cleanPreset(entry, id, validateInputs, analyses?.map(item => item.id)));
     const modes = cleanContributions(lists.modes, 'modes', 'Mode', (entry, id) => cleanMode(entry, id, presets ?? [], validateInputs));
     if (!devices?.length && !parsers?.length && !analyses?.length && !exporters?.length && !presets?.length && !modes?.length) {
       return reject('A plugin must provide at least one contribution.');
