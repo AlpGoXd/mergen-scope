@@ -122,6 +122,53 @@ test('the live device picture moves, and stands still for visitors who asked for
   await expect.poll(file).toBe('live-device-dark.webp');
 });
 
+test('a live example is read-only: it reads values, but clicks, drags and right-clicks change nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1150 });
+  await page.goto('/');
+  await expect(page.locator('[data-stage]')).toHaveClass(/is-live/, { timeout: 15_000 });
+  const app = page.frameLocator('[data-stage] iframe');
+  await expect(app.locator('.ph button:visible:not(.ph-scale), .smith-pane button:visible')).toHaveCount(0);
+  const labels = () => app.locator('.recharts-cartesian-axis-tick-value').allTextContents();
+  const before = await labels();
+  const box = (await app.getByTestId('chart-plot-pane-1').boundingBox())!;
+  const at = (x: number, y: number) => [box.x + box.width * x, box.y + box.height * y] as const;
+  for (const button of ['left', 'right'] as const) {
+    await page.mouse.move(...at(0.3, 0.3));
+    await page.mouse.down({ button });
+    await page.mouse.move(...at(0.6, 0.6), { steps: 5 });
+    await page.mouse.up({ button });
+  }
+  await page.mouse.dblclick(...at(0.5, 0.5));
+  await app.locator('.ph-scale').first().click();
+  await expect(app.locator('[role="menu"], [role="dialog"], .ui-popover')).toHaveCount(0);
+  expect(await labels()).toEqual(before);
+  await page.mouse.move(...at(0.45, 0.4));
+  await expect(app.getByText(/GHz/).filter({ visible: true }).first()).toBeVisible();
+});
+
+test('a file dragged over the page or an example is refused, with the way to open it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1150 });
+  await page.goto('/');
+  await expect(page.locator('[data-stage]')).toHaveClass(/is-live/, { timeout: 15_000 });
+  const note = page.getByRole('alert');
+  const app = page.frameLocator('[data-stage] iframe');
+  for (const target of [page.locator('h1'), app.getByTestId('chart-plot-pane-1')]) {
+    await expect(note).toBeHidden();
+    const refused = await target.evaluate(node => ['dragenter', 'dragover', 'drop'].map(type => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['time,v\n0,0\n1,1\n'], 'mine.csv', { type: 'text/csv' }));
+      const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer });
+      node.dispatchEvent(event);
+      return event.defaultPrevented;
+    }));
+    expect(refused).toEqual([true, true, true]);
+    await expect(note).toContainText('Open the app, then drop your file there.');
+    await expect(note.getByRole('link', { name: 'Open the app' })).toHaveAttribute('href', 'app.html');
+    await expect(app.getByRole('dialog')).toHaveCount(0);
+    await note.getByRole('button', { name: 'Close' }).click();
+  }
+});
+
 test('arrow keys move through the demos', async ({ page }) => {
   await page.goto('/');
   await page.locator('[data-demo-tab="vna"]').focus();

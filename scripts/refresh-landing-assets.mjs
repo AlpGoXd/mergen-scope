@@ -147,6 +147,9 @@ async function captureDevice(theme) {
   await context.close();
 }
 
+// The live examples hide the same controls (PLOTS_ONLY_CSS in landing-assets/landing.js), so picture and plots match.
+const READ_ONLY_CSS = '.ph .ptc, .ph-link, .ph-samples, .ph-settings, .ph-close, .ph-source-group, .smith-range, .smith-step { display: none !important; }';
+
 async function captureDemo(demo, theme) {
   const shoot = async (viewport, name, pane) => {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme });
@@ -162,6 +165,7 @@ async function captureDemo(demo, theme) {
       await target.locator('[data-testid^="chart-pane-header-"]').click({ position: { x: 12, y: 12 } });
       await page.getByRole('button', { name: 'Focus', exact: true }).click();
     }
+    await page.addStyleTag({ content: READ_ONLY_CSS });
     await page.mouse.move(0, 0);
     await page.waitForTimeout(1200);
     // Only the panes: with its toolbar, the picture was mistaken for the app itself.
@@ -178,6 +182,50 @@ async function captureDemo(demo, theme) {
 async function openPaneSettings(page) {
   await page.getByTestId('chart-pane-header-pane-1').getByTitle('Pane settings').click();
   return page.locator('.ui-popover').filter({ has: page.getByRole('button', { name: 'Download SVG', exact: true }) });
+}
+
+/** The export figure: S11 and S21 of the demo filter around its passband, without markers, so it stays readable in one column. */
+async function captureExport(context) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(20_000);
+  await page.goto(`${base}/app.html`);
+  await page.getByTestId('app-open-input').setInputFiles(resolve(root, 'demo-assets/vna/ZX75BP-1450.s2p'));
+  await page.locator('.recharts-line').nth(1).waitFor({ state: 'attached' });
+  for (const name of ['S11', 'S21']) {
+    await page.getByRole('button', { name: `Settings of ZX75BP-1450.s2p ${name} magnitude-db` }).click();
+    await page.locator('.ui-popover').getByText('Rename', { exact: true }).click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(name);
+    await page.keyboard.press('Enter');
+  }
+  await page.locator('.ph-scale').first().click();
+  for (const [name, value] of [['X min', '1 GHz'], ['X max', '2 GHz'], ['Y min', '-60'], ['Y max', '10']]) {
+    await page.getByRole('button', { name, exact: true }).click();
+    const field = page.getByRole('textbox', { name, exact: true });
+    await field.fill(value);
+    await field.press('Enter');
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+
+  const settings = await openPaneSettings(page);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    settings.getByRole('button', { name: 'Download SVG', exact: true }).click(),
+  ]);
+  const svg = await readFile(await download.path(), 'utf8');
+  if (!svg.includes('<svg')) throw new Error('Download SVG did not produce an SVG file');
+  writeFileSync(resolve(outDir, 'export-pane1.svg'), svg, 'utf8');
+  console.log('wrote export-pane1.svg');
+
+  if (!(await settings.isVisible())) await openPaneSettings(page);
+  await settings.getByRole('button', { name: 'Copy as LaTeX', exact: true }).click();
+  await page.locator('.ui-toast').filter({ hasText: 'copied as LaTeX' }).waitFor();
+  const tex = await page.evaluate(() => navigator.clipboard.readText());
+  if (!tex.includes('\\begin{tikzpicture}')) throw new Error('Copy as LaTeX did not produce a TikZ figure');
+  writeFileSync(resolve(outDir, 'export-pane1.tex'), tex.replace(/\r\n/g, '\n'), 'utf8');
+  console.log('wrote export-pane1.tex');
+  await page.close();
 }
 
 try {
@@ -221,27 +269,7 @@ try {
   writeFileSync(readmeImg, workspacePng);
   console.log(`wrote ${readmeImg}`);
 
-  // Focus Pane 1 so the exported IEEE-column SVG has a clean publication aspect ratio instead of a 2x1 banner strip.
-  await page.getByRole('button', { name: 'Focus', exact: true }).click();
-  await page.waitForTimeout(300);
-
-  const settings = await openPaneSettings(page);
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    settings.getByRole('button', { name: 'Download SVG', exact: true }).click(),
-  ]);
-  const svg = await readFile(await download.path(), 'utf8');
-  if (!svg.includes('<svg')) throw new Error('Download SVG did not produce an SVG file');
-  writeFileSync(resolve(outDir, 'export-pane1.svg'), svg, 'utf8');
-  console.log('wrote export-pane1.svg');
-
-  if (!(await settings.isVisible())) await openPaneSettings(page);
-  await settings.getByRole('button', { name: 'Copy as LaTeX', exact: true }).click();
-  await page.locator('.ui-toast').filter({ hasText: 'copied as LaTeX' }).waitFor();
-  const tex = await page.evaluate(() => navigator.clipboard.readText());
-  if (!tex.includes('\\begin{tikzpicture}')) throw new Error('Copy as LaTeX did not produce a TikZ figure');
-  writeFileSync(resolve(outDir, 'export-pane1.tex'), tex.replace(/\r\n/g, '\n'), 'utf8');
-  console.log('wrote export-pane1.tex');
+  await captureExport(context);
 
   // Capture screenshots of the remaining 5 demos for README.md (same 1440×900 light theme, Analysis panel closed).
   const extraDemos = [
