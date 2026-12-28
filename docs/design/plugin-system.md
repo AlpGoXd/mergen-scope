@@ -712,7 +712,7 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 
 ### Where in the UI
 
-**App settings → Plugins** lists built-in, included and installed plugins together with **Off / On** controls. Included and installed rows show author and version. Installed rows offer **Reload** and ask for confirmation before **Remove**. **Install from file…** validates a `.js` file in a temporary sandbox and asks before saving or enabling it. The question shows the plugin's name, author, version, description, what devices it adds, any local ports it can connect to, and **Not reviewed by Mergen Scope**.
+**App settings → Plugins** lists built-in, included and installed plugins together with **Off / On** controls. Included and installed rows show author and version. Installed rows offer **Reload** and ask for confirmation before **Remove**. **Install from file…** validates a `.js` file in a temporary sandbox and asks before saving or enabling it. The question shows the plugin's name, author, version, description, what devices it adds, any local ports it can connect to, and whether it was reviewed by Mergen Scope.
 
 After confirmation, installed devices appear in **Connect**. Built-in and included IDs are reserved. Reinstalling an existing ID asks to replace it and shows both versions. Removing or replacing an active plugin disconnects its devices before the change.
 
@@ -726,6 +726,14 @@ Included plugins start on and remember the user's choice. Reset turns them on ag
 - **Local file.** IndexedDB (`mergen-plugins`) holds up to 20 installed plugins of up to 1 MiB each, with their source, validated manifest, install time and optional file handle. The app revalidates stored records and skips invalid ones on load. If IndexedDB is unavailable, the current page can still install plugins and Settings identifies the session-only storage. The enable choice is stored separately in local storage. Plugin installations and choices do not go into workspace files or undo history.
 - **Bundle.** `npm run bundle:plugins` validates plugins and writes their manifests and source as inert JSON into a new copy of a built `app.html`. The total UTF-8 source limit is 20 MiB, separate from the installed file limits. At startup the app validates the entries and skips invalid ones without running plugin code. Devices use the same sandbox as installed plugins. An included ID takes precedence over an installed copy in shared storage and leaves the installed record and its choice intact.
 - **Planned reviewed list:** a separate repository with an `index.json` of id, name, version, apiVersion, permissions, file URL and a SHA-256 hash. Contributions would include the plugin file, documentation and tests.
+
+### Reviewed mark
+
+A reviewed plugin is a single JavaScript file. Its last two comment lines carry an Ed25519 signing certificate and a plugin signature. An offline root key certifies the signing public key and an integer serial from 1 to 2,147,483,647. The signing key signs the plugin source together with the certificate, using a separate signature context. The app verifies both signatures offline using its built-in root public keys. It accepts LF and CRLF line endings and an optional UTF-8 BOM.
+
+The app remembers the highest serial in a valid certificate for each root. It uses local storage when available and page memory otherwise. After the app sees a higher serial, signatures under older serials for that root lose their **Reviewed** mark. The install question shows **Reviewed by Mergen Scope** or **Not reviewed by Mergen Scope**. A valid mark also appears in the plugin's row. Any plugin that otherwise passes install validation can install and run.
+
+A signing key can be replaced by certifying a new one with the next serial and signing the plugins again. A copy of the app that has never seen a newer certificate can still accept signatures from the old key. Losing the root key or having it stolen requires an app release with a new root public key. Older app copies keep trusting the root keys they shipped with.
 
 ### Promoting a plugin into the app
 

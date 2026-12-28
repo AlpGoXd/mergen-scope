@@ -15,7 +15,7 @@ Mergen Scope can connect to live measurement devices, stream sweeps into the wor
 ## Installing a plugin
 
 1. Press **Plugins** in the top bar, then **Install from file…**, and choose the plugin's `.js` file.
-2. Review its author, version, contributions and any connection ports, then choose **Install**. Files you install yourself are marked **Not reviewed by Mergen Scope**. The plugin starts **On** and its devices appear in **Connect**.
+2. Review its author, version, contributions and any connection ports, then choose **Install**. A file signed by the maintainer says **Reviewed by Mergen Scope**; any other says **Not reviewed by Mergen Scope** and installs the same way. The plugin starts **On** and its devices appear in **Connect**.
 3. If a device plugin uses a USB serial port, **Connect** opens the browser's list of ports: pick your instrument there. This works in Chrome, Edge and Firefox on a computer. Close other programs that use the port, such as a serial monitor.
 4. If a device plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port shown in the install dialog and connect again.
 

@@ -134,7 +134,7 @@ https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-re
 
 Writing it yourself? Read [Writing a plugin](docs/guide/writing-a-plugin.md), start from [`examples/plugins/`](examples/plugins/), and type-check and test with the [plugin SDK](plugin-sdk/).
 
-External plugins run in a sandbox with no direct network, DOM or file access; the install dialog lists what a plugin adds and notes that it is not reviewed.
+External plugins run in a sandbox with no direct network, DOM or file access; the install dialog lists what a plugin adds and says whether it is signed as reviewed. Unsigned plugins install too.
 
 ## Design
 

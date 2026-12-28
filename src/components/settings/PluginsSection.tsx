@@ -4,12 +4,13 @@ import { useAsk } from '../../stores/dialog-store';
 import type { PluginContextValue } from '../../stores/plugin-store';
 import { pluginCaption } from '../../plugins/registry';
 import { pickPluginFile, readPluginFile } from '../../plugins/plugin-file';
+import { isReviewedPlugin, onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
 import type { InstalledPluginRecord, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { Btn } from '../shared/Btn';
 import { MessageBar } from '../shared/Controls';
 import { SegmentRow } from './SettingsRows';
 
-function installDetails(manifest: PluginManifest): string[] {
+function installDetails(manifest: PluginManifest, reviewed: boolean): string[] {
   const { devices = [] } = manifest.contributes;
   const ports = new Set(devices.flatMap(({ transport }) =>
     transport.kind === 'websocket' ? [transport.defaultPort] : []));
@@ -20,7 +21,7 @@ function installDetails(manifest: PluginManifest): string[] {
     ...(serial ? ['Uses a USB serial port that you choose'] : []),
     ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
     ...(serial || ports.size ? [] : ['No connections']),
-    'Not reviewed by Mergen Scope',
+    reviewed ? 'Reviewed by Mergen Scope' : 'Not reviewed by Mergen Scope',
   ];
 }
 
@@ -64,6 +65,8 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     const candidate = target ? await store.prepareReload(target, source, handle) : await store.prepareInstall(source, handle);
     if (!picker.current) return;
     const { manifest, replaces, requiresConfirmation } = candidate;
+    const reviewed = await isReviewedPlugin(source);
+    if (!picker.current) return;
     if (requiresConfirmation) {
       const answer = await ask({
         title: target ? `Reload ${target.manifest.name}?` : replaces ? `Replace ${replaces.name}?` : `Install ${manifest.name}?`,
@@ -72,7 +75,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           : manifest.description,
         details: [
           ...(replaces && replaces.id !== manifest.id ? [`Plugin ID changes from ${replaces.id} to ${manifest.id}.`] : []),
-          ...installDetails(manifest),
+          ...installDetails(manifest, reviewed),
         ],
         confirmLabel: target ? 'Reload' : 'Install',
       });
@@ -148,6 +151,22 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     }, 'Could not remove the plugin.');
   };
 
+  const [reviewedSources, setReviewedSources] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let check = 0;
+    const refresh = () => {
+      const pending = ++check;
+      void reviewedPluginSources(store.installed.map(({ source }) => source))
+        .then((sources) => { if (pending === check) setReviewedSources(sources); });
+    };
+    const unsubscribe = onPluginReviewSerialChange(refresh);
+    refresh();
+    return () => {
+      check++;
+      unsubscribe();
+    };
+  }, [store.installed]);
+
   const installedById = new Map(store.installed.map(record => [record.id, record]));
   const installButton = (
     <Btn small title="Choose a plugin's .js file" aria-disabled={busy || loading} onClick={() => selectFile()}>
@@ -173,7 +192,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
             options={[['off', 'Off'], ['on', 'On']]}
             onChange={value => store.setEnabled(plugin.id, value === 'on')}
             caption={record || included
-              ? `${pluginCaption(plugin)} · ${plugin.author} · v${plugin.version}${included ? ' · Included' : ''}`
+              ? `${pluginCaption(plugin)} · ${plugin.author} · v${plugin.version}${included ? ' · Included' : ''}${record && reviewedSources.has(record.source) ? ' · Reviewed' : ''}`
               : pluginCaption(plugin)}
             action={record && (
               <div className="ss-plugin-actions">
