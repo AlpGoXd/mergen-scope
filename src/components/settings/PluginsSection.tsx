@@ -155,7 +155,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     }, 'Could not remove the plugin.');
   };
 
-  const [reviewedSources, setReviewedSources] = useState<ReadonlySet<string>>(new Set());
+  const [reviewedSources, setReviewedSources] = useState<ReadonlySet<string>>(); // Unknown until the check has run.
   useEffect(() => {
     let check = 0;
     const refresh = () => {
@@ -191,7 +191,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           <span className="t-caption">or drop a plugin's .js file on the app</span>
         </div>
       )}
-      {store.plugins.map(plugin => {
+      {[...store.plugins].sort((a, b) => a.name.localeCompare(b.name, 'en')).map(plugin => {
         const record = installedById.get(plugin.id);
         const included = store.included.has(plugin.id);
         const on = store.isEnabled(plugin.id);
@@ -199,11 +199,18 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           pluginContributionLabel(plugin),
           ...(record || included ? [plugin.author, `v${plugin.version}`] : []),
           ...(included ? ['Included'] : []),
-          ...(record && reviewedSources.has(record.source) ? ['✓ Reviewed'] : []),
         ].filter(Boolean);
+        const reviewed = record && reviewedSources ? reviewedSources.has(record.source) : undefined;
         return (
           <div className="pl-row" key={plugin.id} data-context-menu={record ? true : undefined}>
-            <span className="pl-row__name t-label">{plugin.name}</span>
+            <span className="pl-row__head">
+              <span className="pl-row__name t-label">{plugin.name}</span>
+              {reviewed !== undefined && (
+                <span className={`pl-row__mark t-caption${reviewed ? ' is-reviewed' : ''}`} title={reviewed ? 'Reviewed by Mergen Scope' : 'Not reviewed by Mergen Scope. It still works.'}>
+                  {reviewed ? '✓ Reviewed' : 'Not reviewed'}
+                </span>
+              )}
+            </span>
             <div className="ss-seg" role="group" aria-label={plugin.name}>
               {([['Off', false], ['On', true]] as const).map(([name, value]) => (
                 <button className="t-label" key={name} type="button" aria-pressed={on === value} onClick={() => store.setEnabled(plugin.id, value)}>
@@ -217,7 +224,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
                 { label: 'Remove…', danger: true, disabled: busy, reason: 'Wait for the current step to finish', run: () => remove(record) },
               ]} />}
             </span>
-            <p className="pl-row__text t-caption">{plugin.description}</p>
+            <p className="pl-row__text pl-row__about t-caption" title={plugin.description}>{plugin.description}</p>
             <p className="pl-row__text pl-row__facts t-caption">{facts.join(' · ')}</p>
           </div>
         );
