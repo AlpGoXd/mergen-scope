@@ -147,6 +147,9 @@ async function captureDevice(theme) {
   await context.close();
 }
 
+// The live examples hide the same controls (PLOTS_ONLY_CSS in landing-assets/landing.js), so picture and plots match.
+const READ_ONLY_CSS = '.ph .ptc, .ph-link, .ph-samples, .ph-settings, .ph-close, .ph-source-group, .smith-range, .smith-step { display: none !important; }';
+
 async function captureDemo(demo, theme) {
   const shoot = async (viewport, name, pane) => {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme });
@@ -162,6 +165,7 @@ async function captureDemo(demo, theme) {
       await target.locator('[data-testid^="chart-pane-header-"]').click({ position: { x: 12, y: 12 } });
       await page.getByRole('button', { name: 'Focus', exact: true }).click();
     }
+    await page.addStyleTag({ content: READ_ONLY_CSS });
     await page.mouse.move(0, 0);
     await page.waitForTimeout(1200);
     // Only the panes: with its toolbar, the picture was mistaken for the app itself.
