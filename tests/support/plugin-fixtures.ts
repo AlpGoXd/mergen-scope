@@ -8,8 +8,8 @@ export const settingsButton = (page: Page) => page.getByRole('button', { name: '
 export const settingsSheet = (page: Page) => page.getByRole('dialog', { name: 'App settings' });
 export const pluginActions = (scope: Locator, name: string) => scope.getByRole('button', { name: `Actions for ${name}`, exact: true });
 
-/** Opens a plugin's ⋯ menu and picks Reload or Remove. */
-export async function pluginAction(scope: Locator, name: string, action: 'Reload' | 'Remove') {
+/** Opens a plugin's ⋯ menu and picks Settings, Reload or Remove. */
+export async function pluginAction(scope: Locator, name: string, action: 'Settings' | 'Reload' | 'Remove') {
   await pluginActions(scope, name).click();
   await scope.page().getByRole('menuitem', { name: new RegExp(`^${action}`) }).click();
 }

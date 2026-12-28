@@ -1,5 +1,5 @@
 import type { FileMetadata, ParsedFile } from '../types/file';
-import type { DeviceDefinition, FormValues, PluginDefinition } from '../types/plugin';
+import type { DeviceDefinition, FormSchema, FormValues, PluginDefinition } from '../types/plugin';
 import type { TouchstoneNetwork } from '../types/touchstone';
 import { createDeviceRunner } from '../domain/device-runner';
 import type { DeviceRunner, DeviceStatus } from '../domain/device-runner';
@@ -93,6 +93,12 @@ export interface DeviceConnectionHost {
   readonly earlierData: DeviceData | null;
   /** The settings of an earlier connection to this device, if any. */
   readonly earlierSettings: FormValues;
+  /** Current plugin settings for the owning plugin, read on each connect. */
+  readonly getPluginSettings?: () => FormValues;
+  /** Latest remembered panel values for this device, read on each connect. */
+  readonly getRememberedSettings?: () => FormValues;
+  /** Persist valid, non-linked panel values for this device. */
+  readonly onRememberSettings?: (panel: FormSchema, values: FormValues) => void;
   /** False once the device was turned off, removed or replaced. */
   isAvailable(device: DeviceDefinition): boolean;
   onChange(): void;
@@ -364,6 +370,8 @@ export function createDeviceConnection(
     };
     const created: DeviceRunner = createDeviceRunner({
       device,
+      pluginSettingsSchema: owner?.settings,
+      pluginSettings: host.getPluginSettings?.(),
       async openLink(transport, onLost, signal) {
         try {
           return await openLink(transport, onLost, signal, serialChoice);
@@ -373,7 +381,7 @@ export function createDeviceConnection(
           throw error;
         }
       },
-      earlierSettings: state.settings,
+      earlierSettings: host.getRememberedSettings ? host.getRememberedSettings() : state.settings,
       onLog: current(addLog),
       onSettingsErrors: current((settingsErrors) => update({ settingsErrors })),
       onSettingsPending: current((settingsPending) => update({ settingsPending })),
@@ -490,11 +498,13 @@ export function createDeviceConnection(
       }
     },
     async readOnce(settings) {
+      if (settings !== undefined) host.onRememberSettings?.(state.status.panel ?? device.panel ?? {}, settings);
       prepareToRead(settings);
       showClosedTraces();
       await runner?.readOnce(settings ?? state.settings);
     },
     start(settings) {
+      if (settings !== undefined) host.onRememberSettings?.(state.status.panel ?? device.panel ?? {}, settings);
       prepareToRead(settings);
       showClosedTraces();
       runner?.start(settings ?? state.settings);
@@ -503,6 +513,7 @@ export function createDeviceConnection(
       runner?.pause();
     },
     setSettings(settings) {
+      host.onRememberSettings?.(state.status.panel ?? device.panel ?? {}, settings);
       update({ settings, settingsErrors: {} });
       runner?.updateSettings(settings);
     },

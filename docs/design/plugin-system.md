@@ -25,6 +25,7 @@ The first public plugin API is the one in Mergen Scope 0.7.0. From then on it on
 | Stopping a running reading, and readings without new data (section 7.1) | Done |
 | USB serial ports (section 5), experimental | Done |
 | Data-only presets and modes (sections 7.5 and 7.7) | Done |
+| Plugin settings (`settings`, `ctx.settings`, declarative linking) and remembered device/exporter values (section 7.9) | Done |
 | NanoVNA plugin, average / max hold / min hold | Soon after |
 | Commands and the app API, themes, reviewed list, audio, USB and HID | Later |
 
@@ -56,7 +57,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 | **Mode** | A simpler (or specialised) version of the app: which parts are shown, which tools, which preset, a guide form | Presets & modes | "Antenna (simple)" for beginners |
 | **Theme** | Colours: neutral tint, accent, plot background, trace palette, for light and dark | Settings → Appearance | A lab's colour scheme, an e-ink friendly theme |
 
-Device, Parser, Analysis and Exporter work today. Plugin-specific **settings** and **private storage** are planned for later.
+Device, Parser, Analysis, Exporter, Preset, Mode and plugin-specific **settings** work today. Plugin **private storage** is planned for later.
 
 ### What a plugin cannot do
 
@@ -372,6 +373,7 @@ interface PluginContext {
   readonly appVersion: string;                // 'x.y.z'
   has(feature: string): boolean;              // section 13
   readonly signal: AbortSignal;               // aborted when the host stops waiting
+  readonly settings: FormValues;              // current top-level plugin settings (empty if none)
   log(message: string): void;
   /** 0 to 1 while a call runs; null when unknown. */
   setProgress(fraction: number | null, text?: string): void;
@@ -506,7 +508,7 @@ interface ExportResult {
 }
 ```
 
-- Exporters are in the **Export** dialog under **Plugin formats**, below the built-in formats, and act on the target pane. Their options appear in the dialog form (remembered for the session only), with no preview until the user saves.
+- Exporters are in the **Export** dialog under **Plugin formats**, below the built-in formats, and act on the target pane. Their non-linked options appear in the dialog form and are remembered across reloads (per plugin + exporter), with no preview until the user saves.
 - The app cleans the file name, always uses the declared extension, and downloads the file. Extensions the system would run or open as a web page (`.exe`, `.bat`, `.cmd`, `.ps1`, `.js`, `.vbs`, `.sh`, `.html`, `.svg` and similar) are refused in the manifest.
 - `export` has 60 seconds.
 
@@ -639,6 +641,15 @@ A theme sets the app's design tokens (the same ones the built-in tints and High 
 - The app checks text and trace contrast and warns when a theme is hard to read.
 - High contrast and the colour-blind palettes stay available whatever theme is chosen.
 
+### 7.9 Plugin settings and remembered values
+
+- **Remembered values (automatic):** non-linked device panel values (keyed by plugin ID + device ID) and exporter option values (keyed by plugin ID + exporter ID) persist in `localStorage` under one key (`mergen-plugin-values`). Restoring lays saved values over field defaults and silently drops any value that no longer validates (including when `ctx.setPanel` replaces a panel at run time). Storage unavailability or corruption falls back cleanly without failing.
+- **Plugin settings (`settings?: FormSchema`):** a plugin may declare `settings` next to `contributes` in `definePlugin`, validated with the same rules as analysis/exporter forms (at most 40 fields; no `readout`, `action` or `marker`). Saved per plugin ID in `localStorage`.
+- **Context:** every code contribution (`connect`, `detect`, `parse`, `compute`, `export`) receives the current saved values as read-only `ctx.settings` (empty object when no settings are declared).
+- **Declarative link:** when a preset input, analysis parameter, device panel field or exporter option in the same plugin has the same key and the same field kind as a setting, the setting's value is used as its starting value (if it validates for that field). Linked fields are not remembered separately; they start from the setting.
+- **UI:** in **Plugins** and **App settings → Plugins**, rows for plugins that declare settings (including bundled plugins) show **Settings…** first in their **⋯** and right-click menus. Choosing it opens a window titled `<plugin name> settings` in the standard window frame above the Plugins window, using `PluginForm` with **Reset to defaults**, **Cancel** and **Save** (disabled with a visible reason while invalid). Escape closes only this window and returns focus.
+- **Lifecycle:** removing a plugin deletes its settings and remembered values; reloading or replacing keeps them. Never stored in workspace files or undo history. A settings change applies to the next connect, read of defaults, analysis run or export.
+
 ## 8. Live data
 
 Done for networks, frequency traces and time traces: live updates in place, Capture, Pause and the Live and Paused badges. The modes below, the pane settings and Pause all are not built. Until then a device plugin averages or holds its own readings; the [AI reference](../guide/plugin-reference-for-ai.md) has a template.
@@ -741,7 +752,7 @@ Included plugins start on and remember the user's choice. Reset turns them on ag
 
 A reviewed plugin is a single JavaScript file. Its last two comment lines carry an Ed25519 signing certificate and a plugin signature. An offline root key certifies the signing public key and an integer serial from 1 to 2,147,483,647. The signing key signs the plugin source together with the certificate, using a separate signature context. The app verifies both signatures offline using its built-in root public keys. It accepts LF and CRLF line endings and an optional UTF-8 BOM.
 
-The app remembers the highest serial in a valid certificate for each root. It uses local storage when available and page memory otherwise. After the app sees a higher serial, signatures under older serials for that root lose their **Reviewed** mark. The install question shows **Reviewed by Mergen Scope** or **Not reviewed by Mergen Scope**. An installed plugin's row shows **✓ Reviewed** or **Not reviewed** beside its name. Any plugin that otherwise passes install validation can install and run.
+The app remembers the highest serial in a valid certificate for each root. It uses local storage when available and page memory otherwise. After the app sees a higher serial, signatures under older serials for that root lose their **Reviewed** mark. The install question shows **Reviewed by Mergen Scope** or **Not reviewed by Mergen Scope**. An installed plugin's row shows **✓ Reviewed**, or a yellow **!** with **Not reviewed by Mergen Scope**, beside its name. Any plugin that otherwise passes install validation can install and run.
 
 A signing key can be replaced by certifying a new one with the next serial and signing the plugins again. A copy of the app that has never seen a newer certificate can still accept signatures from the old key. Losing the root key or having it stolen requires an app release with a new root public key. Older app copies keep trusting the root keys they shipped with.
 

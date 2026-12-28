@@ -18,6 +18,7 @@ import { decodeMeasurementText } from '../domain/text-decoding';
 import { copyName } from '../domain/open-files-plan';
 import { classifyFileSize } from '../domain/file-size-policy';
 import { MAX_PARSER_INPUT_BYTES } from '../domain/plugin-api';
+import { defaultFormValues } from '../domain/plugin-form';
 import {
   buildDataFileAccept,
   isAppRecognizedRead,
@@ -309,7 +310,9 @@ export function useFileImport() {
           },
           allowLarge,
           parsers: currentParsers,
-          openRunner: (plugin) => openPluginRunner(plugin),
+          openRunner: (plugin) => openPluginRunner(plugin, {
+            getSettings: () => parseRuntime?.getPluginSettings(plugin) ?? defaultFormValues(plugin.settings ?? {}),
+          }),
           signal: job?.signal,
           onParserChange: (parser) => job?.setParser(parser.plugin.id, parser.pluginName),
           onProgress: (progress) => job?.setProgress(progress),

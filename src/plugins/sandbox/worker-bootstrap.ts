@@ -6,7 +6,7 @@ import {
 import { makeTypedArrayInspector } from '../../domain/plugin-data-fields';
 import { makeDeviceSettingsCopy } from '../../domain/plugin-form';
 import { makeSerialLink } from '../../domain/plugin-serial';
-import type { DeviceContext, DeviceSession, MessageLink, PluginContext, SerialLink } from '../../types/plugin';
+import type { DeviceContext, DeviceSession, FormValue, FormValues, MessageLink, PluginContext, SerialLink } from '../../types/plugin';
 import {
   ANALYSIS_WIRE_BYTES, EXPORT_WIRE_BYTES, MAX_ERROR_LENGTH, MAX_LINK_REQUESTS, MAX_LOG_LENGTH, MAX_MESSAGE_BYTES,
   MAX_READOUT_BYTES, READING_WIRE_BYTES, TRACE_WIRE_NODES, makeWireCopy,
@@ -43,7 +43,7 @@ function workerBootstrap(
 ): () => void {
   'use strict';
   const { apply } = Reflect;
-  const { create, defineProperty, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, keys, prototype } = Object;
+  const { create, defineProperty, freeze, getOwnPropertyDescriptor, getPrototypeOf, hasOwn, keys, prototype } = Object;
   const WasAbortController = AbortController;
   const getSignal = getOwnPropertyDescriptor(AbortController.prototype, 'signal')?.get;
   const iterator: typeof Symbol.iterator = Symbol.iterator;
@@ -246,7 +246,15 @@ function workerBootstrap(
         }
         projected[key] = list;
       }
-      manifest = copy({ ...project(value, ['id', 'name', 'version', 'author', 'description']), apiVersion, minAppVersion, contributes: projected });
+      const rawSettings = field(value, 'settings');
+      const projectedSettings = rawSettings === undefined ? undefined : projectPanel(rawSettings);
+      manifest = copy({
+        ...project(value, ['id', 'name', 'version', 'author', 'description']),
+        apiVersion,
+        minAppVersion,
+        ...(projectedSettings !== undefined ? { settings: projectedSettings } : {}),
+        contributes: projected,
+      });
     } catch (error) {
       invalid = error ?? new WasError('Invalid plugin declaration.');
     }
@@ -303,9 +311,26 @@ function workerBootstrap(
     },
   };
 
-  function setupContext(callSignal: AbortSignal, requestId?: number): PluginContext {
+  function freezeSettings(raw: FormValues | undefined): FormValues {
+    const out: Record<string, FormValue> = {};
+    if (record(raw)) {
+      const ids = keys(raw);
+      for (let i = 0; i < ids.length; i += 1) {
+        const id = ids[i];
+        if (id === undefined || id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+        const val = field(raw, id);
+        if (typeof val === 'boolean' || (typeof val === 'number' && isFinite(val)) || typeof val === 'string') {
+          out[id] = val;
+        }
+      }
+    }
+    return freeze(out);
+  }
+
+  function setupContext(callSignal: AbortSignal, pluginSettings?: FormValues, requestId?: number): PluginContext {
+    const settings = freezeSettings(pluginSettings);
     return {
-      appVersion, signal: callSignal,
+      appVersion, signal: callSignal, settings,
       has(feature) {
         if (typeof feature !== 'string') return false;
         for (let i = 0; i < features.length; i += 1) if (features[i] === feature) return true;
@@ -381,7 +406,7 @@ function workerBootstrap(
       const kind = request.op === 'compute' ? 'analyses' : request.op === 'export' ? 'exporters' : 'parsers';
       const entry = functions[kind]?.[request.contributionId];
       if (!entry) throw new WasError('Plugin no longer defines this contribution.');
-      const ctx = setupContext(callSignal, request.id);
+      const ctx = setupContext(callSignal, request.pluginSettings, request.id);
       if (request.op === 'detect') return entry.detect ? apply(entry.detect, entry.target, [request.input, ctx]) : true;
       const args = request.op === 'parse' ? [request.input, ctx] : [request.input, request.settings, ctx];
       return apply(entry.run, entry.target, args);
@@ -389,7 +414,7 @@ function workerBootstrap(
     if (request.op === 'connect') {
       const device = functions.devices?.[request.deviceId];
       if (!device) throw new WasError('Plugin no longer defines the installed device.');
-      const context = setupContext(signal);
+      const context = setupContext(signal, request.pluginSettings);
       binary = request.binary === true;
       const serial = request.serial && openSerial({
         async send(value) { await invokeLink({ op: 'send', value }); },

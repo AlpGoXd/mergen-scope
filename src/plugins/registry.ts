@@ -45,6 +45,7 @@ export function externalPluginDefinition(record: PluginSource, maxBytes: number)
   }
   const callbacks = (ctx: PluginContext): PluginCallOptions => ({
     signal: ctx.signal,
+    pluginSettings: ctx.settings,
     onProgress: (progress) => { if (progress) ctx.setProgress(progress.fraction, progress.text); },
   });
   const definition: PluginDefinition = {

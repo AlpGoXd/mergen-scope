@@ -1,7 +1,23 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PluginDisconnectReason } from '../domain/plugin-parser';
+import { validateFormValues } from '../domain/plugin-form';
 import { isPlainRecord } from '../domain/plugin-manifest';
-import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest, PluginSource } from '../types/plugin';
+import {
+  PLUGIN_VALUES_STORAGE_KEY,
+  linkedSettingKeys,
+  localContributionId,
+  parseStoredPluginValues,
+  pickRememberedValues,
+  readStoredPluginValues,
+  renameStoredPlugin,
+  restoreFormValues,
+  withStoredContributionValues,
+  withStoredPluginSettings,
+  withoutStoredPlugin,
+  writeStoredPluginValues,
+} from '../domain/plugin-settings';
+import type { StoredPluginValues } from '../domain/plugin-settings';
+import type { FormSchema, FormValues, InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest, PluginSource } from '../types/plugin';
 import { MAX_INSTALLED_PLUGINS, openPluginStorage } from '../plugins/plugin-storage';
 import type { PluginStorage } from '../plugins/plugin-storage';
 import { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGINS, DEFAULT_ENABLED_PLUGIN_IDS, enabledPlugins, externalPluginDefinition, pluginChoiceKey, pluginIsEnabled } from '../plugins/registry';
@@ -42,6 +58,18 @@ export interface PluginContextValue {
   connectablePlugins(): readonly PluginDefinition[];
   isDeviceConnectionBlocked(deviceId: string): boolean;
   onPluginDisconnect(listener: (id: string, reason?: PluginDisconnectReason) => Promise<void>): () => void;
+  /** Resolved settings for a plugin (saved values overlaid on defaults, invalid entries dropped). */
+  getPluginSettings(plugin: Pick<PluginDefinition, 'id' | 'settings'>): FormValues;
+  /** Save validated settings for a plugin ID. */
+  setPluginSettings(pluginId: string, schema: FormSchema, values: FormValues): void;
+  /** Remembered panel values for a device (per plugin ID + device ID). */
+  getDeviceValues(pluginId: string, deviceId: string): FormValues;
+  /** Remember valid, non-linked panel values for a device. */
+  setDeviceValues(pluginId: string, deviceId: string, panel: FormSchema, settingsSchema: FormSchema | undefined, values: FormValues): void;
+  /** Remembered option values for an exporter (per plugin ID + exporter ID). */
+  getExporterValues(pluginId: string, exporterId: string): FormValues;
+  /** Remember valid, non-linked option values for an exporter. */
+  setExporterValues(pluginId: string, exporterId: string, optionsSchema: FormSchema, settingsSchema: FormSchema | undefined, values: FormValues): void;
 }
 
 type PluginChoices = Readonly<Record<string, boolean>>;
@@ -122,6 +150,11 @@ export function PluginProvider({
     return bundledMode ? { ...saved, [`included:${bundledMode.pluginId}`]: true } : saved;
   });
   const choicesRef = useRef(choices);
+  const storedValuesRef = useRef<StoredPluginValues | null>(null);
+  const getStoredValues = useCallback((): StoredPluginValues => {
+    storedValuesRef.current ??= readStoredPluginValues();
+    return storedValuesRef.current;
+  }, []);
   const [entries, setEntries] = useState<readonly Installation[]>([]);
   const entriesRef = useRef(entries);
   const includedPlugins = useMemo(() => bundled.map((plugin) =>
@@ -249,6 +282,71 @@ export function PluginProvider({
     writePluginChoices(stored);
     setChoices(next);
   }, []);
+
+  const mutateStoredValues = useCallback((transform: (current: StoredPluginValues) => StoredPluginValues) => {
+    const next = transform(getStoredValues());
+    storedValuesRef.current = next;
+    let disk: StoredPluginValues | undefined;
+    try {
+      disk = parseStoredPluginValues(localStorage.getItem(PLUGIN_VALUES_STORAGE_KEY));
+    } catch {
+      disk = undefined;
+    }
+    writeStoredPluginValues(disk ? transform(disk) : next);
+  }, [getStoredValues]);
+
+  const getPluginSettings = useCallback((plugin: Pick<PluginDefinition, 'id' | 'settings'>): FormValues => {
+    if (!plugin.settings) return {};
+    const current = getStoredValues();
+    const saved = Object.hasOwn(current, plugin.id) ? current[plugin.id]?.settings : undefined;
+    return restoreFormValues(plugin.settings, saved);
+  }, [getStoredValues]);
+
+  const setPluginSettings = useCallback((pluginId: string, schema: FormSchema, values: FormValues): void => {
+    const checked = validateFormValues(schema, values);
+    if (!checked.ok) return;
+    mutateStoredValues((current) => withStoredPluginSettings(current, pluginId, checked.values));
+  }, [mutateStoredValues]);
+
+  const getDeviceValues = useCallback((pluginId: string, deviceId: string): FormValues => {
+    const localId = localContributionId(pluginId, deviceId);
+    const current = getStoredValues();
+    const devices = Object.hasOwn(current, pluginId) ? current[pluginId]?.devices : undefined;
+    return devices && Object.hasOwn(devices, localId) ? (devices[localId] ?? {}) : {};
+  }, [getStoredValues]);
+
+  const setDeviceValues = useCallback((
+    pluginId: string,
+    deviceId: string,
+    panel: FormSchema,
+    settingsSchema: FormSchema | undefined,
+    values: FormValues,
+  ): void => {
+    const localId = localContributionId(pluginId, deviceId);
+    const picked = pickRememberedValues(panel, settingsSchema, values);
+    const linked = linkedSettingKeys(panel, settingsSchema);
+    mutateStoredValues((current) => withStoredContributionValues(current, pluginId, 'devices', localId, picked, linked));
+  }, [mutateStoredValues]);
+
+  const getExporterValues = useCallback((pluginId: string, exporterId: string): FormValues => {
+    const localId = localContributionId(pluginId, exporterId);
+    const current = getStoredValues();
+    const exporters = Object.hasOwn(current, pluginId) ? current[pluginId]?.exporters : undefined;
+    return exporters && Object.hasOwn(exporters, localId) ? (exporters[localId] ?? {}) : {};
+  }, [getStoredValues]);
+
+  const setExporterValues = useCallback((
+    pluginId: string,
+    exporterId: string,
+    optionsSchema: FormSchema,
+    settingsSchema: FormSchema | undefined,
+    values: FormValues,
+  ): void => {
+    const localId = localContributionId(pluginId, exporterId);
+    const picked = pickRememberedValues(optionsSchema, settingsSchema, values);
+    const linked = linkedSettingKeys(optionsSchema, settingsSchema);
+    mutateStoredValues((current) => withStoredContributionValues(current, pluginId, 'exporters', localId, picked, linked));
+  }, [mutateStoredValues]);
 
   const isEnabled = useCallback((id: string) => pluginIsEnabled(id, choices, included), [choices, included]);
 
@@ -378,13 +476,14 @@ export function PluginProvider({
         : [...entriesRef.current, entry]);
       if (reload && oldId !== id) {
         publishChoices([[id, pluginIsEnabled(oldId, choicesRef.current, catalog.current.included)], [oldId, undefined]]);
+        mutateStoredValues((current) => renameStoredPlugin(current, oldId, id));
       } else if (!reload && resetRevision.current === resetAt && choiceRevisions.current.get(id) === choiceRevision) {
         publishChoices([[id, true]]);
       }
       candidates.current.delete(candidate);
       return record;
     });
-  }, [disconnectPlugin, mutate, publishChoices, publishEntries]);
+  }, [disconnectPlugin, mutate, mutateStoredValues, publishChoices, publishEntries]);
 
   const remove = useCallback((record: InstalledPluginRecord): Promise<void> => mutate([record.id], async (lifetime, storage) => {
     if (catalog.current.included.has(record.id) || !entriesRef.current.some((item) => item.record === record)) {
@@ -396,7 +495,8 @@ export function PluginProvider({
     lifetime.controller.signal.throwIfAborted();
     publishEntries(entriesRef.current.filter((item) => item.record !== record));
     publishChoices([[record.id, undefined]]);
-  }), [disconnectPlugin, mutate, publishChoices, publishEntries]);
+    mutateStoredValues((current) => withoutStoredPlugin(current, record.id));
+  }), [disconnectPlugin, mutate, mutateStoredValues, publishChoices, publishEntries]);
 
   const value = useMemo<PluginContextValue>(
     () => ({
@@ -420,9 +520,16 @@ export function PluginProvider({
       connectablePlugins,
       isDeviceConnectionBlocked,
       onPluginDisconnect,
+      getPluginSettings,
+      setPluginSettings,
+      getDeviceValues,
+      setDeviceValues,
+      getExporterValues,
+      setExporterValues,
     }),
     [plugins, enabled, installed, included, modeOnly, persistence, isEnabled, setEnabled, reset, prepareInstall, prepareReload, readReloadFile, install, remove,
-      offeredFiles, offerFiles, takeOfferedFiles, connectablePlugins, isDeviceConnectionBlocked, onPluginDisconnect],
+      offeredFiles, offerFiles, takeOfferedFiles, connectablePlugins, isDeviceConnectionBlocked, onPluginDisconnect,
+      getPluginSettings, setPluginSettings, getDeviceValues, setDeviceValues, getExporterValues, setExporterValues],
   );
 
   return <PluginContext.Provider value={value}>{children}</PluginContext.Provider>;

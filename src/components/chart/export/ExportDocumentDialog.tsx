@@ -12,6 +12,7 @@ import {
   buildPluginExportInput, cleanPluginExportFileName, paneVisibleTraces, pluginExportMimeType,
 } from '../../../domain/plugin-export';
 import { defaultFormValues, validateFormValues } from '../../../domain/plugin-form';
+import { startingFormValues } from '../../../domain/plugin-settings';
 import type { PluginProgress } from '../../../domain/plugin-results';
 import { listExporters, openPluginRunner } from '../../../plugins/registry';
 import type { PluginRunner } from '../../../plugins/plugin-runner';
@@ -135,13 +136,15 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
     if (!activeExporter || !activeOptionsSchema) return {};
     const draft = pluginDrafts[activeExporter.id];
     if (draft) return draft;
-    const remembered = sessionOptions.get(activeExporter.id);
-    if (remembered) {
-      const checked = validateFormValues(activeOptionsSchema, remembered);
-      if (checked.ok) return checked.values;
-    }
-    return defaultFormValues(activeOptionsSchema);
-  }, [activeExporter, activeOptionsSchema, pluginDrafts, sessionOptions]);
+    const remembered = pluginStore
+      ? pluginStore.getExporterValues(activeExporter.plugin.id, activeExporter.id)
+      : sessionOptions.get(activeExporter.id);
+    return startingFormValues(activeOptionsSchema, {
+      settingsSchema: activeExporter.plugin.settings,
+      settings: pluginStore?.getPluginSettings(activeExporter.plugin),
+      remembered,
+    });
+  }, [activeExporter, activeOptionsSchema, pluginDrafts, pluginStore, sessionOptions]);
 
   const activeOptionValidation = useMemo(() => {
     if (!activeExporter || !activeOptionsSchema) return { ok: true as const, values: {} as FormValues };
@@ -219,9 +222,19 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
     if (!activeExporter || !activeOptionsSchema || saving) return;
     setActionError('');
     setPluginDrafts(previous => ({ ...previous, [activeExporter.id]: nextValues }));
-    const checked = validateFormValues(activeOptionsSchema, nextValues);
-    if (checked.ok) {
-      sessionOptions.set(activeExporter.id, checked.values);
+    if (pluginStore) {
+      pluginStore.setExporterValues(
+        activeExporter.plugin.id,
+        activeExporter.id,
+        activeOptionsSchema,
+        activeExporter.plugin.settings,
+        nextValues,
+      );
+    } else {
+      const checked = validateFormValues(activeOptionsSchema, nextValues);
+      if (checked.ok) {
+        sessionOptions.set(activeExporter.id, checked.values);
+      }
     }
   };
 
@@ -246,12 +259,24 @@ export function ExportDocumentDialog({ paneId, format: requestedFormat = 'png', 
     if (!activeExporter || saving || activePluginRun.current || pluginUnavailableReason) return;
     if (!activeOptionValidation.ok) return;
     const validatedOptions = activeOptionValidation.values;
-    if (hasPluginOptions) {
-      sessionOptions.set(activeExporter.id, validatedOptions);
+    if (hasPluginOptions && activeOptionsSchema) {
+      if (pluginStore) {
+        pluginStore.setExporterValues(
+          activeExporter.plugin.id,
+          activeExporter.id,
+          activeOptionsSchema,
+          activeExporter.plugin.settings,
+          validatedOptions,
+        );
+      } else {
+        sessionOptions.set(activeExporter.id, validatedOptions);
+      }
     }
     const input = buildPluginExportInput(pluginTargetName, pluginTargetTraces, files);
     const controller = new AbortController();
-    const runner = openPluginRunner(activeExporter.plugin);
+    const runner = openPluginRunner(activeExporter.plugin, {
+      getSettings: () => pluginStore?.getPluginSettings(activeExporter.plugin) ?? defaultFormValues(activeExporter.plugin.settings ?? {}),
+    });
     activePluginRun.current = { controller, runner, exporterId: activeExporter.id };
     setSaving(true);
     setActionError('');

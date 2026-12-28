@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useAggregateWorkspace } from '../stores/aggregate-workspace-store';
 import { usePlugins } from '../stores/plugin-store';
 import { listAnalyses, openPluginRunner } from '../plugins/registry';
@@ -10,12 +10,18 @@ import { sourceVisibleRange } from '../domain/analysis/tools/shared';
 
 export function usePluginAnalysisCompute() {
   const { state, dispatch } = useAggregateWorkspace();
-  const { enabled } = usePlugins();
+  const pluginStore = usePlugins();
+  const pluginStoreRef = useRef(pluginStore);
+  pluginStoreRef.current = pluginStore;
+  const { enabled } = pluginStore;
   const { traceById, inputs, markers } = useAnalysisContext();
   const definitions = useMemo(() => new Map(listAnalyses(enabled).map(entry => [entry.id, entry])), [enabled]);
-  const engine = useMemo(() => createPluginAnalysisCompute(openPluginRunner, (id, status, result) => {
-    dispatch({ slice: 'analysis', action: { type: 'SET_PLUGIN_ANALYSIS_RUN', payload: { id, status, result } } });
-  }), [dispatch]);
+  const engine = useMemo(() => createPluginAnalysisCompute(
+    (plugin) => openPluginRunner(plugin, { getSettings: () => pluginStoreRef.current.getPluginSettings(plugin) }),
+    (id, status, result) => {
+      dispatch({ slice: 'analysis', action: { type: 'SET_PLUGIN_ANALYSIS_RUN', payload: { id, status, result } } });
+    },
+  ), [dispatch]);
   useLayoutEffect(() => () => engine.dispose(), [engine]);
 
   useLayoutEffect(() => {

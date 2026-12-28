@@ -6,13 +6,13 @@ export type NonDeviceOperation = 'detect' | 'parse' | 'compute' | 'export';
 
 export type HostRequest = { readonly type: 'call'; readonly id: number } & (
   | { readonly op: 'manifest' | 'identify' | 'close' | 'ping' }
-  | { readonly op: 'connect'; readonly deviceId: string; readonly withLink: boolean; readonly binary?: boolean; readonly serial?: SerialLink['info'] }
+  | { readonly op: 'connect'; readonly deviceId: string; readonly withLink: boolean; readonly binary?: boolean; readonly serial?: SerialLink['info']; readonly pluginSettings?: FormValues }
   | { readonly op: 'check' | 'read'; readonly settings: FormValues }
   | { readonly op: 'action'; readonly actionId: string; readonly settings: FormValues }
-  | { readonly op: 'detect'; readonly contributionId: string; readonly input: ParserDetectInput }
-  | { readonly op: 'parse'; readonly contributionId: string; readonly input: ParserInput }
-  | { readonly op: 'compute'; readonly contributionId: string; readonly input: AnalysisInput; readonly settings: FormValues }
-  | { readonly op: 'export'; readonly contributionId: string; readonly input: ExportInput; readonly settings: FormValues }
+  | { readonly op: 'detect'; readonly contributionId: string; readonly input: ParserDetectInput; readonly pluginSettings?: FormValues }
+  | { readonly op: 'parse'; readonly contributionId: string; readonly input: ParserInput; readonly pluginSettings?: FormValues }
+  | { readonly op: 'compute'; readonly contributionId: string; readonly input: AnalysisInput; readonly settings: FormValues; readonly pluginSettings?: FormValues }
+  | { readonly op: 'export'; readonly contributionId: string; readonly input: ExportInput; readonly settings: FormValues; readonly pluginSettings?: FormValues }
 );
 
 export type Operation = HostRequest['op'];

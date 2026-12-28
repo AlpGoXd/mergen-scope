@@ -41,6 +41,7 @@ Before writing code, ask for missing details rather than guessing:
 4. **Parsers** run automatically from **Open** (`Ctrl+O`) or drag-and-drop after built-in formats, for enabled parsers whose `extensions` match (in install order), before the import wizard. Optional `detect({ fileName, head }, ctx)` inspects up to 64 KiB; `parse({ fileName, bytes }, ctx)` returns `PluginData` (`network` or `traces`).
 5. **Analyses** appear in **+ Add analysis** with the plugin name as a caption. `compute(input, params, ctx)` returns values, a table, marks, shaded bands, pass/fail/unknown checks, derived traces (added via **Add traces**), and a note. On live sources the card samples at most once a second (**Updates every 1 s**).
 6. **Exporters** appear under **Export… → Plugin formats** and export **This pane** (visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**. `export(input, options, ctx)` returns `{ data, fileName? }`.
+7. **Plugin settings & remembered values:** a plugin may declare top-level `settings?: FormSchema` next to `contributes` (same field kinds as analysis/exporter forms — no `readout`, `action` or `marker`). Users edit them from **⋯ → Settings…** (or right-click) in **Plugins** or **App settings → Plugins**. Code contributions receive the current saved values as read-only `ctx.settings`. Any preset input, analysis parameter, device panel field or exporter option in the same plugin with the same key and field kind starts from the setting's value (when valid for that field) and is not remembered separately. Non-linked device panel values and exporter options are remembered across reloads in browser storage; saved values that no longer validate are dropped silently, and removing the plugin deletes both its settings and remembered values (reloading keeps them). Changes to plugin settings apply to the next connect, read of defaults, analysis run or export.
 
 Implemented form field kinds: `number` (with `step`), `frequency`, `choice`, `boolean`, `text`, `section`, plus `readout` and `action` (device panels only). Give every field and action a one-line `help` (up to 200 characters): it is the explanation shown on hover. Any field may set `shownWhen: { field, values }` targeting an unconditional `choice` or `boolean` field in the same form.
 
@@ -294,6 +295,8 @@ export interface PluginContext {
   has(feature: string): boolean;
   /** Aborted when the host stops waiting. */
   readonly signal: AbortSignal;
+  /** Current plugin settings from the top-level `settings` schema (empty if none are declared). */
+  readonly settings: FormValues;
   log(message: string): void;
   /** Report a fraction from 0 to 1, or null for indeterminate progress. */
   setProgress(fraction: number | null, text?: string): void;
@@ -565,6 +568,8 @@ export interface PluginDefinition {
   readonly minAppVersion?: string;
   readonly author: string;
   readonly description: string;
+  /** Optional plugin-wide settings shown under Plugins → Settings… and passed as `ctx.settings`. */
+  readonly settings?: FormSchema;
   readonly contributes: PluginContributions;
 }
 
@@ -582,6 +587,7 @@ declare function definePlugin(definition: PluginDefinition): void;
 | IDs | Plugin and contribution IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/` (unique per list). Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `/^[a-zA-Z0-9_-]{1,40}$/` (unique per reading/result). |
 | Text | Plugin/device/parser name, analysis/secondTrace/exporter/field title: 1–60 chars (nonblank). Author: 1–80. Device note: up to 80. Plugin/analysis description: 1–200. Field `help`: up to 200. Version and `minAppVersion`: `x.y.z` (digits, up to 64 chars). Number/readout `unit`: up to 40. Trace `yUnit`: up to 20. |
 | Forms | At most 40 fields. `readout` and `action` are device-panel only. `step` is positive finite and `number` only. `choice` has 1–100 distinct options (1–120 chars each) containing `defaultValue`. `text.maxLength` is integer 1–500 (default 120). `shownWhen` lists 1–100 matching values for an unconditional `choice` or `boolean` in the same form. |
+| Plugin settings | Top-level `settings?: FormSchema` follows the same rules as analysis/exporter forms (at most 40 fields; no `readout`, `action` or `marker`). Saved per plugin ID in `localStorage` together with remembered device panel and exporter option values (never in workspace files or undo history). Removing a plugin deletes its settings and remembered values; reloading keeps them. |
 | Device updates | `ctx.setReadouts(values)`: up to 40 keys (each a `readout` field), text up to 120 chars, finite number, boolean or `null` (16 KiB wire budget). `ctx.setSettings`: up to 40 keys, strings up to 500 chars (48 KiB wire budget). `ctx.setPanel`: up to 2 MiB wire budget. Settings/panel updates are rate-limited (100 ms interval, short burst) and ignored during `check`. |
 | Trigger marks | `marker: 'trigger-position'` (percent of the record, `min`/`max` within 0–100) or `marker: 'trigger-level'` (`unit` must equal the traces' `yUnit`) on a `number` field of a device panel; at most one of each. The user can then drag it on the device's time charts. Older versions ignore it. |
 | Partial readings | `ctx.setPartialReading(reading, endX?)` only while `read` runs: same limits and shape as the finished reading, from its first point. At most 10 a second are shown; the first refused one is logged. |

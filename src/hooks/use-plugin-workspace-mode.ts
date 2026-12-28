@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { defaultFormValues, validateFormValues } from '../domain/plugin-form';
+import { validateFormValues } from '../domain/plugin-form';
+import { startingFormValues } from '../domain/plugin-settings';
 import { presetCandidates } from '../domain/workspace/workspace-preset';
 import type { BundledMode } from '../plugins/bundled-plugins';
 import { useAggregateWorkspace } from '../stores/aggregate-workspace-store';
@@ -22,11 +23,12 @@ interface PendingPreset extends PresetChoice {
 
 const noPlugins: readonly PluginDefinition[] = [];
 
-function presetCards({ plugin, preset }: PresetChoice) {
+function presetCards({ plugin, preset }: PresetChoice, settings: FormValues | undefined) {
   return (preset.analyses ?? []).flatMap(({ analysis, trace }) => {
     const definition = plugin.contributes.analyses?.find(item => item.id === analysis);
     return definition ? [{ slot: trace, toolId: `${plugin.id}/${analysis}`, title: definition.title,
-      pluginName: plugin.name, params: defaultFormValues(definition.params ?? {}) }] : [];
+      pluginName: plugin.name,
+      params: startingFormValues(definition.params ?? {}, { settingsSchema: plugin.settings, settings }) }] : [];
   });
 }
 
@@ -80,7 +82,10 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
 
   const enter = (choice: PresetChoice & { mode: ModeDefinition }) => {
     const { plugin, preset, mode } = choice;
-    const values = defaultFormValues(preset.inputs ?? {});
+    const values = startingFormValues(preset.inputs ?? {}, {
+      settingsSchema: plugin.settings,
+      settings: plugins?.getPluginSettings(plugin),
+    });
     const checked = validateFormValues(preset.inputs ?? {}, values);
     if (!checked.ok) return false;
     const key = `${plugin.id}/${mode.id}`;
@@ -88,7 +93,7 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     priorView.current = { focused, sidebar: showSidebar, rightPanel: showRightPanel, searchDirection };
     setFocused(false);
     historyDispatch({ type: 'enter-mode', application: {
-      preset, values: checked.values, bindings, maxGrid, key, cards: presetCards(choice),
+      preset, values: checked.values, bindings, maxGrid, key, cards: presetCards(choice, plugins?.getPluginSettings(plugin)),
     } });
     setActive({ choice, key, values: checked.values, validValues: checked.values });
     return true;
@@ -111,7 +116,7 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     setPending(undefined);
     historyDispatch({ type: 'finish-pane-session' });
     setFocused(false);
-    const cards = presetCards({ plugin, preset });
+    const cards = presetCards({ plugin, preset }, plugins?.getPluginSettings(plugin));
     dispatch({ slice: 'plugin-preset', application: {
       preset, values: checked.values, bindings, maxGrid, key: `${plugin.id}-${preset.id}`, cards,
     } });
@@ -125,7 +130,14 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
       return;
     }
     const options = presetCandidates(state, choice.preset);
-    const request = { ...choice, values: defaultFormValues(choice.preset.inputs ?? {}), bindings: {} };
+    const request = {
+      ...choice,
+      values: startingFormValues(choice.preset.inputs ?? {}, {
+        settingsSchema: choice.plugin.settings,
+        settings: plugins?.getPluginSettings(choice.plugin),
+      }),
+      bindings: {},
+    };
     if (Object.values(options).some(items => items.length > 1) || Object.keys(choice.preset.inputs ?? {}).length) setPending(request);
     else apply(request);
   };
