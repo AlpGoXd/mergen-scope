@@ -131,7 +131,7 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
         expect(vna.upgrades).toEqual([]);
         await settingsButton(page).click();
         const settings = pluginSettings(page);
-        await expect(settings.getByText(/· v1\.0\.0 · Included$/)).toHaveCount(2);
+        await expect(settings.getByText(/· v1\.0\.0 · Included( · Uses port \d+)?$/)).toHaveCount(2);
         for (const name of ['Bench VNA Bridge', 'Sandbox fixture']) {
           const row = settings.getByRole('group', { name, exact: true });
           await expect(row.getByRole('button', { name: 'On', exact: true })).toHaveAttribute('aria-pressed', 'true');
