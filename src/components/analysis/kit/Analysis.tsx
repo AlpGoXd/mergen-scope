@@ -8,6 +8,7 @@ import type {
   KeyValue, MathOutput, ParamControl, ParamField, ResultValue,
 } from './types';
 import { Fx, IconEye, IconEyeOff, IconInfo, IconRuler, IconSearch, IconWarn } from './icons';
+import { keepsBrowserMenu } from '../../shared/browser-menu';
 import { CaretDownIcon, CheckIcon, CloseIcon } from '../../shared/Icons';
 import { RampSwatch } from '../../shared/Controls';
 
@@ -56,15 +57,17 @@ export function AnalysisCard(p: AnalysisCardProps): ReactElement {
   const cls = `an-card${p.collapsed ? ' is-collapsed' : ''}${showSummary ? ' has-summary' : ''}${p.selected ? ' is-selected' : ''}`;
   const bodyId = `an-card-body-${p.id}`;
   return (
-    <article {...p.dropTarget} tabIndex={-1} className={cls} aria-label={p.title} data-testid={`analysis-card-${p.id}`} data-stale={p.stale ? 'true' : undefined}>
+    <article {...p.dropTarget} tabIndex={-1} className={cls} aria-label={p.title} data-testid={`analysis-card-${p.id}`} data-stale={p.stale ? 'true' : undefined}
+      onContextMenu={(e) => {
+        const more = e.currentTarget.querySelector<HTMLElement>('.an-icon-btn--more');
+        // React also bubbles events from the card's popups, which are drawn outside it.
+        const inCard = e.target instanceof Node && e.currentTarget.contains(e.target);
+        if (!more || !inCard || e.defaultPrevented || keepsBrowserMenu(e.target)) return;
+        e.preventDefault();
+        p.onMenu?.(more, { x: e.clientX, y: e.clientY });
+      }}>
       <div className="an-card__head" role="button" tabIndex={0} aria-expanded={!p.collapsed} aria-controls={bodyId}
         onClick={p.onToggle}
-        onContextMenu={(e) => {
-          const more = e.currentTarget.querySelector<HTMLElement>('.an-icon-btn--more');
-          if (!more || e.target instanceof HTMLInputElement) return; // the name field keeps the browser's menu
-          e.preventDefault();
-          p.onMenu?.(more, { x: e.clientX, y: e.clientY });
-        }}
         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onToggle?.(); } }}>
         {p.dragHandle}
         <span className="an-card__kind" title={p.kind === 'math' ? 'Math: makes a trace' : 'Measure: reads values'}><KindIcon kind={p.kind} /></span>

@@ -102,7 +102,23 @@ export function panXDomain(
   return zoom;
 }
 
-export function wheelAxisDomain(domain: YDomain, direction: -1 | 1, cursor: number | null, pan: boolean, scale: AxisScale): YDomain | null {
+/** Sideways scroll: move the window by `fraction` of its span, as a drag does. null when there is nothing to move. */
+export function scrollPanXDomain(
+  window: ZoomWindow, fraction: number, bounds: { min: number; max: number } | null, scale: AxisScale = 'linear',
+): ZoomWindow | null {
+  const mapped = (value: number) => toAxisSpace(value, scale);
+  const start = { left: mapped(window.left), right: mapped(window.right) };
+  const limits = bounds && (scale !== 'log' || bounds.min > 0) ? { min: mapped(bounds.min), max: mapped(bounds.max) } : null;
+  const span = start.right - start.left;
+  const slack = span * 1e-9;
+  if (!(span > 0) || !Number.isFinite(fraction) || (limits && span >= limits.max - limits.min - slack)) return null;
+  const next = panXDomain(start, fraction * span, 0, limits);
+  if (Math.abs(next.left - start.left) <= slack) return null;
+  return { left: fromAxisSpace(next.left, scale), right: fromAxisSpace(next.right, scale) };
+}
+
+/** `steps` may be a fraction of a wheel notch; positive zooms out, or moves the view up. */
+export function wheelAxisDomain(domain: YDomain, direction: number, cursor: number | null, pan: boolean, scale: AxisScale): YDomain | null {
   const mapped = mapAxisDomain(domain, scale);
   const next = pan ? panYDomain(mapped, direction) : zoomYDomain(mapped, direction, cursor === null ? null : toAxisSpace(cursor, scale));
   if (!next) return null;
@@ -117,7 +133,7 @@ export function paddedYDomain(min: number, max: number, fraction: number, flatPa
   return { min: min - pad, max: max + pad };
 }
 
-export function panYDomain(domain: YDomain, direction: -1 | 1): YDomain | null {
+export function panYDomain(domain: YDomain, direction: number): YDomain | null {
   const span = domain.max - domain.min;
   if (!(span > 0)) return null;
   const shift = span * 0.15 * direction;
@@ -125,14 +141,14 @@ export function panYDomain(domain: YDomain, direction: -1 | 1): YDomain | null {
 }
 
 /** Zoom around a clamped cursor value, using the midpoint when the cursor value is unavailable. */
-export function zoomYDomain(domain: YDomain, direction: -1 | 1, cursor: number | null): YDomain | null {
+export function zoomYDomain(domain: YDomain, direction: number, cursor: number | null): YDomain | null {
   const { min, max } = domain;
   const span = max - min;
   if (!(span > 0)) return null;
   const rawAnchor = cursor ?? (min + max) / 2;
   const anchor = Math.max(min, Math.min(max, rawAnchor));
   const zoomFactor = 1.08;
-  const newSpan = span * (direction > 0 ? zoomFactor : 1 / zoomFactor);
+  const newSpan = span * zoomFactor ** direction;
   if (!Number.isFinite(newSpan) || newSpan < 1e-10) return null;
   const fraction = Math.max(0, Math.min(1, (anchor - min) / span));
   const newMin = anchor - fraction * newSpan;

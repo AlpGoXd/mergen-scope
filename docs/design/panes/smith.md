@@ -15,7 +15,7 @@ An own SVG renderer, no chart library.
 - **Direction:** chevrons, labelled ends, or off.
 - **Frequency range:** a bar under the plot limits what is drawn; data outside is hidden or faint. Linked to a Hz chart, it follows that chart's visible band, and shows the full range if the band misses every sample.
 - **Readout strip:** the selected marker as Z, Y, |Γ|∠, VSWR, return loss (chosen in settings); steps through the pane's markers.
-- **Zoom and pan** belong to this pane only. Scroll zooms around the cursor; double-click fits.
+- **Zoom and pan** belong to this pane only. Scroll or a pinch zooms around the cursor; double-click fits.
 - Markers can be dragged along their own trace.
 
 ## Not built

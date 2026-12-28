@@ -18,7 +18,8 @@ import {
 import type { SmithReadout } from '../../domain/smith/readout';
 import { directionChevrons, traceEnds } from '../../domain/smith/trace-decor';
 import type { SmithDirectionMode } from '../../domain/smith/trace-decor';
-import { fitViewport, gammaToPoint, panBy, pointToGamma, wheelZoomFactor, zoomRelativeAt } from '../../domain/smith/viewport';
+import { fitViewport, gammaToPoint, panBy, pointToGamma, zoomRelativeAt } from '../../domain/smith/viewport';
+import { listenCircleZoom } from '../../hooks/wheel-gestures';
 import { DOT_RADIUS, planDotsAndSymbols } from '../../domain/dots-and-symbols';
 import type { TraceSymbol as SymbolKind } from '../../domain/trace-palette';
 import { TraceSymbol } from '../shared/TraceSymbol';
@@ -198,20 +199,20 @@ export function SmithPane({
     const { viewport: current, fitScale } = live.current;
     if (!current || !(fitScale > 0)) return;
     const next = zoomRelativeAt(current, fitScale, anchor, factor);
-    if (next) setView({ center: next.center, zoom: next.scale / fitScale });
+    if (!next) return;
+    // A pinch can send the next delta before React renders: build on this one.
+    live.current.viewport = next;
+    setView({ center: next.center, zoom: next.scale / fitScale });
   }, []);
 
   // React attaches wheel listeners as passive, so the page would scroll: listen natively instead.
   useEffect(() => {
     const el = plotRef.current;
     if (!el) return;
-    const onWheel = (event: WheelEvent): void => {
-      event.preventDefault();
+    return listenCircleZoom(el, (factor, clientX, clientY) => {
       const rect = el.getBoundingClientRect();
-      zoomBy({ x: event.clientX - rect.left, y: event.clientY - rect.top }, wheelZoomFactor(event.deltaY, event.deltaMode));
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+      zoomBy({ x: clientX - rect.left, y: clientY - rect.top }, factor);
+    });
   }, [zoomBy]);
 
   // ---- Geometry that does not depend on pan (paths are in chart space) ----

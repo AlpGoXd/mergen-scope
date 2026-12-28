@@ -26,9 +26,10 @@ export function zoomAt(v: SmithViewport, anchor: SmithPoint, factor: number): Sm
   return valid(next) ? next : null;
 }
 
-export function wheelZoomFactor(deltaY: number, deltaMode: number): number {
+export function wheelZoomFactor(deltaY: number, deltaMode: number, pinch = false): number {
   const pixels = deltaMode === 1 ? deltaY * 33 : deltaY;
-  return Math.max(0.5, Math.min(2, Math.exp(-pixels * 0.0015)));
+  // A pinch's delta states its own scale, so the plot follows the fingers.
+  return Math.max(0.5, Math.min(2, Math.exp(-pixels * (pinch ? 0.01 : 0.0015))));
 }
 
 /** Both circular plots zoom around the same cursor anchor, relative to their fitted view. */

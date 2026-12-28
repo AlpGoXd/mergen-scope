@@ -12,7 +12,7 @@ Magnitude against angle.
 - **Radius:** Auto, Linear or dB. Auto picks dB only when every trace is an angle pattern already in dB. dB mode shows a 40 dB span by default; ring limits can be set by hand.
 - **Angle:** zero at the right or top; counter-clockwise or clockwise.
 - **Frequency range** applies to network traces, and follows a linked Hz chart.
-- Scroll zooms the radius; double-click fits. Markers can be placed and dragged.
+- Scroll or a pinch zooms the radius; double-click fits. Markers can be placed and dragged.
 
 ## Code
 

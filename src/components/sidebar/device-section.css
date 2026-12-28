@@ -89,6 +89,15 @@
   gap: var(--space-1);
 }
 
+/* Firefox drops a right-click on a disabled button; the tooltip wrapper takes it instead. */
+.device-section__card .ui-tooltip-anchor > button:disabled {
+  pointer-events: none;
+}
+
+.device-section__card .ui-tooltip-anchor:has(> button:disabled) {
+  cursor: not-allowed;
+}
+
 .device-section__log {
   white-space: pre-wrap;
   word-break: break-word;

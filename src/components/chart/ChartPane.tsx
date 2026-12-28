@@ -30,7 +30,7 @@ import {
   nearestCurveIndex,
   withinXAxisTolerance,
 } from '../../domain/chart/marker-placement';
-import { axisValueToPixel, centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, wheelAxisDomain } from '../../domain/chart/plot-coords';
+import { axisValueToPixel, centerXDomain, centerYDomain, dragZoomBox, zoomXByFactor, isBoxZoomGesture, paddedYDomain, panXDomain, pixelToAxisValue, refLineYTolerance, scrollPanXDomain, wheelAxisDomain } from '../../domain/chart/plot-coords';
 import { buildLiveYRangeKey, nextLiveYRange } from '../../domain/chart/live-y-range';
 import type { LiveYRangeState } from '../../domain/chart/live-y-range';
 import { chartAxisData, isPhase, logTickLabel, logTicks, logXReason, logYReason, positiveDomain, suggestLog } from '../../domain/chart/axis-scale';
@@ -119,7 +119,9 @@ import { ContextMenu, MarkerContextMenu, PaneHeaderContextMenu, clickPaneHeader 
 import { shortcutText } from '../../domain/shortcuts';
 import type { MenuPoint } from './PaneContextMenu';
 import type { MenuEntry } from '../left-panel/Menu';
-import { isApplePlatform, isPanModifier, isZoomXModifier, wheelDelta } from '../../domain/platform-keys';
+import { isApplePlatform, isPanModifier } from '../../domain/platform-keys';
+import type { PlotWheelAction } from '../../domain/chart/wheel-gesture';
+import { listenPlotWheel } from '../../hooks/wheel-gestures';
 import { PaneDragOverlay } from './PaneDragOverlay';
 import { eyePaneDropHint, planTraceDrop } from '../../domain/pane-drop-hints';
 import { eyeDropReason } from '../../domain/pane-placement';
@@ -1280,25 +1282,35 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
     };
   }, [draggingMarkerIdx, draggingRefLineId, draggingEyeBit, hasAggregate, historyDispatch, finishPointerDrag, resolveEyeDragTime]);
 
-  type QueuedWheel = { direction: -1 | 1; ctrlKey: boolean; shiftKey: boolean; clientX: number; clientY: number };
-  const applyWheelBatch = (events: readonly QueuedWheel[]) => {
+  const applyWheelBatch = (actions: readonly PlotWheelAction[]) => {
     let nextX = xDomain;
     let xChanged = false;
     let nextY: { min: number; max: number } | null = null;
     let yChanged = false;
-    for (const ev of events) {
-      if (ev.ctrlKey) {
+    for (const action of actions) {
+      if (action.kind === 'zoom-x') {
         if (!nextX) continue;
-        const zoom = wheelAxisDomain(nextX, ev.direction, resolveClientFreq(ev.clientX, { left: nextX.min, right: nextX.max }), false, xScale);
+        const zoom = wheelAxisDomain(nextX, action.amount, resolveClientFreq(action.clientX, { left: nextX.min, right: nextX.max }), false, xScale);
         if (zoom) {
           nextX = zoom;
           xChanged = true;
         }
         continue;
       }
+      if (action.kind === 'pan-x') {
+        const width = plotGeometry()?.plot.width ?? (chartAreaRef.current?.getBoundingClientRect().width ?? 0) - yAxisWidth - CHART_MARGIN_RIGHT;
+        // At the fitted view there is nothing to pan. A linked pane pans within the data of its whole group.
+        if (!nextX || !(width > 0) || (!currentXZoom && !xChanged)) continue;
+        const next = scrollPanXDomain({ left: nextX.min, right: nextX.max }, action.amount / width, linkedFit ?? paneDataBounds, xScale);
+        if (next) {
+          nextX = { min: next.left, max: next.right };
+          xChanged = true;
+        }
+        continue;
+      }
       const baseDomain = nextY ?? (yScale === 'linear' ? yZoom : null) ?? ((plotGeometry() && drawnYDomain) || resolveBaseYDomain());
       if (!baseDomain || !(baseDomain.max > baseDomain.min)) continue;
-      const zoom = wheelAxisDomain(baseDomain, ev.direction, resolveClientAmp(ev.clientY), ev.shiftKey, yScale);
+      const zoom = wheelAxisDomain(baseDomain, action.amount, resolveClientAmp(action.clientY), action.kind === 'offset-y', yScale);
       if (zoom) {
         nextY = zoom;
         yChanged = true;
@@ -1310,48 +1322,11 @@ const ChartPaneInner = React.memo(function ChartPaneInner({
   const applyWheelBatchRef = useRef(applyWheelBatch);
   applyWheelBatchRef.current = applyWheelBatch;
 
-  // React attaches wheel listeners as passive, so the 4x4 grid would scroll (and Ctrl+wheel would page-zoom): listen natively instead and batch per frame.
+  // Without this the 4x4 grid would scroll, Ctrl+wheel or a pinch would zoom the page and a sideways swipe go back.
   useEffect(() => {
     const el = chartAreaRef.current;
     if (!el) return;
-    let rafId: number | null = null;
-    let queued: QueuedWheel[] = [];
-
-    const scheduleFlush = () => {
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        if (queued.length === 0) return;
-        const batch = queued;
-        queued = [];
-        applyWheelBatchRef.current(batch);
-        scheduleFlush();
-      });
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const delta = wheelDelta(e);
-      if (delta === 0) return;
-      const item: QueuedWheel = {
-        direction: delta > 0 ? 1 : -1, // +1 = out, -1 = in
-        ctrlKey: isZoomXModifier(e),
-        shiftKey: e.shiftKey,
-        clientX: e.clientX,
-        clientY: e.clientY,
-      };
-      if (rafId === null) {
-        applyWheelBatchRef.current([item]);
-        scheduleFlush();
-      } else {
-        queued.push(item);
-      }
-    };
-
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      el.removeEventListener('wheel', onWheel);
-    };
+    return listenPlotWheel(el, actions => applyWheelBatchRef.current(actions));
   }, [hasChart]);
 
   const isBoxZoomPress = (e: React.MouseEvent) => e.button === 0 && e.shiftKey && !isPanModifier(e) && !latestRef.current.armed && !latestRef.current.refMode;
