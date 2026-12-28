@@ -367,13 +367,15 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         const included = store.included.has(plugin.id);
         const on = store.isEnabled(plugin.id);
         const hasSettings = hasPluginSettings(plugin.settings);
+        const reviewed = record && reviewedSources ? reviewedSources.has(record.source) : undefined;
         const facts = [
           pluginContributionLabel(plugin),
-          ...(record || included ? [plugin.author, `v${plugin.version}`] : []),
+          // Anyone can type any name, so an unreviewed plugin's author is not shown as a fact.
+          ...(included || reviewed ? [plugin.author] : []),
+          ...(record || included ? [`v${plugin.version}`] : []),
           ...(included ? ['Included'] : []),
           ...rowConnections(plugin),
         ].filter(Boolean);
-        const reviewed = record && reviewedSources ? reviewedSources.has(record.source) : undefined;
         const actions: SidebarAction[] = [
           ...(hasSettings ? [{ label: 'Settings…', run: () => openSettings(plugin) }] : []),
           ...(record ? [

@@ -578,7 +578,7 @@ describe('Installed plugins in Settings', () => {
     const group = within(await section.findByRole('group', { name: 'Bench Bridge' }));
     expect(preview).toHaveBeenCalledTimes(2);
     expect(section.getByText('Reads a bench instrument.')).toBeInTheDocument();
-    expect(section.getByText('Device · Example Lab · v1.0.0 · Uses port 8765')).toBeInTheDocument();
+    expect(section.getByText('Device · v1.0.0 · Uses port 8765')).toBeInTheDocument();
     expect(group.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Reset all to defaults' }));
     expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
@@ -689,7 +689,7 @@ describe('Installed plugins in Settings', () => {
     const replacement = within(await screen.findByRole('dialog', { name: 'Replace Bench Bridge?' }));
     expect(replacement.getByText(/Replace version 1\.0\.0 with Bench Bridge version 2\.1\.0/)).toBeInTheDocument();
     fireEvent.click(replacement.getByRole('button', { name: 'Install' }));
-    await section.findByText(/Example Lab · v2\.1\.0/);
+    await section.findByText(/Device · v2\.1\.0/);
 
     pickAction(actions, 'Remove');
     const confirmation = within(await screen.findByRole('dialog', { name: 'Remove Bench Bridge?' }));
