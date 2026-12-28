@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choosePlugin, choosePluginWithInput, connectButton, connectDevice, deviceData, fixturePluginSource, installExample, pluginSettings, settingsButton, settingsSheet, test, writePluginFile, pluginAction, pluginActions } from '../support/plugin-fixtures';
+import { choosePlugin, choosePluginWithInput, connectButton, connectDevice, deviceData, fixturePluginSource, installExample, pluginSettings, pluginsButton, pluginsWindow, test, writePluginFile, pluginAction, pluginActions, closePlugins } from '../support/plugin-fixtures';
 import { listenOnLoopback } from '../support/plugin-loopback';
 import { expectLoopingWorkerTermination, expectSandboxIsolation } from '../support/plugin-sandbox-checks';
 import { answerAppDialog, appDialog } from './workspace-helpers';
@@ -39,12 +39,12 @@ test('installs the example, restores it after reload, reads, streams, captures a
   await expect(files).toHaveCount(2);
   await expect(capture).toBeVisible();
 
-  await settingsButton(page).click();
+  await pluginsButton(page).click();
   const remove = pluginActions(pluginSettings(page), 'Bench VNA Bridge');
   await pluginAction(pluginSettings(page), 'Bench VNA Bridge', 'Remove');
   await answerAppDialog(page, 'Remove');
   await expect(remove).toHaveCount(0);
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   await expect(panel).toHaveCount(0);
   await expect(connectButton(page)).toBeVisible();
   await expect.poll(vna.connectionCount).toBe(0);
@@ -100,7 +100,7 @@ test('reloads edited data from the remembered file before and after a page reloa
   await answerAppDialog(page, 'Install');
   const reload = pluginActions(pluginSettings(page), 'Sandbox fixture');
   await expect(reload).toBeEnabled();
-  const closeSettings = settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true });
+  const closeSettings = pluginsWindow(page).getByRole('button', { name: 'Close plugins', exact: true });
   await closeSettings.click();
 
   const rejectPicker = () => {
@@ -119,7 +119,7 @@ test('reloads edited data from the remembered file before and after a page reloa
   };
   const reloadSweep = async (name: string, magnitude: number) => {
     await writePluginFile(page, reloadSource(name, magnitude), reloadFile);
-    await settingsButton(page).click();
+    await pluginsButton(page).click();
     await pluginAction(pluginSettings(page), 'Sandbox fixture', 'Reload');
     await expect(pluginSettings(page).getByRole('status')).toHaveText('Reloaded Sandbox fixture version 1.0.0.');
     await expect(appDialog(page)).toHaveCount(0);
@@ -148,7 +148,7 @@ test('installs and reloads through the file input when the picker API is unavail
     buffer: Buffer.from(reloadSource('Second input sweep', 0.2)),
   });
   await expect(pluginSettings(page).getByRole('status')).toHaveText('Reloaded Sandbox fixture version 1.0.0.');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   const panel = await connectDevice(page, 'Fixture device');
   await panel.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(deviceData(page, 'Second input sweep.s1p')).toBeVisible();
@@ -206,7 +206,7 @@ const slowSweepSource = `
 test('draws the points an installed plugin sends during a slow sweep', async ({ page }) => {
   await choosePlugin(page, slowSweepSource, 'slow.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   const device = await connectDevice(page, 'Slow device');
   await expect(device.getByText('true', { exact: true })).toBeVisible();
   const cursor = page.getByTestId('chart-capture-cursor');
@@ -268,7 +268,7 @@ const readoutSource = `
 test('shows sandboxed readouts and runs a confirmed action only with checked settings', async ({ page }) => {
   await choosePlugin(page, readoutSource, 'readout.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   const panel = await connectDevice(page, 'Readout device');
   const temp = panel.locator('[data-readout="temp"]');
   const mode = panel.locator('[data-readout="mode"]');

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { choosePlugin, pluginSettings, settingsButton, settingsSheet, test, pluginAction, pluginActions } from '../support/plugin-fixtures';
+import { choosePlugin, pluginSettings, pluginsButton, test, pluginAction, pluginActions, closePlugins } from '../support/plugin-fixtures';
 import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -37,7 +37,7 @@ async function installAndOpenSweep(page: Page) {
   await choosePlugin(page, source, 'analysis-fixture.plugin.js');
   await answerAppDialog(page, 'Install');
   await expect(pluginActions(pluginSettings(page), pluginName)).toBeEnabled();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   await page.getByTestId('app-open-input').setInputFiles({
     name: 'bench.s1p', mimeType: 'text/plain',
     buffer: Buffer.from('# MHz S RI R 50\n100 0.2 0\n125 0.3 0\n150 0.4 0\n175 0.3 0\n200 0.2 0\n'),
@@ -82,7 +82,7 @@ test('renders plugin results and overlays, captures curves and reopens with or w
   const enabledCard = await reopen();
   await expect(enabledCard.getByLabel('Limit', { exact: true })).toHaveValue('Tight');
   await expect(enabledCard.getByText('Tight limit')).toBeVisible();
-  await settingsButton(page).click();
+  await pluginsButton(page).click();
   await pluginAction(pluginSettings(page), pluginName, 'Remove');
   await answerAppDialog(page, 'Remove');
   await expect(pluginActions(pluginSettings(page), pluginName)).toHaveCount(0);

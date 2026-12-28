@@ -4,10 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rmdir, stat, unlink, writeFile } fro
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import {
-  connectDevice, deviceData, examplePluginSource, fixturePluginSource, installExample,
-  pluginSettings, settingsButton, settingsSheet, test as pluginTest,
-} from '../support/plugin-fixtures';
+import { connectDevice, deviceData, examplePluginSource, fixturePluginSource, installExample, pluginSettings, pluginsButton, test as pluginTest, closePlugins } from '../support/plugin-fixtures';
 import { listenOnLoopback } from '../support/plugin-loopback';
 import { expectLoopingWorkerTermination, expectSandboxIsolation } from '../support/plugin-sandbox-checks';
 
@@ -129,7 +126,7 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
         expect((await readFile(appFile)).equals(original)).toBe(true);
         await openApp(output);
         expect(vna.upgrades).toEqual([]);
-        await settingsButton(page).click();
+        await pluginsButton(page).click();
         const settings = pluginSettings(page);
         await expect(settings.getByText(/· v1\.0\.0 · Included( · Uses port \d+)?$/)).toHaveCount(2);
         for (const name of ['Bench VNA Bridge', 'Sandbox fixture']) {
@@ -137,7 +134,7 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
           await expect(row.getByRole('button', { name: 'On', exact: true })).toHaveAttribute('aria-pressed', 'true');
         }
         await expect(settings.getByRole('button', { name: /^(Reload|Remove) / })).toHaveCount(0);
-        await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+        await closePlugins(page);
       });
 
       await page.getByRole('button', { name: 'Device actions' }).click();
@@ -222,10 +219,10 @@ test('the published app has no simulated devices', async ({ openApp, page }) => 
   // A choice saved by an earlier version changes nothing.
   await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-vna': true })));
   await openApp(appFile);
-  await settingsButton(page).click();
-  await expect(pluginSettings(page)).toContainText('None installed.');
+  await pluginsButton(page).click();
+  await expect(pluginSettings(page)).toContainText('No plugins installed');
   await expect(pluginSettings(page).getByRole('group')).toHaveCount(0);
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.getByRole('menu', { name: 'Connect' })).toContainText('No devices yet');
 });

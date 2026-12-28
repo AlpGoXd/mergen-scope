@@ -39,7 +39,7 @@ export function PluginsWindow({ store, onClose }: { store: PluginContextValue; o
           <h2 id="plugins-window-title" className="iw-title t-title">Plugins</h2>
           <button className="iw-close" type="button" onClick={onClose} aria-label="Close plugins" title="Close (Esc)"><Icon name="close" /></button>
         </header>
-        <PluginsSection store={store} place="window" />
+        <PluginsSection store={store} />
         <footer className="iw-foot">
           <span className="iw-spacer" />
           <Btn variant="solid" onClick={onClose}>Done</Btn>

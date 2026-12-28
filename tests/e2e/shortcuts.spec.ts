@@ -216,7 +216,7 @@ test('retired keys do nothing: M / S / L / P, [ and ], F', async ({ page }) => {
   expect(await page.locator('button[aria-pressed]').evaluateAll(buttons => buttons.map(button => `${button.textContent}:${button.getAttribute('aria-pressed')}`))).toEqual(groups);
 });
 
-test('Help lists every registry shortcut and the mouse hints; App settings opens it at Keyboard and opens About', async ({ page }) => {
+test('Help lists every registry shortcut and the mouse hints; App settings opens About', async ({ page }) => {
   await openS21(page);
   const helpButton = page.getByRole('button', { name: 'Help', exact: true });
   await helpButton.click();
@@ -248,18 +248,7 @@ test('Help lists every registry shortcut and the mouse hints; App settings opens
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'App settings' });
-  await expect(settings).toContainText('Grid, markers, lines and Smith options are set per pane, with the sliders button in each pane header.');
   await expect(settings.getByRole('heading', { name: 'Export', exact: true })).toHaveCount(0);
-  await settings.getByRole('button', { name: /Keyboard shortcuts/ }).click();
-  await expect(settings).toHaveCount(0);
-  await expect(sheet).toBeVisible();
-  await expect.poll(() => sheet.locator('.help-sheet__body').evaluate(body => body.scrollTop)).toBeGreaterThan(0);
-  const keyboardTop = await sheet.getByTestId('help-keyboard').boundingBox();
-  const bodyTop = await sheet.locator('.help-sheet__body').boundingBox();
-  expect(Math.abs((keyboardTop?.y ?? 0) - (bodyTop?.y ?? 100))).toBeLessThan(4);
-  await page.keyboard.press('Escape');
-
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await settings.getByRole('button', { name: /About/ }).click();
   const about = page.getByTestId('about-panel');
   await expect(about).toBeVisible();

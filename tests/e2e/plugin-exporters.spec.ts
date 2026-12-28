@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { choosePlugin, connectDevice, deviceData, pluginSettings, settingsSheet, test, pluginActions } from '../support/plugin-fixtures';
+import { choosePlugin, connectDevice, deviceData, pluginSettings, test, pluginActions, closePlugins } from '../support/plugin-fixtures';
 import { answerAppDialog } from './workspace-helpers';
 
 const exportDialog = (page: Page) => page.getByRole('dialog', { name: /^Export/ });
@@ -140,7 +140,7 @@ test('installs an exporter with options, exports with cleaned filename, cancels 
   await choosePlugin(page, exporterPluginSource, 'e2e-exporter.plugin.js');
   await answerAppDialog(page, 'Install');
   await expect(pluginActions(pluginSettings(page), 'E2E Report Pack')).toBeEnabled();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   await openSampleS21(page);
 
@@ -211,7 +211,7 @@ test('supports text, section, shownWhen, and step in a device panel', async ({ p
   await choosePlugin(page, deviceFormPluginSource, 'e2e-form-device.plugin.js');
   await answerAppDialog(page, 'Install');
   await expect(pluginActions(pluginSettings(page), 'Form Fields Device')).toBeEnabled();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   const panel = await connectDevice(page, 'Form device');
 

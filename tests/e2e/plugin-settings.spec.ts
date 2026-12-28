@@ -2,21 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import {
-  choosePlugin,
-  connectDevice,
-  fixturePluginSource,
-  pluginAction,
-  pluginActions,
-  pluginSettings,
-  settingsButton,
-  settingsSheet,
-  test,
-} from '../support/plugin-fixtures';
+import { choosePlugin, connectDevice, fixturePluginSource, pluginAction, pluginActions, pluginSettings, pluginsButton, pluginsWindow, test, closePlugins } from '../support/plugin-fixtures';
 import { answerAppDialog } from './workspace-helpers';
 
 const exportDialog = (page: Page) => page.getByRole('dialog', { name: /^Export/ });
-const pluginsWindow = (page: Page) => page.getByRole('dialog', { name: 'Plugins', exact: true });
 const pluginSettingsWindow = (page: Page, name: string) =>
   page.getByRole('dialog', { name: `${name} settings`, exact: true });
 
@@ -37,7 +26,7 @@ test('plugin settings survive reload, reach the plugin, remembered export option
   await choosePlugin(page, source, 'settings-demo.plugin.js');
   await answerAppDialog(page, 'Install');
   await expect(pluginActions(pluginSettings(page), 'Settings Demo')).toBeEnabled();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   // Open Plugins window from the top bar and open Settings… from the ⋯ menu (must be first).
   await page.getByRole('button', { name: 'Plugins', exact: true }).click();
@@ -133,11 +122,11 @@ test('plugin settings survive reload, reach the plugin, remembered export option
   await expAfterReload.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   // Remove the plugin, reinstall it, and verify both settings and remembered export options were forgotten.
-  await settingsButton(page).click();
+  await pluginsButton(page).click();
   await pluginAction(pluginSettings(page), 'Settings Demo', 'Remove');
   await answerAppDialog(page, 'Remove');
   await expect(pluginActions(pluginSettings(page), 'Settings Demo')).toHaveCount(0);
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   await choosePlugin(page, source, 'settings-demo.plugin.js');
   await answerAppDialog(page, 'Install');
@@ -147,7 +136,7 @@ test('plugin settings survive reload, reach the plugin, remembered export option
   await expect(dialog.getByRole('button', { name: 'Limit', exact: true })).toHaveText('10');
   await expect(dialog.getByLabel('Linked note')).toHaveValue('initial-note');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const expReinstalled = exportDialog(page);
@@ -163,7 +152,7 @@ test('a plugin with settings shows a cog button that opens its settings window, 
   await choosePlugin(page, source, 'settings-demo.plugin.js');
   await answerAppDialog(page, 'Install');
   await expect(pluginActions(pluginSettings(page), 'Settings Demo')).toBeEnabled();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   await choosePlugin(page, fixturePluginSource('return null;'), 'no-settings.plugin.js');
   await answerAppDialog(page, 'Install');
@@ -180,7 +169,7 @@ test('a plugin with settings shows a cog button that opens its settings window, 
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(sheetCog).toBeFocused();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   // Top bar Plugins window: cog opens the window and Escape closes only the settings window, returning focus to the cog.
   await page.getByRole('button', { name: 'Plugins', exact: true }).click();

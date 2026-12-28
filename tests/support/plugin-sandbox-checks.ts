@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { connectDevice, deviceData, installFixturePlugin, settingsButton, settingsSheet } from './plugin-fixtures';
+import { connectDevice, deviceData, installFixturePlugin, pluginsButton, pluginsWindow, closePlugins } from './plugin-fixtures';
 import { startLoopbackWebSocket } from './plugin-loopback';
 
 const probeNames = [
@@ -146,9 +146,9 @@ export async function expectLoopingWorkerTermination(
   await panel.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(panel.locator('.device-section__log')).toContainText('Entering endless read');
 
-  await settingsButton(page).click({ timeout: 3_000 });
-  await expect(settingsSheet(page)).toBeVisible({ timeout: 3_000 });
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await pluginsButton(page).click({ timeout: 3_000 });
+  await expect(pluginsWindow(page)).toBeVisible({ timeout: 3_000 });
+  await closePlugins(page);
   expect(closed).toBe(false);
   expect(page.workers()).toContain(worker);
   await expect(frame).toHaveCount(1);
@@ -159,5 +159,5 @@ export async function expectLoopingWorkerTermination(
   await expect.poll(() => closed, { message: 'the looping worker emitted close while the app remained open' }).toBe(true);
   expect(page.workers()).not.toContain(worker);
   await expect(panel).toHaveCount(0);
-  await expect(settingsButton(page)).toBeVisible();
+  await expect(pluginsButton(page)).toBeVisible();
 }

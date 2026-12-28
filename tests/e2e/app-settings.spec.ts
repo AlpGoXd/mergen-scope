@@ -338,3 +338,16 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(plotAsDb).toHaveCSS('border-top-style', 'dashed');
   });
 }
+
+for (const [width, height] of [[1280, 720], [1440, 900]] as const) {
+  test(`App settings has no sideways scroll at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/app.html');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const body = page.getByRole('dialog', { name: 'App settings' }).locator('.ss-body');
+    for (const size of ['Compact', 'Comfortable', 'Large']) {
+      await body.getByRole('button', { name: size, exact: true }).click();
+      await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth), size).toBeLessThanOrEqual(0);
+    }
+  });
+}

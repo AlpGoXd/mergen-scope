@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
-import { choosePlugin, pluginSettings, settingsButton, settingsSheet, test, pluginAction, pluginActions } from '../support/plugin-fixtures';
+import { choosePlugin, pluginSettings, pluginsButton, test, pluginAction, pluginActions, closePlugins } from '../support/plugin-fixtures';
 import { answerAppDialog, clearWorkspace } from './workspace-helpers';
 
 const MYAC_BIN = resolve('tests/fixtures/spectre/rc-filter/binary/myac.ac');
@@ -74,7 +74,7 @@ test('installs a .benchlog parser, opens traces, saves, removes the plugin, and 
   await choosePlugin(page, parserPluginSource, 'e2e-benchlog-parser.plugin.js');
   await answerAppDialog(page, 'Install');
   await expect(pluginActions(pluginSettings(page), 'Bench Log Pack')).toBeEnabled();
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   // Open dialog accept list includes the enabled parser's extension.
   await expect(page.getByTestId('app-open-input')).toHaveAttribute('accept', /\.benchlog/);
@@ -105,11 +105,11 @@ test('installs a .benchlog parser, opens traces, saves, removes the plugin, and 
   await clearWorkspace(page);
   await expect(page.locator('.lp-file--header')).toHaveCount(0);
 
-  await settingsButton(page).click();
+  await pluginsButton(page).click();
   await pluginAction(pluginSettings(page), 'Bench Log Pack', 'Remove');
   await answerAppDialog(page, 'Remove');
   await expect(pluginActions(pluginSettings(page), 'Bench Log Pack')).toHaveCount(0);
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   await expect(page.getByTestId('app-open-input')).not.toHaveAttribute('accept', /\.benchlog/);
 
   // Reopen the saved workspace without the plugin installed.
@@ -126,7 +126,7 @@ test('installs a .benchlog parser, opens traces, saves, removes the plugin, and 
 test('opens a plugin parser network result as a normal S-parameter file with matrix', async ({ page }) => {
   await choosePlugin(page, parserPluginSource, 'e2e-benchlog-parser.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   await page.getByTestId('app-open-input').setInputFiles({
     name: 'filter.benchlog',
@@ -143,7 +143,7 @@ test('opens a plugin parser network result as a normal S-parameter file with mat
 test('names the failing parser plugin and still offers the import wizard', async ({ page }) => {
   await choosePlugin(page, parserPluginSource, 'e2e-benchlog-parser.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   await page.getByTestId('app-open-input').setInputFiles({
     name: 'broken.benchlog',
@@ -169,7 +169,7 @@ test('names the failing parser plugin and still offers the import wizard', async
 test('shows progress for an endless parser, terminates the sandbox on Cancel, and still opens the next file', async ({ page }) => {
   await choosePlugin(page, parserPluginSource, 'e2e-benchlog-parser.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   await page.getByTestId('app-open-input').setInputFiles([
     {

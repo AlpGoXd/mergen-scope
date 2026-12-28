@@ -69,8 +69,7 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
       : { type: 'SET_X_LINK_GROUP', payload: { paneIds: group ? linkIds.filter(id => units[id]) : linkIds, units, group } } });
     clearLinkSelection();
   };
-  // 'help-keys' is Help scrolled to Keyboard (App settings › Keyboard shortcuts).
-  const [sheet, setSheet] = useState<'help' | 'help-keys' | 'settings' | 'about' | null>(null);
+  const [sheet, setSheet] = useState<'help' | 'settings' | 'about' | null>(null);
   const [localOnly, setLocalOnly] = useState<HTMLElement | null>(null);
   const [feedback, setFeedback] = useState<HTMLElement | null>(null);
   const open = (next: typeof sheet) => { setSheet(next); setFeedback(null); setLocalOnly(null); };
@@ -143,15 +142,15 @@ export function FooterBar({ workspaceRef }: { workspaceRef: RefObject<HTMLDivEle
         <button type="button" className="footer-btn t-caption" aria-label="Local only" title="Local only: your files are read in this browser and never uploaded" aria-expanded={localOnly !== null} onClick={event => { setLocalOnly(localOnly ? null : event.currentTarget); setFeedback(null); setSheet(null); }}><FooterIcon name="shield" /><span className="footer-word">Local only</span></button>
         <button type="button" className="footer-btn t-caption" aria-label="Feedback" title="Feedback: report a problem or suggest an idea" aria-haspopup="menu" aria-expanded={feedback !== null} onClick={event => { setFeedback(feedback ? null : event.currentTarget); setLocalOnly(null); setSheet(null); }}><FooterIcon name="feedback" /><span className="footer-word">Feedback</span></button>
         <button type="button" className="footer-btn t-caption" aria-label="Settings" title={`App settings (${shortcutText('settings')})`} aria-expanded={sheet === 'settings'} onClick={() => open(sheet === 'settings' ? null : 'settings')}><FooterIcon name="settings" /><span className="footer-word">Settings</span></button>
-        <button type="button" className="footer-btn t-caption" aria-label="Help" title={`Help (${shortcutText('help')})`} aria-expanded={sheet === 'help' || sheet === 'help-keys'} onClick={() => open(sheet === 'help' || sheet === 'help-keys' ? null : 'help')}><FooterIcon name="help" /></button>
+        <button type="button" className="footer-btn t-caption" aria-label="Help" title={`Help (${shortcutText('help')})`} aria-expanded={sheet === 'help'} onClick={() => open(sheet === 'help' ? null : 'help')}><FooterIcon name="help" /></button>
       </span>
     </div>
     {localOnly && <PopoverAt label="Local only" at={localOnly} onClose={() => setLocalOnly(null)}><div className="footer-note t-caption" data-testid="footer-local-only">Your files are read in this browser and never uploaded. No cookies; settings are kept in this browser.</div></PopoverAt>}
     {feedback && <PopoverAt label="Feedback" at={feedback} onClose={() => setFeedback(null)}><div className="footer-feedback" role="menu" aria-label="Feedback" data-testid="footer-feedback"><FeedbackLinks menu /></div></PopoverAt>}
     <DialogBoundary what="Help or Settings" onClose={() => open(null)}>
-    {(sheet === 'help' || sheet === 'help-keys') && <HelpSheet key={sheet} focus={sheet === 'help-keys' ? 'keyboard' : 'top'} onClose={() => open(null)} onAbout={() => open('about')} />}
+    {sheet === 'help' && <HelpSheet onClose={() => open(null)} onAbout={() => open('about')} />}
     {sheet === 'about' && <AboutPanel onClose={() => open(null)} />}
-    {sheet === 'settings' && workspaceRef.current && createPortal(<SettingsSheet onClose={() => open(null)} onShowShortcuts={() => open('help-keys')} onAbout={() => open('about')} />, workspaceRef.current)}
+    {sheet === 'settings' && workspaceRef.current && createPortal(<SettingsSheet onClose={() => open(null)} onAbout={() => open('about')} />, workspaceRef.current)}
     </DialogBoundary>
   </footer>;
 }

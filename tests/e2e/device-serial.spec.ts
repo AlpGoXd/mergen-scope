@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { choosePlugin, connectButton, deviceData, settingsSheet, test } from '../support/plugin-fixtures';
+import { choosePlugin, connectButton, deviceData, test, closePlugins } from '../support/plugin-fixtures';
 import { appDialog, answerAppDialog } from './workspace-helpers';
 
 declare global {
@@ -93,7 +93,7 @@ test('an installed plugin measures over USB serial, stops, and survives a pulled
   await expect(appDialog(page)).toContainText('Uses a USB serial port that you choose');
   await expect(appDialog(page)).not.toContainText('No connections');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
   const card = page.getByRole('group', { name: 'ESP32 voltage', exact: true });
   const button = (name: string) => card.getByRole('button', { name, exact: true });
   const connect = async () => {
@@ -152,7 +152,7 @@ test('picking another baud rate reopens the same port, recovers on the error car
   await page.goto('/app.html');
   await choosePlugin(page, await readFile('tests/fixtures/plugins/esp32-voltage.plugin.js', 'utf8'), 'esp32-voltage.plugin.js');
   await answerAppDialog(page, 'Install');
-  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+  await closePlugins(page);
 
   const card = page.getByRole('group', { name: 'ESP32 voltage', exact: true });
   const button = (name: string) => card.getByRole('button', { name, exact: true });

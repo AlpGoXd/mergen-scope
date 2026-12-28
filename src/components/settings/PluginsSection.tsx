@@ -97,11 +97,9 @@ function about(manifest: PluginManifest, reviewed: boolean): FactRow[] {
 }
 
 /**
- * Installs, switches and removes plugins. Shown in App settings and in the top bar's Plugins window; only the window
- * takes the offered files, so a plugin file opened or dropped in the app is installed once.
+ * The top bar's Plugins window content: installs, switches and removes plugins, and takes the offered files.
  */
-export function PluginsSection({ store, place }: { store: PluginContextValue; place: 'settings' | 'window' }) {
-  const inSettings = place === 'settings';
+export function PluginsSection({ store }: { store: PluginContextValue }) {
   const ask = useAsk();
   const sectionRef = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -263,7 +261,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
   };
 
   // Plugin files opened or dropped in the app.
-  const offered = !inSettings && !loading && !busy && store.offeredFiles.length > 0;
+  const offered = !loading && !busy && store.offeredFiles.length > 0;
   useEffect(() => {
     if (!offered) return;
     const files = store.takeOfferedFiles();
@@ -356,13 +354,11 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
   );
   return (
     <section ref={sectionRef} className="ss-section ss-plugins" aria-label="Plugins">
-      {inSettings ? <h3 className="t-section">Plugins</h3> : (
-        <div className="ss-plugins__install">
-          {installButton}
-          {storeLink}
-          <span className="t-caption">or drop plugin .js files on the app</span>
-        </div>
-      )}
+      <div className="ss-plugins__install">
+        {installButton}
+        {storeLink}
+        <span className="t-caption">or drop plugin .js files on the app</span>
+      </div>
       {[...store.plugins].sort((a, b) => a.name.localeCompare(b.name, 'en')).map(plugin => {
         const record = installedById.get(plugin.id);
         const included = store.included.has(plugin.id);
@@ -427,12 +423,9 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         );
       })}
       {store.plugins.length === 0 && !loading && (
-        inSettings
-          ? <p className="ss-caption t-caption">None installed. A plugin can add devices, file formats, analyses and export formats.</p>
-          : <div className="ss-plugins__none"><span className="t-section">No plugins installed</span><span className="t-caption">A plugin can add devices, file formats, analyses and export formats.</span></div>
+        <div className="ss-plugins__none"><span className="t-section">No plugins installed</span><span className="t-caption">A plugin can add devices, file formats, analyses and export formats.</span></div>
       )}
       <input ref={picker} type="file" accept=".js" aria-label="Plugin file" hidden onChange={chooseFile} />
-      {inSettings && <div className="ss-plugins__install">{installButton}{storeLink}</div>}
       {loading && <p className="ss-caption t-caption" role="status">Loading installed plugins…</p>}
       {store.persistence === 'session' && (
         <MessageBar status="info">Plugin storage is unavailable. Installations last until this page closes.</MessageBar>

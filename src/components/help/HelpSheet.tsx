@@ -1,4 +1,4 @@
-﻿import { useLayoutEffect, useRef } from 'react';
+﻿
 import { copyKeyLabel, keyLabel } from '../../domain/platform-keys';
 import { MOUSE_HINTS, SHORTCUTS } from '../../domain/shortcuts';
 import { APP_VERSION } from './shortcuts';
@@ -29,20 +29,14 @@ function HelpList({ items, label }: { items: readonly { readonly keys: readonly 
 
 /**
  * Help: Mouse and Keyboard (both from src/domain/shortcuts.ts).
- * `focus="keyboard"` (App settings › Keyboard shortcuts) opens it scrolled to the Keyboard section.
  */
-export function HelpSheet({ onClose, onAbout, focus = 'top' }: { onClose: () => void; onAbout: () => void; focus?: 'top' | 'keyboard' }) {
+export function HelpSheet({ onClose, onAbout }: { onClose: () => void; onAbout: () => void }) {
   const dialog = useSheetFocus();
-  const body = useRef<HTMLDivElement>(null);
-  const keyboard = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (focus === 'keyboard' && body.current && keyboard.current) body.current.scrollTop = keyboard.current.offsetTop - body.current.offsetTop;
-  }, [focus]);
   return <div ref={dialog} className="help-sheet" role="dialog" aria-label="Help" data-testid="help-sheet" tabIndex={-1}>
     <header className="help-sheet__head"><span className="t-title">Help</span><button type="button" className="help-close" onClick={onClose} aria-label="Close help"><CloseIcon /></button></header>
-    <div className="help-sheet__body" ref={body}>
+    <div className="help-sheet__body">
       <section className="help-sheet__section" aria-labelledby="help-mouse"><h3 id="help-mouse" className="t-section">Mouse</h3><HelpList items={MOUSE_HINTS} label="Mouse" /></section>
-      <section className="help-sheet__section" aria-labelledby="help-keyboard" ref={keyboard} data-testid="help-keyboard"><h3 id="help-keyboard" className="t-section">Keyboard</h3><HelpList items={SHORTCUTS} label="Keyboard" /></section>
+      <section className="help-sheet__section" aria-labelledby="help-keyboard" data-testid="help-keyboard"><h3 id="help-keyboard" className="t-section">Keyboard</h3><HelpList items={SHORTCUTS} label="Keyboard" /></section>
     </div>
     <footer className="help-sheet__foot t-caption">
       <span>Mergen Scope {APP_VERSION}</span><span aria-hidden="true">·</span>
