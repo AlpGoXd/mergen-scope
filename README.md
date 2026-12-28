@@ -73,7 +73,7 @@ Every demo runs in the browser with real sample files bundled in. Click any titl
 | Headerless binary &amp; raw I/Q (`.bin`, `.raw`, `.cf32`, `.cs16`/`.sc16`, `.cs8`, `.cu8`) | Binary Import Wizard with confidence score, hex inspector, presets (GNU Radio, USRP/BladeRF, HackRF, RTL-SDR), 11 sample types, endianness and live preview. Raw I/Q opens as two separate traces (I and Q) for now. | Unit and browser tests |
 | Workspace `.json` | Full saved session: files, panes, grid layout, markers, lines and analyses (schema v5; auto-migrates v1–v4). | Round-trip unit tests |
 
-**Not supported yet:** binary formats that split waveform data and header metadata into two separate files (such as R&amp;S `.bin` + `.Wfm.bin` or SigMF `.sigmf-meta` + `.sigmf-data`), since there is no paired-file import yet; PSFXL (`-format psfxl`) and LTspice `.raw` simulation files. Files over 50 MB ask before opening; files over 500 MB are refused. Cadence and Spectre are trademarks of Cadence Design Systems, Inc.
+**Not supported yet:** binary formats that split waveform data and header metadata into two separate files (such as R&amp;S `.bin` + `.Wfm.bin` or SigMF `.sigmf-meta` + `.sigmf-data`), since there is no paired-file import yet; PSFXL (`-format psfxl`) and LTspice `.raw` simulation files. Files over 50 MB ask before opening; files over 500 MB ask with a warning that the browser may run out of memory. Cadence and Spectre are trademarks of Cadence Design Systems, Inc.
 
 ## Features
 

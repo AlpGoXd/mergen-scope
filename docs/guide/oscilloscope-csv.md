@@ -17,7 +17,7 @@ time,signal_1kHz,signal_5kHz
 0.000200,0.951057,0.587785
 ```
 
-Blank or non-numeric cells are skipped: a row without a valid X value is dropped, and a missing Y value drops only that channel's point. Files over 50 MB ask before opening, and files over 500 MB are refused.
+Blank or non-numeric cells are skipped: a row without a valid X value is dropped, and a missing Y value drops only that channel's point. Files over 50 MB ask before opening, and files over 500 MB ask with a warning that the browser may run out of memory.
 
 ## Inspect and analyze
 
