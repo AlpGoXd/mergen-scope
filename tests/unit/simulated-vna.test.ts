@@ -31,6 +31,7 @@ async function connectSimulated(
   const ctx: DeviceContext<null> = {
     link: null,
     signal,
+    settings: {},
     appVersion: '0.7.0',
     has: () => false,
     setProgress() {},
@@ -199,7 +200,7 @@ describe('Simulated VNA plugin (Section 7 #9)', () => {
       const partials: [number, number | undefined][] = [];
       const setProgress = vi.fn();
       const session = await getSimulatedDevice({ seed: 3 }).connect({
-        link: null, signal: new AbortController().signal, appVersion: '0.7.0', has: () => true, log() {},
+        link: null, signal: new AbortController().signal, settings: {}, appVersion: '0.7.0', has: () => true, log() {},
         onFailure() {}, setReadouts() {}, setSettings() {}, setPanel() {}, setProgress,
         setPartialReading: (reading, endX) => {
           const checked = validateDeviceReading(reading);

@@ -902,12 +902,15 @@ function validatePluginManifest(value) {
     const name = dataField(value, "name");
     const author = dataField(value, "author");
     const description = dataField(value, "description");
+    const settings = dataField(value, "settings");
     const contributes = dataField(value, "contributes");
     if (typeof id !== "string" || !ID.test(id)) return reject("Invalid plugin ID.");
     if (!text$1(name, 60)) return reject("Plugin name must contain 1 to 60 characters.");
     if (!validVersion(version)) return reject("Plugin version must use x.y.z.");
     if (!text$1(author, 80)) return reject("Plugin author must contain 1 to 80 characters.");
     if (!text$1(description, 200)) return reject("Plugin description must contain 1 to 200 characters.");
+    const checkedSettings = settings === void 0 ? void 0 : validateFormSchema(settings, "plugin setting");
+    if (checkedSettings && !checkedSettings.ok) return reject(checkedSettings.reason);
     const lists = dataRecord(contributes);
     if (!lists) return reject("Plugin contributions must be an object.");
     const unsupported = Object.keys(lists).find((kind) => !Object.hasOwn(PLUGIN_CONTRIBUTION_LIMITS, kind));
@@ -933,6 +936,7 @@ function validatePluginManifest(value) {
       author,
       description,
       ...typeof minAppVersion === "string" ? { minAppVersion } : {},
+      ...checkedSettings ? { settings: checkedSettings.schema } : {},
       contributes: {
         ...devices ? { devices } : {},
         ...parsers ? { parsers } : {},
@@ -945,6 +949,110 @@ function validatePluginManifest(value) {
   } catch (error) {
     return { ok: false, reason: pluginValidationError(error, "Invalid plugin definition.") };
   }
+}
+function isSafeKey(key) {
+  return key.length > 0 && key !== "__proto__" && key !== "constructor" && key !== "prototype";
+}
+function isValueField(field) {
+  return field.kind !== "readout" && field.kind !== "action" && field.kind !== "section";
+}
+function restoreFormValues(schema, saved) {
+  const values = defaultFormValues(schema);
+  if (!isPlainRecord(saved)) return values;
+  for (const [id, field] of Object.entries(schema)) {
+    if (!Object.hasOwn(values, id)) continue;
+    let raw;
+    try {
+      raw = dataField(saved, id);
+    } catch {
+      continue;
+    }
+    if (raw === void 0) continue;
+    const checked = validateFormValues({ [id]: field }, { [id]: raw });
+    if (checked.ok && Object.hasOwn(checked.values, id)) {
+      const validated = checked.values[id];
+      if (validated !== void 0) values[id] = validated;
+    }
+  }
+  return values;
+}
+function linkedSettingKeys(schema, settingsSchema) {
+  if (!settingsSchema) return /* @__PURE__ */ new Set();
+  const linked = /* @__PURE__ */ new Set();
+  for (const [id, field] of Object.entries(schema)) {
+    if (!isSafeKey(id) || !isValueField(field)) continue;
+    const setting = Object.hasOwn(settingsSchema, id) ? settingsSchema[id] : void 0;
+    if (setting && isValueField(setting) && setting.kind === field.kind) {
+      linked.add(id);
+    }
+  }
+  return linked;
+}
+function startingFormValues(schema, options = {}) {
+  const values = defaultFormValues(schema);
+  const { settingsSchema, settings, remembered } = options;
+  const linked = linkedSettingKeys(schema, settingsSchema);
+  const resolvedSettings = settingsSchema ? restoreFormValues(settingsSchema, settings) : void 0;
+  const savedRecord = isPlainRecord(remembered) ? remembered : void 0;
+  for (const [id, field] of Object.entries(schema)) {
+    if (!Object.hasOwn(values, id)) continue;
+    let candidate;
+    if (linked.has(id)) {
+      candidate = resolvedSettings && Object.hasOwn(resolvedSettings, id) ? resolvedSettings[id] : void 0;
+    } else if (savedRecord) {
+      try {
+        candidate = dataField(savedRecord, id);
+      } catch {
+        candidate = void 0;
+      }
+    }
+    if (candidate === void 0) continue;
+    const checked = validateFormValues({ [id]: field }, { [id]: candidate });
+    if (checked.ok && Object.hasOwn(checked.values, id)) {
+      const validated = checked.values[id];
+      if (validated !== void 0) values[id] = validated;
+    }
+  }
+  return values;
+}
+function carryReplacedPanelValues(previousPanel, nextPanel, currentValues, options = {}) {
+  const linked = linkedSettingKeys(nextPanel, options.settingsSchema);
+  const starting = startingFormValues(nextPanel, options);
+  for (const [id, field] of Object.entries(nextPanel)) {
+    if (!Object.hasOwn(starting, id) || !isValueField(field)) continue;
+    const previous = previousPanel && Object.hasOwn(previousPanel, id) ? previousPanel[id] : void 0;
+    if (previous?.kind !== field.kind) continue;
+    const current = Object.hasOwn(currentValues, id) ? currentValues[id] : void 0;
+    if (current !== void 0) {
+      const checked = validateFormValues({ [id]: field }, { [id]: current });
+      if (checked.ok && Object.hasOwn(checked.values, id)) {
+        const validated = checked.values[id];
+        if (validated !== void 0) {
+          starting[id] = validated;
+          continue;
+        }
+      }
+    }
+    if (!linked.has(id)) {
+      starting[id] = field.defaultValue;
+    }
+  }
+  return starting;
+}
+function pickRememberedValues(schema, settingsSchema, values) {
+  const linked = linkedSettingKeys(schema, settingsSchema);
+  const picked = {};
+  for (const [id, field] of Object.entries(schema)) {
+    if (!isSafeKey(id) || !isValueField(field) || linked.has(id)) continue;
+    if (!Object.hasOwn(values, id)) continue;
+    const raw = values[id];
+    const checked = validateFormValues({ [id]: field }, { [id]: raw });
+    if (checked.ok && Object.hasOwn(checked.values, id)) {
+      const validated = checked.values[id];
+      if (validated !== void 0) picked[id] = validated;
+    }
+  }
+  return picked;
 }
 const MIN_POINTS = 2;
 const MAX_POINTS = 100001;
@@ -1425,6 +1533,10 @@ function createDeviceRunner(options) {
   let panel = void 0;
   let currentSettings = {};
   let requestedSettings = {};
+  let rememberedSettings = options.earlierSettings ?? {};
+  let resolvedPluginSettings = Object.freeze(
+    restoreFormValues(options.pluginSettingsSchema ?? {}, options.pluginSettings)
+  );
   let readouts = {};
   let checkController = null;
   let callingCheck = false;
@@ -1623,6 +1735,12 @@ function createDeviceRunner(options) {
     for (const id of Object.keys(panel ?? {})) {
       if (requestedSettings[id] !== settings[id]) fieldRevisions.set(id, userRevision);
     }
+    if (panel) {
+      const picked = pickRememberedValues(panel, options.pluginSettingsSchema, settings);
+      if (Object.keys(picked).length > 0) {
+        rememberedSettings = { ...rememberedSettings, ...picked };
+      }
+    }
   }
   function enqueueUpdate(myEpoch, type, raw) {
     if (myEpoch !== epoch || controller?.signal.aborted || phase === "error" || phase === "idle") return;
@@ -1730,19 +1848,12 @@ function createDeviceRunner(options) {
     if (otherSettingsDiffer) await gateSettings(requestedSettings);
     else options.onSettingsErrors?.({});
   }
-  function carrySettings(next, earlier) {
-    const values = defaultFormValues(next);
-    for (const [id, field] of Object.entries(next)) {
-      const value = Object.hasOwn(earlier, id) ? earlier[id] : void 0;
-      if (!Object.hasOwn(values, id) || value === void 0) continue;
-      if (validateFormValues({ [id]: field }, { [id]: value }).ok) values[id] = value;
-    }
-    return values;
-  }
   function replacePanel(next) {
-    const values = carrySettings(next, Object.fromEntries(
-      Object.entries(requestedSettings).filter(([id]) => panel?.[id]?.kind === next[id]?.kind)
-    ));
+    const values = carryReplacedPanelValues(panel, next, requestedSettings, {
+      settingsSchema: options.pluginSettingsSchema,
+      settings: resolvedPluginSettings,
+      remembered: rememberedSettings
+    });
     panel = next;
     panelNeedsCheck = true;
     requestedSettings = values;
@@ -1984,6 +2095,10 @@ function createDeviceRunner(options) {
       panel = void 0;
       currentSettings = {};
       requestedSettings = {};
+      rememberedSettings = options.earlierSettings ?? {};
+      resolvedPluginSettings = Object.freeze(
+        restoreFormValues(options.pluginSettingsSchema ?? {}, options.pluginSettings)
+      );
       panelKnown = false;
       panelNeedsCheck = false;
       updates = [];
@@ -2023,6 +2138,7 @@ function createDeviceRunner(options) {
           signal,
           appVersion: APP_VERSION,
           has: hasPluginFeature,
+          settings: resolvedPluginSettings,
           setSettings: (values) => enqueueUpdate(myEpoch, "settings", values),
           setPanel: (schema) => enqueueUpdate(myEpoch, "panel", schema),
           setProgress(fraction, text2) {
@@ -2103,7 +2219,11 @@ function createDeviceRunner(options) {
           panel = checkedPanel.schema;
         }
         currentSettings = defaultFormValues(panel ?? {});
-        requestedSettings = carrySettings(panel ?? {}, options.earlierSettings ?? {});
+        requestedSettings = startingFormValues(panel ?? {}, {
+          settingsSchema: options.pluginSettingsSchema,
+          settings: resolvedPluginSettings,
+          remembered: rememberedSettings
+        });
         options.onSettings?.(requestedSettings);
         panelKnown = true;
         const pendingUpdates = flushUpdates();
@@ -2778,10 +2898,12 @@ function evaluatePluginSource(source, fileName, options = {}) {
     }
     projectedContributes[key] = list2;
   }
+  const rawSettings = readOwnField(capturedRaw, "settings");
   const projected = {
     ...projectFields(capturedRaw, ["id", "name", "version", "author", "description"], realm),
     apiVersion,
     ...minAppVersion !== void 0 ? { minAppVersion: fromVm(minAppVersion, realm) } : {},
+    ...rawSettings !== void 0 ? { settings: fromVm(rawSettings, realm) } : {},
     contributes: projectedContributes
   };
   const manifestInput = options.appVersion !== void 0 && options.appVersion !== APP_VERSION ? { ...projected, minAppVersion: void 0 } : projected;
@@ -3143,6 +3265,11 @@ function makeHas(features) {
   const allowed = new Set(features);
   return (feature) => typeof feature === "string" && allowed.has(feature);
 }
+function resolvePluginSettings(schema, supplied) {
+  const checked = validateFormValues(schema ?? {}, supplied);
+  if (!checked.ok) throw new Error(Object.values(checked.errors).join(" "));
+  return Object.freeze({ ...checked.values });
+}
 async function connectDevice(file, options = {}) {
   const { source, fileName } = readSourceFile(file);
   const evaluated = evaluatePluginSource(source, fileName, options);
@@ -3160,6 +3287,7 @@ async function connectDevice(file, options = {}) {
   }
   const appVersion = options.appVersion ?? APP_VERSION;
   const has = makeHas(options.features);
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
   const logs = [];
   const readings = [];
   const partialReadings = [];
@@ -3168,7 +3296,10 @@ async function connectDevice(file, options = {}) {
   const settingsHistory = [];
   const readoutHistory = [];
   const progress = [];
-  let currentSettings = defaultFormValues(declaration.panel ?? {});
+  let currentSettings = startingFormValues(declaration.panel ?? {}, {
+    settingsSchema: evaluated.manifest.settings,
+    settings: pluginSettings
+  });
   let settingsSeq = 0;
   let currentReadouts = {};
   let lastSettingsErrors = {};
@@ -3196,6 +3327,7 @@ async function connectDevice(file, options = {}) {
         appVersion,
         has,
         signal: ctx.signal,
+        settings: Object.freeze(toVm(ctx.settings, evaluated.realm)),
         link: vmLink,
         log(message) {
           if (typeof message === "string") ctx.log(message.slice(0, MAX_LOG_LENGTH));
@@ -3285,6 +3417,8 @@ async function connectDevice(file, options = {}) {
   };
   const runner = createDeviceRunner({
     device: deviceDefinition,
+    pluginSettingsSchema: evaluated.manifest.settings,
+    pluginSettings,
     openLink: async (transport, onLost, signal) => {
       if (transport.kind === "none") return { link: null, close: async () => {
       } };
@@ -3420,9 +3554,10 @@ async function connectDevice(file, options = {}) {
     }
   };
 }
-function createOperationContext(signal, logs, progress, options) {
+function createOperationContext(signal, logs, progress, options, settings, realm) {
   const appVersion = options.appVersion ?? APP_VERSION;
   const has = makeHas(options.features);
+  const vmSettings = Object.freeze(toVm(settings, realm));
   let lastProgress = -Infinity;
   let reported = false;
   let active = true;
@@ -3430,6 +3565,7 @@ function createOperationContext(signal, logs, progress, options) {
     appVersion,
     has,
     signal,
+    settings: vmSettings,
     log(message) {
       if (active && typeof message === "string") logs.push(message.slice(0, MAX_LOG_LENGTH));
     },
@@ -3470,12 +3606,13 @@ async function runParser(file, input, options = {}) {
   if (bytes.byteLength > MAX_PARSER_INPUT_BYTES) {
     throw new Error(`Parser input may contain at most ${MAX_PARSER_INPUT_BYTES} bytes.`);
   }
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
   const logs = [];
   const progress = [];
   if (!options.skipDetect && callable.detect) {
     const controller2 = new AbortController();
     const signal2 = options.signal ? AbortSignal.any([controller2.signal, options.signal]) : controller2.signal;
-    const op2 = createOperationContext(signal2, logs, progress, options);
+    const op2 = createOperationContext(signal2, logs, progress, options, pluginSettings, evaluated.realm);
     try {
       const head = bytes.subarray(0, MAX_PARSER_HEAD_BYTES);
       const vmInput = toVm({ fileName: input.fileName, head }, evaluated.realm);
@@ -3495,7 +3632,7 @@ async function runParser(file, input, options = {}) {
   }
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-  const op = createOperationContext(signal, logs, progress, options);
+  const op = createOperationContext(signal, logs, progress, options, pluginSettings, evaluated.realm);
   try {
     const vmInput = toVm({ fileName: input.fileName, bytes }, evaluated.realm);
     const rawData = await withTimeout(
@@ -3529,13 +3666,18 @@ async function runAnalysis(file, input, params = {}, options = {}) {
   if (declaration.secondTrace && !input.secondTrace) throw new Error(`Pick a trace for ${declaration.secondTrace.title}.`);
   const { secondTrace, ...single } = input;
   const passed = declaration.secondTrace && secondTrace ? { ...single, secondTrace } : single;
-  const checkedParams = validateFormValues(declaration.params ?? {}, params);
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
+  const linkedDefaults = startingFormValues(declaration.params ?? {}, {
+    settingsSchema: evaluated.manifest.settings,
+    settings: pluginSettings
+  });
+  const checkedParams = validateFormValues(declaration.params ?? {}, { ...linkedDefaults, ...params });
   if (!checkedParams.ok) throw new Error(Object.values(checkedParams.errors).join(" "));
   const logs = [];
   const progress = [];
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-  const op = createOperationContext(signal, logs, progress, options);
+  const op = createOperationContext(signal, logs, progress, options, pluginSettings, evaluated.realm);
   try {
     const vmInput = toVm(passed, evaluated.realm);
     const vmParams = toVm(checkedParams.values, evaluated.realm);
@@ -3559,13 +3701,18 @@ async function runExporter(file, input, exportOptions = {}, options = {}) {
   const declaration = pickContribution(evaluated.manifest.contributes.exporters, evaluated.manifest.id, options.exporterId, "exporters");
   const callable = evaluated.functions.exporters?.[declaration.id];
   if (!callable) throw new Error(`Exporter "${declaration.id}" is missing its export() handler.`);
-  const checkedOptions = validateFormValues(declaration.options ?? {}, exportOptions);
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
+  const linkedDefaults = startingFormValues(declaration.options ?? {}, {
+    settingsSchema: evaluated.manifest.settings,
+    settings: pluginSettings
+  });
+  const checkedOptions = validateFormValues(declaration.options ?? {}, { ...linkedDefaults, ...exportOptions });
   if (!checkedOptions.ok) throw new Error(Object.values(checkedOptions.errors).join(" "));
   const logs = [];
   const progress = [];
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-  const op = createOperationContext(signal, logs, progress, options);
+  const op = createOperationContext(signal, logs, progress, options, pluginSettings, evaluated.realm);
   try {
     const vmInput = toVm(input, evaluated.realm);
     const vmOptions = toVm(checkedOptions.values, evaluated.realm);
@@ -3695,6 +3842,10 @@ function formatManifestSummary(manifest) {
     `  apiVersion: ${manifest.apiVersion}${manifest.minAppVersion ? ` · minAppVersion: ${manifest.minAppVersion}` : ""}`,
     `  ${manifest.description}`
   ];
+  const settingFields = Object.keys(manifest.settings ?? {}).length;
+  if (settingFields > 0) {
+    lines.push(`  settings: ${settingFields} ${settingFields === 1 ? "field" : "fields"}`);
+  }
   for (const device of manifest.contributes.devices ?? []) {
     const transport = device.transport.kind === "websocket" ? `websocket :${device.transport.defaultPort}${device.transport.binary ? " (binary)" : ""}` : device.transport.kind === "serial" ? `USB serial, ${device.transport.baudRate} baud` : device.transport.kind;
     const fields = Object.keys(device.panel ?? {}).length;

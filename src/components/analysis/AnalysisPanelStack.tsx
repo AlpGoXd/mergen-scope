@@ -9,7 +9,7 @@ import { listAnalyses } from '../../plugins/registry';
 import { useOptionalPlugins } from '../../stores/plugin-store';
 import { pluginAnalysisReason } from '../../domain/analysis/plugin-analysis';
 import { MAX_PLUGIN_CARDS } from '../../domain/analysis/plugin-workspace';
-import { defaultFormValues } from '../../domain/plugin-form';
+import { startingFormValues } from '../../domain/plugin-settings';
 import { PopoverAt } from '../shared/Controls';
 import { useAnalysisContext } from '../../hooks/use-analysis-context';
 import { useAnalysisDispatch, useAnalysisState } from '../../stores/analysis-store';
@@ -52,7 +52,8 @@ export function AnalysisPanelStack() {
   const [activeId, setActiveId] = useState<string | undefined>(undefined);
   const [recent, setRecent] = useState<string[]>(readRecent);
   const traceId = ctx.targetTrace?.id ?? null;
-  const enabledPlugins = useOptionalPlugins()?.enabled;
+  const pluginStore = useOptionalPlugins();
+  const enabledPlugins = pluginStore?.enabled;
   const plugins = useMemo(() => listAnalyses(enabledPlugins ?? []), [enabledPlugins]);
   const pluginById = useMemo(() => new Map(plugins.map(item => [item.id, item])), [plugins]);
 
@@ -108,7 +109,10 @@ export function AnalysisPanelStack() {
       analysisDispatch({ type: 'ADD_PLUGIN_ANALYSIS', payload: {
         toolId, source: { traceId, ...(plugin.secondTrace ? { secondTraceId: otherAccepted?.id ?? null } : {}) },
         plugin: { name: plugin.pluginName, title: plugin.title },
-        params: defaultFormValues(plugin.params ?? {}),
+        params: startingFormValues(plugin.params ?? {}, {
+          settingsSchema: plugin.plugin.settings,
+          settings: pluginStore?.getPluginSettings(plugin.plugin),
+        }),
       } });
     } else if (owner) analysisDispatch({ type: 'CREATE_ANALYSIS_OUTPUT', payload: { id: owner.id, key: outputKey } });
     // A trace the tool refuses gets the card (with its fix) and no empty output trace.

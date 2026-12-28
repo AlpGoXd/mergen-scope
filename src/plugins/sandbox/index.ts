@@ -117,7 +117,7 @@ async function connectExternal(
   ctx.signal.addEventListener('abort', cancel, { once: true });
   try {
     const info = await sandbox.call(
-      { op: 'connect', deviceId: device.id, withLink: link !== null, binary, ...(serial ? { serial: serial.info } : {}) }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
+      { op: 'connect', deviceId: device.id, withLink: link !== null, binary, ...(serial ? { serial: serial.info } : {}), pluginSettings: ctx.settings }, decodeSession, DEVICE_SETUP_TIMEOUT_MS,
     );
     if (ctx.signal.aborted) throw new Error('Plugin connection was cancelled.');
     connected = true;

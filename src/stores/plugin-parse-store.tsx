@@ -9,9 +9,10 @@
 // ============================================================================
 
 import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import { defaultFormValues } from '../domain/plugin-form';
 import type { PluginDisconnectReason } from '../domain/plugin-parser';
 import type { PluginProgress } from '../domain/plugin-results';
-import type { ParserDefinition } from '../types/plugin';
+import type { FormValues, ParserDefinition, PluginDefinition } from '../types/plugin';
 import { listParsers } from '../plugins/registry';
 import type { RegisteredContribution } from '../plugins/registry';
 import { useOptionalPlugins } from './plugin-store';
@@ -36,6 +37,7 @@ export interface PluginParseJobHandle {
 
 export interface PluginParseRuntime {
   getEnabledParsers(): readonly RegisteredContribution<ParserDefinition>[];
+  getPluginSettings(plugin: PluginDefinition): FormValues;
   /** Hands plugin files to the top bar's Plugins window. False when plugins are not available. */
   offerPluginFiles(files: readonly File[]): boolean;
   beginJob(fileName: string, initialPluginId?: string, initialPluginName?: string): PluginParseJobHandle;
@@ -93,6 +95,9 @@ function createPluginParseStore(): InternalStore {
     },
     getEnabledParsers() {
       return listParsers(pluginStore?.connectablePlugins() ?? []);
+    },
+    getPluginSettings(plugin) {
+      return pluginStore ? pluginStore.getPluginSettings(plugin) : defaultFormValues(plugin.settings ?? {});
     },
     offerPluginFiles(files) {
       if (!pluginStore || pluginStore.modeOnly) return false;

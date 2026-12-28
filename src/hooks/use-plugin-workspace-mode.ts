@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { defaultFormValues, validateFormValues } from '../domain/plugin-form';
+import { validateFormValues } from '../domain/plugin-form';
+import { startingFormValues } from '../domain/plugin-settings';
 import { presetCandidates } from '../domain/workspace/workspace-preset';
 import type { BundledMode } from '../plugins/bundled-plugins';
 import { useAggregateWorkspace } from '../stores/aggregate-workspace-store';
@@ -72,7 +73,10 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
 
   const enter = (choice: PresetChoice & { mode: ModeDefinition }) => {
     const { plugin, preset, mode } = choice;
-    const values = defaultFormValues(preset.inputs ?? {});
+    const values = startingFormValues(preset.inputs ?? {}, {
+      settingsSchema: plugin.settings,
+      settings: plugins?.getPluginSettings(plugin),
+    });
     const checked = validateFormValues(preset.inputs ?? {}, values);
     if (!checked.ok) return false;
     const key = `${plugin.id}/${mode.id}`;
@@ -113,7 +117,14 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
       return;
     }
     const options = presetCandidates(state, choice.preset);
-    const request = { ...choice, values: defaultFormValues(choice.preset.inputs ?? {}), bindings: {} };
+    const request = {
+      ...choice,
+      values: startingFormValues(choice.preset.inputs ?? {}, {
+        settingsSchema: choice.plugin.settings,
+        settings: plugins?.getPluginSettings(choice.plugin),
+      }),
+      bindings: {},
+    };
     if (Object.values(options).some(items => items.length > 1) || Object.keys(choice.preset.inputs ?? {}).length) setPending(request);
     else apply(request);
   };

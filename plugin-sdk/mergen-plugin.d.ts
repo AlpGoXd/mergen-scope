@@ -253,6 +253,8 @@ interface PluginContext {
   has(feature: string): boolean;
   /** Aborted when the host stops waiting. */
   readonly signal: AbortSignal;
+  /** Current plugin settings from the top-level `settings` schema (empty if none are declared). */
+  readonly settings: FormValues;
   log(message: string): void;
   /** Report a fraction from 0 to 1, or null for indeterminate progress. */
   setProgress(fraction: number | null, text?: string): void;
@@ -515,6 +517,8 @@ interface PluginDefinition {
   readonly minAppVersion?: string;
   readonly author: string;
   readonly description: string;
+  /** Optional plugin-wide settings shown under Plugins → Settings… and passed as `ctx.settings`. */
+  readonly settings?: FormSchema;
   readonly contributes: PluginContributions;
 }
 

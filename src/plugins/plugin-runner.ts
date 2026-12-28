@@ -3,6 +3,7 @@ import {
 } from '../domain/plugin-api';
 import { inspectPluginTypedArray } from '../domain/plugin-data-fields';
 import { validateFormValues } from '../domain/plugin-form';
+import { restoreFormValues } from '../domain/plugin-settings';
 import { validateDeviceReading } from '../domain/plugin-reading';
 import type { NormalizedPluginData } from '../domain/plugin-reading';
 import { validateAnalysisResult, validateDetectResult, validateExportResult, validatePluginProgress } from '../domain/plugin-results';
@@ -24,6 +25,8 @@ export interface PluginCallOptions {
   readonly signal?: AbortSignal;
   /** Parse only: the user accepted an input over MAX_PARSER_INPUT_BYTES. */
   readonly allowLargeInput?: boolean;
+  /** Current plugin settings passed as read-only `ctx.settings`. */
+  readonly pluginSettings?: FormValues;
   /** Receives validated progress and undefined when the operation ends. */
   readonly onProgress?: (progress: PluginProgress | undefined) => void;
 }
@@ -116,7 +119,7 @@ function settings(schema: FormSchema | undefined, values: FormValues): FormValue
 /** Run enabled plugin contributions using local or namespaced IDs. Dispose when the caller releases the runner. */
 export function openPluginRunner(
   record: PluginSource | PluginDefinition,
-  { log = () => {} }: { readonly log?: (text: string) => void } = {},
+  { log = () => {}, getSettings }: { readonly log?: (text: string) => void; readonly getSettings?: () => FormValues } = {},
 ): PluginRunner {
   const binding = 'source' in record
     ? { record, maxBytes: 'installedAt' in record ? MAX_INSTALLED_SOURCE_BYTES : MAX_BUNDLED_SOURCE_BYTES }
@@ -125,9 +128,13 @@ export function openPluginRunner(
   const builtin = 'contributes' in record && !external ? record : undefined;
   const declaration = external?.manifest ?? builtin;
   if (!declaration) throw new Error('Plugin declaration is missing.');
-  const { id: pluginId, contributes } = declaration;
+  const { id: pluginId, contributes, settings: settingsSchema } = declaration;
   const owner = {};
   const lifetime = new AbortController();
+
+  function pluginSettings(options?: PluginCallOptions): FormValues {
+    return restoreFormValues(settingsSchema ?? {}, options?.pluginSettings ?? getSettings?.());
+  }
 
   function contributionId(id: string): string {
     const prefix = `${pluginId}/`;
@@ -226,6 +233,7 @@ export function openPluginRunner(
           appVersion: APP_VERSION,
           has: hasPluginFeature,
           signal: controller.signal,
+          settings: Object.freeze({ ...(input.pluginSettings ?? {}) }),
           log: (message: string) => { if (running && typeof message === 'string') log(message.slice(0, MAX_LOG_LENGTH)); },
           setProgress(fraction: number | null, text?: string) {
             const value = validatePluginProgress(fraction, text);
@@ -273,26 +281,26 @@ export function openPluginRunner(
       validBytes(input.head, MAX_PARSER_HEAD_BYTES, 'Parser header');
       if (lifetime.signal.aborted || options?.signal?.aborted) throw new Error(CANCELLED);
       if (!entry.detect) return true;
-      return execute({ op: 'detect', contributionId: local, input }, (value) => checked(validateDetectResult(value)), options);
+      return execute({ op: 'detect', contributionId: local, input, pluginSettings: pluginSettings(options) }, (value) => checked(validateDetectResult(value)), options);
     },
     async parse(id, input, options) {
       const local = contributionId(id);
       parser(local, input.fileName);
       validBytes(input.bytes, options?.allowLargeInput ? Number.MAX_SAFE_INTEGER : MAX_PARSER_INPUT_BYTES, 'Parser input');
-      return execute({ op: 'parse', contributionId: local, input }, checkedReading, options);
+      return execute({ op: 'parse', contributionId: local, input, pluginSettings: pluginSettings(options) }, checkedReading, options);
     },
     async compute(id, input, params, options) {
       const local = contributionId(id);
       const entry = contributes.analyses?.find((item) => item.id === local);
       if (!entry) throw new Error('Analysis is missing from the plugin.');
-      return execute({ op: 'compute', contributionId: local, input, settings: settings(entry.params, params) },
+      return execute({ op: 'compute', contributionId: local, input, settings: settings(entry.params, params), pluginSettings: pluginSettings(options) },
         (value) => checked(validateAnalysisResult(value)), options);
     },
     async export(id, input, values, options) {
       const local = contributionId(id);
       const entry = contributes.exporters?.find((item) => item.id === local);
       if (!entry) throw new Error('Exporter is missing from the plugin.');
-      return execute({ op: 'export', contributionId: local, input, settings: settings(entry.options, values) },
+      return execute({ op: 'export', contributionId: local, input, settings: settings(entry.options, values), pluginSettings: pluginSettings(options) },
         (value) => checked(validateExportResult(value)), options);
     },
     dispose() {

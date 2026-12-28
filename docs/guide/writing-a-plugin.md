@@ -98,10 +98,21 @@ Every handler receives a `PluginContext` (`ctx`):
 - `ctx.appVersion`: the Mergen Scope version of the plugin API (`x.y.z`). Another app that runs these plugins gives the version it supports, not its own.
 - `ctx.has(feature)` returns `false` for unknown names. Current names include `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`, `presets` and `modes`.
 - `ctx.signal`: `AbortSignal` aborted when the user cancels, disconnects or a deadline expires. Check `ctx.signal.throwIfAborted()` in long loops.
+- `ctx.settings`: read-only object of the plugin's current top-level `settings` values (empty when none are declared).
 - `ctx.log(message)`: diagnostic line (shown in the device panel's **Log**).
 - `ctx.setProgress(fraction, text?)`: report `0` to `1` or `null` (indeterminate) with optional text, throttled to 10 updates per second.
 
-The first public plugin API is Mergen Scope **0.7.0**, and everything on this page works there except presets and modes, which need **0.8.0**. If your plugin needs something added later, set `minAppVersion: 'x.y.z'` at the top level, or check `ctx.has(…)` and do without it. `minAppVersion` always means a Mergen Scope version, also in other apps that run these plugins.
+The first public plugin API is Mergen Scope **0.7.0**, and everything on this page works there except presets, modes and plugin settings, which need **0.8.0**. If your plugin needs something added later, set `minAppVersion: 'x.y.z'` at the top level, or check `ctx.has(…)` and do without it. `minAppVersion` always means a Mergen Scope version, also in other apps that run these plugins.
+
+## Plugin settings and remembered values
+
+Add an optional `settings?: FormSchema` next to `contributes` in `definePlugin` to let users configure plugin-wide defaults (same field kinds and validation as analysis and exporter forms — no `readout`, `action` or `marker`).
+
+- Plugins that declare settings show **Settings…** at the top of their **⋯** and right-click menus in **Plugins** and **App settings → Plugins** (including bundled plugins).
+- Code contributions (devices, parsers, analyses and exporters) receive the saved values as read-only `ctx.settings`.
+- **Declarative link:** if a preset input, analysis parameter, device panel field or exporter option in the same plugin has the same key and the same field kind as a setting, it starts from that setting's value (whenever it validates for that field) instead of its own `defaultValue`.
+- **Remembered values:** non-linked device panel values (per plugin + device) and exporter options (per plugin + exporter) are remembered across browser reloads automatically. Linked fields are not remembered separately — they always start from the setting. Any saved value that no longer validates after a plugin update is dropped silently (including when `ctx.setPanel` replaces a panel at run time).
+- Settings and remembered values stay in browser storage (never in workspace files or undo history). Removing a plugin deletes them; reloading or replacing keeps them. A settings change applies to the next connect, read of defaults, analysis run or export.
 
 ## Devices
 
@@ -259,7 +270,7 @@ node plugin-sdk/test-kit.mjs vna-bridge.plugin.js
 
 It prints every declared contribution, or exits non-zero with the app's exact refusal reason.
 
-Import `plugin-sdk/test-kit.mjs` in Node 20+ tests to run your plugin against Mergen Scope's real validators:
+Import `plugin-sdk/test-kit.mjs` in Node 20+ tests to run your plugin against Mergen Scope's real validators (pass `{ settings: { ... } }` in the options argument to supply plugin settings):
 
 ```js
 import {

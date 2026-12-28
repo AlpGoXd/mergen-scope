@@ -5,10 +5,14 @@ import type { PluginContextValue } from '../../stores/plugin-store';
 import { pluginContributionLabel } from '../../plugins/registry';
 import { pickPluginFile, readPluginFile } from '../../plugins/plugin-file';
 import { isReviewedPlugin, onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
-import type { InstalledPluginRecord, PluginFileHandle, PluginManifest } from '../../types/plugin';
+import { hasPluginSettings } from '../../domain/plugin-settings';
+import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { Btn } from '../shared/Btn';
 import { MessageBar } from '../shared/Controls';
+import { DialogBoundary } from '../shared/ErrorBoundary';
 import { ActionMenu } from '../sidebar/PanelSection';
+import type { SidebarAction } from '../sidebar/PanelSection';
+import { PluginSettingsWindow } from './PluginSettingsWindow';
 
 const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins#plugins';
 
@@ -36,12 +40,14 @@ function installDetails(manifest: PluginManifest, reviewed: boolean): string[] {
 export function PluginsSection({ store, place }: { store: PluginContextValue; place: 'settings' | 'window' }) {
   const inSettings = place === 'settings';
   const ask = useAsk();
+  const sectionRef = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const reloadTarget = useRef<InstalledPluginRecord | undefined>(undefined);
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<{ message: string; sequence: number }>();
+  const [editingSettings, setEditingSettings] = useState<{ readonly pluginId: string; readonly returnFocusTo: HTMLElement | null } | null>(null);
   const reloadSequence = useRef(0);
   const loading = store.persistence === 'loading';
 
@@ -171,6 +177,16 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     };
   }, [store.installed]);
 
+  const openSettings = (plugin: PluginDefinition) => {
+    const label = `Actions for ${plugin.name}`;
+    const trigger = Array.from(sectionRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((button) => button.getAttribute('aria-label') === label) ?? null;
+    setEditingSettings({ pluginId: plugin.id, returnFocusTo: trigger });
+  };
+
+  const editingPlugin = editingSettings ? store.plugins.find((plugin) => plugin.id === editingSettings.pluginId) : undefined;
+  const editingSchema = editingPlugin && hasPluginSettings(editingPlugin.settings) ? editingPlugin.settings : undefined;
+
   const installedById = new Map(store.installed.map(record => [record.id, record]));
   const installButton = (
     <Btn small title="Choose a plugin's .js file" aria-disabled={busy || loading} onClick={() => selectFile()}>
@@ -183,7 +199,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     </a>
   );
   return (
-    <section className="ss-section ss-plugins" aria-label="Plugins">
+    <section ref={sectionRef} className="ss-section ss-plugins" aria-label="Plugins">
       {inSettings ? <h3 className="t-section">Plugins</h3> : (
         <div className="ss-plugins__install">
           {installButton}
@@ -195,14 +211,25 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         const record = installedById.get(plugin.id);
         const included = store.included.has(plugin.id);
         const on = store.isEnabled(plugin.id);
+        const hasSettings = hasPluginSettings(plugin.settings);
         const facts = [
           pluginContributionLabel(plugin),
           ...(record || included ? [plugin.author, `v${plugin.version}`] : []),
           ...(included ? ['Included'] : []),
         ].filter(Boolean);
         const reviewed = record && reviewedSources ? reviewedSources.has(record.source) : undefined;
+        const actions: SidebarAction[] = [
+          ...(hasSettings ? [{ label: 'Settings…', run: () => openSettings(plugin) }] : []),
+          ...(record ? [
+            { label: 'Reload', note: 'Read its file again', disabled: busy, reason: 'Wait for the current step to finish', separatorBefore: hasSettings, run: () => selectFile(record) },
+            { label: 'Remove…', danger: true, disabled: busy, reason: 'Wait for the current step to finish', run: () => remove(record) },
+          ] : []),
+        ];
+        const menuTitle = record
+          ? (hasSettings ? 'Settings, reload or remove this plugin' : 'Reload or remove this plugin')
+          : 'Plugin settings';
         return (
-          <div className="pl-row" key={plugin.id} data-context-menu={record ? true : undefined}>
+          <div className="pl-row" key={plugin.id} data-context-menu={actions.length > 0 ? true : undefined}>
             <span className="pl-row__head">
               <span className="pl-row__name t-label">{plugin.name}</span>
               {reviewed !== undefined && (
@@ -219,10 +246,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
               ))}
             </div>
             <span className="pl-row__more">
-              {record && <ActionMenu label={`Actions for ${plugin.name}`} title="Reload or remove this plugin" actions={[
-                { label: 'Reload', note: 'Read its file again', disabled: busy, reason: 'Wait for the current step to finish', run: () => selectFile(record) },
-                { label: 'Remove…', danger: true, disabled: busy, reason: 'Wait for the current step to finish', run: () => remove(record) },
-              ]} />}
+              {actions.length > 0 && <ActionMenu label={`Actions for ${plugin.name}`} title={menuTitle} actions={actions} />}
             </span>
             <p className="pl-row__text pl-row__about t-caption" title={plugin.description}>{plugin.description}</p>
             <p className="pl-row__text pl-row__facts t-caption">{facts.join(' · ')}</p>
@@ -244,6 +268,22 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
       <div className={status ? 'ss-caption t-caption' : undefined} role="status">
         {status && <span key={status.sequence}>{status.message}</span>}
       </div>
+      {editingPlugin && editingSchema && (
+        <DialogBoundary what="Plugin settings" onClose={() => setEditingSettings(null)}>
+          <PluginSettingsWindow
+            key={editingPlugin.id}
+            pluginName={editingPlugin.name}
+            schema={editingSchema}
+            initialValues={store.getPluginSettings(editingPlugin)}
+            returnFocusTo={editingSettings?.returnFocusTo ?? null}
+            onSave={(values) => {
+              store.setPluginSettings(editingPlugin.id, editingSchema, values);
+              setEditingSettings(null);
+            }}
+            onClose={() => setEditingSettings(null)}
+          />
+        </DialogBoundary>
+      )}
     </section>
   );
 }

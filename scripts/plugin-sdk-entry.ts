@@ -16,9 +16,10 @@ import { createDeviceRunner } from '../src/domain/device-runner';
 import type { DeviceStatus } from '../src/domain/device-runner';
 import { inspectPluginTypedArray, pluginValidationError } from '../src/domain/plugin-data-fields';
 import { cleanPluginExportFileName } from '../src/domain/plugin-export';
-import { defaultFormValues, validateFormValues } from '../src/domain/plugin-form';
+import { validateFormValues } from '../src/domain/plugin-form';
 import type { ReadoutValues } from '../src/domain/plugin-form';
 import { validatePluginManifest } from '../src/domain/plugin-manifest';
+import { startingFormValues } from '../src/domain/plugin-settings';
 import { validatePluginData } from '../src/domain/plugin-reading';
 import { makeSerialLink } from '../src/domain/plugin-serial';
 import type { NormalizedPluginData } from '../src/domain/plugin-reading';
@@ -98,6 +99,8 @@ export interface ContextOverrides {
   readonly appVersion?: string;
   readonly features?: readonly string[];
   readonly maxBytes?: number;
+  /** Values for the plugin's top-level `settings` schema, passed as read-only `ctx.settings`. */
+  readonly settings?: FormValues;
 }
 
 export interface FakeLinkStep {
@@ -468,10 +471,12 @@ function evaluatePluginSource(source: string, fileName: string, options: LoadPlu
     projectedContributes[key] = list;
   }
 
+  const rawSettings = readOwnField(capturedRaw, 'settings');
   const projected: Record<string, unknown> = {
     ...projectFields(capturedRaw, ['id', 'name', 'version', 'author', 'description'], realm),
     apiVersion,
     ...(minAppVersion !== undefined ? { minAppVersion: fromVm(minAppVersion, realm) } : {}),
+    ...(rawSettings !== undefined ? { settings: fromVm(rawSettings, realm) } : {}),
     contributes: projectedContributes,
   };
 
@@ -881,6 +886,12 @@ function makeHas(features?: readonly string[]): (feature: string) => boolean {
   return (feature: string) => typeof feature === 'string' && allowed.has(feature);
 }
 
+function resolvePluginSettings(schema: FormSchema | undefined, supplied: FormValues | undefined): FormValues {
+  const checked = validateFormValues(schema ?? {}, supplied);
+  if (!checked.ok) throw new Error(Object.values(checked.errors).join(' '));
+  return Object.freeze({ ...checked.values });
+}
+
 /**
  * Connect to a device declared by a plugin file using Mergen Scope's real DeviceRunner and validators.
  * Runs the plugin in Node's `node:vm`, which is NOT a security boundary; only use on trusted code.
@@ -904,6 +915,7 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
 
   const appVersion = options.appVersion ?? APP_VERSION;
   const has = makeHas(options.features);
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
   const logs: string[] = [];
   const readings: NormalizedPluginData[] = [];
   const partialReadings: { readonly reading: NormalizedPluginData; readonly endX?: number }[] = [];
@@ -912,7 +924,10 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
   const settingsHistory: FormValues[] = [];
   const readoutHistory: ReadoutValues[] = [];
   const progress: (PluginProgress | undefined)[] = [];
-  let currentSettings: FormValues = defaultFormValues(declaration.panel ?? {});
+  let currentSettings: FormValues = startingFormValues(declaration.panel ?? {}, {
+    settingsSchema: evaluated.manifest.settings,
+    settings: pluginSettings,
+  });
   let settingsSeq = 0;
   let currentReadouts: ReadoutValues = {};
   let lastSettingsErrors: Readonly<Record<string, string>> = {};
@@ -944,6 +959,7 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
         appVersion,
         has,
         signal: ctx.signal,
+        settings: Object.freeze(toVm(ctx.settings, evaluated.realm) as FormValues),
         link: vmLink,
         log(message: string) {
           if (typeof message === 'string') ctx.log(message.slice(0, MAX_LOG_LENGTH));
@@ -1041,6 +1057,8 @@ export async function connectDevice(file: string | URL, options: ConnectDeviceOp
 
   const runner = createDeviceRunner({
     device: deviceDefinition,
+    pluginSettingsSchema: evaluated.manifest.settings,
+    pluginSettings,
     openLink: async (transport, onLost, signal) => {
       if (transport.kind === 'none') return { link: null, close: async () => {} };
       if (transport.kind === 'websocket' && options.link) {
@@ -1175,9 +1193,12 @@ function createOperationContext(
   logs: string[],
   progress: (PluginProgress | undefined)[],
   options: ContextOverrides,
+  settings: FormValues,
+  realm: VmRealm,
 ): { ctx: PluginContext; finish(): void } {
   const appVersion = options.appVersion ?? APP_VERSION;
   const has = makeHas(options.features);
+  const vmSettings = Object.freeze(toVm(settings, realm) as FormValues);
   let lastProgress = -Infinity;
   let reported = false;
   let active = true;
@@ -1186,6 +1207,7 @@ function createOperationContext(
     appVersion,
     has,
     signal,
+    settings: vmSettings,
     log(message: string) {
       if (active && typeof message === 'string') logs.push(message.slice(0, MAX_LOG_LENGTH));
     },
@@ -1239,6 +1261,7 @@ export async function runParser(
   if (bytes.byteLength > MAX_PARSER_INPUT_BYTES) {
     throw new Error(`Parser input may contain at most ${MAX_PARSER_INPUT_BYTES} bytes.`);
   }
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
 
   const logs: string[] = [];
   const progress: (PluginProgress | undefined)[] = [];
@@ -1246,7 +1269,7 @@ export async function runParser(
   if (!options.skipDetect && callable.detect) {
     const controller = new AbortController();
     const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-    const op = createOperationContext(signal, logs, progress, options);
+    const op = createOperationContext(signal, logs, progress, options, pluginSettings, evaluated.realm);
     try {
       const head = bytes.subarray(0, MAX_PARSER_HEAD_BYTES);
       const vmInput = toVm({ fileName: input.fileName, head }, evaluated.realm);
@@ -1267,7 +1290,7 @@ export async function runParser(
 
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-  const op = createOperationContext(signal, logs, progress, options);
+  const op = createOperationContext(signal, logs, progress, options, pluginSettings, evaluated.realm);
   try {
     const vmInput = toVm({ fileName: input.fileName, bytes }, evaluated.realm);
     const rawData = await withTimeout(
@@ -1314,14 +1337,19 @@ export async function runAnalysis(
   if (declaration.secondTrace && !input.secondTrace) throw new Error(`Pick a trace for ${declaration.secondTrace.title}.`);
   const { secondTrace, ...single } = input;
   const passed: AnalysisInput = declaration.secondTrace && secondTrace ? { ...single, secondTrace } : single;
-  const checkedParams = validateFormValues(declaration.params ?? {}, params);
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
+  const linkedDefaults = startingFormValues(declaration.params ?? {}, {
+    settingsSchema: evaluated.manifest.settings,
+    settings: pluginSettings,
+  });
+  const checkedParams = validateFormValues(declaration.params ?? {}, { ...linkedDefaults, ...params });
   if (!checkedParams.ok) throw new Error(Object.values(checkedParams.errors).join(' '));
 
   const logs: string[] = [];
   const progress: (PluginProgress | undefined)[] = [];
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-  const op = createOperationContext(signal, logs, progress, options);
+  const op = createOperationContext(signal, logs, progress, options, pluginSettings, evaluated.realm);
   try {
     const vmInput = toVm(passed, evaluated.realm);
     const vmParams = toVm(checkedParams.values, evaluated.realm);
@@ -1356,14 +1384,19 @@ export async function runExporter(
   const callable = evaluated.functions.exporters?.[declaration.id];
   if (!callable) throw new Error(`Exporter "${declaration.id}" is missing its export() handler.`);
 
-  const checkedOptions = validateFormValues(declaration.options ?? {}, exportOptions);
+  const pluginSettings = resolvePluginSettings(evaluated.manifest.settings, options.settings);
+  const linkedDefaults = startingFormValues(declaration.options ?? {}, {
+    settingsSchema: evaluated.manifest.settings,
+    settings: pluginSettings,
+  });
+  const checkedOptions = validateFormValues(declaration.options ?? {}, { ...linkedDefaults, ...exportOptions });
   if (!checkedOptions.ok) throw new Error(Object.values(checkedOptions.errors).join(' '));
 
   const logs: string[] = [];
   const progress: (PluginProgress | undefined)[] = [];
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-  const op = createOperationContext(signal, logs, progress, options);
+  const op = createOperationContext(signal, logs, progress, options, pluginSettings, evaluated.realm);
   try {
     const vmInput = toVm(input, evaluated.realm);
     const vmOptions = toVm(checkedOptions.values, evaluated.realm);
@@ -1514,6 +1547,10 @@ function formatManifestSummary(manifest: PluginManifest): string {
     `  apiVersion: ${manifest.apiVersion}${manifest.minAppVersion ? ` · minAppVersion: ${manifest.minAppVersion}` : ''}`,
     `  ${manifest.description}`,
   ];
+  const settingFields = Object.keys(manifest.settings ?? {}).length;
+  if (settingFields > 0) {
+    lines.push(`  settings: ${settingFields} ${settingFields === 1 ? 'field' : 'fields'}`);
+  }
   for (const device of manifest.contributes.devices ?? []) {
     const transport = device.transport.kind === 'websocket'
       ? `websocket :${device.transport.defaultPort}${device.transport.binary ? ' (binary)' : ''}`

@@ -22,6 +22,7 @@ import type {
 } from '../types/plugin';
 import { defaultFormValues, makeDeviceSettingsCopy, readoutFieldIds, validateFormValues, validateReadoutValues } from './plugin-form';
 import type { ReadoutValues } from './plugin-form';
+import { carryReplacedPanelValues, pickRememberedValues, restoreFormValues, startingFormValues } from './plugin-settings';
 import { validateFormSchema } from './plugin-manifest';
 import { skippedReading, validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
 import type { NormalizedPluginData } from './plugin-reading';
@@ -84,6 +85,10 @@ export interface DeviceRunnerOptions {
   readonly onSettings?: (values: FormValues) => void;
   /** Settings of an earlier connection to this device. Those that still fit the form replace its defaults. */
   readonly earlierSettings?: FormValues;
+  /** Top-level `settings` schema of the owning plugin (used for declarative linking and `ctx.settings`). */
+  readonly pluginSettingsSchema?: FormSchema;
+  /** Current plugin settings passed as read-only `ctx.settings` and used for linked panel fields. */
+  readonly pluginSettings?: FormValues;
   /** Validated readout values for the active panel; called only when they change. */
   readonly onReadouts?: (values: ReadoutValues) => void;
   /** Duration of each successful read, measured from the call to read() until validation. */
@@ -254,6 +259,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
   let currentSettings: FormValues = {};
   // The latest settings the host asked for, accepted or not. Actions default to these.
   let requestedSettings: FormValues = {};
+  let rememberedSettings: FormValues = options.earlierSettings ?? {};
+  let resolvedPluginSettings: FormValues = Object.freeze(
+    restoreFormValues(options.pluginSettingsSchema ?? {}, options.pluginSettings),
+  );
   let readouts: ReadoutValues = {};
   let checkController: AbortController | null = null;
   // Only the call into session.check(): other work of the device may overlap an asynchronous check.
@@ -488,6 +497,12 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     for (const id of Object.keys(panel ?? {})) {
       if (requestedSettings[id] !== settings[id]) fieldRevisions.set(id, userRevision);
     }
+    if (panel) {
+      const picked = pickRememberedValues(panel, options.pluginSettingsSchema, settings);
+      if (Object.keys(picked).length > 0) {
+        rememberedSettings = { ...rememberedSettings, ...picked };
+      }
+    }
   }
 
   function enqueueUpdate(myEpoch: number, type: DeviceUpdate['type'], raw: unknown): void {
@@ -599,21 +614,12 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
     else options.onSettingsErrors?.({});
   }
 
-  /** The form's defaults, with every earlier value that still fits its field. */
-  function carrySettings(next: FormSchema, earlier: FormValues): FormValues {
-    const values = defaultFormValues(next);
-    for (const [id, field] of Object.entries(next)) {
-      const value = Object.hasOwn(earlier, id) ? earlier[id] : undefined;
-      if (!Object.hasOwn(values, id) || value === undefined) continue;
-      if (validateFormValues({ [id]: field }, { [id]: value }).ok) values[id] = value;
-    }
-    return values;
-  }
-
   function replacePanel(next: FormSchema): Promise<void> | void {
-    const values = carrySettings(next, Object.fromEntries(
-      Object.entries(requestedSettings).filter(([id]) => panel?.[id]?.kind === next[id]?.kind),
-    ));
+    const values = carryReplacedPanelValues(panel, next, requestedSettings, {
+      settingsSchema: options.pluginSettingsSchema,
+      settings: resolvedPluginSettings,
+      remembered: rememberedSettings,
+    });
     panel = next;
     panelNeedsCheck = true;
     requestedSettings = values;
@@ -889,6 +895,10 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       panel = undefined;
       currentSettings = {};
       requestedSettings = {};
+      rememberedSettings = options.earlierSettings ?? {};
+      resolvedPluginSettings = Object.freeze(
+        restoreFormValues(options.pluginSettingsSchema ?? {}, options.pluginSettings),
+      );
       panelKnown = false;
       panelNeedsCheck = false;
       updates = [];
@@ -933,6 +943,7 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
           signal,
           appVersion: APP_VERSION,
           has: hasPluginFeature,
+          settings: resolvedPluginSettings,
           setSettings: (values) => enqueueUpdate(myEpoch, 'settings', values),
           setPanel: (schema) => enqueueUpdate(myEpoch, 'panel', schema),
           setProgress(fraction, text) {
@@ -1019,7 +1030,11 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
           panel = checkedPanel.schema;
         }
         currentSettings = defaultFormValues(panel ?? {});
-        requestedSettings = carrySettings(panel ?? {}, options.earlierSettings ?? {});
+        requestedSettings = startingFormValues(panel ?? {}, {
+          settingsSchema: options.pluginSettingsSchema,
+          settings: resolvedPluginSettings,
+          remembered: rememberedSettings,
+        });
         options.onSettings?.(requestedSettings);
         panelKnown = true;
         const pendingUpdates = flushUpdates();

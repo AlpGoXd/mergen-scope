@@ -360,12 +360,15 @@ export function validatePluginManifest(value: unknown): PluginManifestResult {
     const name = dataField(value, 'name');
     const author = dataField(value, 'author');
     const description = dataField(value, 'description');
+    const settings = dataField(value, 'settings');
     const contributes = dataField(value, 'contributes');
     if (typeof id !== 'string' || !ID.test(id)) return reject('Invalid plugin ID.');
     if (!text(name, 60)) return reject('Plugin name must contain 1 to 60 characters.');
     if (!validVersion(version)) return reject('Plugin version must use x.y.z.');
     if (!text(author, 80)) return reject('Plugin author must contain 1 to 80 characters.');
     if (!text(description, 200)) return reject('Plugin description must contain 1 to 200 characters.');
+    const checkedSettings = settings === undefined ? undefined : validateFormSchema(settings, 'plugin setting');
+    if (checkedSettings && !checkedSettings.ok) return reject(checkedSettings.reason);
     const lists = dataRecord(contributes);
     if (!lists) return reject('Plugin contributions must be an object.');
     const unsupported = Object.keys(lists).find((kind) => !Object.hasOwn(PLUGIN_CONTRIBUTION_LIMITS, kind));
@@ -386,6 +389,7 @@ export function validatePluginManifest(value: unknown): PluginManifestResult {
     }
     return { ok: true, manifest: { id, name, version, apiVersion, author, description,
       ...(typeof minAppVersion === 'string' ? { minAppVersion } : {}),
+      ...(checkedSettings ? { settings: checkedSettings.schema } : {}),
       contributes: { ...(devices ? { devices } : {}), ...(parsers ? { parsers } : {}),
         ...(analyses ? { analyses } : {}), ...(exporters ? { exporters } : {}),
         ...(presets ? { presets } : {}), ...(modes ? { modes } : {}) },

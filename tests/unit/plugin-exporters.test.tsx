@@ -384,8 +384,9 @@ describe('ExportDocumentDialog plugin exporters', () => {
     expect(blob?.type).toBe('text/plain;charset=utf-8');
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Options are remembered in session cache, NOT in localStorage.
-    expect(optionsCache.get('lab-pack/report')).toEqual({ header: 'Antenna check', scale: 3 });
+    // Options are remembered across reloads, with the plugin's other values, not with the built-in export options.
+    expect(JSON.parse(localStorage.getItem('mergen-plugin-values') ?? '{}'))
+      .toEqual({ 'lab-pack': { exporters: { report: { header: 'Antenna check', scale: 3 } } } });
     expect(localStorage.getItem('mergen-export-document-options')).toBeNull();
 
     // Re-mounting the dialog restores the remembered options and supports binary downloads with no options section.
