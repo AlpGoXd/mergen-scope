@@ -113,10 +113,10 @@
     },
     {
       "@type": "Question",
-      "name": "Can I use the plots in a paper or thesis?",
+      "name": "Does every plot export to LaTeX?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Every kind of plot exports as SVG, PDF or PNG, sized for a one- or two-column paper. Line charts also export as LaTeX (pgfplots), so you can edit the figure in your document. Smith charts, polar plots and eye diagrams are images only."
+        "text": "No, only line charts do. Smith charts, polar plots and eye diagrams export as SVG, PDF or PNG."
       }
     }
   ]
@@ -314,15 +314,21 @@ RBW;3000.000000;Hz</pre>
 <p><a href="https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/devices.md">How to connect a device</a></p>
 </div>
 </div>
-<div class="plugin-kinds">
-<div><h3>Devices</h3><p>Stream from an instrument or your own board.</p><a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/vna-bridge">VNA bridge</a></div>
-<div><h3>File formats</h3><p>Open a file type the app doesn’t know.</p><a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/vcd-import">VCD import</a></div>
-<div><h3>Analyses</h3><p>Add your own measurement card.</p><a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/antenna-swr-bandwidth">SWR bandwidth</a></div>
-<div><h3>Exports</h3><p>Write results in the format your report needs.</p><a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/matlab-export">MATLAB export</a></div>
+<div class="plugin-text">
+<h3>What a plugin can do</h3>
+<p>The common file formats and measurements are already in the app. A plugin is for what only some people need, so the app stays simple for everyone else.</p>
+<ul>
+<li><b>Connect an instrument</b> or your own board, with its own settings panel.</li>
+<li><b>Change the screen:</b> a mode shows only the plots and steps for one job, such as checking an antenna.</li>
+<li><b>Open another file type,</b> such as <a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/vcd-import">logic analyzer files (.vcd)</a>.</li>
+<li><b>Add an analysis,</b> such as <a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/antenna-swr-bandwidth">the SWR bandwidth of an antenna</a>.</li>
+<li><b>Add an export,</b> such as <a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/matlab-export">a MATLAB script</a>.</li>
+</ul>
 </div>
 <div class="center">
 <p><b>No plugin for your instrument? Vibecode one yourself:</b> give the plugin reference to an AI assistant and describe your instrument or file. Plugins run in a sandbox, without direct access to the network or your other files.</p>
 <div class="buttons"><a class="btn" href="https://github.com/AlpGoXd/mergen-plugins#plugins">Get plugins</a><a class="btn btn-2" href="https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md">Plugin reference for AI</a><a class="btn btn-2" href="https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/writing-a-plugin.md">Write one yourself</a></div>
+<p><b>Made one?</b> Please <a href="https://github.com/AlpGoXd/mergen-plugins/blob/main/CONTRIBUTING.md">share it on mergen-plugins</a>, so others can use it too.</p>
 </div>
 </div>
 </section>
@@ -466,7 +472,7 @@ RBW;3000.000000;Hz</pre>
 <details><summary><h3>Can it open SPICE results?</h3></summary><p>Yes, from ngspice and Cadence Spectre: open the .raw or PSF file and pick the signals you want. LTspice .raw files are not supported, but a time-domain plot exported from LTspice as text opens.</p></details>
 <details><summary><h3>Does it work with my instrument?</h3></summary><p>If it saves Touchstone, CSV or one of the formats listed above, it should, whatever the brand. That includes a NanoVNA or a tinySA. If a file doesn’t open, send a sample on GitHub and it can be looked at. Files attached there are public.</p></details>
 <details><summary><h3>Can I use it without an internet connection?</h3></summary><p>Yes. Download app.html from GitHub Releases, copy it to the lab computer and open it. It is one file and needs no network. PDF export is the exception: it needs the app to run from a web server, which can be a local one.</p></details>
-<details><summary><h3>Can I use the plots in a paper or thesis?</h3></summary><p>Yes. Every kind of plot exports as SVG, PDF or PNG, sized for a one- or two-column paper. Line charts also export as LaTeX (pgfplots), so you can edit the figure in your document. Smith charts, polar plots and eye diagrams are images only.</p></details>
+<details><summary><h3>Does every plot export to LaTeX?</h3></summary><p>No, only line charts do. Smith charts, polar plots and eye diagrams export as SVG, PDF or PNG.</p></details>
 </div>
 </section>
 
