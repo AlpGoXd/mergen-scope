@@ -28,7 +28,7 @@ Theme and appearance, pane-grid limit, export options, recent analyses, collapse
 
 ## Demos
 
-Demos are ordinary workspaces built from sample files, so they exercise the real open path. `?demo=<id>` opens one; `?embed=1` is the landing page's frame (no side panels, toasts or Help).
+Demos are ordinary workspaces built from sample files, so they exercise the real open path. `?demo=<id>` opens one; `?embed=1` is the landing page's frame (no side panels, toasts or Help). The landing page also hides the toolbar and footer in that frame, because visitors mistook the framed example for the app itself.
 
 ## Code
 
