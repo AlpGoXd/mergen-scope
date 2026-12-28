@@ -159,7 +159,7 @@
 <div class="hero-top">
 <h1>Open and analyze <span class="nowrap">S-parameter</span>, oscilloscope and spectrum files online.</h1>
 <div class="intro">
-<p class="lead">Drop in an .s2p, .s4p, .csv, .wfm, .trc or .isf file and see the plot. Free, no account, and your files are never uploaded. Plugins connect live instruments and add more formats.</p>
+<p class="lead">Open an .s2p, .s4p, .csv, .wfm, .trc or .isf file and see the plot. Free, no account, and your files are never uploaded. Plugins connect live instruments and add more formats.</p>
 <div class="buttons">
 <a class="btn wide-only" href="app.html">Open the app</a>
 <span class="fine wide-only">Then drop your file into the window.</span>
@@ -321,7 +321,7 @@ RBW;3000.000000;Hz</pre>
 <div><h3>Exports</h3><p>Write results in the format your report needs.</p><a href="https://github.com/AlpGoXd/mergen-plugins/tree/main/plugins/matlab-export">MATLAB export</a></div>
 </div>
 <div class="center">
-<p>Not a programmer? Give the plugin reference to an AI assistant and describe your instrument or file. Plugins run in a sandbox, without direct access to the network or your other files.</p>
+<p><b>No plugin for your instrument? Vibecode one yourself:</b> give the plugin reference to an AI assistant and describe your instrument or file. Plugins run in a sandbox, without direct access to the network or your other files.</p>
 <div class="buttons"><a class="btn" href="https://github.com/AlpGoXd/mergen-plugins#plugins">Get plugins</a><a class="btn btn-2" href="https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/plugin-reference-for-ai.md">Plugin reference for AI</a><a class="btn btn-2" href="https://github.com/AlpGoXd/mergen-scope/blob/main/docs/guide/writing-a-plugin.md">Write one yourself</a></div>
 </div>
 </div>
@@ -331,11 +331,6 @@ RBW;3000.000000;Hz</pre>
 <div class="sub">
 <h2 id="an-title">Measure it in the same window</h2>
 <p class="body">Pick a trace and add a measurement. Results stay beside the plot, in a grid of up to 4 × 4 panes, and the whole session saves to one file.</p>
-</div>
-<div class="readings">
-<div class="reading"><span class="reading-k">3 dB bandwidth</span><span class="reading-v">414.2 <small>MHz</small></span><span class="reading-d">1.231 to 1.645 GHz, from an .s2p file</span></div>
-<div class="reading"><span class="reading-k">Third-order intercept</span><span class="reading-v">30.37 <small>dBm</small></span><span class="reading-d">OIP3 from a two-tone .dat trace</span></div>
-<div class="reading"><span class="reading-k">Eye height</span><span class="reading-v">986.82 <small>mV</small></span><span class="reading-d">2.5 GT/s link, no hits on the PCIe 1.x mask</span></div>
 </div>
 <div class="groups">
 <div><h3>Spectrum and RF</h3><p>Bandwidth, IP3, channel power, occupied bandwidth, noise density, peak table</p></div>
@@ -486,6 +481,12 @@ RBW;3000.000000;Hz</pre>
 </div>
 </section>
 </main>
+
+<div class="drop-note" data-drop-note role="alert" hidden>
+<p><b>Files don’t open on this page.</b> Open the app, then drop your file there.</p>
+<a class="btn" href="app.html">Open the app</a>
+<button type="button" class="tool-btn" data-drop-close>Close</button>
+</div>
 
 <footer class="foot">
 <div class="wrap foot-row">

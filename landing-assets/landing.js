@@ -3,8 +3,10 @@
   const THEME_KEY = "mergen-theme-preference";
   const DARK_QUERY = "(prefers-color-scheme: dark)";
   const READY_LIMIT_MS = 20000;
-  // Only the plots: with its toolbar and footer, the frame was mistaken for the app itself.
-  const PLOTS_ONLY_CSS = ".topbar, .footer-bar { display: none !important; }";
+  // Only the plots: with its toolbar and footer, the frame was mistaken for the app itself. The controls of the
+  // panes go too, because the examples are read-only. scripts/refresh-landing-assets.mjs hides the same ones.
+  const PLOTS_ONLY_CSS = ".topbar, .footer-bar, .ph .ptc, .ph-link, .ph-samples, .ph-settings, .ph-close, .ph-source-group, .smith-range, .smith-step { display: none !important; }";
+  const CHANGING_EVENTS = ["pointerdown", "mousedown", "touchstart", "click", "dblclick", "auxclick", "contextmenu", "keydown", "paste"];
   const root = document.documentElement;
   root.classList.remove("no-js");
 
@@ -21,6 +23,22 @@
     const tabs = Array.from(document.querySelectorAll("[data-demo-tab]"));
     const darkSources = Array.from(document.querySelectorAll("picture source")).filter((source) => source.media.includes(DARK_QUERY));
     const darkMedia = darkSources.map((source) => source.media);
+
+    // A file dropped here would replace the page, or open inside an example. Refuse it and say where it belongs.
+    const dropNote = document.querySelector("[data-drop-note]");
+    function refuseFiles(target) {
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        target.addEventListener(type, (event) => {
+          if (!event.dataTransfer?.types.includes("Files")) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          event.dataTransfer.dropEffect = "none";
+          dropNote.hidden = false;
+        }, true);
+      }
+    }
+    refuseFiles(window);
+    document.querySelector("[data-drop-close]").addEventListener("click", () => { dropNote.hidden = true; });
 
     let active = tabs.find((tab) => tab.getAttribute("aria-selected") === "true") ?? tabs[0];
     let live = false;
@@ -47,6 +65,9 @@
       style.dataset.landing = "";
       style.textContent = PLOTS_ONLY_CSS;
       page.head.append(style);
+      // Pointing reads a value; nothing a visitor does can change the example, as there is no visible way back.
+      for (const type of CHANGING_EVENTS) frame.contentWindow.addEventListener(type, (event) => event.stopImmediatePropagation(), true);
+      refuseFiles(frame.contentWindow);
       // The wheel scrolls this page, as it does over everything else here; the app would zoom the plot.
       frame.contentWindow.addEventListener("wheel", (event) => {
         event.stopImmediatePropagation();
@@ -141,6 +162,7 @@
     menu.addEventListener("click", () => setMenu(!nav.classList.contains("is-open")));
     nav.addEventListener("click", (event) => { if (event.target.closest("a")) setMenu(false); });
     document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") dropNote.hidden = true;
       if (event.key === "Escape" && nav.classList.contains("is-open")) { setMenu(false); menu.focus(); }
     });
 
