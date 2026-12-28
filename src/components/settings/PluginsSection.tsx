@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useAsk } from '../../stores/dialog-store';
 import type { AskFactGroup } from '../../stores/dialog-store';
-import type { PluginContextValue } from '../../stores/plugin-store';
+import type { PluginContextValue, PluginInstallCandidate } from '../../stores/plugin-store';
 import { pluginContributionLabel } from '../../plugins/registry';
 import { pickPluginFiles, readPluginFile } from '../../plugins/plugin-file';
 import { onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
@@ -49,6 +49,10 @@ function permissions(manifest: PluginManifest, reviewed: boolean): FactRow[] {
     ...(presets.length || modes.length ? [{ label: 'Screen', values: ['Changes the layout when you choose it'] }] : []),
   ];
 }
+
+/** Plugin versions are always x.y.z. */
+const isOlder = (manifest: PluginManifest, replaces: PluginManifest | null) =>
+  !!replaces && manifest.version.localeCompare(replaces.version, 'en', { numeric: true }) < 0;
 
 /** Anyone can type any name; only the signature vouches for it. */
 const author = (manifest: PluginManifest, reviewed: boolean) => reviewed ? manifest.author : `${manifest.author} (not verified)`;
@@ -112,11 +116,13 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     if (!picker.current) return;
     const reviewed = checked.has(source);
     const losesReview = !reviewed && !!installed && checked.has(installed);
-    if (requiresConfirmation || losesReview) {
+    const older = isOlder(manifest, replaces);
+    // Choosing a reviewed file is enough. Going back to an old version may be a mistake, or bring back a fixed fault.
+    if (losesReview || (requiresConfirmation && (!reviewed || older))) {
       const answer = await ask({
         title: target ? `Reload ${target.manifest.name}?` : replaces ? `Replace ${replaces.name}?` : `Install ${manifest.name}?`,
         message: replaces
-          ? `Replace version ${replaces.version} with ${manifest.name} version ${manifest.version}? Any connected device from this plugin will disconnect. ${manifest.description}`
+          ? `${older ? `Version ${manifest.version} is older than the installed ${replaces.version}.` : `Replace version ${replaces.version} with ${manifest.name} version ${manifest.version}?`} Any connected device from this plugin will disconnect. ${manifest.description}`
           : manifest.description,
         trust: reviewed
           ? { reviewed, text: 'Reviewed by Mergen Scope' }
@@ -138,12 +144,13 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     setStatus({
       message: target
         ? `Reloaded ${manifest.name} version ${manifest.version}.`
-        : `Installed ${manifest.name}.${manifest.contributes.devices?.length ? ' Its device is in the Connect menu.' : ''}`,
+        : `${replaces && replaces.version !== manifest.version ? `Updated ${manifest.name} to version ${manifest.version}` : `Installed ${manifest.name}`}.${!replaces && manifest.contributes.devices?.length ? ' Its device is in the Connect menu.' : ''}`,
       sequence: ++reloadSequence.current,
     });
   };
 
-  // Several files (a whole folder of plugins, say) are asked about once, and unchanged ones are left alone.
+  // Several files (a whole folder of plugins, say): unchanged ones are left alone, reviewed ones are installed,
+  // and the rest are asked about once.
   const applyFiles = async (files: readonly { file: File; handle?: PluginFileHandle }[], nameFailure = false) => {
     const [first] = files;
     if (!first) return;
@@ -159,7 +166,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     const failures: string[] = [];
     const failed = (name: string, failure: unknown) =>
       failures.push(`${name}: ${failure instanceof Error && failure.message ? failure.message : 'Could not install the plugin.'}`);
-    const found = [];
+    const found: { file: File; source: string; candidate: PluginInstallCandidate }[] = [];
     let current = 0;
     for (const { file, handle } of files) {
       try {
@@ -174,19 +181,35 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     if (!picker.current) return;
     let added = 0;
     let updated = 0;
-    if (found.length) {
-      const updates = found.filter(({ candidate }) => candidate.replaces).length;
-      const installs = found.length - updates;
-      const unreviewed = found.filter(({ source }) => !reviewed.has(source)).length;
+    const install = async (items: typeof found) => {
+      for (const { file, candidate } of items) {
+        try {
+          await store.install(candidate);
+          if (candidate.replaces) updated++;
+          else added++;
+        } catch (failure) {
+          failed(file.name, failure);
+        }
+      }
+    };
+    const needsAsking = ({ source, candidate }: (typeof found)[number]) =>
+      !reviewed.has(source) || isOlder(candidate.manifest, candidate.replaces);
+    const asked = found.filter(needsAsking);
+    await install(found.filter(item => !needsAsking(item)));
+    if (!picker.current) return;
+    if (asked.length) {
+      const updates = asked.filter(({ candidate }) => candidate.replaces).length;
+      const installs = asked.length - updates;
+      const unreviewed = asked.filter(({ source }) => !reviewed.has(source)).length;
       const what = [installs ? `Install ${installs}` : '', updates ? `${installs ? 'update' : 'Update'} ${updates}` : '']
         .filter(Boolean).join(' and ');
       const answer = await ask({
-        title: `${what} ${found.length === 1 ? 'plugin' : 'plugins'}?`,
+        title: `${what} ${asked.length === 1 ? 'plugin' : 'plugins'}?`,
         message: updates ? 'Updating disconnects any connected device of that plugin.' : 'These plugins will be added to Mergen Scope.',
         trust: unreviewed
           ? { reviewed: false, text: `${unreviewed} not reviewed by Mergen Scope. Install only what you trust.` }
           : { reviewed: true, text: 'All reviewed by Mergen Scope' },
-        facts: [{ title: 'Plugins', rows: found.map(({ source, candidate: { manifest, replaces } }) => ({
+        facts: [{ title: 'Plugins', rows: asked.map(({ source, candidate: { manifest, replaces } }) => ({
           label: manifest.name,
           reviewed: reviewed.has(source),
           values: [
@@ -196,18 +219,10 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
             ...permissions(manifest, reviewed.has(source)).flatMap(({ values }) => values),
           ],
         })) }],
-        confirmLabel: !updates ? 'Install all' : installs ? 'Install and update' : 'Update all',
+        confirmLabel: updates && installs ? 'Install and update' : `${updates ? 'Update' : 'Install'}${asked.length > 1 ? ' all' : ''}`,
       });
-      if (answer !== 'confirm' || !picker.current) return;
-      for (const { file, candidate } of found) {
-        try {
-          await store.install(candidate);
-          if (candidate.replaces) updated++;
-          else added++;
-        } catch (failure) {
-          failed(file.name, failure);
-        }
-      }
+      if (!picker.current) return;
+      if (answer === 'confirm') await install(asked);
     }
     const done = [added ? `Installed ${added}.` : '', updated ? `Updated ${updated}.` : '', current ? `${current} already up to date.` : '']
       .filter(Boolean).join(' ');

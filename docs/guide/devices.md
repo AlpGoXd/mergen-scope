@@ -17,9 +17,9 @@ The **Plugins** window has a **Get plugins** link to the [plugin store](https://
 ## Installing a plugin
 
 1. Press **Plugins** in the top bar, then **Install from file…**, and choose the plugin's `.js` file.
-2. Review its author, version, contributions and any connection ports, then choose **Install**. A file signed by the maintainer says **Reviewed by Mergen Scope**; any other says **Not reviewed by Mergen Scope** and installs the same way. The plugin starts **On** and its devices appear in **Connect**.
+2. A plugin **reviewed by Mergen Scope** is installed at once. For any other, check its author, version and permissions, then choose **Install**. You can choose several files together, also to update. The plugin starts **On** and its devices appear in **Connect**.
 3. If a device plugin uses a USB serial port, **Connect** opens the browser's list of ports: pick your instrument there. This works in Chrome, Edge and Firefox on a computer. Close other programs that use the port, such as a serial monitor.
-4. If a device plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port shown in the install dialog and connect again.
+4. If a device plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port named in the error message and connect again.
 
 Installations are saved in this browser and available offline. If browser storage is unavailable, the Plugins section tells you they will last until the page closes. A plugin's **⋯** menu (or a right-click on its row) has **Remove…** to uninstall it and **Reload** to read an updated file and keep your **Off / On** choice. Your browser may ask you to choose the file again. Removing or successfully reloading a plugin disconnects its devices and moves their data to **Files**.
 

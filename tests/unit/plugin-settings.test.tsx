@@ -585,7 +585,7 @@ describe('Installed plugins in Settings', () => {
     expect(section.getByRole('button', { name: 'Actions for Bench Bridge' })).toBeInTheDocument();
   });
 
-  it('warns when an unreviewed file replaces a reviewed plugin, also on Reload', async () => {
+  it('installs a reviewed plugin without asking, and warns when an unreviewed file replaces it, also on Reload', async () => {
     vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', true));
     const { section, picker } = showSettings();
     await section.findByText(/Plugin storage is unavailable/);
@@ -597,11 +597,6 @@ describe('Installed plugins in Settings', () => {
     const select = (file: File) => fireEvent.change(picker, { target: { files: [file] } });
 
     select(signed.file);
-    const first = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
-    expect(first.getByText('Reviewed by Mergen Scope')).toBeInTheDocument();
-    expect(first.getByText('Example Lab')).toBeInTheDocument();
-    expect(first.queryByText('That program may have internet access')).toBeNull();
-    fireEvent.click(first.getByRole('button', { name: 'Install' }));
     const actions = await section.findByRole('button', { name: 'Actions for Bench Bridge' });
     await waitFor(() => expect(section.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
 
@@ -618,6 +613,41 @@ describe('Installed plugins in Settings', () => {
     select(edited.file);
     const reload = within(await screen.findByRole('dialog', { name: 'Reload Bench Bridge?' }));
     expect(reload.getByText(warning)).toBeInTheDocument();
+  });
+
+  it('installs reviewed files of a batch and asks only about the others, and asks before going back a version', async () => {
+    const manifests: Record<string, [string, string]> = { signed: ['a', '1.10.0'], older: ['a', '1.9.0'], plain: ['b', '1.0.0'] };
+    vi.spyOn(sandbox, 'readPluginManifest').mockImplementation(async (source) => {
+      const { ok, manifest } = mockManifest(manifests[source]?.[1] ?? '', false);
+      const id = manifests[source]?.[0] ?? '';
+      return { ok, manifest: { ...manifest, id, name: `Plugin ${id}` } };
+    });
+    vi.spyOn(signature, 'reviewedPluginSources').mockImplementation(async sources => new Set(sources.filter(source => source !== 'plain')));
+    const { section, picker } = showSettings();
+    await section.findByText(/Plugin storage is unavailable/);
+    const fileOf = (source: string) => {
+      const { file, read } = pluginFile(`${source}.plugin.js`);
+      read.mockResolvedValue(source);
+      return file;
+    };
+    const select = (...sources: string[]) => fireEvent.change(picker, { target: { files: sources.map(fileOf) } });
+
+    select('signed', 'plain');
+    const question = within(await screen.findByRole('dialog', { name: 'Install 1 plugin?' }));
+    expect(question.getByText('Plugin b')).toBeInTheDocument();
+    expect(question.queryByText('Plugin a')).toBeNull();
+    fireEvent.click(question.getByRole('button', { name: 'Cancel' }));
+    expect(await section.findByText('Installed 1.')).toBeInTheDocument();
+    expect(section.getByRole('group', { name: 'Plugin a' })).toBeInTheDocument();
+    expect(section.queryByRole('group', { name: 'Plugin b' })).toBeNull();
+
+    select('older');
+    const back = within(await screen.findByRole('dialog', { name: 'Replace Plugin a?' }));
+    expect(back.getByText(/^Version 1\.9\.0 is older than the installed 1\.10\.0\./)).toBeInTheDocument();
+    fireEvent.click(back.getByRole('button', { name: 'Install' }));
+    expect(await section.findByText('Updated Plugin a to version 1.9.0.')).toBeInTheDocument();
+    select('signed');
+    expect(await section.findByText('Updated Plugin a to version 1.10.0.')).toBeInTheDocument();
   });
 
   it('names both replacement versions and asks before removal', async () => {
