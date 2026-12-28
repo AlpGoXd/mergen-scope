@@ -768,7 +768,7 @@ Use `transport: { kind: 'serial', baudRate: 115200 }` (**experimental**: it may 
 - Pass the `signal` from `read` to each serial read. When it aborts, tell the instrument to stop, and call `clear()` before the next request, so an old answer is not taken for a new one.
 - One serial read at a time. Set `timeoutMs` to what the instrument needs.
 
-[`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/esp32-voltage/esp32-voltage.plugin.js) shows how a plugin talks to an ESP32 over USB serial.
+[`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/tests/fixtures/plugins/esp32-voltage.plugin.js) shows how a plugin talks to an ESP32 over USB serial.
 
 ```js
 /// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
