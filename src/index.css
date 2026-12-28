@@ -21,6 +21,7 @@
   --radius-control: 6px; --radius-card: 8px; --radius-input: 5px; --radius-badge: 4px;
   --danger-hue: 25; --danger-color: oklch(0.50 0.0799 25);
   --warning-hue: 85; --warning-color: oklch(0.50 0.0799 85);
+  --warning-mark: oklch(0.67 0.135 85); /* yellow ⚠ beside an unreviewed plugin, in every tint */
   --success-hue: 150; --success-color: oklch(0.50 0.0799 150);
   --info-hue: 245; --info-color: oklch(0.50 0.0799 245);
 
