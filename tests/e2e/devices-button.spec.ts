@@ -33,8 +33,8 @@ test('the devices button keeps its size and place, and shows a failed device nex
   await expect(mark).toHaveCount(0);
 
   await button.click();
-  await menu.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  await expect(button).toHaveAccessibleName('Connect, Simulated Oscilloscope');
+  await menu.getByRole('menuitem', { name: /Simulated oscilloscope/ }).click();
+  await expect(button).toHaveAccessibleName('Connect, Simulated oscilloscope');
   await expect(button).not.toHaveClass(/is-active/); // looks pressed only while its menu is open
   expect(await box()).toBe(before);
   await button.click();
@@ -42,7 +42,7 @@ test('the devices button keeps its size and place, and shows a failed device nex
   await expect(button).toHaveAccessibleName('Connect, 2 devices');
   await expect(mark).toHaveText('2');
 
-  const scope = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  const scope = page.getByRole('group', { name: 'Simulated oscilloscope', exact: true });
   const meter = page.getByRole('group', { name: 'Bench meter', exact: true });
   await scope.getByRole('button', { name: 'Continuous', exact: true }).click();
   await meter.getByRole('button', { name: 'Read', exact: true }).click();
@@ -54,13 +54,13 @@ test('the devices button keeps its size and place, and shows a failed device nex
   await button.click();
   await expect(menu.getByText('Read failed')).toBeVisible();
   await expect(menu.getByRole('img', { name: 'Live' })).toHaveCount(1);
-  await expect(menu.getByRole('menuitem', { name: 'Reconnect Simulated Oscilloscope' })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Reconnect Simulated oscilloscope' })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Reconnect Bench meter' }).click();
   await expect(button).toHaveAccessibleName('Connect, 2 devices, measuring');
   await expect(mark).toHaveText('2');
   await button.click();
   await menu.getByRole('menuitem', { name: 'Disconnect Bench meter' }).click();
   await expect(mark).toHaveCount(0);
-  await expect(button).toHaveAccessibleName('Connect, Simulated Oscilloscope, measuring');
+  await expect(button).toHaveAccessibleName('Connect, Simulated oscilloscope, measuring');
   expect(await box()).toBe(before);
 });

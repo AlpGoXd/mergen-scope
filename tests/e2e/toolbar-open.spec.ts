@@ -31,8 +31,8 @@ test('a line on a short capture shows its real time, and Capture stays put while
   await page.addInitScript(() => localStorage.setItem('mergen-plugins', JSON.stringify({ 'builtin-simulated-oscilloscope': true })));
   await page.goto('/app.html');
   await page.locator('.devices-btn').click();
-  await page.getByRole('menuitem', { name: /Simulated Oscilloscope/ }).click();
-  const device = page.getByRole('group', { name: 'Simulated Oscilloscope', exact: true });
+  await page.getByRole('menuitem', { name: /Simulated oscilloscope/ }).click();
+  const device = page.getByRole('group', { name: 'Simulated oscilloscope', exact: true });
   await device.getByRole('button', { name: 'Read', exact: true }).click();
   const capture = device.getByRole('button', { name: 'Capture', exact: true });
   await expect(capture).toBeEnabled();

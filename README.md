@@ -100,7 +100,7 @@ Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, an
 - **Spectrum &amp; RF:** IP3 / TOI (with one-click role markers), Peak table, Bandwidth (N dB), Ripple, Range statistics, Noise PSD, Occupied bandwidth, Channel power, Threshold and Line crossings, Harmonics (THD, SFDR; plus THD+N, SNR, SINAD and ENOB on FFT traces created by the app).
 - **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
 - **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
-- **Live devices:** Connect up to four devices from the top bar to stream networks, spectrum sweeps or time waveforms in place, pause, and capture snapshots. Install a plugin for your instrument in **App settings → Plugins** (see [Live devices](docs/guide/devices.md)). The development version also has simulated devices.
+- **Live devices:** Connect up to four devices from the top bar to stream networks, spectrum sweeps or time waveforms in place, pause, and capture snapshots. Download a plugin for your instrument from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) and install it in **App settings → Plugins** (see [Live devices](docs/guide/devices.md)). The development version also has simulated devices.
 - **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
 Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).
@@ -132,7 +132,7 @@ Give it to your AI assistant and say what you want to build. Or copy this link i
 https://raw.githubusercontent.com/AlpGoXd/mergen-scope/main/docs/guide/plugin-reference-for-ai.md
 ```
 
-Writing it yourself? Read [Writing a plugin](docs/guide/writing-a-plugin.md), start from [`examples/plugins/`](examples/plugins/), and type-check and test with the [plugin SDK](plugin-sdk/).
+Writing it yourself? Read [Writing a plugin](docs/guide/writing-a-plugin.md), start from a [plugin in the store](https://github.com/AlpGoXd/mergen-plugins#plugins), and type-check and test with the [plugin SDK](plugin-sdk/).
 
 External plugins run in a sandbox with no direct network, DOM or file access; the install dialog lists what a plugin adds and says whether it is signed as reviewed. Unsigned plugins install too.
 

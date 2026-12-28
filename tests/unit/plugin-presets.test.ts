@@ -11,7 +11,7 @@ import { fullWorkspaceState } from '../../src/stores/workspace/workspace-mode';
 import { parseTouchstoneFile } from '../../src/domain/parsers/touchstone';
 import type { PluginManifest, PresetDefinition } from '../../src/types/plugin';
 
-const source = readFileSync(new URL('../../examples/plugins/antenna-check.plugin.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../fixtures/plugins/antenna-check.plugin.js', import.meta.url), 'utf8');
 const loadExample = () => loadPluginSource(source) as PluginManifest;
 const sweep = '# MHz S RI R 50\n27 0.5 0\n28 0.1 0\n29 0.3 0\n';
 

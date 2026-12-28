@@ -68,7 +68,7 @@ async function plugInBoard(page: Page): Promise<void> {
 test('an installed plugin measures over USB serial, stops, and survives a pulled cable', async ({ page }) => {
   await plugInBoard(page);
   await page.goto('/app.html');
-  await choosePlugin(page, await readFile('examples/plugins/esp32-voltage.plugin.js', 'utf8'), 'esp32-voltage.plugin.js');
+  await choosePlugin(page, await readFile('tests/fixtures/plugins/esp32-voltage.plugin.js', 'utf8'), 'esp32-voltage.plugin.js');
   await expect(appDialog(page)).toContainText('Uses a USB serial port that you choose');
   await expect(appDialog(page)).not.toContainText('No connections');
   await answerAppDialog(page, 'Install');

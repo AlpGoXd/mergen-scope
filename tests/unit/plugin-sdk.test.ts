@@ -26,7 +26,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const buildScript = resolve(root, 'scripts/build-plugin-sdk.mjs');
 const testKitCli = resolve(root, 'plugin-sdk/test-kit.mjs');
 const dtsPath = resolve(root, 'plugin-sdk/mergen-plugin.d.ts');
-const examplesDir = resolve(root, 'examples/plugins');
+const fixturesDir = resolve(root, 'tests/fixtures/plugins');
 const aiReferencePath = resolve(root, 'docs/guide/plugin-reference-for-ai.md');
 const tscBin = resolve(root, 'node_modules/typescript/bin/tsc');
 
@@ -64,11 +64,11 @@ describe('plugin-sdk build, staleness and docs sync', () => {
   });
 
   it('compiles every example plugin cleanly against plugin-sdk/mergen-plugin.d.ts without imports', () => {
-    const examples = readdirSync(examplesDir)
+    const fixtures = readdirSync(fixturesDir)
       .filter((name) => name.endsWith('.plugin.js'))
       .sort()
-      .map((name) => resolve(examplesDir, name));
-    expect(examples.length).toBeGreaterThanOrEqual(6);
+      .map((name) => resolve(fixturesDir, name));
+    expect(fixtures.length).toBeGreaterThanOrEqual(6);
     const doc = readFileSync(aiReferencePath, 'utf8').replace(/\r\n/g, '\n');
     const avgHold = doc.match(/### Device with averaging and max\/min hold[\s\S]*?```js\n([\s\S]*?)\n```/)?.[1];
     expect(avgHold).toBeDefined();
@@ -77,7 +77,7 @@ describe('plugin-sdk build, staleness and docs sync', () => {
     expect(() => execFileSync(process.execPath, [
       tscBin, '--ignoreConfig', '--noEmit', '--allowJs', '--checkJs',
       '--target', 'es2022', '--lib', 'es2022,dom',
-      ...examples, tempTemplate,
+      ...fixtures, tempTemplate,
     ], { stdio: 'pipe' })).not.toThrow();
   });
 
@@ -104,7 +104,7 @@ definePlugin({
 
 describe('plugin-sdk CLI and manifest validation', () => {
   it('prints declarations for a valid plugin and exits 0', () => {
-    const example = resolve(examplesDir, 'bridge-vna.plugin.js');
+    const example = resolve(fixturesDir, 'bridge-vna.plugin.js');
     const out = execFileSync(process.execPath, [testKitCli, example], { encoding: 'utf8' });
     expect(out).toContain('Bench VNA Bridge (bridge-vna) v1.0.0');
     expect(out).toContain('device: bench-vna');

@@ -10,7 +10,7 @@ const switcher = (page: Page) => page.getByRole('button', { name: 'Presets & mod
 
 async function installPreset(page: Page) {
   await expect(switcher(page)).toHaveCount(0);
-  await picker(page).setInputFiles('examples/plugins/antenna-check.plugin.js');
+  await picker(page).setInputFiles('tests/fixtures/plugins/antenna-check.plugin.js');
   await answerAppDialog(page, 'Install');
   await page.getByRole('button', { name: 'Close plugins', exact: true }).click();
   await expect(switcher(page)).toBeVisible();
@@ -163,7 +163,7 @@ test('Connect opens a usable device card from a hidden sidebar at 1920px', async
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/app.html');
   await installPreset(page);
-  await picker(page).setInputFiles('examples/plugins/simulated-spectrum.plugin.js');
+  await picker(page).setInputFiles('tests/fixtures/plugins/simulated-spectrum.plugin.js');
   await answerAppDialog(page, 'Install');
   await page.getByRole('button', { name: 'Close plugins', exact: true }).click();
   await page.getByRole('button', { name: 'Left', exact: true }).click();

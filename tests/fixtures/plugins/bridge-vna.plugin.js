@@ -1,4 +1,4 @@
-/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+/// <reference path="../../../plugin-sdk/mergen-plugin.d.ts" />
 // @ts-check
 /*
  * Bench VNA bridge protocol (specific to this example).

@@ -11,7 +11,6 @@ import { openSerialLink } from '../../src/plugins/links/serial-link';
 import { openPluginRunner } from '../../src/plugins/plugin-runner';
 import type { PluginRunner } from '../../src/plugins/plugin-runner';
 import { externalDevice, readPluginManifest } from '../../src/plugins/sandbox';
-import { BUILTIN_PLUGINS } from '../../src/plugins/registry';
 import { createSandboxPeer } from '../../src/plugins/sandbox/peer';
 import type { PeerCallbacks } from '../../src/plugins/sandbox/peer';
 import { makeWorkerSource } from '../../src/plugins/sandbox/worker-bootstrap';
@@ -25,7 +24,6 @@ import {
   runExporter,
   runParser,
 } from '../../plugin-sdk/test-kit.mjs';
-import { buildSimulatedPlugins } from '../../scripts/build-simulated-plugins.mjs';
 
 const harness = vi.hoisted(() => ({ exits: [] as Promise<number>[] }));
 
@@ -59,8 +57,8 @@ vi.mock('../../src/plugins/sandbox/frame', () => ({
   },
 }));
 
-const examplesDir = fileURLToPath(new URL('../../examples/plugins', import.meta.url));
-const examplePath = (name: string) => resolve(examplesDir, name);
+const fixturesDir = fileURLToPath(new URL('../fixtures/plugins', import.meta.url));
+const fixturePath = (name: string) => resolve(fixturesDir, name);
 
 const activeDevices: ReturnType<typeof createDeviceRunner>[] = [];
 const activeRunners: PluginRunner[] = [];
@@ -108,8 +106,8 @@ async function openWorkerRunner(file: string): Promise<PluginRunner> {
 }
 
 describe('esp32-voltage.plugin.js', () => {
-  const file = examplePath('esp32-voltage.plugin.js');
-  /** Behaves like examples/esp32/voltage: 1.5 V, or 0.5 V in every second point. */
+  const file = fixturePath('esp32-voltage.plugin.js');
+  /** Emulates the voltage.ino board protocol: 1.5 V, or 0.5 V in every second point. */
   function board() {
     return (text: string): string | Uint8Array | undefined => {
       if (text === 'id\n') return 'MERGEN-VOLTAGE 1.0\r\n';
@@ -153,7 +151,7 @@ describe('esp32-voltage.plugin.js', () => {
   });
 
   it('says what to do when the board runs another program', async () => {
-    await expect(connectDevice(file, { serial: createFakeSerial(() => 'ESP32 got "id"\n') })).rejects.toThrow('Upload examples/esp32/voltage');
+    await expect(connectDevice(file, { serial: createFakeSerial(() => 'ESP32 got "id"\n') })).rejects.toThrow('Upload the voltage.ino sketch');
   });
 
   it('works through the serialized worker on a port like the browser gives', async () => {
@@ -200,41 +198,8 @@ describe('esp32-voltage.plugin.js', () => {
   });
 });
 
-describe('simulated devices as plugin files', () => {
-  it('give the same panel and the same readings in the worker as the built-in ones', async () => {
-    const files = await buildSimulatedPlugins();
-    expect(files.map(({ fileName }: { fileName: string }) => fileName)).toEqual([
-      'simulated-vna.plugin.js', 'simulated-oscilloscope.plugin.js', 'simulated-spectrum-analyzer.plugin.js',
-    ]);
-    const folder = mkdtempSync(join(tmpdir(), 'mergen-simulated-'));
-    tempDirs.push(folder);
-    for (const { fileName, code } of files) {
-      const file = join(folder, fileName);
-      writeFileSync(file, code);
-      const id = loadPlugin(file).contributes.devices[0].id;
-      const builtin = BUILTIN_PLUGINS.flatMap((plugin) => plugin.contributes.devices ?? []).find((device) => device.id === id);
-      if (!builtin) throw new Error(`No built-in ${id}.`);
-      const expected: NormalizedPluginData[] = [];
-      const direct = createDeviceRunner({
-        device: builtin, openLink: async () => ({ link: null, close: async () => {} }), onStatus() {},
-        onReading: (reading) => { expected.push(reading); },
-      });
-      activeDevices.push(direct);
-      await direct.connect();
-      const fromFile = await openWorkerDevice(file);
-      for (let i = 0; i < 2; i += 1) {
-        await direct.readOnce();
-        await fromFile.runner.readOnce();
-      }
-      expect(fromFile.statuses.at(-1)?.panel, id).toEqual(builtin.panel);
-      expect(expected, id).toHaveLength(2);
-      expect(fromFile.readings, id).toEqual(expected);
-    }
-  }, 30_000);
-});
-
 describe('bridge-vna.plugin.js', () => {
-  const file = examplePath('bridge-vna.plugin.js');
+  const file = fixturePath('bridge-vna.plugin.js');
   const sweepReply = {
     z0: 50,
     freqHz: [800e6, 1000e6, 1200e6],
@@ -287,7 +252,7 @@ describe('bridge-vna.plugin.js', () => {
 });
 
 describe('simulated-spectrum.plugin.js', () => {
-  const file = examplePath('simulated-spectrum.plugin.js');
+  const file = fixturePath('simulated-spectrum.plugin.js');
 
   function verifySpectrumMath(reading: NormalizedPluginData) {
     // 50 MHz to 250 MHz across 1001 points -> step = 0.2 MHz.
@@ -305,7 +270,7 @@ describe('simulated-spectrum.plugin.js', () => {
 
   it('works through the test kit with hand-verified spectrum levels, RBW scaling, clamping and action', async () => {
     const dev = await connectDevice(file);
-    expect(dev.identity).toEqual({ model: 'Example Spectrum Analyzer', firmware: '1.0' });
+    expect(dev.identity).toEqual({ model: 'Simulated Spectrum Analyzer', firmware: '1.0' });
     expect(await dev.check({ start: 200e6, stop: 100e6 })).toMatchObject({ ok: false });
 
     const sweep = await dev.read();
@@ -349,7 +314,7 @@ describe('simulated-spectrum.plugin.js', () => {
 });
 
 describe('simulated-scope.plugin.js', () => {
-  const file = examplePath('simulated-scope.plugin.js');
+  const file = fixturePath('simulated-scope.plugin.js');
 
   function verifyScopeSine(reading: NormalizedPluginData) {
     // 1 kHz sine at 100 kSa/s -> 100 samples/cycle, amplitude 2 V, noise 0 V.
@@ -401,8 +366,8 @@ describe('simulated-scope.plugin.js', () => {
 });
 
 describe('text-log-parser.plugin.js and sample-logger.mlog', () => {
-  const file = examplePath('text-log-parser.plugin.js');
-  const sampleBytes = new Uint8Array(readFileSync(examplePath('sample-logger.mlog')));
+  const file = fixturePath('text-log-parser.plugin.js');
+  const sampleBytes = new Uint8Array(readFileSync(fixturePath('sample-logger.mlog')));
 
   function verifyParsedSample(data: NormalizedPluginData | undefined) {
     expect(data?.kind).toBe('traces');
@@ -449,7 +414,7 @@ describe('text-log-parser.plugin.js and sample-logger.mlog', () => {
 });
 
 describe('antenna-swr-bandwidth.plugin.js', () => {
-  const file = examplePath('antenna-swr-bandwidth.plugin.js');
+  const file = fixturePath('antenna-swr-bandwidth.plugin.js');
 
   function makeNetworkInput(freqHz: number[], gammaMag: number[], key = 'S11'): AnalysisInput {
     const network: PluginNetwork = {
@@ -539,7 +504,7 @@ describe('antenna-swr-bandwidth.plugin.js', () => {
 });
 
 describe('csv-report-exporter.plugin.js', () => {
-  const file = examplePath('csv-report-exporter.plugin.js');
+  const file = fixturePath('csv-report-exporter.plugin.js');
   const exportInput: ExportInput = {
     name: 'Bench Pane',
     traces: [{
@@ -615,7 +580,7 @@ describe('csv-report-exporter.plugin.js', () => {
 
 describe('AI reference averaging & hold device template', () => {
   function extractTemplateFile(): string {
-    const refPath = resolve(examplesDir, '../../docs/guide/plugin-reference-for-ai.md');
+    const refPath = new URL('../../docs/guide/plugin-reference-for-ai.md', import.meta.url);
     const doc = readFileSync(refPath, 'utf8').replace(/\r\n/g, '\n');
     const code = doc.match(/### Device with averaging and max\/min hold[\s\S]*?```js\n([\s\S]*?)\n```/)?.[1];
     if (!code) throw new Error('Could not find averaging & hold template in plugin-reference-for-ai.md.');

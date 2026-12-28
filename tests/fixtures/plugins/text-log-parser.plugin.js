@@ -1,4 +1,4 @@
-/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+/// <reference path="../../../plugin-sdk/mergen-plugin.d.ts" />
 // @ts-check
 /*
  * Text log parser plugin example for the `.mlog` format (see sample-logger.mlog).
@@ -31,7 +31,7 @@
 
   definePlugin({
     id: 'example-text-log-parser',
-    name: 'Example Bench Logger Parser',
+    name: 'Bench Logger Parser',
     version: '1.0.0',
     apiVersion: 1,
     author: 'Mergen Scope',

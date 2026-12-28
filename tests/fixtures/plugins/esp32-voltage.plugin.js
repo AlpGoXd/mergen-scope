@@ -1,9 +1,9 @@
-/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+/// <reference path="../../../plugin-sdk/mergen-plugin.d.ts" />
 // @ts-check
 /*
  * Draws the voltage on pin GPIO6 of an ESP32-C5 over USB serial. Shows `transport: { kind: 'serial' }`,
  * lines and binary blocks, points drawn while they come in, and stopping a reading.
- * The program for the board is in examples/esp32/voltage/voltage.ino.
+ * The board must be running the ESP32 voltage serial protocol.
  */
 (() => {
   'use strict';
@@ -54,7 +54,7 @@
                 const greeting = GREETING.exec(answer);
                 if (greeting) return { model: 'ESP32 voltage', firmware: greeting[1] };
               }
-              throw new Error('The board does not answer. Upload examples/esp32/voltage to it, or press its RST button.');
+              throw new Error('The board does not answer. Upload the voltage.ino sketch to it, or press its RST button.');
             },
 
             check(settings) {

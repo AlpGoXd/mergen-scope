@@ -2,9 +2,9 @@
 
 Mergen Scope can connect to live measurement devices, stream sweeps into the workspace, and capture snapshots for comparison. A device can stream **S-parameter networks**, **frequency-domain spectrum traces**, or **time-domain waveforms**. Every device comes from a plugin, so first [install one](#installing-a-plugin) for your instrument, or [write one](writing-a-plugin.md).
 
-> **No instrument at hand?** Download a simulated VNA, oscilloscope or spectrum analyzer from the [latest release](https://github.com/AlpGoXd/mergen-scope/releases/latest) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated Spectrum Analyzer** and a **Simulated Oscilloscope** under **App settings → Plugins**, switched off at first. The published app does not.
+> **No instrument at hand?** Download a simulated VNA, oscilloscope or spectrum analyzer from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#simulated-instruments) and install it. They make synthetic data, **not real measurements**. The development version of the app (`npm run dev`) also has a **Simulated VNA**, a **Simulated spectrum analyzer** and a **Simulated oscilloscope** under **App settings → Plugins**, switched off at first. The published app does not.
 
-The **Plugins** window has a **Get plugins** link to the [plugin list on GitHub](https://github.com/AlpGoXd/mergen-plugins). Download a plugin there, then use **Install from file…**. The app itself downloads nothing.
+The **Plugins** window has a **Get plugins** link to the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins). Download a plugin there, then use **Install from file…**. The app itself downloads nothing.
 
 ## Connecting to a device
 
@@ -36,7 +36,7 @@ Plugins marked **Included** ship with this copy of the app. They start **On** an
 
 When a reading takes a while, the chart draws it from left to right while it is measured. A line in the theme's colour marks the newest point, and the previous reading stays dimmed after it until it is overwritten. The device must support this.
 
-To try it on the Simulated Oscilloscope of the development version, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger. It starts in the middle, so this capture runs from −2.5 s to 2.5 s. **Trigger position** moves it: `0 %` puts it at the left edge (0 to 5 s) and `100 %` at the right edge (−5 s to 0). The change applies to the next reading.
+To try it on the Simulated oscilloscope of the development version, set **Sample rate** to `100 kHz` and **Record length** to `500000`, then press **Read**: the capture time is record length divided by sample rate, here 5 seconds. As on a real oscilloscope, time zero is the trigger. It starts in the middle, so this capture runs from −2.5 s to 2.5 s. **Trigger position** moves it: `0 %` puts it at the left edge (0 to 5 s) and `100 %` at the right edge (−5 s to 0). The change applies to the next reading.
 
 If the device supports it, the chart shows the trigger too. Drag the **T** above the plot to move time zero, or the **T** arrow beside its right edge to change **Trigger level**, the channel 1 voltage at time zero; **Trigger edge** picks rising or falling. You can also select a mark and use the arrow keys (**Shift** for bigger steps). A dashed outline means the mark lies outside the visible range. If the level is outside the signal, the simulated scope captures anyway, like Auto mode, and its **Trigger** readout says so.
 
