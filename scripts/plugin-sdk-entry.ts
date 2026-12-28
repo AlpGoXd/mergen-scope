@@ -399,7 +399,7 @@ function evaluatePluginSource(source: string, fileName: string, options: LoadPlu
   const projectedContributes: Record<string, unknown> = {};
 
   for (const key of Object.keys(contributesRaw)) {
-    if (key !== 'devices' && key !== 'parsers' && key !== 'analyses' && key !== 'exporters') {
+    if (key !== 'devices' && key !== 'parsers' && key !== 'analyses' && key !== 'exporters' && key !== 'presets' && key !== 'modes') {
       throw new Error(`Unsupported plugin contribution "${key.slice(0, 120)}".`);
     }
     const entries = readOwnField(contributesRaw, key);
@@ -414,6 +414,10 @@ function evaluatePluginSource(source: string, fileName: string, options: LoadPlu
     const list: unknown[] = [];
     for (let i = 0; i < length; i += 1) {
       const entry = readOwnField(entries, i);
+      if (key === 'presets' || key === 'modes') {
+        list.push(fromVm(entry, realm));
+        continue;
+      }
       if (!isVmPlainObject(entry, realm)) {
         list.push(fromVm(entry, realm));
         continue;
@@ -1527,6 +1531,12 @@ function formatManifestSummary(manifest: PluginManifest): string {
   for (const exporter of manifest.contributes.exporters ?? []) {
     const opts = Object.keys(exporter.options ?? {}).length;
     lines.push(`  exporter: ${exporter.id} ("${exporter.title}", ${exporter.fileExtension}, ${opts} ${opts === 1 ? 'option' : 'options'})`);
+  }
+  for (const preset of manifest.contributes.presets ?? []) {
+    lines.push(`  preset: ${preset.id} ("${preset.name}")`);
+  }
+  for (const mode of manifest.contributes.modes ?? []) {
+    lines.push(`  mode: ${mode.id} ("${mode.name}", preset: ${mode.preset})`);
   }
   return lines.join('\n');
 }

@@ -10,6 +10,8 @@ One plugin can contribute any mix of four kinds:
 - **Parsers** (`contributes.parsers`): open custom file formats from **Open** (`Ctrl+O`) or drag-and-drop.
 - **Analyses** (`contributes.analyses`): add cards to **+ Add analysis** with values, tables, marks, shaded bands, pass/fail checks and derived traces.
 - **Exporters** (`contributes.exporters`): add download formats under **Export… → Plugin formats**.
+- **Presets** (`contributes.presets`): set up panes and markers from workspace traces.
+- **Modes** (`contributes.modes`): apply a preset and show a simplified workspace with a guide.
 
 ## Authoring kit and examples
 
@@ -94,7 +96,7 @@ Give every field a one-line `help`: it is the explanation shown when the user po
 Every handler receives a `PluginContext` (`ctx`):
 
 - `ctx.appVersion`: the Mergen Scope version of the plugin API (`x.y.z`). Another app that runs these plugins gives the version it supports, not its own.
-- `ctx.has(feature)`: feature check; returns `false` for unknown names. Current names: `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`.
+- `ctx.has(feature)` returns `false` for unknown names. Current names include `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`, `presets` and `modes`.
 - `ctx.signal`: `AbortSignal` aborted when the user cancels, disconnects or a deadline expires. Check `ctx.signal.throwIfAborted()` in long loops.
 - `ctx.log(message)`: diagnostic line (shown in the device panel's **Log**).
 - `ctx.setProgress(fraction, text?)`: report `0` to `1` or `null` (indeterminate) with optional text, throttled to 10 updates per second.
@@ -237,6 +239,14 @@ Declare `id`, `title`, `fileExtension` (leading dot), optional `options` (no `re
 - Enabled exporters appear under **Export… → Plugin formats** and act on **This pane** (the target pane's visible traces and their source networks), with **No preview for plugin formats** until the user clicks **Save <ext>**.
 - Return `{ data, fileName? }` where `data` is a UTF-8 string or `Uint8Array`. The app sanitizes `fileName` and always applies your declared `fileExtension`. Executable and active web extensions (`.exe`, `.bat`, `.cmd`, `.ps1`, `.js`, `.sh`, `.html`, `.svg`, `.xml` and similar) are refused in the manifest.
 
+## Presets and modes
+
+Use [Antenna check](../../examples/plugins/antenna-check.plugin.js) as a starting point. A preset declares input fields, trace requirements, a pane grid and markers. The app prompts for a source when several traces match and shows a warning when a trace is missing. Applying a preset is one Undo step.
+
+A mode names a preset from the same plugin, sets which regions and tool groups appear, and lists which marker labels to show in the guide. An input change moves markers that use that input. The guide displays the marker's actual X position when the preset uses `snap: 'nearest-sample'`.
+
+Apply or enter from **Presets & modes**. **Full workspace** restores the previous toolbar and app regions. The host uses declarations from the validated manifest when applying either contribution. See the [preset and mode schema](../design/plugin-system.md#75-presets) for bounds and supported pane types.
+
 ## Testing with the test kit
 
 Check a manifest from the terminal:
@@ -264,7 +274,7 @@ import {
 | Area | Limit |
 | --- | --- |
 | Storage | Up to 20 installed plugins of up to 1 MiB (UTF-8) each; up to 20 MiB total when bundled |
-| Contributions | At least 1 total; at most 8 devices, 8 parsers, 16 analyses, 8 exporters |
+| Contributions | At least 1 total. Up to 8 devices, 8 parsers, 16 analyses, 8 exporters, 8 presets and 8 modes |
 | IDs | Plugin and contribution IDs: `^[a-z0-9][a-z0-9-]{0,63}$`. Field IDs: `^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `^[a-zA-Z0-9_-]{1,40}$` |
 | Forms | At most 40 fields; `text.maxLength` 1–500 (default 120); `choice.options` 1–100 distinct (1–120 chars each); `shownWhen.values` 1–100 |
 | Network reading | 1–16 ports, `z0 > 0`, 2–100,001 strictly increasing non-negative Hz, points × ports² up to 1,000,000, at least 1 entry named `S11`, `S21`, … (`S10_1` when a port has two digits); up to 50 metadata entries (key 1–120 chars, string up to 500 chars or finite number) |

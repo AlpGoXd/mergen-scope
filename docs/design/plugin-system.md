@@ -1,6 +1,6 @@
 # Mergen Scope plugin system — design and plan
 
-Status (2026-12-24, Mergen Scope 0.7.0): **devices, parsers, analyses and exporters are implemented**, with USB serial (experimental), the authoring types and the test kit. The table in "Scope of the first public release" is the source of truth for what works today. See the [plugin guide](../guide/writing-a-plugin.md) for the current authoring contract.
+**Devices, parsers, analyses, exporters, presets and modes are implemented**, with USB serial (experimental), the authoring types and the test kit. The table in "Scope of the first public release" is the source of truth for what works today. See the [plugin guide](../guide/writing-a-plugin.md) for the current authoring contract.
 
 This document explains what a plugin can do, how it plugs in, what it can't do, and the order things get built. It is written for plugin authors (people and AI assistants) as much as for the app itself.
 
@@ -24,16 +24,17 @@ The first public plugin API is the one in Mergen Scope 0.7.0. From then on it on
 | Up to four devices at once, each with its data in its own card (section 8) | Done |
 | Stopping a running reading, and readings without new data (section 7.1) | Done |
 | USB serial ports (section 5), experimental | Done |
-| As plugins: NanoVNA, average / max hold / min hold, presets. The app adds only what a plugin can't do itself: reading preset files | Soon after |
-| Commands and the app API, modes, themes, reviewed list, audio, USB and HID | Later |
+| Data-only presets and modes (sections 7.5 and 7.7) | Done |
+| NanoVNA plugin, average / max hold / min hold | Soon after |
+| Commands and the app API, themes, reviewed list, audio, USB and HID | Later |
 
-Everything under *Soon after* and *Later* can be added without breaking a plugin written for the first release. Sections 7.5 to 7.8 and 9 describe those later designs, not available API.
+Everything under *Soon after* and *Later* can be added without breaking a plugin written for the first release. Sections 7.6, 7.8 and 9 describe proposed API.
 
 ---
 
 ## 1. Summary
 
-- An external **plugin** is a single JavaScript file that adds any mix of **devices**, **file parsers**, **analyses** and **exporters** to Mergen Scope. **Presets**, **commands** (scripts), **modes** and **themes** come later.
+- An external **plugin** is a single JavaScript file that adds any mix of **devices**, **file parsers**, **analyses**, **exporters**, **presets** and **modes** to Mergen Scope. **Commands** (scripts) and **themes** come later.
 - Install from a file with **Plugins** in the top bar or in **App settings → Plugins**, or open or drop the `.js` file in the app. A reviewed list is a future installation route.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
 - **External plugins** run in a sandboxed Web Worker and come from a local file or from a bundle inside `app.html`. **Built-in plugins** are part of the app's code; today these are only the three simulated devices, which exist in the development version and not in the published app. All work offline.
@@ -50,9 +51,9 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 | **Parser** | Opens a file format the app doesn't know | Nowhere: the file just opens (drag-drop, Open) | A lab's custom logger format |
 | **Analysis** | Computes results from traces: values, tables, derived traces, markers | Analysis card list, Results panes | Antenna bandwidth at SWR ≤ 2 |
 | **Exporter** | Writes the current data to a file format | Export dialog | A report format, another tool's format |
-| **Preset** | A ready-made layout: panes, which traces go where, markers, with inputs | Layout menu | "Antenna check" |
+| **Preset** | A ready-made layout: panes, which traces go where, markers, with inputs | Presets & modes | "Antenna check" |
 | **Command** | A script: runs a workflow using the app API | Scripts menu, shortcut palette | "Compare this sweep to my reference antenna" |
-| **Mode** | A simpler (or specialised) version of the app: which parts are shown, which tools, which preset, a guide form | Mode switch in the top bar | "Antenna (simple)" for beginners |
+| **Mode** | A simpler (or specialised) version of the app: which parts are shown, which tools, which preset, a guide form | Presets & modes | "Antenna (simple)" for beginners |
 | **Theme** | Colours: neutral tint, accent, plot background, trace palette, for light and dark | Settings → Appearance | A lab's colour scheme, an e-ink friendly theme |
 
 Device, Parser, Analysis and Exporter work today. Plugin-specific **settings** and **private storage** are planned for later.
@@ -99,6 +100,8 @@ definePlugin({
 | `parsers` | 8 |
 | `analyses` | 16 |
 | `exporters` | 8 |
+| `presets` | 8 |
+| `modes` | 8 |
 
 The host validates a function-free manifest before it can be saved: identity, version, author, the optional `minAppVersion`, and every contribution without its functions. A contribution ID is unique inside its list and becomes `<plugin id>/<id>` in the app.
 
@@ -265,8 +268,7 @@ Host UI:
 | Settings → Plugins and the install dialog | All | Done; permissions and the reviewed list later |
 | Live and Paused marks | Live data | Done |
 | Trace mode menu, pane live settings, Pause all | Live data | Later |
-| Mode switch + guide panel | Modes | Later |
-| Large readout style for configured panes | Presets, modes | Later |
+| **Presets & modes** switch, guide inputs and large marker readouts | Presets, modes | Done |
 | Scripts menu | Commands | Later |
 
 Plugins describe fields; the app draws them consistently with the rest of the app, in every theme, including High contrast. The field kinds extend the ones analysis cards already use.
@@ -508,9 +510,9 @@ interface ExportResult {
 - The app cleans the file name, always uses the declared extension, and downloads the file. Extensions the system would run or open as a web page (`.exe`, `.bat`, `.cmd`, `.ps1`, `.js`, `.vbs`, `.sh`, `.html`, `.svg` and similar) are refused in the manifest.
 - `export` has 60 seconds.
 
-### 7.5 Presets, soon after the first release
+### 7.5 Presets
 
-Presets are **data only** (JSON); no code runs. They are the safest kind of plugin and the easiest to write.
+Presets are **data only**. The plugin registers the declaration during install. Applying a preset uses the stored, validated data without starting the plugin.
 
 ```json
 {
@@ -537,10 +539,12 @@ Presets are **data only** (JSON); no code runs. They are the safest kind of plug
 }
 ```
 
-- `requires` names the traces the preset needs. When applied, the app picks matching traces, or asks the user if several match.
+- `requires` names up to 16 trace slots. Use `network` with a single-ended S-parameter such as `S11` (use `S10,10` for two-digit port numbers), or `spectrum` or `waveform`. The app picks a sole match and asks the user to choose when several match. A missing trace warns and setup proceeds with the available data.
+- `inputs` accepts up to 12 standard form fields. A preset accepts number, frequency, choice, boolean, text and section fields.
 - `at` can be a number (Hz or s), an input, `"min"` or `"max"`.
-- `"snap": "nearest-sample"` puts the marker on the nearest measured point, and the readout shows **that point's actual frequency** next to the value. Nothing interpolated is presented as measured.
-- Presets use the same pane, cell and view vocabulary as saved workspaces, so anything a workspace can show, a preset can set up.
+- Up to 24 markers can have distinct labels. `"snap": "nearest-sample"` puts the marker on the nearest measured point. The readout shows that point's actual X position.
+- Presets use a grid up to 4 × 4 with zero-based `[row, column]` cells. Supported pane types are `chart`, `table`, `smith`, `smith-inverted` and `polar`. A chart can use `view: "swr"` for reflection slots, and an optional fixed Y range.
+- Apply from **Presets & modes**. The preset can use the empty starting pane or add its grid alongside existing panes. If there is no room at the current grid limit, the app warns and keeps the existing layout. A single Undo restores the workspace before the preset was applied.
 
 ### 7.6 Commands (scripts), later
 
@@ -576,7 +580,7 @@ definePlugin({
 
 ---
 
-### 7.7 Modes and configured panes, later
+### 7.7 Modes and configured panes
 
 A **mode** changes what the app shows around the panes. It is data only (JSON), like a preset. This is how a beginner-friendly app lives inside the real workspace instead of beside it.
 
@@ -599,18 +603,18 @@ A **mode** changes what the app shows around the panes. It is data only (JSON), 
 }]
 ```
 
-- `show` hides app regions and limits the toolbar to the listed tool groups.
-- `preset` is applied when the mode is entered.
-- `guide` is a small panel with a form and live readouts bound to the preset's markers ("Planned: 1.20 : 1 at 28.074 MHz").
-- **Full workspace** is always one click away in the mode switch. Modes never remove data; switching back shows everything that was there.
+- `show` sets sidebar, Analysis panel and footer visibility. Toolbar groups are `markers` (Mark), `search`, `pane`, `zoom` (Focus), `fit` (Fit all) and `connect`. Open, Connect and the exit remain available. Connect can bring the left panel back to show a device card.
+- Enter a mode from **Presets & modes**. Its `preset` must belong to the same plugin and is applied as a normal undoable workspace edit.
+- `guide` sits below the toolbar. It shows the preset inputs by default. An optional `fields` object lists input definitions copied from the preset. Editing an input moves the preset markers that use it. Up to 12 distinct `readouts` bind to marker labels and show the marker's value and X position. If data was missing on entry, open a measurement and use **Apply preset** in the guide to populate the panes.
+- **Full workspace** is one click away while a mode is active. It restores the previous shell visibility and toolbar fold state. The preset's workspace edit can be undone through workspace history.
 
 A **configured pane** is an existing renderer with fixed settings, used by presets and modes:
 
 ```json
-{ "type": "chart", "view": "swr", "y": { "min": 1, "max": 3, "scale": "fixed" }, "readout": "large" }
+{ "cell": [0, 0], "type": "chart", "traces": ["s11"], "view": "swr", "y": { "min": 1, "max": 3, "scale": "fixed" } }
 ```
 
-`"readout": "large"` shows the marker values as big numbers above the plot, for reading at the antenna.
+Large marker readouts live in the mode guide.
 
 ### 7.8 Themes, later
 
@@ -696,7 +700,7 @@ All calls are `async` (for external plugins they cross a worker boundary). Each 
 | Plugin type | Runs where | Trust |
 |---|---|---|
 | Built-in | Main thread, inside `app.html` | Our code, reviewed and tested with the app |
-| Preset (planned) | Nowhere: the app reads it like a workspace file | Data only, checked against a schema |
+| Preset or mode | Stored manifest data is used by the host after install preview | Data only, checked against a strict schema for both installed and included plugins |
 | External device | Classic Blob Worker created inside a hidden, sandboxed iframe | Opaque origin, no direct network, app storage, page or workspace access |
 
 - The frame uses `sandbox="allow-scripts"` and a separate CSP of `default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:`. The worker inherits that policy. The app's host policy permits the loopback WebSocket.
@@ -765,7 +769,7 @@ Because built-in and external plugins use the same contract, an external plugin 
 - Within v1 only additive changes are allowed once the API is published.
 - **`minAppVersion: 'x.y.z'`** in the plugin definition (implemented). An older app refuses the plugin with **This plugin needs Mergen Scope x.y.z or newer.** This is checked before anything else, so a new field kind never shows up as a confusing manifest error. The first public API is **0.7.0**. `minAppVersion` and `ctx.appVersion` always name a Mergen Scope version: another host, such as instro-scope, reports the version whose API it supports.
 - Unknown keys at the top level of the definition are ignored, except `permissions`: a plugin that declares permissions is refused until they work, so nobody believes they protect something.
-- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The first names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading` and `serial`. A later app never removes a name within v1.
+- **`ctx.has(feature)`** (implemented) lets a plugin use something newer and still run without it. Unknown names return `false`. The names are `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`, `presets` and `modes`. A later app never removes a name within v1.
 - `ctx.has` can't help with the manifest, which is checked before any plugin code runs. A plugin that wants a newer field kind only where it exists returns that panel from `connect` as `session.panel`; otherwise it sets `minAppVersion`.
 - Manifest errors name the offending device and field, for example `Device "bench": Invalid device panel field "start": defaultValue must lie between min and max.`
 
@@ -776,7 +780,7 @@ Because built-in and external plugins use the same contract, an external plugin 
 The plugin docs are designed so an AI assistant can write a working plugin on the first try:
 
 - `mergen-plugin.d.ts`: every type in this document, with comments.
-- A plugin guide with complete, runnable examples. Available now: a USB serial device with its ESP32 program, a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis and an exporter. The NanoVNA, a preset and scripts follow with those features.
+- A plugin guide with complete, runnable examples. Available now: a USB serial device with its ESP32 program, a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis, an exporter, and the Antenna check preset and mode.
 - Clear rules: what plugins may and may not do (section 2), how to validate input, how to test with the fake device.
 - A **test kit** without dependencies: load a plugin file in Node, check its manifest with the app's own rules, and run its devices, parsers, analyses and exporters with a scripted fake link and sample traces and networks. It has a fake serial port too.
 
@@ -791,8 +795,8 @@ The plugin docs are designed so an AI assistant can write a working plugin on th
 | Step | Host (Alp) | Plugins | Done when |
 |---|---|---|---|
 | **1. First public release** | Every row marked *Done* in the scope table | instro-scope is the first outside user: S-parameters first, then a spectrum analyzer with traces | Each kind has an example that installs from a file and passes its tests, and instro-scope runs on the same API |
-| **2. Soon after** | Reading preset files, with snapped markers | Average and hold; NanoVNA-H/H4 from the PR #21 reader and the **Antenna check** preset (Dale and Quip); TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
-| **3. Later** | Commands and the app API, modes, themes | Scripts written from the guide alone | An assistant writes a working script from the docs only |
+| **2. Soon after** | Hardware and live-data support | Average and hold. NanoVNA-H/H4 from the PR #21 reader (Dale and Quip). TinySA when hardware is available | A real NanoVNA-H is read and controlled on Dale's bench |
+| **3. Later** | Commands and the app API, themes | Scripts written from the guide alone | An assistant writes a working script from the docs only |
 | **4. Browse** | Plugins repository with `index.json`, hash check, review status | First plugins in the repository | A reviewed plugin installs from the list and works offline |
 | **Further out** | Audio transport and fast live views (waterfall, scrolling time), USB and HID, AI automation | Plugins for the instruments people use | — |
 

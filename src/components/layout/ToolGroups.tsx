@@ -1,6 +1,7 @@
 import React from 'react';
 import { useUiState, useUiDispatch } from '../../stores/ui-store';
 import type { UiState } from '../../stores/ui-store';
+import type { ModeToolbarGroup } from '../../types/plugin';
 import { useMarkerState, useMarkerDispatch } from '../../stores/marker-store';
 import { usePaneState, usePaneDispatch } from '../../stores/pane-store';
 import { useTraceState } from '../../stores/trace-store';
@@ -83,7 +84,7 @@ function ToolZone({ id, label, open, onToggle, children }: { id: ZoneId; label: 
 }
 
 /** The Mark / Search / Pane groups of the top bar (chart-local actions in the active pane). Only a click opens or closes one; a group that does not fit moves to a second line. */
-export function ToolGroups() {
+export function ToolGroups({ modeTools }: { modeTools?: readonly ModeToolbarGroup[] } = {}) {
   const {
     showPaneTools,
     showSearchTools,
@@ -105,6 +106,23 @@ export function ToolGroups() {
   const { toggleRefPlacement, toggleLayout, toggleLinkX, finishPaneSession, layoutArmed, linkArmed } = useInteractionMode();
   const { focused, setFocused } = useLayoutModeView();
   const toggle = (key: keyof UiState, value: boolean) => uiDispatch({ type: 'SET', payload: { key, value: !value } });
+  const [modeFolded, setModeFolded] = React.useState<ReadonlySet<ZoneId>>(() => new Set());
+  React.useEffect(() => { if (modeTools) setModeFolded(new Set()); }, [modeTools]);
+  const zone = (id: ZoneId, key: keyof UiState, open: boolean) => ({
+    id,
+    open: modeTools ? !modeFolded.has(id) : open,
+    onToggle: () => {
+      if (!modeTools) return toggle(key, open);
+      setModeFolded(current => {
+        const next = new Set(current);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+    },
+  });
+  const showAllPaneTools = !modeTools || modeTools.includes('pane');
+  const showZoom = showAllPaneTools || modeTools?.includes('zoom');
+  const showFit = showAllPaneTools || modeTools?.includes('fit');
 
   const { trace: activeTr, markerIdx } = searchTarget(allTraces, markers, selectedMkrIdx,
     defaultTraceForPane(allTraces, selectedTraceName, activePaneId, tracePaneMap, vis));
@@ -164,40 +182,40 @@ export function ToolGroups() {
       event.preventDefault();
     }
   }}>
-    <ToolZone id="marker" label="Mark" open={showMarkerTools} onToggle={() => toggle('showMarkerTools', showMarkerTools)}>
+    {(!modeTools || modeTools.includes('markers')) && <ToolZone label="Mark" {...zone('marker', 'showMarkerTools', showMarkerTools)}>
       <MarkerSplitButton />
       <Btn small className="zone-tool" variant="armed" active={refMode === 'v'} aria-pressed={refMode === 'v'} aria-label="V-Line" title="Place vertical line" onClick={() => toggleRefPlacement('v')}>V line</Btn>
       <Btn small className="zone-tool" variant="armed" active={refMode === 'h'} aria-pressed={refMode === 'h'} aria-label="H-Line" title="Place horizontal line" onClick={() => toggleRefPlacement('h')}>H line</Btn>
-    </ToolZone>
-    <ToolZone id="search" label="Search" open={showSearchTools} onToggle={() => toggle('showSearchTools', showSearchTools)}>
+    </ToolZone>}
+    {(!modeTools || modeTools.includes('search')) && <ToolZone label="Search" {...zone('search', 'showSearchTools', showSearchTools)}>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find peak' : 'Select a trace with data'} onClick={handlePeak}>Peak</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next peak' : 'Select a trace with data'} onClick={handleNextPeak}>Next peak</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find minimum' : 'Select a trace with data'} onClick={handleMin}>Min</Btn>
       <Btn small className="zone-tool" disabled={!canSearch} title={canSearch ? 'Find next minimum' : 'Select a trace with data'} onClick={handleNextMin}>Next min</Btn>
       <Btn small className="zone-tool" title="Change search direction" onClick={() => uiDispatch({ type: 'SET', payload: { key: 'searchDirection', value: searchDirection === 'right' ? 'left' : 'right' } })}>{searchDirection === 'right' ? 'Dir L → R' : 'Dir L ← R'}</Btn>
-    </ToolZone>
-    <ToolZone id="pane" label="Pane" open={showPaneTools} onToggle={() => toggle('showPaneTools', showPaneTools)}>
-      {aggregate && <>
+    </ToolZone>}
+    {(showAllPaneTools || showZoom || showFit) && <ToolZone label="Pane" {...zone('pane', 'showPaneTools', showPaneTools)}>
+      {aggregate && showAllPaneTools && <>
         <Btn small className="zone-tool" variant="armed" active={layoutArmed} aria-pressed={layoutArmed}
           title={layoutArmed ? 'Press Edit layout again to finish' : 'Edit layout'}
           data-testid="layout-mode-button" onClick={toggleLayout}>
           <EditLayoutIcon grid={aggregate.state.layout.grid} />Edit layout
         </Btn>
         <GridSizeMenu />
-        <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}
+      </>}
+      {aggregate && showZoom && <Btn small className="zone-tool" variant="slate" active={focused} aria-pressed={focused}
           disabled={layoutArmed} data-testid="pane-focus-button" title="Focus the target pane" onClick={() => {
             if (linkArmed) finishPaneSession();
             setFocused(current => !current);
-          }}>Focus</Btn>
-      </>}
-      <Btn small className="zone-tool" title="Fit all panes" data-testid="pane-fit-all" disabled={layoutArmed} onClick={() => {
+          }}>Focus</Btn>}
+      {showFit && <Btn small className="zone-tool" title="Fit all panes" data-testid="pane-fit-all" disabled={layoutArmed} onClick={() => {
         paneDispatch({ type: 'CLEAR_ALL_ZOOMS' });
         window.dispatchEvent(new CustomEvent('mergen-fit-pane', { detail: { paneId: null } }));
-      }}>Fit all</Btn>
-      {aggregate && <>
+      }}>Fit all</Btn>}
+      {aggregate && showAllPaneTools && <>
         <Btn small className="zone-tool" variant="armed" active={linkArmed} aria-pressed={linkArmed}
           data-testid="link-x-mode-button" title="Choose panes that share one X axis" onClick={toggleLinkX}><ChainIcon />Link X</Btn>
       </>}
-    </ToolZone>
+    </ToolZone>}
   </div>;
 }

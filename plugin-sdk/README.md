@@ -2,6 +2,8 @@
 
 ### 👉 [Open the plugin reference for AI](../docs/guide/plugin-reference-for-ai.md)
 
+Use the manifest checker for data-only presets and modes. The [Antenna check example](../examples/plugins/antenna-check.plugin.js) contains one of each.
+
 Give it to your AI assistant and say what you want to build. Or copy this link into the chat:
 
 ```text

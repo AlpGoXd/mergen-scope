@@ -4,6 +4,7 @@ import type {
 } from '../types/plugin';
 import { APP_VERSION, PLUGIN_CONTRIBUTION_LIMITS, makePluginVersionChecks } from './plugin-api';
 import { dataField, dataList, dataRecord, pluginValidationError } from './plugin-data-fields';
+import { cleanMode, cleanPreset } from './plugin-preset-manifest';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FIELD_ID = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/;
@@ -374,13 +375,20 @@ export function validatePluginManifest(value: unknown): PluginManifestResult {
     const parsers = cleanContributions(lists.parsers, 'parsers', 'Parser', cleanParser);
     const analyses = cleanContributions(lists.analyses, 'analyses', 'Analysis', cleanAnalysis);
     const exporters = cleanContributions(lists.exporters, 'exporters', 'Exporter', cleanExporter);
-    if (!devices?.length && !parsers?.length && !analyses?.length && !exporters?.length) {
+    const validateInputs = (value: unknown, label: string): FormSchema => {
+      const result = validateFormSchema(value, label);
+      return result.ok ? result.schema : reject(result.reason);
+    };
+    const presets = cleanContributions(lists.presets, 'presets', 'Preset', (entry, id) => cleanPreset(entry, id, validateInputs));
+    const modes = cleanContributions(lists.modes, 'modes', 'Mode', (entry, id) => cleanMode(entry, id, presets ?? [], validateInputs));
+    if (!devices?.length && !parsers?.length && !analyses?.length && !exporters?.length && !presets?.length && !modes?.length) {
       return reject('A plugin must provide at least one contribution.');
     }
     return { ok: true, manifest: { id, name, version, apiVersion, author, description,
       ...(typeof minAppVersion === 'string' ? { minAppVersion } : {}),
       contributes: { ...(devices ? { devices } : {}), ...(parsers ? { parsers } : {}),
-        ...(analyses ? { analyses } : {}), ...(exporters ? { exporters } : {}) },
+        ...(analyses ? { analyses } : {}), ...(exporters ? { exporters } : {}),
+        ...(presets ? { presets } : {}), ...(modes ? { modes } : {}) },
     } };
   } catch (error) {
     return { ok: false, reason: pluginValidationError(error, 'Invalid plugin definition.') };

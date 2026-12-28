@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUNDLED_PLUGINS_ID, bundledPluginBlock, readBundledPlugins } from '../../src/plugins/bundled-plugins';
 import { MAX_BUNDLED_SOURCE_BYTES, MAX_INSTALLED_SOURCE_BYTES } from '../../src/plugins/plugin-source';
-import { BUILTIN_PLUGINS } from '../../src/plugins/registry';
+import { BUILTIN_PLUGINS, externalPluginDefinition } from '../../src/plugins/registry';
 import type { PluginSource } from '../../src/types/plugin';
 
 function plugin(id: string, source = 'definePlugin({});'): PluginSource {
@@ -35,6 +35,29 @@ describe('included plugin data', () => {
     expect(read('<div></div>')).toEqual([]);
     expect(read(`<script type="application/json" id="${BUNDLED_PLUGINS_ID}">[{</script>`)).toEqual([]);
     expect(console.warn).toHaveBeenCalledOnce();
+  });
+
+  it('validates included presets and modes and registers them from data alone', () => {
+    const base = plugin('guide', 'throw new Error("Source must stay unloaded");');
+    const preset = {
+      id: 'preset', name: 'Preset', description: 'Sets up a chart.', requires: {},
+      layout: { grid: { rows: 1, cols: 1 }, panes: [{ type: 'chart', cell: [0, 0], traces: [] }] },
+    } as const;
+    const mode = {
+      id: 'mode', name: 'Mode', preset: preset.id,
+      show: { sidebar: false, rightPanel: false, footer: false, toolbar: [] },
+      guide: { title: 'Guide', readouts: [] },
+    };
+    const included: PluginSource = { ...base, manifest: { ...base.manifest, contributes: { presets: [preset], modes: [mode] } } };
+    const bad: PluginSource = { ...included, manifest: { ...included.manifest, id: 'bad-mode',
+      contributes: { presets: [preset], modes: [{ ...mode, preset: 'missing' }] },
+    } };
+    const entries = read(bundledPluginBlock([included, bad]));
+    expect(entries).toEqual([included]);
+    const entry = entries[0];
+    if (!entry) throw new Error('Expected the valid included plugin.');
+    expect(externalPluginDefinition(entry, MAX_BUNDLED_SOURCE_BYTES).contributes).toMatchObject({ presets: [preset], modes: [mode] });
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Mode "mode"'));
   });
 
   it('skips a malformed entry, duplicate ID and built-in ID while keeping its good neighbors', () => {

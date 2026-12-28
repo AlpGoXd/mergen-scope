@@ -79,6 +79,7 @@ export interface SidebarProps {
   width?: number;
   /** Embed mode: stays mounted (it owns the Touchstone trace reconciliation) but renders nothing. */
   hidden?: boolean;
+  show?: boolean;
   onOpenFiles?: () => void;
   onOpenFolder?: () => void;
   onDropFiles?: (files: FileList) => void;
@@ -88,7 +89,7 @@ export interface SidebarProps {
   onRenameFile?: (fileId: string) => void;
   onThresholdCrossings?: (lineId: number) => void;
 }
-export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder, onDropFiles, onLoadDemo, onReplaceFile, onEditColumns, onThresholdCrossings }: SidebarProps) {
+export function Sidebar({ width = 280, hidden = false, show, onOpenFiles, onOpenFolder, onDropFiles, onLoadDemo, onReplaceFile, onEditColumns, onThresholdCrossings }: SidebarProps) {
   const { files, liveFileIds, rawFileData, rawBinaryData } = useFileState();
   const deviceHub = useOptionalDevices();
   // A connected device shows its data in its own card, so the Files list leaves that file out.
@@ -395,7 +396,7 @@ export function Sidebar({ width = 280, hidden = false, onOpenFiles, onOpenFolder
     if (aggregate) aggregate.historyDispatch({ type: 'change', command: { slice: 'transaction', actions } }); else actions.forEach(item => traceDispatch(item.action));
   };
 
-  if (!showSidebar || hidden) {
+  if (!(show ?? showSidebar) || hidden) {
     return null;
   }
 

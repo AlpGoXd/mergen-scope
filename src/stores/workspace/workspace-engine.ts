@@ -15,7 +15,7 @@ import type { LayoutSession, WorkspaceState, WorkspaceAction } from './workspace
 import { traceView } from '../../domain/workspace/workspace-trace-view';
 import { captureWorkspace, restoreWorkspaceMemento, sameValue } from './workspace-memento';
 import type { WorkspaceMemento } from './workspace-memento';
-import { workspaceReducer } from './workspace-reducer';
+import { reducePresetApplication, workspaceReducer } from './workspace-reducer';
 import type { FileAction } from '../file-store';
 import type { RawFileRecord } from '../../types/file';
 import { PLUGIN_TRACES_FORMAT } from '../../domain/plugin-conversion';
@@ -29,6 +29,7 @@ export interface WorkspaceEngine {
   readonly paneSession: PaneSession | null;
   readonly historyNotice: 'pruned' | null;
   readonly toastMessage?: string;
+  readonly toastWithoutUndo?: boolean;
   /** One more thing the toast offers beside Undo. */
   readonly toastFollowUp?: ToastFollowUp;
   /** The last reading of every file a device wrote. History entries hold older ones. */
@@ -150,6 +151,7 @@ function recordable(command: WorkspaceAction): boolean {
   if (isLiveCommand(command)) return false;
   if (command.slice === 'layout') return true;
   if (command.slice === 'remove-pane'
+    || command.slice === 'plugin-preset'
     || command.slice === 'open-data'
     || command.slice === 'transaction'
     || command.slice === 'restore'
@@ -201,7 +203,7 @@ function revealNewOutputs(previous: WorkspaceState, next: WorkspaceState): Works
 }
 
 export function workspaceEngineReducer(engine: WorkspaceEngine, action: WorkspaceEngineAction): WorkspaceEngine {
-  if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined, toastFollowUp: undefined, paneSessionUndo: undefined };
+  if (action.type === 'clear-notice') return { ...engine, historyNotice: null, toastMessage: undefined, toastWithoutUndo: undefined, toastFollowUp: undefined, paneSessionUndo: undefined };
   if (action.type === 'begin-layout') return beginPaneSession(engine, 'layout');
   if (action.type === 'begin-link-x') return beginPaneSession(engine, 'link-x', action.selection);
   if (action.type === 'finish-pane-session') return finishPaneSession(engine);
@@ -260,16 +262,19 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
     const present = workspaceReducer(engine.present, command);
     return present === engine.present ? engine : { ...engine, present };
   }
-  if (engine.paneSession && armsPlacementTool(command)) engine = finishPaneSession(engine);
+  if (engine.paneSession && (armsPlacementTool(command) || command.slice === 'plugin-preset')) engine = finishPaneSession(engine);
   const maxGrid = workspaceLoadLimit(engine.present, command);
-  const changed = workspaceReducer(engine.present, command);
+  const preset = command.slice === 'plugin-preset' ? reducePresetApplication(engine.present, command) : undefined;
+  const changed = preset?.state ?? workspaceReducer(engine.present, command);
   const reduced = maxGrid || command.slice === 'restore' ? changed : revealNewOutputs(engine.present, changed);
   const slots = Object.fromEntries(allocateColourBlindCreated(
     traceView(reduced.files, reduced.traces).allKnownTraces,
     new Map(Object.entries(reduced.ui.traceHueSlots))
   ));
   const next = sameValue(slots, reduced.ui.traceHueSlots) ? reduced : { ...reduced, ui: { ...reduced.ui, traceHueSlots: slots } };
-  if (next === engine.present) return engine;
+  if (next === engine.present) return preset?.warnings.length
+    ? { ...engine, toastMessage: preset.warnings.join(' '), toastWithoutUndo: true, paneSessionUndo: undefined, toastFollowUp: undefined }
+    : engine;
   if (!isLiveCommand(command) || next.files.liveFileIds !== engine.present.files.liveFileIds) engine = noteDeviceData(engine);
   if (isSessionEdit(engine.paneSession, command)) return { ...engine, present: next };
   const namedCreation = command.slice === 'analysis' && (
@@ -285,6 +290,9 @@ export function workspaceEngineReducer(engine: WorkspaceEngine, action: Workspac
   const result = recordTransaction(engine.history, captureWorkspace(engine.present), captureWorkspace(next), sameValue);
   // A toast is raised only for the kinds in the toast policy; any other change stays silent.
   let toastMessage = action.toastKind ? action.toastMessage : undefined;
+  if (command.slice === 'plugin-preset' && !command.application.updateInputs) {
+    toastMessage = [`${command.application.preset.name} applied.`, ...(preset?.warnings ?? [])].join(' ');
+  }
   let toastFollowUp = toastMessage ? action.toastFollowUp : undefined;
   if (command.slice === 'analysis' && command.action.type === 'ADD_PLUGIN_ANALYSIS_TRACES' && next.files.files.length > engine.present.files.files.length) {
     toastMessage = 'Added analysis traces';

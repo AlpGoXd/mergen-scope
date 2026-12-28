@@ -16,6 +16,7 @@ import type { EyeOutputDelivery } from '../../domain/analysis/instances';
 import type { WorkspaceSnapshotV5 } from '../../types/workspace-v5';
 import type { GridAxis, MaxGrid } from '../../domain/pane-grid';
 import type { GridRect, PaneGrid } from '../../types/pane-grid';
+import type { PresetApplication } from '../../domain/workspace/workspace-preset';
 
 export interface LayoutSession {
   readonly layout: WorkspaceState['layout'];
@@ -76,6 +77,7 @@ type SliceAction =
 export type OpenDataCommand = PendingOpenInput;
 
 export type WorkspaceAction =
+  | { slice: 'plugin-preset'; application: PresetApplication }
   | { slice: 'remove-pane'; targetPaneId: string; expectedRevision: number; confirmed: boolean }
   | {
       slice: 'open-data';

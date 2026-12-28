@@ -15,10 +15,11 @@ Paste this raw link into a chat: https://raw.githubusercontent.com/AlpGoXd/merge
 | Custom file format to open | `parsers` | [`text-log-parser.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/text-log-parser.plugin.js) |
 | Calculation, check or overlay on traces | `analyses` | [`antenna-swr-bandwidth.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/antenna-swr-bandwidth.plugin.js) |
 | Custom download / report format | `exporters` | [`csv-report-exporter.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/csv-report-exporter.plugin.js) |
+| Set up panes and markers or simplify the workspace | `presets`, `modes` | [`antenna-check.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/examples/plugins/antenna-check.plugin.js) |
 
 ### What is not a plugin kind yet
 
-**Presets, scripts (commands), modes and themes** are not plugin kinds yet, and `permissions` is refused until implemented. If the user asks for one of these, say clearly that it is not supported yet instead of inventing an API or adding unsupported keys to `contributes`.
+**Scripts (commands), themes and `permissions`** are reserved for future support. Use the documented contribution kinds only.
 
 ## Instructions for the AI
 
@@ -473,12 +474,69 @@ export interface ExportResult {
   readonly fileName?: string;
 }
 
+/** A named slot resolved against traces already available in the workspace. */
+export type PresetTrace =
+  | { readonly kind: 'network'; readonly parameter: string }
+  | { readonly kind: 'spectrum' | 'waveform' };
+
+export interface PresetPane {
+  /** Zero-based row and column. */
+  readonly cell: readonly [number, number];
+  readonly type: 'chart' | 'table' | 'smith' | 'smith-inverted' | 'polar';
+  readonly traces: readonly string[];
+  readonly view?: 'swr';
+  readonly y?: { readonly min: number; readonly max: number; readonly scale: 'fixed' };
+}
+
+export interface PresetMarker {
+  readonly trace: string;
+  readonly at: number | 'min' | 'max' | { readonly input: string };
+  readonly snap?: 'nearest-sample';
+  readonly label: string;
+}
+
+export interface PresetDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly inputs?: FormSchema;
+  readonly requires: Readonly<Record<string, PresetTrace>>;
+  readonly layout: {
+    readonly grid: { readonly rows: number; readonly cols: number };
+    readonly panes: readonly PresetPane[];
+  };
+  readonly markers?: readonly PresetMarker[];
+}
+
+export type ModeToolbarGroup = 'markers' | 'search' | 'pane' | 'zoom' | 'fit' | 'connect';
+
+export interface ModeDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly show: {
+    readonly sidebar: boolean;
+    readonly rightPanel: boolean;
+    readonly footer: boolean;
+    readonly toolbar: readonly ModeToolbarGroup[];
+  };
+  /** ID of a preset in the same plugin. */
+  readonly preset: string;
+  readonly guide: {
+    readonly title: string;
+    /** If omitted, show every input from the preset. */
+    readonly fields?: FormSchema;
+    readonly readouts: readonly string[];
+  };
+}
+
 /** Capabilities contributed by a plugin. */
 export interface PluginContributions {
   readonly devices?: readonly DeviceDefinition[];
   readonly parsers?: readonly ParserDefinition[];
   readonly analyses?: readonly AnalysisDefinition[];
   readonly exporters?: readonly ExporterDefinition[];
+  readonly presets?: readonly PresetDefinition[];
+  readonly modes?: readonly ModeDefinition[];
 }
 
 /** Top-level plugin manifest and contribution entry point. */
@@ -506,8 +564,8 @@ declare function definePlugin(definition: PluginDefinition): void;
 | Area | Limit or rule |
 | --- | --- |
 | Plugin source | 1 MiB (UTF-8) per installed plugin; up to 20 installed plugins. Bundled source total: 20 MiB. |
-| Contributions | At least 1 entry total; at most 8 `devices`, 8 `parsers`, 16 `analyses`, 8 `exporters`. `permissions` is refused until implemented. |
-| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`. Unknown names return `false`. |
+| Contributions | At least 1 entry total. Up to 8 `devices`, 8 `parsers`, 16 `analyses`, 8 `exporters`, 8 `presets` and 8 `modes`. |
+| Features (`ctx.has`) | `traces`, `readouts`, `settings`, `panel`, `progress`, `binary-messages`, `parsers`, `analyses`, `exporters`, `partial-readings`, `trigger-markers`, `skipped-readings`, `stop-reading`, `serial`, `presets`, `modes`. Unknown names return `false`. |
 | IDs | Plugin and contribution IDs: `/^[a-z0-9][a-z0-9-]{0,63}$/` (unique per list). Field IDs: `/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/` (`__proto__`, `constructor`, `prototype`, `_form` reserved). Trace IDs: `/^[a-zA-Z0-9_-]{1,40}$/` (unique per reading/result). |
 | Text | Plugin/device/parser name, analysis/secondTrace/exporter/field title: 1–60 chars (nonblank). Author: 1–80. Device note: up to 80. Plugin/analysis description: 1–200. Field `help`: up to 200. Version and `minAppVersion`: `x.y.z` (digits, up to 64 chars). Number/readout `unit`: up to 40. Trace `yUnit`: up to 20. |
 | Forms | At most 40 fields. `readout` and `action` are device-panel only. `step` is positive finite and `number` only. `choice` has 1–100 distinct options (1–120 chars each) containing `defaultValue`. `text.maxLength` is integer 1–500 (default 120). `shownWhen` lists 1–100 matching values for an unconditional `choice` or `boolean` in the same form. |
@@ -920,6 +978,12 @@ definePlugin({
   }] },
 });
 ```
+
+### Preset and mode
+
+Use the [Antenna check example](../../examples/plugins/antenna-check.plugin.js) as a template. Keep both contributions JSON-compatible. A preset uses numbered grid cells starting at `[0, 0]`, names required trace slots and assigns them to panes. Marker positions can use a number, an input reference, `'min'` or `'max'`. A mode must name a preset in its own plugin, and each guide readout must match a label in that preset's markers.
+
+Validate the declaration with `node plugin-sdk/test-kit.mjs examples/plugins/antenna-check.plugin.js`. In the app, install the example, open an S1P measurement and choose **Presets & modes** to apply the preset or enter the mode.
 
 ## Errors you may see
 

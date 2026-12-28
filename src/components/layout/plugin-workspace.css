@@ -1,0 +1,61 @@
+.preset-dialog {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.preset-dialog__choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plugin-mode-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-5);
+  max-height: 35vh;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.plugin-mode-guide h2 {
+  margin: 0 0 var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.plugin-mode-guide__inputs {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.plugin-mode-guide__readouts {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.plugin-mode-guide__readouts > div {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.plugin-mode-guide dd {
+  display: grid;
+  margin: 0;
+}
+
+.plugin-mode-guide__value.t-readout {
+  font-size: calc(var(--font-title) * 1.45);
+}
+
+.plugin-mode-guide__status {
+  align-self: center;
+}

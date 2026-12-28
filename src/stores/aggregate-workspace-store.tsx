@@ -105,7 +105,7 @@ export function AggregateWorkspaceProvider({ children }: { children: React.React
     show({
       message: engine.toastMessage,
       ...(session ? { undo: () => historyDispatch({ type: 'undo-pane-session-toast', session }) }
-        : entry ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
+        : entry && !engine.toastWithoutUndo ? { undo: () => historyDispatch({ type: 'undo-toast', entry }) } : {}),
       ...(followUp ? { action: { label: followUp.label, once: true, run: () => historyDispatch({ type: 'change', command: followUp.command }) } } : {}),
     });
     historyDispatch({ type: 'clear-notice' });

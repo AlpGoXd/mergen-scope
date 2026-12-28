@@ -1,0 +1,103 @@
+import type { usePluginWorkspaceMode } from '../../hooks/use-plugin-workspace-mode';
+import { formatAdaptiveXAxisValue, formatWithUnit } from '../../domain/format';
+import { validateFormValues } from '../../domain/plugin-form';
+import { presetCandidates, presetMarkerId } from '../../domain/workspace/workspace-preset';
+import { useAggregateWorkspace } from '../../stores/aggregate-workspace-store';
+import { useMarkerState } from '../../stores/marker-store';
+import { useTraceState } from '../../stores/trace-store';
+import { Btn } from '../shared/Btn';
+import { Dialog, MessageBar, Select } from '../shared/Controls';
+import { PluginForm } from '../shared/PluginForm';
+import './plugin-workspace.css';
+
+type WorkspaceMode = ReturnType<typeof usePluginWorkspaceMode>;
+
+export function PresetDialog({ controls }: { controls: WorkspaceMode }) {
+  const { state } = useAggregateWorkspace();
+  const { pending, setPending, apply } = controls;
+  if (!pending) return null;
+  const { preset, mode, values, bindings } = pending;
+  const options = presetCandidates(state, preset);
+  const checked = validateFormValues(preset.inputs ?? {}, values);
+  const unresolved = Object.entries(options).some(([slot, items]) =>
+    items.length > 1 && !items.some(item => item.id === bindings[slot]));
+  const missing = Object.entries(options).filter(([, items]) => !items.length)
+    .map(([slot]) => requirementName(preset, slot));
+  return <Dialog open title={mode?.name ?? preset.name} confirmLabel={mode && !pending.retry ? 'Enter mode' : 'Apply preset'}
+    confirmDisabled={!checked.ok || unresolved} onConfirm={() => apply(pending)} onClose={() => setPending(undefined)}>
+    <div className="app-dialog__body preset-dialog">
+      <p className="t-label">{preset.description}</p>
+      {preset.inputs && <PluginForm schema={preset.inputs} values={values} errors={checked.ok ? undefined : checked.errors}
+        onChange={next => setPending({ ...pending, values: next })} />}
+      {Object.entries(options).filter(([, items]) => items.length > 1).map(([slot, items]) => {
+        const label = requirementName(preset, slot);
+        return <label className="preset-dialog__choice" key={slot}>
+          <span className="t-label">{label}</span>
+          <Select value={items.some(item => item.id === bindings[slot]) ? bindings[slot] : ''} onChange={event => {
+            setPending({ ...pending, bindings: { ...bindings, [slot]: event.target.value } });
+          }}>
+            <option value="">Choose a trace</option>
+            {items.map((item, index) => <option key={item.id} value={item.id}>
+              {item.label}{items.filter(candidate => candidate.label === item.label).length > 1 ? ` (${index + 1})` : ''}
+            </option>)}
+          </Select>
+        </label>;
+      })}
+      {missing.length > 0 && <MessageBar status="warning">Missing traces · {missing.join(', ')}</MessageBar>}
+    </div>
+  </Dialog>;
+}
+
+function requirementName(preset: NonNullable<WorkspaceMode['pending']>['preset'], slot: string): string {
+  const requirement = preset.requires[slot];
+  return requirement?.kind === 'network' ? requirement.parameter : slot;
+}
+
+export function ModeGuide({ controls }: { controls: WorkspaceMode }) {
+  const { markers } = useMarkerState();
+  const { allKnownTraces } = useTraceState();
+  const { state } = useAggregateWorkspace();
+  const active = controls.active;
+  if (!active) return null;
+  const { choice, values, key } = active;
+  const { mode, preset } = choice;
+  const fields = mode.guide.fields ?? preset.inputs ?? {};
+  const result = validateFormValues(preset.inputs ?? {}, values);
+  const options = presetCandidates(state, preset);
+  const missing = Object.entries(options).filter(([, items]) => !items.length)
+    .map(([slot]) => requirementName(preset, slot));
+  const byId = new Map(markers.map(marker => [marker.id, marker]));
+  const definitions = new Map(preset.markers?.map((marker, index) => [marker.label, presetMarkerId(key, index)]));
+  const availableMarkers = mode.guide.readouts.some(label => byId.has(definitions.get(label) ?? ''));
+  const newMatches = Object.entries(options).some(([slot, items]) =>
+    items.length > 0 && !items.some(candidate => candidate.id === active.bindings[slot]));
+  const needsApply = newMatches || mode.guide.readouts.some(label => !byId.has(definitions.get(label) ?? ''));
+  return <section className="plugin-mode-guide" aria-label={mode.guide.title} data-testid="plugin-mode-guide">
+    <div className="plugin-mode-guide__inputs">
+      <h2 className="t-title">{mode.guide.title}</h2>
+      <PluginForm schema={fields} values={values} errors={result.ok ? undefined : result.errors} onChange={controls.changeGuide} />
+    </div>
+    {mode.guide.readouts.length > 0 && <dl className="plugin-mode-guide__readouts">
+      {mode.guide.readouts.map(label => {
+        const marker = byId.get(definitions.get(label) ?? '');
+        const trace = marker && allKnownTraces.find(item => item.name === marker.trace);
+        const y = !marker ? '' : trace?.units.y === 'VSWR' ? `${formatWithUnit(marker.amp, null)} : 1`
+          : formatWithUnit(marker.amp, trace?.units.y);
+        return <div key={label}>
+          <dt className="t-label">{label}</dt>
+          <dd><span className="t-readout plugin-mode-guide__value">{marker && trace ? y : '—'}</span>
+            {marker && trace && <span className="t-caption">{formatAdaptiveXAxisValue(marker.freq, Math.abs(marker.freq),
+              { domain: trace.domain, unit: trace.units.x })}
+              {marker.interpolated ? ' · Interpolated' : ''}</span>}
+          </dd>
+        </div>;
+      })}
+    </dl>}
+    {(missing.length > 0 || needsApply) && <div className="plugin-mode-guide__status">
+      {missing.length > 0 && <MessageBar status="warning">Missing traces · {missing.join(', ')}. Open a file or connect a device.</MessageBar>}
+      {needsApply && (newMatches || missing.length === 0) && <Btn onClick={() => controls.open(choice, true)}>
+        {availableMarkers ? 'Update preset' : 'Apply preset'}
+      </Btn>}
+    </div>}
+  </section>;
+}

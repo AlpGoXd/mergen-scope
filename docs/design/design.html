@@ -414,6 +414,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <article data-page="shell/toolbar">
 <h1 id="shell/toolbar:top-bar-and-tools">Top bar and tools</h1>
 <p>One row: brand · Left | Open · Connect | Save ▾ · Export… | tool groups | Plugins · Analysis.</p>
+<p>Enabled preset or mode plugins add <strong>Presets &amp; modes</strong> next to <strong>Plugins</strong>. It becomes a <strong>Full workspace</strong> button while a mode is active. A mode may filter the tool groups and show a guide below the toolbar. Open and Connect stay available. Returning to Full workspace restores the shell view and group folding from before the mode.</p>
 <h2 id="shell/toolbar:rules">Rules</h2>
 <ul><li>Three groups in a fixed order: <strong>Mark · Search · Pane</strong>. Mark and Pane are open at first, Search is folded. Each is one bordered strip: a label cell, and when open its tools as square cells split by dividers. No per-group colour.</li><li>Opening a group only pushes groups to its right. The label cell has the same box open and closed.</li><li>Tools act on the <strong>target pane</strong>.</li><li>Rest: neutral. <strong>Armed</strong> (V line, H line, + Marker, Edit layout, Link X): solid accent. <strong>On</strong> (Focus, Left, Analysis): selection fill.</li><li>One tool armed at a time. Esc cancels. The hint for what the next click does is in the footer only.</li></ul>
 <h2 id="shell/toolbar:behaviour">Behaviour</h2>
