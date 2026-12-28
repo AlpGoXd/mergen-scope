@@ -72,9 +72,17 @@
 
 .ss-plugins { overflow-wrap: anywhere; }
 .ss-plugins .ui-btn { align-self: flex-start; }
-.pl-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 28px; gap: 2px var(--space-2); align-items: center; padding: var(--space-2) 0; }
+.pl-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 28px; gap: 2px var(--space-2); align-items: center; padding: var(--space-2) 0; }
 .pl-row + .pl-row { border-top: 1px solid var(--border); }
+.pl-row__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .pl-row .pl-row__name { font-weight: var(--fw-semibold); }
+.pl-row__mark { flex: none; padding: 0 var(--space-1); border: 1px solid var(--warning-line); border-radius: var(--radius-badge); color: var(--warning-ink); }
+.pl-row__mark.is-reviewed { border-color: var(--success-line); color: var(--success-ink); }
+/* Off and On are one small control, so the plugin's name is what stands out. */
+.pl-row .ss-seg { gap: 0; }
+.pl-row .ss-seg > button + button { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.pl-row .ss-seg > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.pl-row__about { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pl-row__text { grid-column: 1 / -1; margin: 0; }
 .pl-row__facts { color: var(--muted); }
 .ss-plugins > .ui-btn { margin-top: 4px; }
@@ -217,5 +225,6 @@ body:has(.plugins-backdrop) .ui-popover { z-index: 160; }
 .ui-dialog.iw-dialog.plugins-window { width: min(560px, calc(100vw - 32px)); height: auto; min-height: min(320px, calc(100vh - 32px)); max-height: calc(100dvh - 64px); grid-template-rows: auto minmax(0, 1fr) auto; }
 .plugins-window .ss-section { margin: 0; padding: 0 var(--space-4) var(--space-3); min-height: 0; overflow-y: auto; }
 .ss-plugins__install { display: flex; align-items: center; gap: var(--space-3); margin: 0 calc(-1 * var(--space-4)) var(--space-1); padding: var(--space-2) var(--space-4); background: var(--panel); border-bottom: 1px solid var(--border); }
+.plugins-window .ss-plugins__install { position: sticky; top: 0; z-index: 1; }
 .ss-plugins__install .ui-btn { align-self: center; text-decoration: none; }
 .ss-plugins__none { display: grid; justify-items: center; gap: var(--space-1); padding: var(--space-5) 0; text-align: center; }
