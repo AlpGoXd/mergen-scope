@@ -17,7 +17,7 @@ The **Plugins** window has a **Get plugins** link to the [plugin store](https://
 ## Installing a plugin
 
 1. Press **Plugins** in the top bar, then **Install from file…**, and choose the plugin's `.js` file.
-2. A plugin **reviewed by Mergen Scope** is installed at once. For any other, check its author, version and permissions, then choose **Install**. You can choose several files together, also to update. The plugin starts **On** and its devices appear in **Connect**.
+2. A plugin **reviewed by Mergen Scope** is installed at once, or after a short question if you dropped the file on the app. For any other, check its author, version and permissions, then choose **Install**. You can choose several files together, also to update. The plugin starts **On** and its devices appear in **Connect**.
 3. If a device plugin uses a USB serial port, **Connect** opens the browser's list of ports: pick your instrument there. This works in Chrome, Edge and Firefox on a computer. Close other programs that use the port, such as a serial monitor.
 4. If a device plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port named in the error message and connect again.
 

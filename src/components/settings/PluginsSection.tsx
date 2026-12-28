@@ -132,7 +132,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     }
   };
 
-  const applyFile = async (file: File, target?: InstalledPluginRecord, handle?: PluginFileHandle) => {
+  const applyFile = async (file: File, target?: InstalledPluginRecord, handle?: PluginFileHandle, dropped = false) => {
     const source = await readPluginFile(file);
     if (!picker.current) return;
     const candidate = target ? await store.prepareReload(target, source, handle) : await store.prepareInstall(source, handle);
@@ -147,7 +147,8 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     const added = addedConnections(manifest, replaces);
     // Choosing a reviewed file is enough, unless it wants more than the installed version. Going back to an old version
     // may be a mistake, or bring back a fixed fault.
-    if (losesReview || (requiresConfirmation && (!reviewed || older || added.length))) {
+    const routine = !losesReview && reviewed && !older && !added.length;
+    if (dropped || losesReview || (requiresConfirmation && !routine)) {
       const answer = await ask({
         title: target ? `Reload ${target.manifest.name}?` : replaces ? `Replace ${replaces.name}?` : `Install ${manifest.name}?`,
         message: replaces
@@ -158,7 +159,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           : { reviewed, text: `${losesReview
             ? 'The installed version is reviewed by Mergen Scope. This one is not.'
             : 'Not reviewed by Mergen Scope.'} Install it only if you trust where it came from.` },
-        facts: [
+        facts: routine ? [] : [
           { title: 'Plugin', rows: [
             ...(replaces && replaces.id !== manifest.id ? [{ label: 'Plugin ID', values: [`Changes from ${replaces.id} to ${manifest.id}`] }] : []),
             ...about(manifest, reviewed),
@@ -178,16 +179,16 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     });
   };
 
-  // Several files (a whole folder of plugins, say): unchanged ones are left alone, reviewed ones are installed,
-  // and the rest are asked about once.
-  const applyFiles = async (files: readonly { file: File; handle?: PluginFileHandle }[], nameFailure = false) => {
+  // Several files (a whole folder of plugins, say): unchanged ones are left alone, chosen reviewed ones are installed,
+  // and the rest are asked about once. Dropping or opening a file can mean "show me this", so dropped ones always ask.
+  const applyFiles = async (files: readonly { file: File; handle?: PluginFileHandle }[], dropped = false) => {
     const [first] = files;
     if (!first) return;
     if (files.length === 1) {
       try {
-        await applyFile(first.file, undefined, first.handle);
+        await applyFile(first.file, undefined, first.handle, dropped);
       } catch (failure) {
-        if (!nameFailure || !(failure instanceof Error)) throw failure;
+        if (!dropped || !(failure instanceof Error)) throw failure;
         throw new Error(`${first.file.name}: ${failure.message}`);
       }
       return;
@@ -222,7 +223,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
       }
     };
     const needsAsking = ({ source, candidate }: (typeof found)[number]) =>
-      !reviewed.has(source) || isOlder(candidate.manifest, candidate.replaces)
+      dropped || !reviewed.has(source) || isOlder(candidate.manifest, candidate.replaces)
       || addedConnections(candidate.manifest, candidate.replaces).length > 0;
     const asked = found.filter(needsAsking);
     await install(found.filter(item => !needsAsking(item)));

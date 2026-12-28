@@ -23,8 +23,8 @@ One plugin can contribute any mix of four kinds:
   For a device's `connect`, add `/** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */` (or `DeviceContext<MessageLink>` for WebSocket) so TypeScript narrows `ctx.link` and checks `read()` return shapes in JavaScript.
 - Test kit: [`plugin-sdk/test-kit.mjs`](../../plugin-sdk/test-kit.mjs) (zero dependencies, Node 20+). Validate a manifest from the command line or drive devices, parsers, analyses and exporters from tests.
 - Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated spectrum analyzer** or **Simulated oscilloscope** in **App settings → Plugins** (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)).
+- Example of a device behind a companion program: [`bridge-vna.plugin.js`](../../tests/fixtures/plugins/bridge-vna.plugin.js) talks to a VNA over a local WebSocket bridge. The messages the bridge must answer are at the top of the file.
 - Complete plugins from the [Mergen Scope plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins):
-  - [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js) — VNA device over a local WebSocket bridge
   - [`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/esp32-voltage/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial
   - [`simulated-spectrum-analyzer.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-spectrum-analyzer/simulated-spectrum-analyzer.plugin.js) — simulated spectrum analyzer with trace readings
   - [`simulated-oscilloscope.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-oscilloscope/simulated-oscilloscope.plugin.js) — simulated oscilloscope with configurable channels and trigger settings
@@ -219,7 +219,7 @@ async identify() {
 
 For instruments a browser cannot reach, such as GPIB, LAN or a vendor driver, write a small program that runs on the same computer.
 
-Use `transport: { kind: 'websocket', defaultPort: 8765 }` (add `binary: true` to exchange `Uint8Array` frames alongside JSON). The host connects only to `ws://127.0.0.1:<defaultPort>/` when the user connects the device. Use `await ctx.link.send(value)` and `await ctx.link.receive({ timeoutMs })`, and validate every reply. See [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js).
+Use `transport: { kind: 'websocket', defaultPort: 8765 }` (add `binary: true` to exchange `Uint8Array` frames alongside JSON). The host connects only to `ws://127.0.0.1:<defaultPort>/` when the user connects the device. Use `await ctx.link.send(value)` and `await ctx.link.receive({ timeoutMs })`, and validate every reply. See [`bridge-vna.plugin.js`](../../tests/fixtures/plugins/bridge-vna.plugin.js).
 
 Bind any companion bridge to `127.0.0.1` only and check the WebSocket `Origin` header against an explicit allowlist (for example `https://mergenscope.com` and `http://localhost:5173`). A file opened from disk can send an opaque `null` origin, which does not identify Mergen Scope; require separate authentication if you support `file://` pages. Validate every incoming command and bound in the bridge too.
 
@@ -262,10 +262,10 @@ In a mode, **Clear marks** in the Mark group removes the markers and lines the u
 
 ## Testing with the test kit
 
-Download [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js) to your working directory, then check its manifest from the terminal:
+Check a plugin's manifest from the terminal, here with the bridge example:
 
 ```sh
-node plugin-sdk/test-kit.mjs vna-bridge.plugin.js
+node plugin-sdk/test-kit.mjs tests/fixtures/plugins/bridge-vna.plugin.js
 ```
 
 It prints every declared contribution, or exits non-zero with the app's exact refusal reason.

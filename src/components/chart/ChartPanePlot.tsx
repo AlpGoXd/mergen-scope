@@ -99,6 +99,9 @@ function markerGlyphPolygonPoints(type: 'normal' | 'delta' | 'peak', cx: number,
   return null;
 }
 
+const markerTagText = (marker: Marker, index: number, visibleXSpan: number, xFormat: XAxisFormat) =>
+  `${marker.type === 'delta' ? 'DM' : 'M'}${index + 1} ${formatAdaptiveXAxisValue(marker.freq, visibleXSpan, xFormat)}${marker.interpolated ? ' (interp)' : ''}`;
+
 export const ChartPanePlot = React.memo(function ChartPanePlot({
   paneId, plotData, plotBox, sampleDotTraces, lineChartRef, mouseEvents, settings, exportView, axisInfo, xAxis, yAxis,
   paneTraces, xFormat, visibleXSpan, resolveTraceColor, traceSymbol, huePalette, colorAssignments,
@@ -107,6 +110,12 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
   vDeltaPairs, hDeltaPairs, colors, axisSettings, displayTraces, logRows,
 }: ChartPanePlotProps) {
   const isExport = exportView !== undefined;
+  // Paper tags have their own size and stagger; analysis labels do not avoid those.
+  const showTags = settings.showMarkers && settings.showMarkerLabels && !exportView?.paper;
+  const tagScale = (exportView?.tagPx ?? 11) / 11;
+  const markerTags = useMemo(() => showTags ? paneMarkers.map(({ marker, index }) =>
+    ({ x: marker.freq, y: marker.amp, text: markerTagText(marker, index, visibleXSpan, xFormat), scale: tagScale })) : [],
+  [showTags, paneMarkers, visibleXSpan, xFormat, tagScale]);
   const appearance = exportView?.appearance;
   const topMargin = eyeCards.length ? 2 + Math.min(2, eyeCards.length) * EYE_BIT_TAG_ROW_HEIGHT : 10;
   const logX = axisSettings.x === 'log', logY = axisSettings.y === 'log';
@@ -168,8 +177,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
         if (!Number.isFinite(amplitude) || (logY && !(amplitude > 0)) || (logX && !(marker.freq > 0))) return null;
         const color = resolveTraceColor(marker.trace || '');
         const isSelected = !isExport && index === selectedMkrIdx;
-        const labelPrefix = marker.type === 'delta' ? `DM${index + 1}` : `M${index + 1}`;
-        const labelText = `${labelPrefix} ${formatAdaptiveXAxisValue(marker.freq, visibleXSpan, xFormat)}${marker.interpolated ? ' (interp)' : ''}`;
+        const labelText = markerTagText(marker, index, visibleXSpan, xFormat);
         return (
           <ReferenceDot
             key={`m-${index}`}
@@ -268,7 +276,7 @@ export const ChartPanePlot = React.memo(function ChartPanePlot({
       })}
       <Customized component={<LinesLayer {...linesLayer} />} />
       {settings.showReferenceLines && logY && <Customized component={<TraceReferenceLayer traces={paneTraces} resolveColor={resolveTraceColor} />} />}
-      <Customized component={<PaneOverlaysLayer paneId={paneId} />} />
+      <Customized component={<PaneOverlaysLayer paneId={paneId} tags={markerTags} />} />
       <Customized component={<SymbolsLayer traces={displayTraces} showDots={settings.showSampleDots} symbolSetting={isExport ? 'always' : undefined} markScale={exportView?.markScale} colorTheme={exportView?.colorTheme} paperTone={exportView?.paperTone} resolveColorOverride={resolveTraceColorForTrace} traceSymbolOverride={traceSymbol} huePaletteOverride={huePalette} />} />
       {/* ΔX between V-line delta pairs */}
       {settings.showReferenceLines && vDeltaPairs.map(([a, b]) => {

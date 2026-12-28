@@ -71,3 +71,35 @@ export function overlayGeometry(kind: 'polyline' | 'segment', points: readonly O
   }
   return parts.join(' ');
 }
+
+/** The box of a marker's tag on screen, as ChartPanePlot draws it. */
+export function markerTagRect(x: number, y: number, text: string, scale = 1): OverlayRect {
+  const width = (text.length * 6.5 + 10) * scale, height = 19 * scale;
+  return { left: x - width / 2, top: y < 30 * scale ? y + 2 * scale : y - 30 * scale, width, height };
+}
+
+const LABEL_CHAR = 6.5, LABEL_ASCENT = 11, LABEL_HEIGHT = 14;
+const overlaps = (a: OverlayRect, b: OverlayRect) =>
+  a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+/** Where a dot's label goes: beside the dot, or the nearest free place when that covers a tag or another label. */
+export function placeDotLabel(dot: OverlayPoint, text: string, taken: readonly OverlayRect[], plot: OverlayRect): { x: number; y: number; end: boolean; box: OverlayRect } {
+  const width = text.length * LABEL_CHAR;
+  const end = dot.x > plot.left + plot.width / 2;
+  const at = (x: number, y: number, toLeft: boolean) =>
+    ({ x, y, end: toLeft, box: { left: toLeft ? x - width : x, top: y - LABEL_ASCENT, width, height: LABEL_HEIGHT } });
+  const beside = (toLeft: boolean, y: number) => at(dot.x + (toLeft ? -7 : 7), y, toLeft);
+  const usual = beside(end, Math.max(plot.top + 14, dot.y - 5));
+  const inPlot = ({ left, top, width: w, height: h }: OverlayRect) =>
+    left >= plot.left && left + w <= plot.left + plot.width && top >= plot.top && top + h <= plot.top + plot.height;
+  const free = (box: OverlayRect) => !taken.some(other => overlaps(box, other));
+  if (free(usual.box)) return usual;
+  const blocking = taken.filter(other => overlaps(usual.box, other));
+  const above = Math.min(...blocking.map(({ top }) => top)) - 5;
+  const right = Math.max(...blocking.map(({ left, width: w }) => left + w)) + 5;
+  const left = Math.min(...blocking.map(({ left: x }) => x)) - 5;
+  return [
+    beside(!end, usual.y), beside(end, dot.y + 16), beside(!end, dot.y + 16),
+    at(right, usual.y, false), at(left, usual.y, true), beside(end, above), beside(!end, above),
+  ].find(({ box }) => inPlot(box) && free(box)) ?? usual;
+}

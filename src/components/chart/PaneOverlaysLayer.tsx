@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ChartScaleProps } from './LinesLayer';
 import { OverlaysLayer } from './OverlaysLayer';
+import type { MarkerTag } from './OverlaysLayer';
 import { useAnalysisOverlays } from '../../hooks/use-analysis-overlays';
 import { useAnalysisState } from '../../stores/analysis-store';
 import { usePaneState } from '../../stores/pane-store';
@@ -19,10 +20,11 @@ const ActivePaneOverlaysLayer = React.memo(function ActivePaneOverlaysLayer({
   xAxisMap,
   yAxisMap,
   offset,
-}: ChartScaleProps & { paneId: string }) {
+  tags,
+}: ChartScaleProps & { paneId: string; tags?: readonly MarkerTag[] }) {
   const overlays = useAnalysisOverlays(paneId);
   if (overlays.length === 0) return null;
-  return <OverlaysLayer overlays={overlays} xAxisMap={xAxisMap} yAxisMap={yAxisMap} offset={offset} />;
+  return <OverlaysLayer overlays={overlays} xAxisMap={xAxisMap} yAxisMap={yAxisMap} offset={offset} {...(tags ? { tags } : {})} />;
 });
 
 const ScopedPaneOverlaysLayer = React.memo(function ScopedPaneOverlaysLayer({
@@ -30,7 +32,8 @@ const ScopedPaneOverlaysLayer = React.memo(function ScopedPaneOverlaysLayer({
   xAxisMap,
   yAxisMap,
   offset,
-}: ChartScaleProps & { paneId: string }) {
+  tags,
+}: ChartScaleProps & { paneId: string; tags?: readonly MarkerTag[] }) {
   const { analyses } = useAnalysisState();
   const { tracePaneMap } = usePaneState();
   const { allKnownTraces, vis } = useTraceState();
@@ -55,7 +58,7 @@ const ScopedPaneOverlaysLayer = React.memo(function ScopedPaneOverlaysLayer({
   });
 
   if (!hasOverlayForPane) return null;
-  return <ActivePaneOverlaysLayer paneId={paneId} xAxisMap={xAxisMap} yAxisMap={yAxisMap} offset={offset} />;
+  return <ActivePaneOverlaysLayer paneId={paneId} xAxisMap={xAxisMap} yAxisMap={yAxisMap} offset={offset} {...(tags ? { tags } : {})} />;
 });
 
 export const PaneOverlaysLayer = React.memo(function PaneOverlaysLayer({
@@ -63,9 +66,10 @@ export const PaneOverlaysLayer = React.memo(function PaneOverlaysLayer({
   xAxisMap,
   yAxisMap,
   offset,
-}: ChartScaleProps & { paneId: string }) {
+  tags,
+}: ChartScaleProps & { paneId: string; tags?: readonly MarkerTag[] }) {
   const { analyses } = useAnalysisState();
   const hasOverlay = analyses.some(instance => instance.overlay !== false && toolHasOverlayOutput(instance));
   if (!hasOverlay) return null;
-  return <ScopedPaneOverlaysLayer paneId={paneId} xAxisMap={xAxisMap} yAxisMap={yAxisMap} offset={offset} />;
+  return <ScopedPaneOverlaysLayer paneId={paneId} xAxisMap={xAxisMap} yAxisMap={yAxisMap} offset={offset} {...(tags ? { tags } : {})} />;
 });

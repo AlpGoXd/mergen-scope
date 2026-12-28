@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { overlayGeometry, shapeGeometry } from '../../src/domain/analysis/overlay-geometry';
+import { overlayGeometry, shapeGeometry, markerTagRect, placeDotLabel } from '../../src/domain/analysis/overlay-geometry';
 
 const plot = { left: 0, top: 0, width: 10, height: 10 };
 const scale = (n: number) => n;
@@ -26,5 +26,31 @@ describe('analysis overlay geometry', () => {
   it('ignores non-finite scale results and invalid plot rectangles', () => {
     expect(overlayGeometry('polyline', [{ x: 0, y: 0 }, { x: 1, y: 1 }], () => Infinity, scale, plot)).toBe('');
     expect(overlayGeometry('polyline', [{ x: 0, y: 0 }, { x: 1, y: 1 }], scale, scale, { ...plot, width: 0 })).toBe('');
+  });
+});
+
+describe('placeDotLabel', () => {
+  const plot = { left: 60, top: 10, width: 880, height: 700 };
+  const clear = (a: typeof plot, b: typeof plot) =>
+    a.left >= b.left + b.width || b.left >= a.left + a.width || a.top >= b.top + b.height || b.top >= a.top + a.height;
+
+  it('keeps the usual place beside the dot when nothing is there', () => {
+    expect(placeDotLabel({ x: 200, y: 300 }, 'Low', [], plot)).toMatchObject({ x: 207, y: 295, end: false });
+    expect(placeDotLabel({ x: 800, y: 300 }, 'High', [], plot)).toMatchObject({ x: 793, y: 295, end: true });
+  });
+
+  it('keeps clear of a marker tag, also at the bottom of the plot, and of another label', () => {
+    for (const y of [300, 709]) {
+      const tag = markerTagRect(200, y + 10, 'M2 1.300000001 GHz');
+      const label = placeDotLabel({ x: 200, y }, 'Min SWR (1.02)', [tag], plot);
+      expect(clear(label.box, tag)).toBe(true);
+      expect(label.box.top + label.box.height).toBeLessThanOrEqual(710);
+      const next = placeDotLabel({ x: 200, y }, 'Low (interp.)', [tag, label.box], plot);
+      expect(clear(next.box, tag) && clear(next.box, label.box)).toBe(true);
+    }
+  });
+
+  it('falls back to the usual place when every place is taken', () => {
+    expect(placeDotLabel({ x: 200, y: 300 }, 'Low', [plot], plot)).toMatchObject({ x: 207, y: 295 });
   });
 });

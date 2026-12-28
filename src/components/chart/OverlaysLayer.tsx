@@ -1,13 +1,18 @@
 import type { ReactElement } from 'react';
 import type { ChartScaleProps } from './LinesLayer';
 import type { AnalysisOverlay } from '../../hooks/use-analysis-overlays';
-import { overlayGeometry, shapeGeometry } from '../../domain/analysis/overlay-geometry';
+import { markerTagRect, overlayGeometry, placeDotLabel, shapeGeometry } from '../../domain/analysis/overlay-geometry';
+
+/** A marker's tag in data coordinates, so that labels can keep clear of it. */
+export interface MarkerTag { readonly x: number; readonly y: number; readonly text: string; readonly scale: number }
+const NO_TAGS: readonly MarkerTag[] = [];
 
 /** Presentation only: Recharts supplies the plot scales and rectangle. */
-export function OverlaysLayer({ overlays, xAxisMap, yAxisMap, offset }: ChartScaleProps & { overlays: readonly AnalysisOverlay[] }): ReactElement | null {
+export function OverlaysLayer({ overlays, xAxisMap, yAxisMap, offset, tags = NO_TAGS }: ChartScaleProps & { overlays: readonly AnalysisOverlay[]; tags?: readonly MarkerTag[] }): ReactElement | null {
   const x = xAxisMap ? Object.values(xAxisMap)[0]?.scale : undefined;
   const y = yAxisMap ? Object.values(yAxisMap)[0]?.scale : undefined;
   if (!x || !y || !offset) return null;
+  const taken = tags.map(tag => markerTagRect(x(tag.x), y(tag.y), tag.text, tag.scale)).filter(box => Number.isFinite(box.left) && Number.isFinite(box.top));
   return <g pointerEvents="none">{overlays.map((overlay, overlayIndex) => {
     const colour = overlay.colour || 'var(--accent)';
     if (overlay.kind === 'shapes') return <g key={`${overlay.id}-${overlayIndex}`} pointerEvents="none">{overlay.shapes?.map((shape, index) => {
@@ -24,11 +29,12 @@ export function OverlaysLayer({ overlays, xAxisMap, yAxisMap, offset }: ChartSca
       }
       if (geometry.kind === 'dot') {
         const dot = <circle {...common} data-testid="analysis-shape-dot" cx={geometry.x} cy={geometry.y} r={4} fill="none" stroke={colour} strokeWidth={1.5} />;
-        const rightHalf = geometry.x > offset.left + offset.width / 2;
-        return <g key={index}>{dot}{shape.kind === 'dot' && shape.label
+        const label = shape.kind === 'dot' && shape.label ? placeDotLabel(geometry, shape.label, taken, offset) : null;
+        if (label) taken.push(label.box);
+        return <g key={index}>{dot}{label && shape.kind === 'dot'
           ? <svg x={offset.left} y={offset.top} width={offset.width} height={offset.height} overflow="hidden">
-            <text x={geometry.x - offset.left + (rightHalf ? -7 : 7)} y={Math.max(14, geometry.y - offset.top - 5)}
-              textAnchor={rightHalf ? 'end' : 'start'} className="t-caption" fill="var(--text)">{shape.label}</text>
+            <text x={label.x - offset.left} y={label.y - offset.top}
+              textAnchor={label.end ? 'end' : 'start'} className="t-caption" fill="var(--text)">{shape.label}</text>
           </svg> : null}</g>;
       }
       if (geometry.kind === 'level') return <line key={index} {...common} data-testid="analysis-shape-level" x1={geometry.x1} x2={geometry.x2} y1={geometry.y} y2={geometry.y} stroke={colour} strokeWidth={1} strokeDasharray="4 3" />;
