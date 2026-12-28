@@ -47,7 +47,6 @@ function permissions(manifest: PluginManifest, reviewed: boolean): FactRow[] {
     { label: 'Connections', values: connections(manifest, reviewed), ...(connects && !reviewed ? { reviewed } : {}) },
     ...(data.length ? [{ label: 'Data', values: data }] : []),
     ...(presets.length || modes.length ? [{ label: 'Screen', values: ['Changes the layout when you choose it'] }] : []),
-    { label: 'No access', values: ['Internet, your other files, the rest of the workspace'] },
   ];
 }
 
@@ -194,7 +193,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
             `${replaces && replaces.version !== manifest.version ? `${replaces.version} → ${manifest.version}` : manifest.version} · ${author(manifest, reviewed.has(source))}`,
             ...(!reviewed.has(source) && store.installed.some(record => record.id === manifest.id && reviewed.has(record.source))
               ? ['Replaces a version reviewed by Mergen Scope'] : []),
-            ...permissions(manifest, reviewed.has(source)).filter(({ label }) => label !== 'No access').flatMap(({ values }) => values),
+            ...permissions(manifest, reviewed.has(source)).flatMap(({ values }) => values),
           ],
         })) }],
         confirmLabel: !updates ? 'Install all' : installs ? 'Install and update' : 'Update all',
