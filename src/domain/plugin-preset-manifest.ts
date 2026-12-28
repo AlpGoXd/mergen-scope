@@ -67,8 +67,10 @@ function cleanInputs(value: unknown, validate: ValidateInputs): FormSchema {
   return validate(inputs, 'preset inputs');
 }
 
-export function cleanPreset(raw: Record<string, unknown>, id: string, validate: ValidateInputs): PresetDefinition {
-  const preset = record(raw, 'preset', ['id', 'name', 'description', 'inputs', 'requires', 'layout', 'markers']);
+export function cleanPreset(
+  raw: Record<string, unknown>, id: string, validate: ValidateInputs, analysisIds: readonly string[] = [],
+): PresetDefinition {
+  const preset = record(raw, 'preset', ['id', 'name', 'description', 'inputs', 'requires', 'layout', 'markers', 'analyses']);
   const name = title(preset.name, 'Name');
   const description = title(preset.description, 'Description', 200);
   const inputs = preset.inputs === undefined ? undefined : cleanInputs(preset.inputs, validate);
@@ -142,7 +144,13 @@ export function cleanPreset(raw: Record<string, unknown>, id: string, validate: 
     return { ...base, at: { input } };
   });
   if (markers) distinct(markers.map(marker => marker.label), 'Marker labels');
-  return { id, name, description, ...(inputs ? { inputs } : {}), requires, layout: { grid: { rows, cols }, panes }, ...(markers ? { markers } : {}) };
+  const analyses = preset.analyses === undefined ? undefined : list(preset.analyses, 4, 'Analyses').map(value => {
+    const { analysis, trace } = record(value, 'analysis', ['analysis', 'trace']);
+    if (typeof analysis !== 'string' || !analysisIds.includes(analysis)) return invalid('Preset analysis must name an analysis in this plugin.');
+    return { analysis, trace: traceSlot(trace) };
+  });
+  return { id, name, description, ...(inputs ? { inputs } : {}), requires, layout: { grid: { rows, cols }, panes },
+    ...(markers ? { markers } : {}), ...(analyses ? { analyses } : {}) };
 }
 
 export function networkParameterPorts(parameter: string): readonly [number, number] {

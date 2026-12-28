@@ -17,6 +17,8 @@ export interface AnalysisInstance {
   /** Trace IDs by declared output key, for cards with individually created outputs. */
   outputTraceIds?: Readonly<Record<string, string>>;
   ownedPaneId?: string | null;
+  /** Added by a plugin mode for its own screen; dropped on leaving it and never saved. */
+  modeCard?: boolean;
   /** Groups start open. Retain collapsed groups even while their modulation is inactive. */
   closedEyeGroups?: readonly EyeResultGroupId[];
   /** Plugin card metadata and the most recent successful, validated result. */

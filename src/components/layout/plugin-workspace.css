@@ -61,3 +61,6 @@
 }
 
 .plugin-mode-guide__outside { display: block; color: var(--danger-ink); }
+
+.plugin-mode-guide__checks { margin: 0; padding: 0; list-style: none; }
+.plugin-mode-guide__checks li { display: flex; flex-direction: column; }

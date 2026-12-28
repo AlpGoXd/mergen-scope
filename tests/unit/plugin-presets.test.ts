@@ -248,3 +248,40 @@ describe('mode screens', () => {
     expect(restored.present.files.files.map(file => file.fileName)).toEqual(['opened-in-mode.s1p']);
   });
 });
+
+describe('preset on a just-opened file', () => {
+  it('takes over the only pane instead of adding the grid beside it, and returns the trace for each card', () => {
+    const preset: PresetDefinition = {
+      id: 'one', name: 'One', description: 'One pane', requires: { s11: { kind: 'network', parameter: 'S11' } },
+      layout: { grid: { rows: 2, cols: 1 }, panes: [{ cell: [0, 0], type: 'chart', traces: ['s11'] }] },
+    };
+    const loaded = addSweep(initialWorkspaceEngine(), 'ant').present;
+    const trace = traceView(loaded.files, loaded.traces).allTraces[0];
+    const pane = loaded.panes.panes[0];
+    if (!trace || !pane) throw new Error('Expected a trace and a pane.');
+    // A pane that received a trace is marked typed, as after a real open.
+    const opened = { ...loaded, panes: { ...loaded.panes, panes: [{ ...pane, typed: true }], tracePaneMap: { [trace.name]: [pane.id] } } };
+    expect(Object.values(opened.panes.tracePaneMap).flat()).toHaveLength(1);
+    const result = applyWorkspacePreset(opened, {
+      ...apply(preset), cards: [{ slot: 's11', toolId: 'p/a', title: 'A', pluginName: 'P', params: {} }],
+    });
+    expect(result.state.layout.grid).toMatchObject({ rows: 2, cols: 1 });
+    expect(result.cardTraces?.s11).toBeDefined();
+  });
+});
+
+describe('mode cards', () => {
+  it('adds one card for the mode screen, follows the newest source and drops it on leaving', () => {
+    const application = {
+      ...apply(examplePreset()), cards: [{ slot: 's11', toolId: 'p/a', title: 'A', pluginName: 'P', params: {} }],
+    };
+    let engine = workspaceEngineReducer(addSweep(initialWorkspaceEngine(), 'first'), { type: 'enter-mode', application });
+    const first = engine.present.analysis.analyses;
+    expect(first).toMatchObject([{ toolId: 'p/a', modeCard: true }]);
+    engine = addSweep(engine, 'second');
+    expect(engine.present.analysis.analyses).toHaveLength(1);
+    expect(engine.present.analysis.analyses[0]?.source.traceId).not.toBe(first[0]?.source.traceId);
+    engine = workspaceEngineReducer(engine, { type: 'leave-mode' });
+    expect(engine.present.analysis.analyses).toEqual([]);
+  });
+});

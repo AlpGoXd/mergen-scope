@@ -22,6 +22,14 @@ interface PendingPreset extends PresetChoice {
 
 const noPlugins: readonly PluginDefinition[] = [];
 
+function presetCards({ plugin, preset }: PresetChoice) {
+  return (preset.analyses ?? []).flatMap(({ analysis, trace }) => {
+    const definition = plugin.contributes.analyses?.find(item => item.id === analysis);
+    return definition ? [{ slot: trace, toolId: `${plugin.id}/${analysis}`, title: definition.title,
+      pluginName: plugin.name, params: defaultFormValues(definition.params ?? {}) }] : [];
+  });
+}
+
 export function usePluginWorkspaceMode(startup?: BundledMode) {
   const plugins = useOptionalPlugins();
   const enabled = plugins?.enabled ?? noPlugins;
@@ -79,7 +87,9 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     const bindings = {};
     priorView.current = { focused, sidebar: showSidebar, rightPanel: showRightPanel, searchDirection };
     setFocused(false);
-    historyDispatch({ type: 'enter-mode', application: { preset, values: checked.values, bindings, maxGrid, key } });
+    historyDispatch({ type: 'enter-mode', application: {
+      preset, values: checked.values, bindings, maxGrid, key, cards: presetCards(choice),
+    } });
     setActive({ choice, key, values: checked.values, validValues: checked.values });
     return true;
   };
@@ -101,9 +111,11 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     setPending(undefined);
     historyDispatch({ type: 'finish-pane-session' });
     setFocused(false);
+    const cards = presetCards({ plugin, preset });
     dispatch({ slice: 'plugin-preset', application: {
-      preset, values: checked.values, bindings, maxGrid, key: `${plugin.id}-${preset.id}`,
+      preset, values: checked.values, bindings, maxGrid, key: `${plugin.id}-${preset.id}`, cards,
     } });
+    if (cards.length) uiDispatch({ type: 'SET', payload: { key: 'showRightPanel', value: true } });
   };
 
   const open = (choice: PresetChoice) => {
@@ -124,7 +136,7 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     const checked = validateFormValues(preset.inputs ?? {}, values);
     setActive({ ...active, values, validValues: checked.ok ? checked.values : active.validValues });
     if (checked.ok) historyDispatch({ type: 'update-mode', application: {
-      preset, values: checked.values, bindings, maxGrid, key, updateInputs: true,
+      preset, values: checked.values, bindings, maxGrid, key, updateInputs: true, cards: modeApplication.cards,
     } });
   };
 
@@ -133,7 +145,9 @@ export function usePluginWorkspaceMode(startup?: BundledMode) {
     const { key, preset } = modeApplication;
     const { validValues } = active;
     const bindings = { ...modeApplication.bindings, [slot]: id };
-    historyDispatch({ type: 'update-mode', application: { preset, values: validValues, bindings, maxGrid, key } });
+    historyDispatch({ type: 'update-mode', application: {
+      preset, values: validValues, bindings, maxGrid, key, cards: modeApplication.cards,
+    } });
   };
 
   return {

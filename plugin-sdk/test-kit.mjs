@@ -408,8 +408,8 @@ function cleanInputs(value, validate) {
   }
   return validate(inputs, "preset inputs");
 }
-function cleanPreset(raw, id, validate) {
-  const preset = record$1(raw, "preset", ["id", "name", "description", "inputs", "requires", "layout", "markers"]);
+function cleanPreset(raw, id, validate, analysisIds = []) {
+  const preset = record$1(raw, "preset", ["id", "name", "description", "inputs", "requires", "layout", "markers", "analyses"]);
   const name = title(preset.name, "Name");
   const description = title(preset.description, "Description", 200);
   const inputs = preset.inputs === void 0 ? void 0 : cleanInputs(preset.inputs, validate);
@@ -488,7 +488,21 @@ function cleanPreset(raw, id, validate) {
     return { ...base, at: { input } };
   });
   if (markers) distinct(markers.map((marker) => marker.label), "Marker labels");
-  return { id, name, description, ...inputs ? { inputs } : {}, requires, layout: { grid: { rows, cols }, panes }, ...markers ? { markers } : {} };
+  const analyses = preset.analyses === void 0 ? void 0 : list$1(preset.analyses, 4, "Analyses").map((value) => {
+    const { analysis, trace } = record$1(value, "analysis", ["analysis", "trace"]);
+    if (typeof analysis !== "string" || !analysisIds.includes(analysis)) return invalid$1("Preset analysis must name an analysis in this plugin.");
+    return { analysis, trace: traceSlot(trace) };
+  });
+  return {
+    id,
+    name,
+    description,
+    ...inputs ? { inputs } : {},
+    requires,
+    layout: { grid: { rows, cols }, panes },
+    ...markers ? { markers } : {},
+    ...analyses ? { analyses } : {}
+  };
 }
 function networkParameterPorts(parameter) {
   const ports = parameter.slice(1);
@@ -920,7 +934,7 @@ function validatePluginManifest(value) {
       const result = validateFormSchema(value2, label);
       return result.ok ? result.schema : reject(result.reason);
     };
-    const presets = cleanContributions(lists.presets, "presets", "Preset", (entry, id2) => cleanPreset(entry, id2, validateInputs));
+    const presets = cleanContributions(lists.presets, "presets", "Preset", (entry, id2) => cleanPreset(entry, id2, validateInputs, analyses?.map((item) => item.id)));
     const modes = cleanContributions(lists.modes, "modes", "Mode", (entry, id2) => cleanMode(entry, id2, presets ?? [], validateInputs));
     if (!devices?.length && !parsers?.length && !analyses?.length && !exporters?.length && !presets?.length && !modes?.length) {
       return reject("A plugin must provide at least one contribution.");
