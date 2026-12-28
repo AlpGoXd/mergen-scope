@@ -78,7 +78,7 @@
 .pl-row .pl-row__name { font-weight: var(--fw-semibold); }
 .pl-row__mark { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--warning-ink); }
 .pl-row__mark.is-reviewed { padding: 0 var(--space-1); border: 1px solid var(--success-line); border-radius: var(--radius-badge); color: var(--success-ink); }
-.pl-row__mark svg { flex: none; }
+.pl-row__mark svg { flex: none; color: var(--warning-ink); }
 .pl-row__settings, .pl-row__more { display: inline-flex; align-items: center; justify-content: center; }
 .pl-row .pl-row__settings-btn, .pl-row .pl-row__more .ui-menu-root > button { width: var(--control-height); height: var(--control-height); padding: 0; }
 /* Off and On are one small control, so the plugin's name is what stands out. */
