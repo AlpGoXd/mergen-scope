@@ -116,7 +116,7 @@
       "name": "Does every plot export to LaTeX?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No, only line charts do. Smith charts, polar plots and eye diagrams export as SVG, PDF or PNG."
+        "text": "No, only line charts do. Smith charts, polar plots and eye diagrams export as SVG, PDF or PNG. All of them can be sized for one or two IEEE columns."
       }
     }
   ]
@@ -349,13 +349,13 @@ RBW;3000.000000;Hz</pre>
 
 <section id="export" class="section wrap" aria-labelledby="export-title">
 <div class="sub">
-<h2 id="export-title">Plots ready for a paper</h2>
-<p class="body">Exports are drawn again for print, with the legend below and a symbol on every trace. Both of these came from the same pane.</p>
+<h2 id="export-title">Plots ready for an IEEE paper</h2>
+<p class="body">Figures fit one IEEE column (88.9 mm) or two (181.9 mm), with 8 pt text. Every trace has its own symbol, so it also reads in black and white.</p>
 </div>
 <div class="exports">
 <figure class="ex-svg">
 <div class="paper"><img src="landing-assets/img/export-pane1.svg" width="336" height="247" loading="lazy" decoding="async" alt="Exported plot of a band-pass filter: S11 and S21 in dB from 1 to 2 GHz, each with its own symbol, and the legend below"></div>
-<figcaption>SVG. PNG and PDF work too, for every kind of plot.</figcaption>
+<figcaption>One-column SVG, enlarged here. PNG and PDF work too, for every kind of plot.</figcaption>
 </figure>
 <figure class="ex-tex">
 <pre class="tex" data-tex="landing-assets/img/export-pane1.tex" tabindex="0" aria-label="Scrollable LaTeX pgfplots export">% Mergen Scope: Pane 1, 2026-12-28
@@ -449,7 +449,7 @@ RBW;3000.000000;Hz</pre>
   \caption{Pane 1.}
   \label{fig:pane-1}
 \end{figure}</pre>
-<figcaption>LaTeX (pgfplots) with your data in it, for line charts. <a href="landing-assets/img/export-pane1.tex">Open the .tex file</a></figcaption>
+<figcaption>The same plot as LaTeX (pgfplots), ready to paste into an IEEEtran paper. For line charts. <a href="landing-assets/img/export-pane1.tex">Open the .tex file</a></figcaption>
 </figure>
 </div>
 </section>
@@ -471,7 +471,7 @@ RBW;3000.000000;Hz</pre>
 <details><summary><h3>Can it open SPICE results?</h3></summary><p>Yes, from ngspice and Cadence Spectre: open the .raw or PSF file and pick the signals you want. LTspice .raw files are not supported, but a time-domain plot exported from LTspice as text opens.</p></details>
 <details><summary><h3>Does it work with my instrument?</h3></summary><p>If it saves Touchstone, CSV or one of the formats listed above, it should, whatever the brand. That includes a NanoVNA or a tinySA. If a file doesn’t open, send a sample on GitHub and it can be looked at. Files attached there are public.</p></details>
 <details><summary><h3>Can I use it without an internet connection?</h3></summary><p>Yes. Download app.html from GitHub Releases, copy it to the lab computer and open it. It is one file and needs no network. PDF export is the exception: it needs the app to run from a web server, which can be a local one.</p></details>
-<details><summary><h3>Does every plot export to LaTeX?</h3></summary><p>No, only line charts do. Smith charts, polar plots and eye diagrams export as SVG, PDF or PNG.</p></details>
+<details><summary><h3>Does every plot export to LaTeX?</h3></summary><p>No, only line charts do. Smith charts, polar plots and eye diagrams export as SVG, PDF or PNG. All of them can be sized for one or two IEEE columns.</p></details>
 </div>
 </section>
 
