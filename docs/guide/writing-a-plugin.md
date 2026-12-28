@@ -28,9 +28,9 @@ One plugin can contribute any mix of four kinds:
   - [`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/esp32-voltage/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial
   - [`simulated-spectrum-analyzer.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-spectrum-analyzer/simulated-spectrum-analyzer.plugin.js) — simulated spectrum analyzer with trace readings
   - [`simulated-oscilloscope.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-oscilloscope/simulated-oscilloscope.plugin.js) — simulated oscilloscope with configurable channels and trigger settings
-  - [`mlog-import.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/mlog-import/mlog-import.plugin.js) — text log file parser
-  - [`antenna-swr-bandwidth.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/antenna-swr-bandwidth/antenna-swr-bandwidth.plugin.js) — network analysis with marks, bands and checks
-  - [`csv-report-export.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/csv-report-export/csv-report-export.plugin.js) — configurable CSV report exporter
+  - [`vcd-import.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vcd-import/vcd-import.plugin.js) — logic analyser file parser
+  - [`antenna-check.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/antenna-check/antenna-check.plugin.js) — network analysis with marks, bands and checks, a preset and a mode
+  - [`matlab-export.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/matlab-export/matlab-export.plugin.js) — MATLAB script and data exporter
 
 ## Smallest working example
 

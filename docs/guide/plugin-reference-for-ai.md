@@ -14,9 +14,9 @@ Browse the [Mergen Scope plugin store](https://github.com/AlpGoXd/mergen-plugins
 | What you want to add | Plugin kind (`contributes.<kind>`) | Example to start from |
 | --- | --- | --- |
 | Live or simulated instrument | `devices` | [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js), [`simulated-spectrum-analyzer.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-spectrum-analyzer/simulated-spectrum-analyzer.plugin.js), [`simulated-oscilloscope.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-oscilloscope/simulated-oscilloscope.plugin.js) |
-| Custom file format to open | `parsers` | [`mlog-import.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/mlog-import/mlog-import.plugin.js) |
-| Calculation, check or overlay on traces | `analyses` | [`antenna-swr-bandwidth.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/antenna-swr-bandwidth/antenna-swr-bandwidth.plugin.js) |
-| Custom download / report format | `exporters` | [`csv-report-export.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/csv-report-export/csv-report-export.plugin.js) |
+| Custom file format to open | `parsers` | [`vcd-import.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vcd-import/vcd-import.plugin.js) |
+| Calculation, check or overlay on traces | `analyses` | [`gain-phase.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/gain-phase/gain-phase.plugin.js), [`antenna-check.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/antenna-check/antenna-check.plugin.js) |
+| Custom download / report format | `exporters` | [`matlab-export.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/matlab-export/matlab-export.plugin.js) |
 | Set up panes and markers or simplify the workspace | `presets`, `modes` | [Antenna check template](#preset-and-mode) |
 
 ### What is not a plugin kind yet
