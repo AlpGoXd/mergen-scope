@@ -164,7 +164,7 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
     for (const fullWorkspace of [false, true]) {
       test(`starts a bundled mode ${fullWorkspace ? 'with' : 'without'} a Full workspace button`, async ({ page, scratch, openApp }) => {
         test.setTimeout(60_000);
-        const example = resolve('examples/plugins/antenna-check.plugin.js');
+        const example = resolve('tests/fixtures/plugins/antenna-check.plugin.js');
         const output = join(scratch, 'antenna.html');
         // Store another version under the same ID before opening the built tool.
         await page.getByTestId('app-open-input').setInputFiles({
@@ -206,7 +206,7 @@ for (const delivery of ['Pages CSP', 'file URL'] as const) {
 
     test('shows the normal app with a warning for a damaged mode bundle', async ({ page, scratch, openApp }) => {
       const output = join(scratch, 'damaged.html');
-      await bundle(appFile, output, [resolve('examples/plugins/antenna-check.plugin.js'), '--mode', 'antenna-simple']);
+      await bundle(appFile, output, [resolve('tests/fixtures/plugins/antenna-check.plugin.js'), '--mode', 'antenna-simple']);
       const html = await readFile(output, 'utf8');
       await writeFile(output, html.replace('"modeId":"antenna-simple"', '"modeId":"missing"'));
       await openApp(output);
@@ -232,8 +232,8 @@ test('the published app has no simulated devices', async ({ openApp, page }) => 
 
 test('bundle command refuses invalid inputs without changing the original or writing partial output', async ({ scratch }) => {
   test.setTimeout(60_000);
-  const example = resolve('examples/plugins/bridge-vna.plugin.js');
-  const antenna = resolve('examples/plugins/antenna-check.plugin.js');
+  const example = resolve('tests/fixtures/plugins/bridge-vna.plugin.js');
+  const antenna = resolve('tests/fixtures/plugins/antenna-check.plugin.js');
   const original = await readFile(appFile);
   const output = join(scratch, 'included.html');
   const invalid = join(scratch, 'invalid.plugin.js');

@@ -1,4 +1,4 @@
-/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+/// <reference path="../../../plugin-sdk/mergen-plugin.d.ts" />
 // @ts-check
 /*
  * Antenna SWR bandwidth analysis plugin example.
@@ -45,7 +45,7 @@
 
   definePlugin({
     id: 'example-antenna-swr-bandwidth',
-    name: 'Example Antenna SWR Bandwidth',
+    name: 'Antenna SWR Bandwidth',
     version: '1.0.0',
     apiVersion: 1,
     author: 'Mergen Scope',

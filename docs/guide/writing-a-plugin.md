@@ -22,15 +22,15 @@ One plugin can contribute any mix of four kinds:
   ```
   For a device's `connect`, add `/** @param {DeviceContext<null>} ctx @returns {Promise<DeviceSession>} */` (or `DeviceContext<MessageLink>` for WebSocket) so TypeScript narrows `ctx.link` and checks `read()` return shapes in JavaScript.
 - Test kit: [`plugin-sdk/test-kit.mjs`](../../plugin-sdk/test-kit.mjs) (zero dependencies, Node 20+). Validate a manifest from the command line or drive devices, parsers, analyses and exporters from tests.
-- Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated Spectrum Analyzer** or **Simulated Oscilloscope** in **App settings → Plugins** to see how a finished device behaves (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)). The published app leaves them out. `npm run build:simulated-plugins` compiles them into installable files in `dist-plugins/`, for the downloads of a release.
-- Complete examples in [`examples/plugins/`](../../examples/plugins/):
-  - [`bridge-vna.plugin.js`](../../examples/plugins/bridge-vna.plugin.js) — VNA device over a local WebSocket bridge
-  - [`esp32-voltage.plugin.js`](../../examples/plugins/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial, with the [program for the board](../../examples/esp32/voltage/voltage.ino)
-  - [`simulated-spectrum.plugin.js`](../../examples/plugins/simulated-spectrum.plugin.js) — simulated spectrum analyzer with trace readings, readouts, an action and `ctx.setSettings`
-  - [`simulated-scope.plugin.js`](../../examples/plugins/simulated-scope.plugin.js) — simulated two-channel oscilloscope with `section` headings and `shownWhen`
-  - [`text-log-parser.plugin.js`](../../examples/plugins/text-log-parser.plugin.js) and [`sample-logger.mlog`](../../examples/plugins/sample-logger.mlog) — text file parser with `detect`
-  - [`antenna-swr-bandwidth.plugin.js`](../../examples/plugins/antenna-swr-bandwidth.plugin.js) — network analysis with marks, bands and checks
-  - [`csv-report-exporter.plugin.js`](../../examples/plugins/csv-report-exporter.plugin.js) — configurable CSV report exporter
+- Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated spectrum analyzer** or **Simulated oscilloscope** in **App settings → Plugins** (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)).
+- Complete plugins from the [Mergen Scope plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins):
+  - [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js) — VNA device over a local WebSocket bridge
+  - [`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/esp32-voltage/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial
+  - [`simulated-spectrum-analyzer.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-spectrum-analyzer/simulated-spectrum-analyzer.plugin.js) — simulated spectrum analyzer with trace readings
+  - [`simulated-oscilloscope.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-oscilloscope/simulated-oscilloscope.plugin.js) — simulated oscilloscope with configurable channels and trigger settings
+  - [`mlog-import.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/mlog-import/mlog-import.plugin.js) — text log file parser
+  - [`antenna-swr-bandwidth.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/antenna-swr-bandwidth/antenna-swr-bandwidth.plugin.js) — network analysis with marks, bands and checks
+  - [`csv-report-export.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/csv-report-export/csv-report-export.plugin.js) — configurable CSV report exporter
 
 ## Smallest working example
 
@@ -208,7 +208,7 @@ async identify() {
 
 For instruments a browser cannot reach, such as GPIB, LAN or a vendor driver, write a small program that runs on the same computer.
 
-Use `transport: { kind: 'websocket', defaultPort: 8765 }` (add `binary: true` to exchange `Uint8Array` frames alongside JSON). The host connects only to `ws://127.0.0.1:<defaultPort>/` when the user connects the device. Use `await ctx.link.send(value)` and `await ctx.link.receive({ timeoutMs })`, and validate every reply. See [`examples/plugins/bridge-vna.plugin.js`](../../examples/plugins/bridge-vna.plugin.js).
+Use `transport: { kind: 'websocket', defaultPort: 8765 }` (add `binary: true` to exchange `Uint8Array` frames alongside JSON). The host connects only to `ws://127.0.0.1:<defaultPort>/` when the user connects the device. Use `await ctx.link.send(value)` and `await ctx.link.receive({ timeoutMs })`, and validate every reply. See [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js).
 
 Bind any companion bridge to `127.0.0.1` only and check the WebSocket `Origin` header against an explicit allowlist (for example `https://mergenscope.com` and `http://localhost:5173`). A file opened from disk can send an opaque `null` origin, which does not identify Mergen Scope; require separate authentication if you support `file://` pages. Validate every incoming command and bound in the bridge too.
 
@@ -241,7 +241,7 @@ Declare `id`, `title`, `fileExtension` (leading dot), optional `options` (no `re
 
 ## Presets and modes
 
-Use [Antenna check](../../examples/plugins/antenna-check.plugin.js) as a starting point. A preset declares input fields, trace requirements, a pane grid and markers. Pane coordinates are zero-based. Optional `span: [rows, columns]` defaults to `[1, 1]`. Spans must fit the grid without overlapping other panes. When applying a preset, the app prompts for a source when several traces match and shows a warning when a trace is missing. Applying a preset is one Undo step.
+Use [the Antenna check template](plugin-reference-for-ai.md#preset-and-mode) as a starting point. A preset declares input fields, trace requirements, a pane grid and markers. Pane coordinates are zero-based. Optional `span: [rows, columns]` defaults to `[1, 1]`. Spans must fit the grid without overlapping other panes. When applying a preset, the app prompts for a source when several traces match and shows a warning when a trace is missing. Applying a preset is one Undo step.
 
 A mode names a preset from the same plugin and shows only that preset's panes. Opened and dropped files and incoming device data fill the panes and markers automatically. If several sources match, the guide uses the newest and offers a selector. An input change moves the markers that use it without adding an Undo step. With `snap: 'nearest-sample'`, the guide shows the marker's actual X position.
 
@@ -249,10 +249,10 @@ Apply or enter from **Presets & modes**. **Full workspace** restores the previou
 
 ## Testing with the test kit
 
-Check a manifest from the terminal:
+Download [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js) to your working directory, then check its manifest from the terminal:
 
 ```sh
-node plugin-sdk/test-kit.mjs examples/plugins/bridge-vna.plugin.js
+node plugin-sdk/test-kit.mjs vna-bridge.plugin.js
 ```
 
 It prints every declared contribution, or exits non-zero with the app's exact refusal reason.
@@ -292,13 +292,13 @@ Save changes and choose **Reload** from your plugin's **⋯** menu in **App sett
 To bundle plugins into a standalone `app.html` copy (after `npm run build`, with Playwright Chromium installed):
 
 ```sh
-npm run bundle:plugins -- dist/app.html dist/custom-scope.html examples/plugins/bridge-vna.plugin.js
+npm run bundle:plugins -- dist/app.html dist/custom-scope.html vna-bridge.plugin.js
 ```
 
-To make a copy that opens directly as the antenna tool, choose its mode ID. Add `--full-workspace` if the built app should offer a **Full workspace** button.
+To make a copy that opens directly as the antenna tool, save [the Antenna check template](plugin-reference-for-ai.md#preset-and-mode) as `antenna-check.plugin.js` in your working directory and choose its mode ID. Add `--full-workspace` if the built app should offer a **Full workspace** button.
 
 ```sh
-npm run bundle:plugins -- dist/app.html dist/antenna.html examples/plugins/antenna-check.plugin.js --mode antenna-simple
+npm run bundle:plugins -- dist/app.html dist/antenna.html antenna-check.plugin.js --mode antenna-simple
 ```
 
 Bundled plugins appear as **Included** and start **On**. Keep the output HTML beside `lazy/` if you need PDF export.

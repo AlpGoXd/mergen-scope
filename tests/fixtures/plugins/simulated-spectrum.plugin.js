@@ -1,4 +1,4 @@
-/// <reference path="../../plugin-sdk/mergen-plugin.d.ts" />
+/// <reference path="../../../plugin-sdk/mergen-plugin.d.ts" />
 // @ts-check
 /*
  * Simulated spectrum analyzer plugin example.
@@ -39,7 +39,7 @@
 
   definePlugin({
     id: 'example-simulated-spectrum',
-    name: 'Example Spectrum Analyzer',
+    name: 'Simulated Spectrum Analyzer',
     version: '1.0.0',
     apiVersion: 1,
     author: 'Mergen Scope',
@@ -73,7 +73,7 @@
             async identify() {
               ctx.signal.throwIfAborted();
               publish(null);
-              return { model: 'Example Spectrum Analyzer', firmware: '1.0' };
+              return { model: 'Simulated Spectrum Analyzer', firmware: '1.0' };
             },
             check: checkSettings,
             async action(id) {
@@ -133,7 +133,7 @@
               publish(Number(peak.toFixed(2)));
               return {
                 kind: 'traces',
-                name: 'Example Spectrum',
+                name: 'Simulated Spectrum',
                 traces: [{
                   id: 'spectrum',
                   name: 'Spectrum',
@@ -150,7 +150,7 @@
               };
             },
             async close() {
-              ctx.log('Disconnected Example Spectrum Analyzer.');
+              ctx.log('Disconnected Simulated Spectrum Analyzer.');
             },
           };
         },

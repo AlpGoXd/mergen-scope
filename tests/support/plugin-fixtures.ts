@@ -67,7 +67,7 @@ async function installChosenPlugin(page: Page, name: string, reach: string) {
 }
 
 export async function examplePluginSource(port: number) {
-  const example = await readFile('examples/plugins/bridge-vna.plugin.js', 'utf8');
+  const example = await readFile('tests/fixtures/plugins/bridge-vna.plugin.js', 'utf8');
   expect(example).toContain('defaultPort: 8765');
   return example.replace('defaultPort: 8765', `defaultPort: ${port}`);
 }

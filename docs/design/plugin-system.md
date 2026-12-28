@@ -35,7 +35,7 @@ Everything under *Soon after* and *Later* can be added without breaking a plugin
 ## 1. Summary
 
 - An external **plugin** is a single JavaScript file that adds any mix of **devices**, **file parsers**, **analyses**, **exporters**, **presets** and **modes** to Mergen Scope. **Commands** (scripts) and **themes** come later.
-- Install from a file with **Plugins** in the top bar or in **App settings → Plugins**, or open or drop the `.js` file in the app. A reviewed list is a future installation route.
+- Install from a file with **Plugins** in the top bar or in **App settings → Plugins**, or open or drop the `.js` file in the app. **Get plugins** opens the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) in a browser tab. The app installs files the user selects.
 - Plugins work with **plain data**: traces are arrays of numbers with units. They never touch the app's internals.
 - **External plugins** run in a sandboxed Web Worker and come from a local file or from a bundle inside `app.html`. **Built-in plugins** are part of the app's code; today these are only the three simulated devices, which exist in the development version and not in the published app. All work offline.
 - The app (the **host**) provides the device connection and user interface. Plugins provide the instrument protocol and logic.
@@ -78,9 +78,9 @@ These limits keep the app stable, private and easy to change:
 A plugin is one classic `.js` script which calls the global `definePlugin` once and synchronously. TypeScript authors can use the [contract types](../../src/types/plugin.ts) and emit a single classic script without `import` or `export`.
 
 ```js
-// bridge-vna.plugin.js (outline)
+// vna-bridge.plugin.js (outline)
 definePlugin({
-  id: 'bridge-vna',
+  id: 'vna-bridge',
   name: 'Bench VNA Bridge',
   version: '1.0.0',
   apiVersion: 1,
@@ -792,7 +792,7 @@ Because built-in and external plugins use the same contract, an external plugin 
 The plugin docs are designed so an AI assistant can write a working plugin on the first try:
 
 - `mergen-plugin.d.ts`: every type in this document, with comments.
-- A plugin guide with complete, runnable examples. Available now: a USB serial device with its ESP32 program, a bridge device, a simulated spectrum analyzer and oscilloscope, a parser, an analysis, an exporter, and the Antenna check preset and mode.
+- The [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) hosts runnable device, parser, analysis and exporter plugins. The [AI reference](../guide/plugin-reference-for-ai.md#preset-and-mode) includes an Antenna check preset and mode template. App releases carry the app. Installable plugins are downloaded separately.
 - Clear rules: what plugins may and may not do (section 2), how to validate input, how to test with the fake device.
 - A **test kit** without dependencies: load a plugin file in Node, check its manifest with the app's own rules, and run its devices, parsers, analyses and exporters with a scripted fake link and sample traces and networks. It has a fake serial port too.
 

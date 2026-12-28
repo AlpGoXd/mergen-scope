@@ -2,7 +2,7 @@ import type { DeviceContext, DeviceDefinition, DeviceReading, DeviceSession, For
 import { MAX_PLUGIN_TRACE_POINTS, MAX_PLUGIN_TRACES } from '../../domain/plugin-reading';
 import { measureOverTime } from './measure-over-time';
 
-const NAME = 'Simulated Oscilloscope';
+const NAME = 'Simulated oscilloscope';
 const SIGNAL_HZ = 1000;
 const PANEL = {
   channels: { kind: 'number', title: 'Channels', help: `Channels in each capture. They share ${MAX_PLUGIN_TRACE_POINTS.toLocaleString('en-US')} points, so more channels allow a shorter record.`, defaultValue: 2, min: 1, max: MAX_PLUGIN_TRACES, integer: true },
