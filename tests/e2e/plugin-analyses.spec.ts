@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { choosePlugin, pluginSettings, settingsButton, settingsSheet, test } from '../support/plugin-fixtures';
+import { choosePlugin, pluginSettings, settingsButton, settingsSheet, test, pluginAction, pluginActions } from '../support/plugin-fixtures';
 import { addAnalysis, analysisCard, openAnalysisPanel } from './analysis-helpers';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -36,7 +36,7 @@ async function installAndOpenSweep(page: Page) {
   await page.goto('/app.html');
   await choosePlugin(page, source, 'analysis-fixture.plugin.js');
   await answerAppDialog(page, 'Install');
-  await expect(pluginSettings(page).getByRole('button', { name: `Remove ${pluginName}` })).toBeEnabled();
+  await expect(pluginActions(pluginSettings(page), pluginName)).toBeEnabled();
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
   await page.getByTestId('app-open-input').setInputFiles({
     name: 'bench.s1p', mimeType: 'text/plain',
@@ -83,9 +83,9 @@ test('renders plugin results and overlays, captures curves and reopens with or w
   await expect(enabledCard.getByLabel('Limit', { exact: true })).toHaveValue('Tight');
   await expect(enabledCard.getByText('Tight limit')).toBeVisible();
   await settingsButton(page).click();
-  await pluginSettings(page).getByRole('button', { name: `Remove ${pluginName}` }).click();
+  await pluginAction(pluginSettings(page), pluginName, 'Remove');
   await answerAppDialog(page, 'Remove');
-  await expect(pluginSettings(page).getByRole('button', { name: `Remove ${pluginName}` })).toHaveCount(0);
+  await expect(pluginActions(pluginSettings(page), pluginName)).toHaveCount(0);
   const disabledCard = await reopen();
   await expect(disabledCard.getByText(`Needs ${pluginName}`)).toBeVisible();
   await expect(disabledCard.getByText('Tight limit')).toBeVisible();

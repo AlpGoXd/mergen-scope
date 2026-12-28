@@ -22,7 +22,8 @@ A side sheet over the right side, so charts stay visible and update live. Saved 
 |---|---|
 | Appearance | Theme · Size · Neutral tint · Contrast |
 | Colours | Palette · Trace symbols |
-| Plugins | Off / On for built-in, included and installed plugins · Install from file… · Reload or Remove installed plugins |
+| Plugins | Off / On for built-in, included and installed plugins · Install from file… · one row per plugin: name, Off / On and ⋯, then the description, then kind · author · version |
+| Plugin ⋯ (installed only; also on right-click) | Reload · Remove… |
 | Experimental | Larger pane grids (up to 8 × 8) |
 | Links | Keyboard shortcuts · About |
 

@@ -413,6 +413,12 @@ describe('DeviceProvider follows PluginProvider (JOB-3 Section 2)', () => {
   });
 });
 
+/** Opens a plugin's ⋯ menu and picks Reload or Remove. */
+function pickAction(actions: HTMLElement, action: 'Reload' | 'Remove') {
+  fireEvent.click(actions);
+  fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${action}`) }));
+}
+
 describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', makeMemoryStorage());
@@ -443,7 +449,7 @@ describe('TopBar & SettingsSheet Plugins integration (JOB-3 Section 3 & 4)', () 
     expect(pluginsHeading).toBeInTheDocument();
     const simGroup = screen.getByRole('group', { name: 'Simulated VNA' });
     expect(within(simGroup).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Device · Synthetic two-port filter for demos and testing.')).toBeInTheDocument();
+    expect(screen.getByText('Synthetic two-port filter for demos and testing.')).toBeInTheDocument();
 
     // Turn on -> the device is in the Connect menu
     fireEvent.click(within(simGroup).getByRole('button', { name: 'On' }));
@@ -570,11 +576,12 @@ describe('Installed plugins in Settings', () => {
     fireEvent.click(retry.getByRole('button', { name: 'Install' }));
     const group = within(await section.findByRole('group', { name: 'Bench Bridge' }));
     expect(preview).toHaveBeenCalledTimes(2);
-    expect(section.getByText('Device · Reads a bench instrument. · Example Lab · v1.0.0')).toBeInTheDocument();
+    expect(section.getByText('Reads a bench instrument.')).toBeInTheDocument();
+    expect(section.getByText('Device · Example Lab · v1.0.0')).toBeInTheDocument();
     expect(group.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Reset all to defaults' }));
     expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-    expect(section.getByRole('button', { name: 'Remove Bench Bridge' })).toBeInTheDocument();
+    expect(section.getByRole('button', { name: 'Actions for Bench Bridge' })).toBeInTheDocument();
   });
 
   it('names both replacement versions and asks before removal', async () => {
@@ -587,7 +594,7 @@ describe('Installed plugins in Settings', () => {
     const first = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
     expect(first.getByText('No connections')).toBeInTheDocument();
     fireEvent.click(first.getByRole('button', { name: 'Install' }));
-    const remove = await section.findByRole('button', { name: 'Remove Bench Bridge' });
+    const actions = await section.findByRole('button', { name: 'Actions for Bench Bridge' });
 
     preview.mockResolvedValue(mockManifest('2.1.0', false));
     select();
@@ -596,13 +603,13 @@ describe('Installed plugins in Settings', () => {
     fireEvent.click(replacement.getByRole('button', { name: 'Install' }));
     await section.findByText(/Example Lab · v2\.1\.0/);
 
-    fireEvent.click(remove);
+    pickAction(actions, 'Remove');
     const confirmation = within(await screen.findByRole('dialog', { name: 'Remove Bench Bridge?' }));
     fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(remove).toHaveAttribute('aria-disabled', 'false'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Remove Bench Bridge?' })).toBeNull());
     expect(section.getByRole('group', { name: 'Bench Bridge' })).toBeInTheDocument();
 
-    fireEvent.click(remove);
+    pickAction(actions, 'Remove');
     const second = within(await screen.findByRole('dialog', { name: 'Remove Bench Bridge?' }));
     fireEvent.click(second.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(section.queryByRole('group', { name: 'Bench Bridge' })).toBeNull());
@@ -641,18 +648,18 @@ describe('Installed plugins in Settings', () => {
     fireEvent.change(picker, { target: { files: [file] } });
     const prompt = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
     fireEvent.click(prompt.getByRole('button', { name: 'Install' }));
-    const reload = await section.findByRole('button', { name: 'Reload Bench Bridge' });
+    const actions = await section.findByRole('button', { name: 'Actions for Bench Bridge' });
     const getFile = vi.fn().mockResolvedValue(file);
     const queryPermission = vi.fn().mockResolvedValueOnce('prompt').mockResolvedValue('granted');
     const requestPermission = vi.fn().mockResolvedValue('granted');
     const native = vi.fn().mockResolvedValue([{ kind: 'file', getFile, queryPermission, requestPermission }]);
     vi.stubGlobal('showOpenFilePicker', native);
 
-    fireEvent.click(reload);
+    pickAction(actions, 'Reload');
     const first = await section.findByText('Reloaded Bench Bridge version 1.0.0.');
     expect(first.closest('[role="status"]')).not.toBeNull();
     expect(queryPermission).not.toHaveBeenCalled();
-    fireEvent.click(reload);
+    pickAction(actions, 'Reload');
     await waitFor(() => {
       const next = section.getByText('Reloaded Bench Bridge version 1.0.0.');
       expect(next).not.toBe(first);
@@ -679,17 +686,17 @@ describe('Installed plugins in Settings', () => {
     fireEvent.click(section.getByRole('button', { name: 'Install from file…' }));
     const prompt = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
     fireEvent.click(prompt.getByRole('button', { name: 'Install' }));
-    const reload = await section.findByRole('button', { name: 'Reload Bench Bridge' });
-    await waitFor(() => expect(reload).toHaveAttribute('aria-disabled', 'false'));
-    fireEvent.click(reload);
+    const actions = await section.findByRole('button', { name: 'Actions for Bench Bridge' });
+    await waitFor(() => expect(section.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
+    pickAction(actions, 'Reload');
     const alert = await section.findByRole('alert');
     expect(alert).toHaveTextContent(failure === 'missing file' ? 'The plugin file is missing' : 'Permission to read the plugin file was refused');
     expect(alert).toHaveTextContent('Click Reload again to choose a file.');
     expect(alert).toHaveTextContent('Bench Bridge was not reloaded; the installed version stays.');
     expect(preview).toHaveBeenCalledOnce();
     expect(requestPermission).toHaveBeenCalledTimes(failure === 'missing file' ? 0 : 1);
-    fireEvent.click(reload);
-    await waitFor(() => expect(reload).toHaveAttribute('aria-disabled', 'false'));
+    pickAction(actions, 'Reload');
+    await waitFor(() => expect(section.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
     expect(native).toHaveBeenCalledTimes(2);
     expect(section.queryByRole('alert')).toBeNull();
     expect(section.queryByText(/Reloaded Bench Bridge/)).toBeNull();
@@ -707,11 +714,11 @@ describe('Installed plugins in Settings', () => {
     fireEvent.change(picker, { target: { files: [file] } });
     const install = within(await screen.findByRole('dialog', { name: 'Install Bench Bridge?' }));
     fireEvent.click(install.getByRole('button', { name: 'Install' }));
-    const reload = await section.findByRole('button', { name: 'Reload Bench Bridge' });
-    await waitFor(() => expect(reload).toHaveAttribute('aria-disabled', 'false'));
+    const actions = await section.findByRole('button', { name: 'Actions for Bench Bridge' });
+    await waitFor(() => expect(section.getByRole('button', { name: 'Install from file…' })).toHaveAttribute('aria-disabled', 'false'));
 
     preview.mockResolvedValue(mockManifest('2.0.0', true));
-    fireEvent.click(reload);
+    pickAction(actions, 'Reload');
     await waitFor(() => expect(fallback).toHaveBeenCalledTimes(2));
     fireEvent.change(picker, { target: { files: [file] } });
     const confirm = within(await screen.findByRole('dialog', { name: 'Reload Bench Bridge?' }));

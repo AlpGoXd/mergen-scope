@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useAsk } from '../../stores/dialog-store';
 import type { PluginContextValue } from '../../stores/plugin-store';
-import { pluginCaption } from '../../plugins/registry';
+import { pluginContributionLabel } from '../../plugins/registry';
 import { pickPluginFile, readPluginFile } from '../../plugins/plugin-file';
 import { isReviewedPlugin, onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
 import type { InstalledPluginRecord, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { Btn } from '../shared/Btn';
 import { MessageBar } from '../shared/Controls';
-import { SegmentRow } from './SettingsRows';
+import { ActionMenu } from '../sidebar/PanelSection';
 
 const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins';
 
@@ -194,27 +194,32 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
       {store.plugins.map(plugin => {
         const record = installedById.get(plugin.id);
         const included = store.included.has(plugin.id);
+        const on = store.isEnabled(plugin.id);
+        const facts = [
+          pluginContributionLabel(plugin),
+          ...(record || included ? [plugin.author, `v${plugin.version}`] : []),
+          ...(included ? ['Included'] : []),
+          ...(record && reviewedSources.has(record.source) ? ['✓ Reviewed'] : []),
+        ].filter(Boolean);
         return (
-          <SegmentRow
-            key={plugin.id}
-            label={plugin.name}
-            value={store.isEnabled(plugin.id) ? 'on' : 'off'}
-            options={[['off', 'Off'], ['on', 'On']]}
-            onChange={value => store.setEnabled(plugin.id, value === 'on')}
-            caption={record || included
-              ? `${pluginCaption(plugin)} · ${plugin.author} · v${plugin.version}${included ? ' · Included' : ''}${record && reviewedSources.has(record.source) ? ' · Reviewed' : ''}`
-              : pluginCaption(plugin)}
-            action={record && (
-              <div className="ss-plugin-actions">
-                <Btn small aria-label={`Reload ${plugin.name}`} title="Read the plugin's file again" aria-disabled={busy} onClick={() => selectFile(record)}>
-                  Reload
-                </Btn>
-                <Btn small aria-label={`Remove ${plugin.name}`} title="Uninstall this plugin" aria-disabled={busy} onClick={() => remove(record)}>
-                  Remove
-                </Btn>
-              </div>
-            )}
-          />
+          <div className="pl-row" key={plugin.id} data-context-menu={record ? true : undefined}>
+            <span className="pl-row__name t-label">{plugin.name}</span>
+            <div className="ss-seg" role="group" aria-label={plugin.name}>
+              {([['Off', false], ['On', true]] as const).map(([name, value]) => (
+                <button className="t-label" key={name} type="button" aria-pressed={on === value} onClick={() => store.setEnabled(plugin.id, value)}>
+                  {name}
+                </button>
+              ))}
+            </div>
+            <span className="pl-row__more">
+              {record && <ActionMenu label={`Actions for ${plugin.name}`} title="Reload or remove this plugin" actions={[
+                { label: 'Reload', note: 'Read its file again', disabled: busy, reason: 'Wait for the current step to finish', run: () => selectFile(record) },
+                { label: 'Remove…', danger: true, disabled: busy, reason: 'Wait for the current step to finish', run: () => remove(record) },
+              ]} />}
+            </span>
+            <p className="pl-row__text t-caption">{plugin.description}</p>
+            <p className="pl-row__text pl-row__facts t-caption">{facts.join(' · ')}</p>
+          </div>
         );
       })}
       {store.plugins.length === 0 && !loading && (

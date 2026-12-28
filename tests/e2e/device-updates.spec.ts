@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choosePlugin, connectDevice, deviceData, pluginSettings, settingsSheet, test } from '../support/plugin-fixtures';
+import { choosePlugin, connectDevice, deviceData, pluginSettings, settingsSheet, test, pluginActions } from '../support/plugin-fixtures';
 import { startLoopbackWebSocket } from '../support/plugin-loopback';
 import { answerAppDialog } from './workspace-helpers';
 
@@ -67,7 +67,7 @@ test('an installed loopback scope streams a binary trace and updates its control
     await page.goto('/app.html');
     await choosePlugin(page, pluginSource(bridge.port), 'binary-scope.plugin.js');
     await answerAppDialog(page, 'Install');
-    await expect(pluginSettings(page).getByRole('button', { name: 'Remove Binary scope bridge', exact: true })).toBeEnabled();
+    await expect(pluginActions(pluginSettings(page), 'Binary scope bridge')).toBeEnabled();
     await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
 
     const panel = await connectDevice(page, 'Binary scope');

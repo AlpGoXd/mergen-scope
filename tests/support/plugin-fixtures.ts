@@ -1,11 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test as base } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { appDialog } from '../e2e/workspace-helpers';
 import { startLoopbackWebSocket } from './plugin-loopback';
 
 export const settingsButton = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true });
 export const settingsSheet = (page: Page) => page.getByRole('dialog', { name: 'App settings' });
+export const pluginActions = (scope: Locator, name: string) => scope.getByRole('button', { name: `Actions for ${name}`, exact: true });
+
+/** Opens a plugin's ⋯ menu and picks Reload or Remove. */
+export async function pluginAction(scope: Locator, name: string, action: 'Reload' | 'Remove') {
+  await pluginActions(scope, name).click();
+  await scope.page().getByRole('menuitem', { name: new RegExp(`^${action}`) }).click();
+}
+
 export const pluginSettings = (page: Page) => settingsSheet(page).getByRole('region', { name: 'Plugins' });
 export const connectButton = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
 export const devicePanel = (page: Page) => page.getByRole('region', { name: 'Device', exact: true });
@@ -54,7 +62,7 @@ async function installChosenPlugin(page: Page, name: string, reach: string) {
   await expect(dialog).toContainText(reach);
   await expect(dialog).toContainText('Not reviewed by Mergen Scope');
   await dialog.getByRole('button', { name: 'Install', exact: true }).click();
-  await expect(pluginSettings(page).getByRole('button', { name: `Remove ${name}`, exact: true })).toBeEnabled();
+  await expect(pluginActions(pluginSettings(page), name)).toBeEnabled();
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
 }
 

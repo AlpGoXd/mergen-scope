@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
-import {
-  choosePlugin, pluginSettings, settingsButton, settingsSheet, test,
-} from '../support/plugin-fixtures';
+import { choosePlugin, pluginSettings, settingsButton, settingsSheet, test, pluginAction, pluginActions } from '../support/plugin-fixtures';
 import { answerAppDialog, clearWorkspace } from './workspace-helpers';
 
 const MYAC_BIN = resolve('tests/fixtures/spectre/rc-filter/binary/myac.ac');
@@ -75,7 +73,7 @@ test.beforeEach(async ({ page }) => {
 test('installs a .benchlog parser, opens traces, saves, removes the plugin, and reopens with the same data', async ({ page }) => {
   await choosePlugin(page, parserPluginSource, 'e2e-benchlog-parser.plugin.js');
   await answerAppDialog(page, 'Install');
-  await expect(pluginSettings(page).getByRole('button', { name: 'Remove Bench Log Pack', exact: true })).toBeEnabled();
+  await expect(pluginActions(pluginSettings(page), 'Bench Log Pack')).toBeEnabled();
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
 
   // Open dialog accept list includes the enabled parser's extension.
@@ -108,9 +106,9 @@ test('installs a .benchlog parser, opens traces, saves, removes the plugin, and 
   await expect(page.locator('.lp-file--header')).toHaveCount(0);
 
   await settingsButton(page).click();
-  await pluginSettings(page).getByRole('button', { name: 'Remove Bench Log Pack', exact: true }).click();
+  await pluginAction(pluginSettings(page), 'Bench Log Pack', 'Remove');
   await answerAppDialog(page, 'Remove');
-  await expect(pluginSettings(page).getByRole('button', { name: 'Remove Bench Log Pack', exact: true })).toHaveCount(0);
+  await expect(pluginActions(pluginSettings(page), 'Bench Log Pack')).toHaveCount(0);
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
   await expect(page.getByTestId('app-open-input')).not.toHaveAttribute('accept', /\.benchlog/);
 

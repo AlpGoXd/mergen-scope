@@ -287,7 +287,7 @@ import {
 
 ## Editing, reloading and bundling
 
-Save changes and click **Reload** next to your plugin in **App settings → Plugins**. Browsers with the file picker can remember the file across reloads; otherwise choose it again. Changes to the plugin ID, transports or ports ask for confirmation.
+Save changes and choose **Reload** from your plugin's **⋯** menu in **App settings → Plugins**. Browsers with the file picker can remember the file across reloads; otherwise choose it again. Changes to the plugin ID, transports or ports ask for confirmation.
 
 To bundle plugins into a standalone `app.html` copy (after `npm run build`, with Playwright Chromium installed):
 

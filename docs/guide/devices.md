@@ -21,7 +21,7 @@ The **Plugins** window has a **Get plugins** link to the [plugin list on GitHub]
 3. If a device plugin uses a USB serial port, **Connect** opens the browser's list of ports: pick your instrument there. This works in Chrome, Edge and Firefox on a computer. Close other programs that use the port, such as a serial monitor.
 4. If a device plugin uses a local bridge, start the companion program on this computer before you choose the device. If nothing answers, check that the program is listening on the port shown in the install dialog and connect again.
 
-Installations are saved in this browser and available offline. If browser storage is unavailable, the Plugins section tells you they will last until the page closes. Use **Remove** to uninstall a plugin, or use **Reload** to read an updated file and keep your **Off / On** choice. Your browser may ask you to choose the file again. Removing or successfully reloading a plugin disconnects its devices and moves their data to **Files**.
+Installations are saved in this browser and available offline. If browser storage is unavailable, the Plugins section tells you they will last until the page closes. A plugin's **⋯** menu (or a right-click on its row) has **Remove…** to uninstall it and **Reload** to read an updated file and keep your **Off / On** choice. Your browser may ask you to choose the file again. Removing or successfully reloading a plugin disconnects its devices and moves their data to **Files**.
 
 Plugins marked **Included** ship with this copy of the app. They start **On** and can be switched off. **Reset all to defaults** turns included plugins on and turns the others off. It keeps installed files.
 

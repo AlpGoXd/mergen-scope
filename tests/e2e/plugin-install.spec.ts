@@ -1,8 +1,5 @@
 import { expect } from '@playwright/test';
-import {
-  choosePlugin, choosePluginWithInput, connectButton, connectDevice, deviceData, fixturePluginSource, installExample,
-  pluginSettings, settingsButton, settingsSheet, test, writePluginFile,
-} from '../support/plugin-fixtures';
+import { choosePlugin, choosePluginWithInput, connectButton, connectDevice, deviceData, fixturePluginSource, installExample, pluginSettings, settingsButton, settingsSheet, test, writePluginFile, pluginAction, pluginActions } from '../support/plugin-fixtures';
 import { listenOnLoopback } from '../support/plugin-loopback';
 import { expectLoopingWorkerTermination, expectSandboxIsolation } from '../support/plugin-sandbox-checks';
 import { answerAppDialog, appDialog } from './workspace-helpers';
@@ -43,8 +40,8 @@ test('installs the example, restores it after reload, reads, streams, captures a
   await expect(capture).toBeVisible();
 
   await settingsButton(page).click();
-  const remove = pluginSettings(page).getByRole('button', { name: 'Remove Bench VNA Bridge', exact: true });
-  await remove.click();
+  const remove = pluginActions(pluginSettings(page), 'Bench VNA Bridge');
+  await pluginAction(pluginSettings(page), 'Bench VNA Bridge', 'Remove');
   await answerAppDialog(page, 'Remove');
   await expect(remove).toHaveCount(0);
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
@@ -101,7 +98,7 @@ const reloadSource = (name: string, magnitude: number) => fixturePluginSource(`
 test('reloads edited data from the remembered file before and after a page reload', async ({ page }) => {
   await choosePlugin(page, reloadSource('First sweep', 0.1), reloadFile);
   await answerAppDialog(page, 'Install');
-  const reload = pluginSettings(page).getByRole('button', { name: 'Reload Sandbox fixture', exact: true });
+  const reload = pluginActions(pluginSettings(page), 'Sandbox fixture');
   await expect(reload).toBeEnabled();
   const closeSettings = settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true });
   await closeSettings.click();
@@ -123,7 +120,7 @@ test('reloads edited data from the remembered file before and after a page reloa
   const reloadSweep = async (name: string, magnitude: number) => {
     await writePluginFile(page, reloadSource(name, magnitude), reloadFile);
     await settingsButton(page).click();
-    await reload.click();
+    await pluginAction(pluginSettings(page), 'Sandbox fixture', 'Reload');
     await expect(pluginSettings(page).getByRole('status')).toHaveText('Reloaded Sandbox fixture version 1.0.0.');
     await expect(appDialog(page)).toHaveCount(0);
     await closeSettings.click();
@@ -141,10 +138,10 @@ test('reloads edited data from the remembered file before and after a page reloa
 test('installs and reloads through the file input when the picker API is unavailable', async ({ page }) => {
   await choosePluginWithInput(page, reloadSource('First input sweep', 0.1), reloadFile);
   await answerAppDialog(page, 'Install');
-  const reload = pluginSettings(page).getByRole('button', { name: 'Reload Sandbox fixture', exact: true });
+  const reload = pluginActions(pluginSettings(page), 'Sandbox fixture');
   await expect(reload).toBeEnabled();
   const chooser = page.waitForEvent('filechooser');
-  await reload.click();
+  await pluginAction(pluginSettings(page), 'Sandbox fixture', 'Reload');
   await (await chooser).setFiles({
     name: reloadFile,
     mimeType: 'text/javascript',
@@ -165,7 +162,7 @@ for (const fixture of [
     await choosePlugin(page, fixture.source);
     await expect(pluginSettings(page).getByRole('alert')).toHaveText(fixture.error);
     await expect(appDialog(page)).toHaveCount(0);
-    await expect(pluginSettings(page).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+    await expect(pluginSettings(page).getByRole('button', { name: /^Actions for/ })).toHaveCount(0);
     await expect(connectButton(page)).toBeVisible();
     await expect(page.locator('iframe[sandbox]')).toHaveCount(0);
   });
@@ -302,9 +299,9 @@ test('a plugin file opened or dropped in the app is offered for installation, no
   await expect(appDialog(page)).toContainText('Install Sandbox fixture?');
   await answerAppDialog(page, 'Install');
   await expect(plugins.getByRole('status')).toHaveText('Installed Sandbox fixture. Its device is in the Connect menu.');
-  await plugins.getByRole('button', { name: 'Remove Sandbox fixture' }).click();
+  await pluginAction(plugins, 'Sandbox fixture', 'Remove');
   await answerAppDialog(page, 'Remove');
-  await expect(plugins.getByRole('button', { name: 'Remove Sandbox fixture' })).toHaveCount(0);
+  await expect(pluginActions(plugins, 'Sandbox fixture')).toHaveCount(0);
 
   // Dropped while the window is open; a broken file says which one failed.
   const drop = async (name: string, source: string) => {
@@ -315,7 +312,7 @@ test('a plugin file opened or dropped in the app is offered for installation, no
   await expect(plugins.getByRole('alert')).toContainText('broken.plugin.js: ');
   await drop('good.plugin.js', fixturePluginSource('return null;'));
   await answerAppDialog(page, 'Install');
-  await expect(plugins.getByRole('button', { name: 'Remove Sandbox fixture' })).toBeVisible();
+  await expect(pluginActions(plugins, 'Sandbox fixture')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(plugins).toHaveCount(0);
   await expect(page.locator('.lp-file')).toHaveCount(0);

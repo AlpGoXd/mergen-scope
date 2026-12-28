@@ -9,14 +9,13 @@ export function SettingsRow({ label, children }: { label: string; children: Reac
   );
 }
 
-export function SegmentRow<T extends string>({ label, value, options, onChange, caption, wrap, action }: {
+export function SegmentRow<T extends string>({ label, value, options, onChange, caption, wrap }: {
   label: string;
   value: T;
   options: readonly (readonly [T, string])[];
   onChange: (value: T) => void;
   caption?: string;
   wrap?: boolean;
-  action?: ReactNode;
 }) {
   return (
     <SettingsRow label={label}>
@@ -28,7 +27,6 @@ export function SegmentRow<T extends string>({ label, value, options, onChange, 
         ))}
       </div>
       {caption && <p className="ss-caption t-caption">{caption}</p>}
-      {action}
     </SettingsRow>
   );
 }

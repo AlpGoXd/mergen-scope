@@ -72,7 +72,11 @@
 
 .ss-plugins { overflow-wrap: anywhere; }
 .ss-plugins .ui-btn { align-self: flex-start; }
-.ss-plugin-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.pl-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 28px; gap: 2px var(--space-2); align-items: center; padding: var(--space-2) 0; }
+.pl-row + .pl-row { border-top: 1px solid var(--border); }
+.pl-row .pl-row__name { font-weight: var(--fw-semibold); }
+.pl-row__text { grid-column: 1 / -1; margin: 0; }
+.pl-row__facts { color: var(--muted); }
 .ss-plugins > .ui-btn { margin-top: 4px; }
 .ss-plugins > .t-caption, .ss-plugins > .ui-message { margin-top: 6px; }
 .ss-plugins .ui-btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
@@ -208,14 +212,10 @@
 
 /* The top bar's Plugins window: below the install question (.ui-dialog-backdrop, 150). */
 .plugins-backdrop { z-index: 140; }
+/* A row's ⋯ menu is portalled to the body; it has to sit above this window. */
+body:has(.plugins-backdrop) .ui-popover { z-index: 160; }
 .ui-dialog.iw-dialog.plugins-window { width: min(560px, calc(100vw - 32px)); height: auto; min-height: min(320px, calc(100vh - 32px)); max-height: calc(100dvh - 64px); grid-template-rows: auto minmax(0, 1fr) auto; }
 .plugins-window .ss-section { margin: 0; padding: 0 var(--space-4) var(--space-3); min-height: 0; overflow-y: auto; }
 .ss-plugins__install { display: flex; align-items: center; gap: var(--space-3); margin: 0 calc(-1 * var(--space-4)) var(--space-1); padding: var(--space-2) var(--space-4); background: var(--panel); border-bottom: 1px solid var(--border); }
 .ss-plugins__install .ui-btn { align-self: center; text-decoration: none; }
 .ss-plugins__none { display: grid; justify-items: center; gap: var(--space-1); padding: var(--space-5) 0; text-align: center; }
-.plugins-window .ss-row { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 2px 12px; align-items: center; padding: 8px 0; }
-.plugins-window .ss-row + .ss-row { border-top: 1px solid var(--border); }
-.plugins-window .ss-control { display: contents; }
-.plugins-window .ss-label { font-weight: var(--fw-semibold); }
-.plugins-window .ss-caption { grid-column: 1; margin: 0; }
-.plugins-window .ss-plugin-actions { grid-column: 2; justify-content: flex-end; }

@@ -2,9 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import {
-  choosePlugin, connectDevice, deviceData, pluginSettings, settingsSheet, test,
-} from '../support/plugin-fixtures';
+import { choosePlugin, connectDevice, deviceData, pluginSettings, settingsSheet, test, pluginActions } from '../support/plugin-fixtures';
 import { answerAppDialog } from './workspace-helpers';
 
 const exportDialog = (page: Page) => page.getByRole('dialog', { name: /^Export/ });
@@ -141,7 +139,7 @@ test.beforeEach(async ({ page }) => {
 test('installs an exporter with options, exports with cleaned filename, cancels an endless export, and shows a failure reason', async ({ page }) => {
   await choosePlugin(page, exporterPluginSource, 'e2e-exporter.plugin.js');
   await answerAppDialog(page, 'Install');
-  await expect(pluginSettings(page).getByRole('button', { name: 'Remove E2E Report Pack', exact: true })).toBeEnabled();
+  await expect(pluginActions(pluginSettings(page), 'E2E Report Pack')).toBeEnabled();
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
 
   await openSampleS21(page);
@@ -212,7 +210,7 @@ test('installs an exporter with options, exports with cleaned filename, cancels 
 test('supports text, section, shownWhen, and step in a device panel', async ({ page }) => {
   await choosePlugin(page, deviceFormPluginSource, 'e2e-form-device.plugin.js');
   await answerAppDialog(page, 'Install');
-  await expect(pluginSettings(page).getByRole('button', { name: 'Remove Form Fields Device', exact: true })).toBeEnabled();
+  await expect(pluginActions(pluginSettings(page), 'Form Fields Device')).toBeEnabled();
   await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
 
   const panel = await connectDevice(page, 'Form device');
