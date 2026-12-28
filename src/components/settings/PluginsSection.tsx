@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useAsk } from '../../stores/dialog-store';
+import type { AskFactGroup } from '../../stores/dialog-store';
 import type { PluginContextValue } from '../../stores/plugin-store';
 import { pluginContributionLabel } from '../../plugins/registry';
 import { pickPluginFiles, readPluginFile } from '../../plugins/plugin-file';
@@ -9,7 +10,7 @@ import { hasPluginSettings } from '../../domain/plugin-settings';
 import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { FooterIcon } from '../layout/footer-icons';
 import { Btn } from '../shared/Btn';
-import { MessageBar } from '../shared/Controls';
+import { MessageBar, TrustLine } from '../shared/Controls';
 import { DialogBoundary } from '../shared/ErrorBoundary';
 import { ActionMenu } from '../sidebar/PanelSection';
 import type { SidebarAction } from '../sidebar/PanelSection';
@@ -18,34 +19,45 @@ import { PluginSettingsWindow } from './PluginSettingsWindow';
 const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins#plugins';
 
 
-/** What the plugin is allowed to do, from its manifest, in the user's words. */
-function permissions(manifest: PluginManifest): string[] {
-  const { devices = [], parsers = [], analyses = [], exporters = [], presets = [], modes = [] } = manifest.contributes;
+type FactRow = AskFactGroup['rows'][number];
+
+const connections = (manifest: PluginManifest): string[] => {
+  const { devices = [] } = manifest.contributes;
   const ports = new Set(devices.flatMap(({ transport }) =>
     transport.kind === 'websocket' ? [transport.defaultPort] : []));
   const serial = devices.some(({ transport }) => transport.kind === 'serial');
-  return [
+  return serial || ports.size ? [
     ...(serial ? ['Uses a USB serial port that you choose'] : []),
     ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
+  ] : ['No connections'];
+};
+
+/** What the plugin can reach, from its manifest. */
+function permissions(manifest: PluginManifest): FactRow[] {
+  const { parsers = [], analyses = [], exporters = [], presets = [], modes = [] } = manifest.contributes;
+  const data = [
     ...(parsers.length ? ['Reads the files you open with it'] : []),
     ...(analyses.length ? ['Reads the traces you analyse with it'] : []),
     ...(exporters.length ? ['Reads the traces you export, and saves a file'] : []),
-    ...(presets.length || modes.length ? ['Changes the screen layout when you choose it'] : []),
-    ...(serial || ports.size ? [] : ['No connections']),
   ];
-}
-
-function about(manifest: PluginManifest): string[] {
-  const { devices = [], presets = [], modes = [] } = manifest.contributes;
   return [
-    `Version ${manifest.version} · ${manifest.author}`,
-    ...(devices.length ? [`${devices.length} ${devices.length === 1 ? 'device' : 'devices'}: ${devices.map(device => device.name).join(', ')}`] : []),
-    ...(presets.length ? [`Presets · ${presets.map(preset => preset.name).join(', ')}`] : []),
-    ...(modes.length ? [`Modes · ${modes.map(mode => mode.name).join(', ')}`] : []),
+    { label: 'Connections', values: connections(manifest) },
+    ...(data.length ? [{ label: 'Data', values: data }] : []),
+    ...(presets.length || modes.length ? [{ label: 'Screen', values: ['Changes the layout when you choose it'] }] : []),
+    { label: 'No access', values: ['Internet, your other files, the rest of the workspace'] },
   ];
 }
 
-const SANDBOX_NOTE = 'Runs in a sandbox: no internet, and no access to your other files or the workspace.';
+function about(manifest: PluginManifest): FactRow[] {
+  const { devices = [], parsers = [], analyses = [], exporters = [], presets = [], modes = [] } = manifest.contributes;
+  const names = (label: string, items: readonly ({ readonly name: string } | { readonly title: string })[]): FactRow[] =>
+    items.length ? [{ label, values: [items.map(item => ('name' in item ? item.name : item.title)).join(', ')] }] : [];
+  return [
+    { label: 'Version', values: [`${manifest.version} · ${manifest.author}`] },
+    ...names('Device', devices), ...names('File format', parsers), ...names('Analysis', analyses),
+    ...names('Export', exporters), ...names('Preset', presets), ...names('Mode', modes),
+  ];
+}
 
 /**
  * Installs, switches and removes plugins. Shown in App settings and in the top bar's Plugins window; only the window
@@ -97,16 +109,16 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
         message: replaces
           ? `Replace version ${replaces.version} with ${manifest.name} version ${manifest.version}? Any connected device from this plugin will disconnect. ${manifest.description}`
           : manifest.description,
-        badge: reviewed
-          ? { ok: true, title: 'Reviewed by Mergen Scope', text: 'Its code was checked and signed. That is not a promise it has no mistakes.' }
-          : { ok: false, title: 'Not reviewed by Mergen Scope', text: 'Install it only if you trust where it came from.' },
-        meta: [
-          ...(replaces && replaces.id !== manifest.id ? [`Plugin ID changes from ${replaces.id} to ${manifest.id}.`] : []),
-          ...about(manifest),
+        trust: reviewed
+          ? { reviewed, text: 'Reviewed by Mergen Scope' }
+          : { reviewed, text: 'Not reviewed by Mergen Scope. Install it only if you trust where it came from.' },
+        facts: [
+          { title: 'Plugin', rows: [
+            ...(replaces && replaces.id !== manifest.id ? [{ label: 'Plugin ID', values: [`Changes from ${replaces.id} to ${manifest.id}`] }] : []),
+            ...about(manifest),
+          ] },
+          { title: 'Permissions', rows: permissions(manifest) },
         ],
-        detailsTitle: 'Permissions',
-        details: permissions(manifest),
-        footnote: SANDBOX_NOTE,
         confirmLabel: target ? 'Reload' : 'Install',
       });
       if (answer !== 'confirm' || !picker.current) return;
@@ -154,25 +166,23 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     if (found.length) {
       const updates = found.filter(({ candidate }) => candidate.replaces).length;
       const installs = found.length - updates;
-      const unreviewed = found.filter(({ source }) => !reviewed.has(source)).map(({ candidate }) => candidate.manifest.name);
+      const unreviewed = found.filter(({ source }) => !reviewed.has(source)).length;
       const what = [installs ? `Install ${installs}` : '', updates ? `${installs ? 'update' : 'Update'} ${updates}` : '']
         .filter(Boolean).join(' and ');
       const answer = await ask({
         title: `${what} ${found.length === 1 ? 'plugin' : 'plugins'}?`,
         message: updates ? 'Updating disconnects any connected device of that plugin.' : 'These plugins will be added to Mergen Scope.',
-        details: found.map(({ source, candidate: { manifest, replaces } }) => [
-          manifest.name,
-          replaces && replaces.version !== manifest.version ? `${replaces.version} → ${manifest.version}` : `v${manifest.version}`,
-          ...(replaces ? [] : ['new']),
-          manifest.author,
-          reviewed.has(source) ? 'reviewed' : 'not reviewed',
-          ...permissions(manifest),
-        ].join(' · ')),
-        badge: unreviewed.length
-          ? { ok: false, title: 'Not reviewed by Mergen Scope', text: `${unreviewed.join(', ')}. Install only what you trust.` }
-          : { ok: true, title: 'All reviewed by Mergen Scope', text: 'Their code was checked and signed.' },
-        detailsTitle: 'Plugins and their permissions',
-        footnote: SANDBOX_NOTE,
+        trust: unreviewed
+          ? { reviewed: false, text: `${unreviewed} not reviewed by Mergen Scope. Install only what you trust.` }
+          : { reviewed: true, text: 'All reviewed by Mergen Scope' },
+        facts: [{ title: 'Plugins', rows: found.map(({ source, candidate: { manifest, replaces } }) => ({
+          label: manifest.name,
+          reviewed: reviewed.has(source),
+          values: [
+            `${replaces && replaces.version !== manifest.version ? `${replaces.version} → ${manifest.version}` : manifest.version} · ${manifest.author}`,
+            ...permissions(manifest).filter(({ label }) => label !== 'No access').flatMap(({ values }) => values),
+          ],
+        })) }],
         confirmLabel: !updates ? 'Install all' : installs ? 'Install and update' : 'Update all',
       });
       if (answer !== 'confirm' || !picker.current) return;
@@ -319,15 +329,11 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
             <span className="pl-row__head">
               <span className="pl-row__name t-label">{plugin.name}</span>
               {reviewed !== undefined && (
-                reviewed ? (
-                  <span className="pl-row__mark t-caption is-reviewed" title="Mergen Scope checked this plugin's code and signed it.">
-                    <span className="ok-mark" aria-hidden="true">{'\u2714\uFE0E'}</span>Reviewed by Mergen Scope
-                  </span>
-                ) : (
-                  <span className="pl-row__mark t-caption" title="Mergen Scope has not reviewed this plugin. It still works; install only what you trust.">
-                    <span className="warn-mark" aria-hidden="true">{'\u26A0\uFE0E'}</span>Not reviewed by Mergen Scope
-                  </span>
-                )
+                <TrustLine reviewed={reviewed} className="t-caption" title={reviewed
+                  ? "Mergen Scope checked this plugin's code and signed it."
+                  : 'Mergen Scope has not reviewed this plugin. It still works; install only what you trust.'}>
+                  {reviewed ? 'Reviewed by Mergen Scope' : 'Not reviewed by Mergen Scope'}
+                </TrustLine>
               )}
             </span>
             <div className="ss-seg" role="group" aria-label={plugin.name}>

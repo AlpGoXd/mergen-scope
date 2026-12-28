@@ -1,6 +1,10 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
-import { Dialog } from '../components/shared/Controls';
+import { Dialog, TrustLine } from '../components/shared/Controls';
 
+export interface AskFactGroup {
+  readonly title: string;
+  readonly rows: readonly { readonly label: string; readonly values: readonly string[]; readonly reviewed?: boolean }[];
+}
 /**
  * The app's own confirmation dialog, in place of window.confirm / window.prompt: centred, one solid confirm,
  * an optional secondary choice, Esc or Cancel cancels. `ask` resolves with what the user picked.
@@ -11,13 +15,10 @@ export interface AskOptions {
   readonly message: string;
   /** Optional list under the message (traces that move, what gets removed). */
   readonly details?: readonly string[];
-  /** A trust strip above the message: green ✔ when checked, yellow ⚠ when not. */
-  readonly badge?: { readonly ok: boolean; readonly title: string; readonly text: string };
-  /** Short facts under the message, one per line. */
-  readonly meta?: readonly string[];
-  readonly detailsTitle?: string;
-  /** A closing line under the list. */
-  readonly footnote?: string;
+  /** Whether Mergen Scope reviewed it, under the title: the same mark and words as in the Plugins list. */
+  readonly trust?: { readonly reviewed: boolean; readonly text: string };
+  /** Label and value rows under the message, in named groups. */
+  readonly facts?: readonly AskFactGroup[];
   readonly confirmLabel: string;
   readonly secondaryLabel?: string;
   readonly danger?: boolean;
@@ -46,16 +47,16 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
       onConfirm={() => settle('confirm')} onClose={() => settle('cancel')}
       {...(options.secondaryLabel ? { secondary: { label: options.secondaryLabel, onClick: () => settle('secondary') } } : {})}>
       <div className="app-dialog__body" data-testid="app-dialog-body">
-        {options.badge ? <div className={`app-dialog__badge${options.badge.ok ? ' is-ok' : ''}`}>
-          <span className={options.badge.ok ? 'ok-mark' : 'warn-mark'} aria-hidden="true">{options.badge.ok ? '\u2714\uFE0E' : '\u26A0\uFE0E'}</span>
-          <span className="t-label">{options.badge.title}</span>
-          <span className="app-dialog__badge-text t-caption">{options.badge.text}</span>
-        </div> : null}
+        {options.trust ? <TrustLine reviewed={options.trust.reviewed} className="t-label">{options.trust.text}</TrustLine> : null}
         <p className="t-label">{options.message}</p>
-        {options.meta?.map(line => <p key={line} className="app-dialog__meta t-caption">{line}</p>)}
-        {options.detailsTitle ? <p className="t-section">{options.detailsTitle}</p> : null}
+        {options.facts?.map(group => <React.Fragment key={group.title}>
+          <h3 className="t-section">{group.title}</h3>
+          <dl className="app-dialog__facts t-caption">{group.rows.map(row => <React.Fragment key={row.label}>
+            <dt>{row.reviewed === undefined ? row.label : <TrustLine reviewed={row.reviewed}>{row.label}</TrustLine>}</dt>
+            {row.values.map(value => <dd key={value}>{value}</dd>)}
+          </React.Fragment>)}</dl>
+        </React.Fragment>)}
         {options.details?.length ? <ul className="app-dialog__details t-caption">{options.details.map(item => <li key={item}>{item}</li>)}</ul> : null}
-        {options.footnote ? <p className="app-dialog__meta t-caption">{options.footnote}</p> : null}
       </div>
     </Dialog>}
   </DialogContext.Provider>;

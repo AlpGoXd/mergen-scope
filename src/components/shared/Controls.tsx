@@ -406,6 +406,19 @@ export function MessageBar({ status, children, actions, role, testId }: {
   </div>;
 }
 
+/** "Reviewed by Mergen Scope" or not, with its mark. The one look for it in lists and questions. */
+export function TrustLine({ reviewed, children, className = '', title }: {
+  reviewed: boolean;
+  children: React.ReactNode;
+  className?: string;
+  title?: string;
+}) {
+  return <span className={`trust-line ${reviewed ? 'is-reviewed' : ''} ${className}`} title={title}>
+    <span className="trust-line__mark" aria-hidden="true">{reviewed ? '\u2714\uFE0E' : '\u26A0\uFE0E'}</span>
+    <span>{children}</span>
+  </span>;
+}
+
 export function Dialog({ open, title, children, confirmLabel, onConfirm, onClose, secondary,
   danger = false, confirmDisabled = false, hideCancel = false }: {
   open: boolean;

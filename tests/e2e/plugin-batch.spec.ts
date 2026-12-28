@@ -21,7 +21,7 @@ test('installs and updates several plugin files with one question', async ({ pag
 
   await choose(file('batch-one', 'First one'), file('batch-two', 'Second one'));
   await expect(page.getByRole('dialog', { name: 'Install 2 plugins?' })).toBeVisible();
-  await expect(question).toContainText('First one, Second one. Install only what you trust.');
+  await expect(question).toContainText('2 not reviewed by Mergen Scope. Install only what you trust.');
   await page.getByRole('button', { name: 'Install all', exact: true }).click();
   await expect(plugins.getByRole('status')).toHaveText('Installed 2.');
 
