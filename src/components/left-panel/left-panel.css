@@ -124,7 +124,7 @@
 .lp-trace input.lp-name { padding: 0 3px; margin-left: -4px; border: 1px solid var(--accent); border-radius: 3px; background: var(--raised); color: var(--text); outline: none; }
 .lp-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .lp-pane {
-  flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 4px; border-radius: var(--radius-badge);
+  flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 4px; border-radius: var(--radius-control);
   border: 1px solid var(--border); color: var(--text); font-family: var(--font-ui); font-size: var(--font-caption);
 }
 .lp-pane--eye { border-color: var(--border-strong); }
@@ -249,7 +249,7 @@
 .lp-pane-trigger__face .lp-pane:not(.lp-pane--none),
 .lp-line .lp-panes:not([aria-disabled='true']) .lp-pane:not(.lp-pane--none) {
   height: 20px; min-width: 26px; padding-inline: 2px; justify-content: center;
-  border-color: var(--border-strong); border-radius: var(--radius-badge); background: var(--panel); color: var(--text);
+  border-color: var(--border-strong); background: var(--panel); color: var(--text);
 }
 .lp-pane-trigger__face .lp-pane:not(:only-child) { min-width: 20px; padding-inline: 0; }
 .lp-pane-trigger:is(:hover, :has([aria-expanded='true'])) .lp-pane:not(.lp-pane--none),
@@ -444,7 +444,8 @@ button.lp-pane--none { cursor: pointer; }
 .lp-more-trigger > .ui-menu-root > button { width: 54px; height: 18px; border-radius: 4px; }
 .lp-more-trigger__face, .lp-pane-trigger__face { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3px; pointer-events: none; color: var(--text); font-size: var(--font-caption); white-space: nowrap; }
 .lp-pane-trigger > .ui-menu-root { width: 100%; }
-.lp-pane-trigger > .ui-menu-root > button { border: 0; background: transparent; height: 18px; width: 100%; }
+/* Only the boxes show hover: nothing appears behind them. */
+.lp-pane-trigger > .ui-menu-root > button, .lp-pane-trigger > .ui-menu-root > button:is(:hover, :active, [aria-expanded='true']):not(:disabled) { border: 0; background: transparent; box-shadow: none; height: 18px; width: 100%; }
 .lp-pane-trigger { width: 100%; }
 .lp-pane-trigger__face { gap: 2px; }
 .lp-pane-trigger__face .lp-pane { min-width: 20px; justify-content: center; padding: 0; }

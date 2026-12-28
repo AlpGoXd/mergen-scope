@@ -47,6 +47,17 @@ test('the interpolation list offers Snap to samples and omits Auto', async ({ pa
   await expect(list).toHaveValue('exact');
 });
 
+test('hovering the pane boxes colours them and shows nothing behind them', async ({ page }) => {
+  await page.goto('/app.html');
+  await page.getByTestId('app-open-input').setInputFiles(resolve('test files/cascaded chain.s2p'));
+  const cell = rows(page).first().locator('.lp-pane-trigger');
+  const colour = () => cell.locator('.lp-pane').evaluate(box => getComputedStyle(box).backgroundColor);
+  const resting = await colour();
+  await cell.hover();
+  await expect.poll(colour).not.toBe(resting);
+  await expect(cell.getByRole('button')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});
+
 test('a long list keeps one line per trace, sorts by a column name, filters and hides the rest', async ({ page }) => {
   const count = 40;
   const header = `Time (s),${Array.from({ length: count }, (_, i) => `CH${i + 1} (V)`).join(',')}`;

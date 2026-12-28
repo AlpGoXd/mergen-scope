@@ -36,6 +36,7 @@ What is loaded and what has been placed: **Device** (when active) → **Files �
 - An Eye diagram card appears as its own row under its source.
 - Drag to reorder within siblings, or onto a pane. On a pane a drag **moves** the trace; with **Ctrl** (⌥ on a Mac) it **copies**, and the pane says which. The message after a move offers "Keep in both".
 - Interpolation choices: Snap to samples · Linear · Cubic · Sinc (uniform samples only) · Nearest · Previous · Next; can be applied to all traces of the file.
+- Pane badges are one rounded box per pane (`P2` `P3`), the same in traces, lines and markers. Hover colours the boxes; no second shape appears behind them.
 - Pane badges open "Show in": panes that cannot take the trace are greyed with the reason, plus "New pane".
 
 ## Markers and lines
