@@ -9,9 +9,8 @@ import { hasPluginSettings } from '../../domain/plugin-settings';
 import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { FooterIcon } from '../layout/footer-icons';
 import { Btn } from '../shared/Btn';
-import { MessageBar } from '../shared/Controls';
+import { Icon, MessageBar } from '../shared/Controls';
 import { DialogBoundary } from '../shared/ErrorBoundary';
-import { WarningIcon } from '../shared/Icons';
 import { ActionMenu } from '../sidebar/PanelSection';
 import type { SidebarAction } from '../sidebar/PanelSection';
 import { PluginSettingsWindow } from './PluginSettingsWindow';
@@ -239,7 +238,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
                   <span className="pl-row__mark t-caption is-reviewed" title="Reviewed by Mergen Scope">✓ Reviewed</span>
                 ) : (
                   <span className="pl-row__mark t-caption" title="Mergen Scope has not reviewed this plugin. It still works; install only what you trust.">
-                    <WarningIcon size={14} className="pl-row__warn" />Not reviewed by Mergen Scope
+                    <Icon name="warning" />Not reviewed by Mergen Scope
                   </span>
                 )
               )}
