@@ -7,7 +7,7 @@ import { pluginContributionLabel } from '../../plugins/registry';
 import { pickPluginFiles, readPluginFile } from '../../plugins/plugin-file';
 import { onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
 import { hasPluginSettings } from '../../domain/plugin-settings';
-import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
+import type { DeviceTransport, InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
 import { FooterIcon } from '../layout/footer-icons';
 import { Btn } from '../shared/Btn';
 import { MessageBar, TrustLine } from '../shared/Controls';
@@ -21,18 +21,45 @@ const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins#plugins';
 
 type FactRow = AskFactGroup['rows'][number];
 
-/** What it can connect to. For unreviewed code, also what that could lead to. */
-const connections = (manifest: PluginManifest, reviewed: boolean): string[] => {
-  const { devices = [] } = manifest.contributes;
-  const ports = new Set(devices.flatMap(({ transport }) =>
-    transport.kind === 'websocket' ? [transport.defaultPort] : []));
-  const serial = devices.some(({ transport }) => transport.kind === 'serial');
-  return serial || ports.size ? [
+type Connecting = { readonly contributes: { readonly devices?: readonly { readonly transport: DeviceTransport }[] } };
+
+/** What a plugin can connect to: USB serial, and ports on this computer. */
+function reach({ contributes: { devices = [] } }: Connecting) {
+  return {
+    serial: devices.some(({ transport }) => transport.kind === 'serial'),
+    ports: [...new Set(devices.flatMap(({ transport }) => transport.kind === 'websocket' ? [transport.defaultPort] : []))],
+  };
+}
+
+/** For unreviewed code, also what a connection could lead to. */
+function connections(manifest: PluginManifest, reviewed: boolean): string[] {
+  const { serial, ports } = reach(manifest);
+  return serial || ports.length ? [
     ...(serial ? ['Uses a USB serial port that you choose', ...(reviewed ? [] : ['Can send any command to the device on that port'])] : []),
-    ...[...ports].map(port => `Connects to a program on this computer, port ${port}`),
-    ...(ports.size && !reviewed ? ['That program may have internet access'] : []),
+    ...ports.map(port => `Connects to a program on this computer, port ${port}`),
+    ...(ports.length && !reviewed ? ['That program may have internet access'] : []),
   ] : ['No connections'];
-};
+}
+
+/** Connections an update has that the installed version does not. */
+function addedConnections(manifest: PluginManifest, replaces: PluginManifest | null): string[] {
+  if (!replaces) return [];
+  const before = reach(replaces);
+  const after = reach(manifest);
+  return [
+    ...(after.serial && !before.serial ? ['USB serial'] : []),
+    ...after.ports.filter(port => !before.ports.includes(port)).map(port => `port ${port}`),
+  ];
+}
+
+/** The same, short enough for a plugin's row. */
+function rowConnections(plugin: Connecting): string[] {
+  const { serial, ports } = reach(plugin);
+  return [
+    ...(serial ? ['Uses USB serial'] : []),
+    ...(ports.length ? [`Uses port ${ports.join(', ')}`] : []),
+  ];
+}
 
 /** What the plugin can reach, from its manifest. */
 function permissions(manifest: PluginManifest, reviewed: boolean): FactRow[] {
@@ -117,12 +144,14 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     const reviewed = checked.has(source);
     const losesReview = !reviewed && !!installed && checked.has(installed);
     const older = isOlder(manifest, replaces);
-    // Choosing a reviewed file is enough. Going back to an old version may be a mistake, or bring back a fixed fault.
-    if (losesReview || (requiresConfirmation && (!reviewed || older))) {
+    const added = addedConnections(manifest, replaces);
+    // Choosing a reviewed file is enough, unless it wants more than the installed version. Going back to an old version
+    // may be a mistake, or bring back a fixed fault.
+    if (losesReview || (requiresConfirmation && (!reviewed || older || added.length))) {
       const answer = await ask({
         title: target ? `Reload ${target.manifest.name}?` : replaces ? `Replace ${replaces.name}?` : `Install ${manifest.name}?`,
         message: replaces
-          ? `${older ? `Version ${manifest.version} is older than the installed ${replaces.version}.` : `Replace version ${replaces.version} with ${manifest.name} version ${manifest.version}?`} Any connected device from this plugin will disconnect. ${manifest.description}`
+          ? `${older ? `Version ${manifest.version} is older than the installed ${replaces.version}.` : `Replace version ${replaces.version} with ${manifest.name} version ${manifest.version}?`} ${added.length ? `It now also uses ${added.join(' and ')}. ` : ''}Any connected device from this plugin will disconnect. ${manifest.description}`
           : manifest.description,
         trust: reviewed
           ? { reviewed, text: 'Reviewed by Mergen Scope' }
@@ -193,7 +222,8 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
       }
     };
     const needsAsking = ({ source, candidate }: (typeof found)[number]) =>
-      !reviewed.has(source) || isOlder(candidate.manifest, candidate.replaces);
+      !reviewed.has(source) || isOlder(candidate.manifest, candidate.replaces)
+      || addedConnections(candidate.manifest, candidate.replaces).length > 0;
     const asked = found.filter(needsAsking);
     await install(found.filter(item => !needsAsking(item)));
     if (!picker.current) return;
@@ -216,6 +246,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
             `${replaces && replaces.version !== manifest.version ? `${replaces.version} → ${manifest.version}` : manifest.version} · ${author(manifest, reviewed.has(source))}`,
             ...(!reviewed.has(source) && store.installed.some(record => record.id === manifest.id && reviewed.has(record.source))
               ? ['Replaces a version reviewed by Mergen Scope'] : []),
+            ...addedConnections(manifest, replaces).map(connection => `Now also uses ${connection}`),
             ...permissions(manifest, reviewed.has(source)).flatMap(({ values }) => values),
           ],
         })) }],
@@ -340,6 +371,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           pluginContributionLabel(plugin),
           ...(record || included ? [plugin.author, `v${plugin.version}`] : []),
           ...(included ? ['Included'] : []),
+          ...rowConnections(plugin),
         ].filter(Boolean);
         const reviewed = record && reviewedSources ? reviewedSources.has(record.source) : undefined;
         const actions: SidebarAction[] = [

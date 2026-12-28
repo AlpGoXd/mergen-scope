@@ -578,7 +578,7 @@ describe('Installed plugins in Settings', () => {
     const group = within(await section.findByRole('group', { name: 'Bench Bridge' }));
     expect(preview).toHaveBeenCalledTimes(2);
     expect(section.getByText('Reads a bench instrument.')).toBeInTheDocument();
-    expect(section.getByText('Device · Example Lab · v1.0.0')).toBeInTheDocument();
+    expect(section.getByText('Device · Example Lab · v1.0.0 · Uses port 8765')).toBeInTheDocument();
     expect(group.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Reset all to defaults' }));
     expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
@@ -613,6 +613,28 @@ describe('Installed plugins in Settings', () => {
     select(edited.file);
     const reload = within(await screen.findByRole('dialog', { name: 'Reload Bench Bridge?' }));
     expect(reload.getByText(warning)).toBeInTheDocument();
+  });
+
+  it('asks when a reviewed update wants a new connection, and shows connections in the row', async () => {
+    const manifest = vi.spyOn(sandbox, 'readPluginManifest').mockResolvedValue(mockManifest('1.0.0', false));
+    vi.spyOn(signature, 'reviewedPluginSources').mockImplementation(async sources => new Set(sources));
+    const { section, picker } = showSettings();
+    await section.findByText(/Plugin storage is unavailable/);
+    const select = () => fireEvent.change(picker, { target: { files: [pluginFile().file] } });
+    select();
+    expect(await section.findByText('Device · Example Lab · v1.0.0')).toBeInTheDocument();
+
+    manifest.mockResolvedValue(mockManifest('1.1.0', true));
+    select();
+    const question = within(await screen.findByRole('dialog', { name: 'Replace Bench Bridge?' }));
+    expect(question.getByText('Reviewed by Mergen Scope')).toBeInTheDocument();
+    expect(question.getByText(/It now also uses port 8765\./)).toBeInTheDocument();
+    fireEvent.click(question.getByRole('button', { name: 'Install' }));
+    expect(await section.findByText('Device · Example Lab · v1.1.0 · Uses port 8765')).toBeInTheDocument();
+
+    manifest.mockResolvedValue(mockManifest('1.2.0', true));
+    select();
+    expect(await section.findByText('Updated Bench Bridge to version 1.2.0.')).toBeInTheDocument();
   });
 
   it('installs reviewed files of a batch and asks only about the others, and asks before going back a version', async () => {
