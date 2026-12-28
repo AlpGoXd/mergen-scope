@@ -17,7 +17,6 @@ import { PluginSettingsWindow } from './PluginSettingsWindow';
 
 const PLUGIN_STORE_URL = 'https://github.com/AlpGoXd/mergen-plugins#plugins';
 
-const UNREVIEWED_ADVICE = 'Mergen Scope has not read this code. Install it only if you trust where it came from.';
 
 function accessDetails(manifest: PluginManifest): string[] {
   const { devices = [] } = manifest.contributes;
@@ -96,7 +95,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           ...(replaces && replaces.id !== manifest.id ? [`Plugin ID changes from ${replaces.id} to ${manifest.id}.`] : []),
           ...installDetails(manifest, reviewed),
         ],
-        ...(reviewed ? {} : { warning: `Not reviewed by Mergen Scope. ${UNREVIEWED_ADVICE}` }),
+        ...(reviewed ? {} : { warning: 'Not reviewed by Mergen Scope. Install it only if you trust where it came from.' }),
         confirmLabel: target ? 'Reload' : 'Install',
       });
       if (answer !== 'confirm' || !picker.current) return;
@@ -157,7 +156,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
           manifest.author,
           ...accessDetails(manifest),
         ].join(' · ')),
-        ...(unreviewed.length ? { warning: `Not reviewed by Mergen Scope: ${unreviewed.join(', ')}. ${UNREVIEWED_ADVICE}` } : {}),
+        ...(unreviewed.length ? { warning: `Not reviewed by Mergen Scope: ${unreviewed.join(', ')}. Install only what you trust.` } : {}),
         confirmLabel: !updates ? 'Install all' : installs ? 'Install and update' : 'Update all',
       });
       if (answer !== 'confirm' || !picker.current) return;
