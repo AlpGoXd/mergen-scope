@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import {
   choosePlugin,
   connectDevice,
+  fixturePluginSource,
   pluginAction,
   pluginActions,
   pluginSettings,
@@ -154,4 +155,45 @@ test('plugin settings survive reload, reach the plugin, remembered export option
   await expect(expReinstalled.getByLabel('Run tag')).toHaveValue('run-a');
   await expect(expReinstalled.getByRole('button', { name: 'Include header', exact: true })).toHaveText('On');
   await expect(expReinstalled.getByLabel('Linked note')).toHaveValue('initial-note');
+});
+
+test('a plugin with settings shows a cog button that opens its settings window, and one without has none', async ({ page }) => {
+  const source = await readFile(resolve('tests/fixtures/plugins/settings-demo.plugin.js'), 'utf8');
+
+  await choosePlugin(page, source, 'settings-demo.plugin.js');
+  await answerAppDialog(page, 'Install');
+  await expect(pluginActions(pluginSettings(page), 'Settings Demo')).toBeEnabled();
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+
+  await choosePlugin(page, fixturePluginSource('return null;'), 'no-settings.plugin.js');
+  await answerAppDialog(page, 'Install');
+  await expect(pluginActions(pluginSettings(page), 'Sandbox fixture')).toBeEnabled();
+
+  // App settings → Plugins: cog opens the window and returns focus; plugin without settings has no cog.
+  const sheetCog = pluginSettings(page).getByRole('button', { name: 'Settings for Settings Demo', exact: true });
+  await expect(sheetCog).toBeVisible();
+  await expect(pluginSettings(page).getByRole('button', { name: 'Settings for Sandbox fixture', exact: true })).toHaveCount(0);
+
+  await sheetCog.click();
+  const dialog = pluginSettingsWindow(page, 'Settings Demo');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(sheetCog).toBeFocused();
+  await settingsSheet(page).getByRole('button', { name: 'Close settings', exact: true }).click();
+
+  // Top bar Plugins window: cog opens the window and Escape closes only the settings window, returning focus to the cog.
+  await page.getByRole('button', { name: 'Plugins', exact: true }).click();
+  const win = pluginsWindow(page);
+  await expect(win).toBeVisible();
+  const winCog = win.getByRole('button', { name: 'Settings for Settings Demo', exact: true });
+  await expect(winCog).toBeVisible();
+  await expect(win.getByRole('button', { name: 'Settings for Sandbox fixture', exact: true })).toHaveCount(0);
+
+  await winCog.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(win).toBeVisible();
+  await expect(winCog).toBeFocused();
 });

@@ -22,7 +22,7 @@ import type {
 } from '../types/plugin';
 import { defaultFormValues, makeDeviceSettingsCopy, readoutFieldIds, validateFormValues, validateReadoutValues } from './plugin-form';
 import type { ReadoutValues } from './plugin-form';
-import { carryReplacedPanelValues, pickRememberedValues, restoreFormValues, startingFormValues } from './plugin-settings';
+import { carryReplacedPanelValues, pickRememberedValues, restoreFormValues, serialBaudRate, startingFormValues } from './plugin-settings';
 import { validateFormSchema } from './plugin-manifest';
 import { skippedReading, validateDeviceIdentity, validateDeviceReading } from './plugin-reading';
 import type { NormalizedPluginData } from './plugin-reading';
@@ -930,7 +930,11 @@ export function createDeviceRunner(options: DeviceRunnerOptions): DeviceRunner {
       let step: DeviceErrorKind = 'connection';
 
       try {
-        const opened = await options.openLink(options.device.transport, onLost, signal);
+        const declared = options.device.transport;
+        const transport = declared.kind === 'serial'
+          ? { ...declared, baudRate: serialBaudRate(declared.baudRate, options.pluginSettingsSchema, resolvedPluginSettings) }
+          : declared;
+        const opened = await options.openLink(transport, onLost, signal);
         localLink = opened;
         if (myEpoch !== epoch || signal.aborted || getPhase() === 'error') {
           await closeLinkTargetOnce(opened);

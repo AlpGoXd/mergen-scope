@@ -79,6 +79,15 @@ function cleanNestedValueMap(raw: unknown): Record<string, Readonly<Record<strin
   return hasAny ? clean : undefined;
 }
 
+/** A plugin setting named `baudRate` (a number or a choice) sets the speed its serial devices open the port with. */
+export function serialBaudRate(declared: number, schema: FormSchema | undefined, saved: unknown): number {
+  if (!schema || !Object.hasOwn(schema, 'baudRate')) return declared;
+  const field = schema['baudRate'];
+  if (field?.kind !== 'number' && field?.kind !== 'choice') return declared;
+  const value = Number(restoreFormValues({ baudRate: field }, saved)['baudRate']);
+  return Number.isInteger(value) && value >= 300 && value <= 12_000_000 ? value : declared;
+}
+
 /** True when a plugin declares at least one editable setting field. */
 export function hasPluginSettings(schema: FormSchema | undefined): schema is FormSchema {
   if (!schema) return false;

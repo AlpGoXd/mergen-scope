@@ -10,6 +10,7 @@ import type {
   DeviceTransport,
   FormSchema,
   FormValues,
+  SerialLink,
   SkippedReading,
 } from '../../src/types/plugin';
 
@@ -1449,5 +1450,49 @@ describe('built-in plugins follow the external contract', () => {
     h.triggerFailure('Background poll failed.');
     await vi.advanceTimersByTimeAsync(0);
     expect(h.statuses.at(-1)).toMatchObject({ phase: 'error', error: 'Background poll failed.', errorKind: 'plugin' });
+  });
+});
+
+describe('serial baudRate setting', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('passes a plugin baudRate setting to openLink for serial devices', async () => {
+    const seen: DeviceTransport[] = [];
+    const fakeSerial: SerialLink = {
+      write: async () => undefined,
+      readLine: async () => '',
+      readUntil: async () => '',
+      readBytes: async () => new Uint8Array(0),
+      clear: async () => undefined,
+      info: {},
+    };
+    const settingsSchema: FormSchema = {
+      baudRate: { kind: 'choice', title: 'Baud rate', options: ['9600', '115200'], defaultValue: '115200' },
+    };
+    const runner = createDeviceRunner({
+      device: {
+        id: 'serial-dev',
+        name: 'Serial device',
+        transport: { kind: 'serial', baudRate: 115200, match: [{ usbVendorId: 0x303a }] },
+        connect: async () => ({
+          identify: async () => ({ model: 'Serial meter' }),
+          read: async () => makeReading(),
+          close: async () => undefined,
+        }),
+      },
+      pluginSettingsSchema: settingsSchema,
+      pluginSettings: { baudRate: '9600' },
+      openLink: async (transport) => {
+        seen.push(transport);
+        return { link: fakeSerial, close: async () => undefined };
+      },
+      onReading: () => undefined,
+      onStatus: () => undefined,
+    });
+
+    await runner.connect();
+    expect(seen).toEqual([{ kind: 'serial', baudRate: 9600, match: [{ usbVendorId: 0x303a }] }]);
+    await runner.disconnect();
   });
 });

@@ -12,6 +12,7 @@ import { pluginTracesToFile } from '../domain/plugin-conversion';
 import { metadataFromReading, networkFromReading, continuesReading, readingShape } from '../domain/plugin-reading';
 import type { NormalizedPluginData, ReadingShape } from '../domain/plugin-reading';
 import { openLink } from '../plugins/links/open-link';
+import { serialBaudRate } from '../domain/plugin-settings';
 import { PortNotChosen } from '../plugins/links/serial-link';
 import type { SerialChoice } from '../plugins/links/serial-link';
 import type { useAggregateWorkspace } from './aggregate-workspace-store';
@@ -144,10 +145,10 @@ function sameValues(a: FormValues, b: FormValues): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
 }
 
-function transportLabel(device: DeviceDefinition): string {
+function transportLabel(device: DeviceDefinition, settingsSchema?: FormSchema, settings?: FormValues): string {
   switch (device.transport.kind) {
     case 'none': return 'No connection';
-    case 'serial': return `USB serial, ${device.transport.baudRate} baud`;
+    case 'serial': return `USB serial, ${serialBaudRate(device.transport.baudRate, settingsSchema, settings)} baud`;
     case 'websocket': return `ws://127.0.0.1:${device.transport.defaultPort}/`;
   }
 }
@@ -195,6 +196,14 @@ export function createDeviceConnection(
   let pendingNotice: string | null = null;
   const serialChoice: SerialChoice = {};
   let wasReady = false;
+
+  function makeDiagnostics(pluginSettings?: FormValues): DeviceDiagnostics {
+    return {
+      ...(owner ? { pluginName: owner.name, pluginVersion: owner.version, apiVersion: owner.apiVersion } : {}),
+      transport: transportLabel(device, owner?.settings, pluginSettings),
+    };
+  }
+  let diagnostics: DeviceDiagnostics = makeDiagnostics(host.getPluginSettings?.());
 
   function update(patch: Partial<DeviceConnectionState>): void {
     state = { ...state, ...patch };
@@ -368,10 +377,12 @@ export function createDeviceConnection(
     const current = <A extends readonly unknown[]>(handle: (...args: A) => void) => (...args: A): void => {
       if (runner === created) handle(...args);
     };
+    const pluginSettings = host.getPluginSettings?.();
+    diagnostics = makeDiagnostics(pluginSettings);
     const created: DeviceRunner = createDeviceRunner({
       device,
       pluginSettingsSchema: owner?.settings,
-      pluginSettings: host.getPluginSettings?.(),
+      pluginSettings,
       async openLink(transport, onLost, signal) {
         try {
           return await openLink(transport, onLost, signal, serialChoice);
@@ -443,9 +454,8 @@ export function createDeviceConnection(
   return {
     device,
     pluginId: owner?.id ?? null,
-    diagnostics: {
-      ...(owner ? { pluginName: owner.name, pluginVersion: owner.version, apiVersion: owner.apiVersion } : {}),
-      transport: transportLabel(device),
+    get diagnostics() {
+      return diagnostics;
     },
     getState: () => state,
     getLive: () => live,
