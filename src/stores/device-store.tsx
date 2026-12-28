@@ -93,7 +93,8 @@ export function DeviceProvider({
       const next = [...openRef.current.values()].map((connection): ConnectedDevice => {
         const state = connection.getState();
         const shown = previous.find((item) => item.getLive === connection.getLive);
-        if (shown && (Object.keys(state) as (keyof DeviceConnectionState)[]).every((key) => shown[key] === state[key])) return shown;
+        if (shown && shown.diagnostics === connection.diagnostics
+          && (Object.keys(state) as (keyof DeviceConnectionState)[]).every((key) => shown[key] === state[key])) return shown;
         const { device, diagnostics, getLive, subscribeLive, readOnce, start, pause, setSettings, action, capture } = connection;
         return { ...state, device, diagnostics, getLive, subscribeLive, readOnce, start, pause, setSettings, action, capture };
       });

@@ -7,9 +7,11 @@ import { pickPluginFile, readPluginFile } from '../../plugins/plugin-file';
 import { isReviewedPlugin, onPluginReviewSerialChange, reviewedPluginSources } from '../../domain/plugin-signature';
 import { hasPluginSettings } from '../../domain/plugin-settings';
 import type { InstalledPluginRecord, PluginDefinition, PluginFileHandle, PluginManifest } from '../../types/plugin';
+import { FooterIcon } from '../layout/footer-icons';
 import { Btn } from '../shared/Btn';
 import { MessageBar } from '../shared/Controls';
 import { DialogBoundary } from '../shared/ErrorBoundary';
+import { WarningIcon } from '../shared/Icons';
 import { ActionMenu } from '../sidebar/PanelSection';
 import type { SidebarAction } from '../sidebar/PanelSection';
 import { PluginSettingsWindow } from './PluginSettingsWindow';
@@ -177,11 +179,11 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
     };
   }, [store.installed]);
 
-  const openSettings = (plugin: PluginDefinition) => {
+  const openSettings = (plugin: PluginDefinition, trigger?: HTMLElement | null) => {
     const label = `Actions for ${plugin.name}`;
-    const trigger = Array.from(sectionRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+    const target = trigger ?? Array.from(sectionRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
       .find((button) => button.getAttribute('aria-label') === label) ?? null;
-    setEditingSettings({ pluginId: plugin.id, returnFocusTo: trigger });
+    setEditingSettings({ pluginId: plugin.id, returnFocusTo: target });
   };
 
   const editingPlugin = editingSettings ? store.plugins.find((plugin) => plugin.id === editingSettings.pluginId) : undefined;
@@ -237,7 +239,7 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
                   <span className="pl-row__mark t-caption is-reviewed" title="Reviewed by Mergen Scope">✓ Reviewed</span>
                 ) : (
                   <span className="pl-row__mark t-caption" title="Mergen Scope has not reviewed this plugin. It still works; install only what you trust.">
-                    <span className="pl-row__warn" aria-hidden="true">!</span>Not reviewed by Mergen Scope
+                    <WarningIcon size={14} className="pl-row__warn" />Not reviewed by Mergen Scope
                   </span>
                 )
               )}
@@ -249,6 +251,18 @@ export function PluginsSection({ store, place }: { store: PluginContextValue; pl
                 </button>
               ))}
             </div>
+            <span className="pl-row__settings">
+              {hasSettings && (
+                <Btn
+                  className="pl-row__settings-btn"
+                  aria-label={`Settings for ${plugin.name}`}
+                  title="Plugin settings"
+                  onClick={(event) => openSettings(plugin, event.currentTarget)}
+                >
+                  <FooterIcon name="settings" />
+                </Btn>
+              )}
+            </span>
             <span className="pl-row__more">
               {actions.length > 0 && <ActionMenu label={`Actions for ${plugin.name}`} title={menuTitle} actions={actions} />}
             </span>

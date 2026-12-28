@@ -11,6 +11,7 @@ import {
   readStoredPluginValues,
   renameStoredPlugin,
   restoreFormValues,
+  serialBaudRate,
   startingFormValues,
   withStoredContributionValues,
   withStoredPluginSettings,
@@ -387,5 +388,24 @@ describe('plugin manifest validation for settings', () => {
     ]) {
       expect(validatePluginManifest({ ...baseManifest, settings: badSettings }).ok).toBe(false);
     }
+  });
+});
+
+describe('serialBaudRate', () => {
+  const choice = { baudRate: { kind: 'choice', title: 'Baud rate', options: ['9600', '115200'], defaultValue: '115200' } } as const;
+
+  it('takes the saved setting, and the declared speed without one', () => {
+    expect(serialBaudRate(115200, choice, { baudRate: '9600' })).toBe(9600);
+    expect(serialBaudRate(57600, choice, {})).toBe(115200);
+    expect(serialBaudRate(57600, undefined, { baudRate: '9600' })).toBe(57600);
+    expect(serialBaudRate(115200, choice, { baudRate: 'fast' })).toBe(115200);
+    expect(serialBaudRate(115200, { baudRate: { kind: 'number', title: 'Baud rate', defaultValue: 57600 } }, { baudRate: 38400 })).toBe(38400);
+  });
+
+  it('keeps the declared speed when the setting is out of range, non-integer, non-numeric or another field kind', () => {
+    expect(serialBaudRate(115200, { baudRate: { kind: 'number', title: 'Baud rate', defaultValue: 5 } }, {})).toBe(115200);
+    expect(serialBaudRate(115200, { baudRate: { kind: 'number', title: 'Baud rate', defaultValue: 9600.5 } }, {})).toBe(115200);
+    expect(serialBaudRate(115200, { baudRate: { kind: 'choice', title: 'Baud rate', options: ['9600', 'fast'], defaultValue: 'fast' } }, {})).toBe(115200);
+    expect(serialBaudRate(115200, { baudRate: { kind: 'text', title: 'Baud rate', defaultValue: '9600' } }, { baudRate: '9600' })).toBe(115200);
   });
 });

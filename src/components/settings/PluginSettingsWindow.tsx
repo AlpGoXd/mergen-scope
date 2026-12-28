@@ -64,11 +64,12 @@ export function PluginSettingsWindow({
     sheet?.focus({ preventScroll: true });
     return () => {
       if (!sheet?.contains(document.activeElement)) return;
-      if (trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected) {
-        trigger.focus({ preventScroll: true });
-      } else if (returnFocusTo && returnFocusTo.isConnected) {
-        returnFocusTo.focus({ preventScroll: true });
-      }
+      const target = returnFocusTo?.isConnected
+        ? returnFocusTo
+        : trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected
+          ? trigger
+          : null;
+      target?.focus({ preventScroll: true });
     };
   }, [returnFocusTo]);
 

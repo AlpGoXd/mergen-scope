@@ -25,7 +25,7 @@ One plugin can contribute any mix of four kinds:
 - Simulated devices: run the app with `npm run dev` and switch on **Simulated VNA**, **Simulated spectrum analyzer** or **Simulated oscilloscope** in **App settings → Plugins** (source in [`src/plugins/builtin/`](../../src/plugins/builtin/)).
 - Complete plugins from the [Mergen Scope plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins):
   - [`vna-bridge.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/vna-bridge/vna-bridge.plugin.js) — VNA device over a local WebSocket bridge
-  - [`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-scope/blob/main/tests/fixtures/plugins/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial
+  - [`esp32-voltage.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/esp32-voltage/esp32-voltage.plugin.js) — voltage on an ESP32 pin over USB serial
   - [`simulated-spectrum-analyzer.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-spectrum-analyzer/simulated-spectrum-analyzer.plugin.js) — simulated spectrum analyzer with trace readings
   - [`simulated-oscilloscope.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/simulated-oscilloscope/simulated-oscilloscope.plugin.js) — simulated oscilloscope with configurable channels and trigger settings
   - [`mlog-import.plugin.js`](https://github.com/AlpGoXd/mergen-plugins/blob/main/plugins/mlog-import/mlog-import.plugin.js) — text log file parser
