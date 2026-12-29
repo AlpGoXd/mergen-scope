@@ -6,9 +6,9 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**A browser workspace for spectrum analyzer, oscilloscope, VNA Touchstone and serial-link eye diagram files. Nothing is uploaded.**
+**A browser workspace for spectrum analyzer, oscilloscope, VNA Touchstone and serial-link eye diagram files, with live real-time sweeps from your instrument. Nothing is uploaded.**
 
-[**Open the app**](https://mergenscope.com/app.html) · [**Try the demos**](https://mergenscope.com/app.html?demo=1) · [User guide](docs/guide/README.md) · [**Plugin reference for AI**](docs/guide/plugin-reference-for-ai.md) · [Design docs](docs/design/README.md) · [Sample files](test%20files/) · [Feedback](https://github.com/AlpGoXd/mergen-scope/discussions)
+[**Open the app**](https://mergenscope.com/app.html) · [**Try the demos**](https://mergenscope.com/app.html?demo=1) · [User guide](docs/guide/README.md) · [**Plugin store**](https://github.com/AlpGoXd/mergen-plugins#plugins) · [**Plugin reference for AI**](docs/guide/plugin-reference-for-ai.md) · [Design docs](docs/design/README.md) · [Sample files](test%20files/) · [Feedback](https://github.com/AlpGoXd/mergen-scope/discussions)
 
 ![Mergen Scope VNA workspace showing a 1450 MHz band-pass filter with S21 3 dB bandwidth, Smith chart and S11 return loss](docs/images/mergen-scope-workspace.png)
 
@@ -16,6 +16,14 @@
 
 1. [Open the app](https://mergenscope.com/app.html) and drop any measurement file from [`test files/`](test%20files/) into the window, or pick one of the six built-in demos below.
 2. Place markers, link pane axes, open an analysis card, or export straight to SVG, PNG, PDF or LaTeX (`pgfplots`/TikZ).
+
+## Sweep in real time
+
+Connect an instrument and watch its readings update in the plot as it measures: S-parameter sweeps, spectrum sweeps or time waveforms. Change its settings, place markers, pause and capture snapshots, with up to four devices at once.
+
+![A simulated VNA connected to Mergen Scope, with S11 and S21 updating live](landing-assets/img/live-device-light-moving.webp)
+
+Each instrument needs a plugin. The plugins live in their own repository, the [**Mergen Scope plugin store**](https://github.com/AlpGoXd/mergen-plugins#plugins): a NanoVNA (not yet tried on real hardware), an ESP32 voltage reader, and a simulated VNA, oscilloscope and spectrum analyzer to try without any instrument. Download one, then install it with **Plugins** in the top bar. USB serial is experimental and needs Chrome, Edge or Firefox on a computer; see [Live devices](docs/guide/devices.md).
 
 ## Interactive demos
 
@@ -100,7 +108,7 @@ Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, an
 - **Spectrum &amp; RF:** IP3 / TOI (with one-click role markers), Peak table, Bandwidth (N dB), Ripple, Range statistics, Noise PSD, Occupied bandwidth, Channel power, Threshold and Line crossings, Harmonics (THD, SFDR; plus THD+N, SNR, SINAD and ENOB on FFT traces created by the app).
 - **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
 - **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
-- **Live devices:** Connect up to four devices from the top bar to stream networks, spectrum sweeps or time waveforms in place, pause, and capture snapshots. Download a plugin for your instrument from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) and install it with **Plugins** in the top bar (see [Live devices](docs/guide/devices.md)). The development version also has simulated devices.
+- **Live devices:** Connect up to four devices from the top bar to stream networks, spectrum sweeps or time waveforms in place, pause, and capture snapshots. Instrument plugins come from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) (see [Sweep in real time](#sweep-in-real-time)). The development version also has simulated devices.
 - **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
 Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).
