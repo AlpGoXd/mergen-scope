@@ -32,7 +32,7 @@ The empty-pane picker already shows Spectrogram as a greyed tile ("later" or "ne
 
 - [ ] Marker tags avoid each other in narrow panes (touches `ChartPane.tsx`: run the chart e2e specs after the change)
 - [ ] Cap reference-line crossing dots on very dense traces: a horizontal line across a 1M-point trace draws about 4,000 crossing dots, so hovering takes 31–45 ms per move instead of 17 (production build). Show the count, or the first N crossings, instead of drawing every one
-- [ ] Marker right-click menu: Add Δ, Move to peak, Delete (Help must list it once it works)
+- [x] Marker right-click menu: Add Δ, Move to peak, Remove
 - [ ] Expression card in Analysis
 - [ ] Analysis card reorder
 - [ ] Table "Near cursor" and "Follow" were removed; decide whether they come back

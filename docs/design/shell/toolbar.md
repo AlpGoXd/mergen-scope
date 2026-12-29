@@ -20,7 +20,7 @@ Enabled preset or mode plugins add **Presets & modes** next to **Plugins**. It b
 - **Export** is disabled with no trace to export.
 - **Open** opens data files, workspaces and plugins alike, the same as Files → Open… and Ctrl+O. A plugin's `.js` file, opened or dropped, opens the Plugins window, which asks before it installs.
 - **Save** saves in one click. Its arrow holds **Open workspace…** and **Clear workspace…** (danger, undoable; also in the Files menu).
-- **Plugins** opens a window, in the same frame as the import windows (header, install strip, list, Done), to install plugins, turn them on or off, reload and remove them. App settings → Plugins has the same list.
+- **Plugins** opens a window, in the same frame as the import windows (header, install strip, list, Done), to install plugins, turn them on or off, reload and remove them.
 - **Connect** is a chain icon with its word, the same size in every state, so connecting never moves the toolbar. It is always shown (except in embed mode). Each part says one thing:
   - **Chain:** open links with no working device, joined links with at least one, dots between them while connecting. The button looks pressed only while its menu is open.
   - **Outline:** an accent outline while a device measures.

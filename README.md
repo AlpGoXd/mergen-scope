@@ -81,7 +81,7 @@ One rule runs through the app: when a measurement does not apply to the selected
 
 ### Six pane types and custom grids
 
-- **Chart:** Cartesian linear/log axes, right-drag box zoom, Ctrl+drag pan, scroll Y zoom, double-click fit, and measured sample dots when zoomed in.
+- **Chart:** Cartesian linear/log axes, scroll to zoom Y, Ctrl+scroll or pinch to zoom X, Ctrl+drag or swipe to pan, right-drag box zoom, double-click fit, a right-click menu, and measured sample dots when zoomed in. **Help** in the bottom bar lists every mouse, trackpad and keyboard control.
 - **Smith chart:** Z, Y and Z+Y grids, frequency range bar, and live Z, Y, Γ and VSWR readouts.
 - **Polar:** Magnitude against angle for antenna radiation pattern cuts.
 - **Eye diagram:** Density-shaded eye panes (6 colour maps including Inferno and Grey), mask regions, opening/crossing overlays and BER contours.
@@ -100,7 +100,7 @@ Build grids up to 4 × 4, merge cells in **Edit layout**, **Focus** any pane, an
 - **Spectrum &amp; RF:** IP3 / TOI (with one-click role markers), Peak table, Bandwidth (N dB), Ripple, Range statistics, Noise PSD, Occupied bandwidth, Channel power, Threshold and Line crossings, Harmonics (THD, SFDR; plus THD+N, SNR, SINAD and ENOB on FFT traces created by the app).
 - **Time domain:** Waveform measurements (frequency, period, peak-to-peak, RMS, 10–90% rise/fall, overshoot, duty cycle), Resample (linear, cubic), 14-window FFT with averaging and max hold.
 - **Networks:** Single-ended and mixed-mode S-parameters (`Sdd`, `Sdc`, `Scd`, `Scc`), S/Y/Z/ABCD views, VSWR, return loss, group delay, two-port stability (`K`, `μ`, `μ′`) and reciprocity/isolation.
-- **Live devices:** Connect up to four devices from the top bar to stream networks, spectrum sweeps or time waveforms in place, pause, and capture snapshots. Download a plugin for your instrument from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) and install it in **App settings → Plugins** (see [Live devices](docs/guide/devices.md)). The development version also has simulated devices.
+- **Live devices:** Connect up to four devices from the top bar to stream networks, spectrum sweeps or time waveforms in place, pause, and capture snapshots. Download a plugin for your instrument from the [plugin store](https://github.com/AlpGoXd/mergen-plugins#plugins) and install it with **Plugins** in the top bar (see [Live devices](docs/guide/devices.md)). The development version also has simulated devices.
 - **Antennas:** Far-field card on polar cuts (half-power beamwidth, peak bearing, front-to-back ratio, secondary lobes).
 
 Every analysis tool is documented in [Analysis tools](docs/guide/analysis-tools.md).
@@ -186,7 +186,7 @@ Open `http://localhost:5173/app.html` for the app, or `http://localhost:5173/` f
 
 The production build inlines scripts and styles into `dist/app.html`, alongside the static landing page, fonts, demo files and lazy PDF chunks. Nothing is loaded from a CDN.
 
-Bundle plugins after building, check them with `node plugin-sdk/test-kit.mjs <plugin.js>`, or iterate with **Reload** in **App settings → Plugins**. The [plugin guide](docs/guide/writing-a-plugin.md) shows all workflows.
+Bundle plugins after building, check them with `node plugin-sdk/test-kit.mjs <plugin.js>`, or iterate with **Reload** in the plugin's **⋯** menu in the **Plugins** window. The [plugin guide](docs/guide/writing-a-plugin.md) shows all workflows.
 
 ### Codebase
 
